@@ -3,6 +3,7 @@ import { ProdutoVendaService } from '../marketplace/produtoVendaService';
 import { UserService } from '../user/userService';
 import { GrupoService } from '../grupo/grupoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
+import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 
 /**
  * Prévia de link (Open Graph) das três páginas que se compartilham no boca a
@@ -78,6 +79,7 @@ export class PreviaLinkService {
         });
         if (!gate || gate.excluido_em) return null;
         if (gate.grupo_vendedor_id && !gate.aprovado_em) return null;
+        if (await GrupoSuspensaoService.estaSuspenso(gate.grupo_vendedor_id)) return null;
         if (gate.usuario_vendedor_id) {
             const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
             if (suspensos.includes(gate.usuario_vendedor_id)) return null;

@@ -398,6 +398,7 @@ export class GrupoService {
                 is_vendedor: true,
                 perfil_publico: true,
                 created_at: true,
+                suspenso_em: true,
                 grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                 grupo_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
                 grupo_imagens: {
@@ -408,9 +409,11 @@ export class GrupoService {
                 },
             },
         }) : null;
-        if (!grupo) throw new NotFoundError('Grupo');
+        // D103: grupo suspenso pela moderação some da vista pública, como o
+        // perfil da pessoa suspensa. As telas internas do grupo não passam aqui.
+        if (!grupo || grupo.suspenso_em) throw new NotFoundError('Grupo');
 
-        const { grupo_nomes, grupo_bios, grupo_imagens, ...rest } = grupo;
+        const { grupo_nomes, grupo_bios, grupo_imagens, suspenso_em: _suspenso, ...rest } = grupo;
         const logo = grupo_imagens[0]?.imagem;
 
         // Contacts the grupo explicitly marked público — the identity header

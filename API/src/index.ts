@@ -101,7 +101,7 @@ import {
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao, reactivateSementesAutorizacao,
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
-    listConvitesTeste, criarConviteTeste, removerConviteTeste,
+    listConvitesTeste, criarConviteTeste, removerConviteTeste, registrarVendedorContato, removerVendedorContato,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
     consultarCnpjGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
@@ -255,11 +255,11 @@ import {
     baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor, enviarDocumentoPedidoVendedor,
     vincularContaAnterior, getMinhaContaAnterior, getHistoricoExclusaoUsuario,
 } from './controllers/identidade.controllers';
-import { suspenderUsuario, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
+import { suspenderGrupo, reativarGrupo, suspenderUsuario, buscarUsuarioModeracao, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
 import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/moderacaoLinhaDoTempo.controllers';
 import { bloqueioIdParams } from './middleware/validationPerfil';
-import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, conviteTesteIdParams, conviteTesteBody } from './middleware/validationPerfil';
+import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, conviteTesteIdParams, conviteTesteBody, vendedorContatoIdParams, vendedorContatoBody } from './middleware/validationPerfil';
 import {
     getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
     getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
@@ -994,6 +994,9 @@ taskRouter.get   ('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ..
 taskRouter.get   ('/auth/moderacao/teste-fechado',                     ...A, requireGrant('moderacao', 'gerenciar'), listConvitesTeste);
 taskRouter.post  ('/auth/moderacao/teste-fechado/convites',            ...A, requireGrant('moderacao', 'gerenciar'), validateBody(conviteTesteBody), criarConviteTeste);
 taskRouter.delete('/auth/moderacao/teste-fechado/convites/:conviteId', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(conviteTesteIdParams), removerConviteTeste);
+// D102: conhecer quem vende antes de aprovar — conversa, vídeo ou visita registrada pela moderação.
+taskRouter.post  ('/auth/moderacao/vendedor-contatos',                 ...A, requireGrant('moderacao', 'gerenciar'), validateBody(vendedorContatoBody), registrarVendedorContato);
+taskRouter.delete('/auth/moderacao/vendedor-contatos/:contatoId',      ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorContatoIdParams), removerVendedorContato);
 taskRouter.post  ('/auth/grupos/:grupoId/vendedor-autorizacao',        ...A,                                        requestGrupoVendedorAutorizacao);
 taskRouter.get   ('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A,                                        getGrupoVendedorAutorizacaoStatus);
 // Rateio grupo→produtor (Pix manual): pendências derivadas dos splits
@@ -1167,9 +1170,14 @@ taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/quarentena/liberar', ...A
 taskRouter.get   ('/auth/vendedor/bloqueios',                      ...A,                                                 listBloqueiosComprador);
 taskRouter.delete('/auth/vendedor/bloqueios/:bloqueioId',          ...A, validateParams(bloqueioIdParams),               desbloquearComprador);
 taskRouter.get   ('/auth/moderacao/usuarios/suspensos',            ...A, requireGrant('moderacao', 'gerenciar'),                                                 listUsuariosSuspensos);
+// F9 (2026-11-25): achar uma conta pelo endereço do perfil para suspender direto.
+taskRouter.get   ('/auth/moderacao/usuarios/buscar',               ...A, requireGrant('moderacao', 'gerenciar'),                                                 buscarUsuarioModeracao);
 taskRouter.get   ('/auth/moderacao/usuarios/:usuarioId/suspensao', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams),                getSuspensaoUsuario);
 taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/suspender', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams), validateBody(moderacaoMotivoBody), suspenderUsuario);
 taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/reativar',  ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams), validateBody(moderacaoMotivoBody), reativarUsuario);
+// D103 (2026-11-26): suspensão de grupo pela moderação.
+taskRouter.post  ('/auth/moderacao/grupos/:grupoId/suspender',     ...A, requireGrant('moderacao', 'gerenciar'), validateParams(grupoIdParams), validateBody(moderacaoMotivoBody), suspenderGrupo);
+taskRouter.post  ('/auth/moderacao/grupos/:grupoId/reativar',      ...A, requireGrant('moderacao', 'gerenciar'), validateParams(grupoIdParams), validateBody(moderacaoMotivoBody), reativarGrupo);
 
 // Notificações (Phase 11a)
 taskRouter.get   ('/auth/notificacoes',              ...A,                                                        listNotificacoes);

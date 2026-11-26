@@ -19,6 +19,110 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-26 — A lista de convidados deixa de ser apagada inteira
+
+A operadora perguntou se era mesmo preciso apagar a lista de convidados ao
+fim do teste, já que o histórico tem valor. A regra "apaga tudo" era escolha
+do agente, não exigência da lei. Ficou assim, na Política (item 3.11, versão
+de 25/11, ainda não publicada):
+
+- **Quem foi convidada e não criou conta:** o e-mail sai ao fim do teste (ou
+  antes, se ela pedir). Guardar o e-mail de quem nunca entrou não serve a nada.
+- **Quem criou conta:** o convite fica, só para a moderação, como parte do
+  histórico de como a pessoa passou a vender. Sai junto com a conta.
+- **Grupo:** o convite fica enquanto o grupo existir.
+
+Ao conferir, apareceu uma falha: apagar a conta trocava o e-mail da conta mas
+deixava o e-mail verdadeiro na lista de convidados. Agora o apagamento da
+conta apaga também o convite (teste novo na suíte de exclusão, 15 de 15).
+
+Depois, a operadora perguntou se o e-mail guardado atrapalha o login (não: a
+lista só é lida quando alguém pede autorização para vender ou envia o
+documento) e se convidar e tirar convite deveriam ter histórico. O histórico
+já é gravado (quem convidou, quando, quem tirou, quando), mas a tela só
+mostra os convites que valem. Um ajuste entrou: "Tirar convite" de quem ainda
+não criou a conta agora apaga o e-mail de vez, como a Política promete; com
+conta, ou grupo, o registro fica (suíte do teste fechado, 5 de 5).
+
+**Em aberto:** ao fim do teste, tirar um a um os convites de quem não criou
+conta (agora é um toque na tela, não mais no banco). Sem commit.
+
+A aba Convites ganhou a lista "Convites retirados", abaixo dos que valem:
+quem convidou, quem tirou e as duas datas. Entrou na F8 como trecho ainda
+não visto no celular.
+
+A operadora perguntou se "suspender" deveria ir para a tela de Segurança.
+Ficou na moderação (é decisão sobre a pessoa, feita por quem modera). Para
+ninguém confundir com o "Bloqueio de conta" da Segurança, esse cartão ganhou
+um aviso: o bloqueio só impede a entrada; para tirar conta e anúncios do ar,
+o link leva a "Suspender uma conta", e o aviso diz o que acontece com as
+vendas (pedido sem pagamento confirmado é cancelado, pedido pago é avisado,
+venda de grupo não muda). Entrou na F9 como trecho não visto no celular.
+
+### Suspender um grupo (D103)
+
+A operadora perguntou se o sistema deveria poder suspender um grupo. A
+leitura do código mostrou um buraco: "revogar" só impedia anúncio novo, e
+os anúncios antigos do grupo seguiam na vitrine recebendo pedido. Passou a
+existir "Suspender grupo", na aba Grupos da moderação ("Ver histórico"):
+
+- a página do grupo e os anúncios saem do ar (vitrine, link direto, prévia
+  de link) e ninguém compra nem publica pelo grupo;
+- pedido sem pagamento confirmado é cancelado com aviso; pedido pago fica e
+  a compradora é avisada para guardar o comprovante;
+- as contas das integrantes não mudam, e o caixa continua visível a elas;
+- quem criou o grupo e quem pediu a autorização recebem o motivo;
+- tudo fica na trilha da moderação, e "Reverter suspensão" devolve o grupo
+  ao ar sem desfazer os cancelamentos.
+
+A pedido dela, antes de confirmar uma suspensão a tela mostra uma tabela
+com o que a ação alcança e o que não alcança: uma para o grupo, outra para
+a conta de uma pessoa (aparece nos dois caminhos de suspender conta).
+
+Banco: três colunas novas em `grupo`, migração aplicada no banco de
+desenvolvimento, arquivo canônico conferido pelo script. Testes: suspensão
+de grupo no servidor (5), suspensão de pessoa e estoque de grupo depois da
+mudança (11), tela de moderação (13). A Política ganhou uma frase no item
+3.3; o aviso da tela de Segurança e o procedimento privado da F9 foram
+corrigidos para citar a suspensão de grupo. O procedimento privado ainda
+dizia que o aviso automático mandava registrar boletim; corrigido.
+
+**Em aberto:** conferir a jornada nova F10 no celular; confirmar as
+escolhas do agente listadas na D103; as integrantes não veem um aviso de
+suspensão dentro do grupo. Sem commit.
+
+### O anúncio tocado antes de entrar vai para o carrinho
+
+A operadora perguntou sobre deixar a pessoa pôr produtos no carrinho antes
+de entrar. Ficou a versão pequena, combinada com ela: não há carrinho de
+visitante; o app guarda no aparelho, por 24 horas, o anúncio em que a
+pessoa tocou "Entrar para comprar". A tela de login avisa que o produto
+está guardado; depois da entrada (ou da conta nova e dos Termos), ele vai
+sozinho para o carrinho e o carrinho abre. As regras de compra não mudam:
+quem adiciona é o carrinho de sempre, já com a conta, e ele recusa o que
+recusaria (sem estoque, fora da área, anúncio próprio), dizendo o motivo.
+
+Vale nos cinco lugares do botão. Os rótulos não mudaram. Testes: 7 do
+atalho; a tela compila. O fluxo inteiro (botão, login, carrinho) só foi
+testado em partes, não de ponta a ponta nem no celular. Anotado na A1, que
+continua aprovada com o trecho novo marcado como não visto.
+
+**Escolhas do agente:** vai 1 unidade da embalagem escolhida ou, se a tela
+não sabia, da primeira com estoque; guarda um anúncio só, o último tocado;
+se outra pessoa entrar no mesmo aparelho dentro das 24 horas, o produto vai
+para o carrinho dela.
+
+### As jornadas ficam em dia com os dois dias de mudanças
+
+A pedido da operadora, `docs/JORNADAS_A_PERCORRER.md` recebeu tudo o que
+entrou em 25 e 26/11. Seção nova, "Trechos novos ainda não vistos no
+celular": quinze linhas, cada uma com a mudança, a jornada em que ela mora
+e onde olhar, para riscar ao conferir. Além disso: A2, A5, B1, D5, F3, F5,
+F6 e F7 ganharam o trecho que cabe a cada uma; as fases 0 e 1 citam os
+trechos novos; a F10 entrou na lista das jornadas necessárias para abril;
+o resumo marca com "+ trecho novo" as jornadas aprovadas que mudaram, sem
+tirar a aprovação delas.
+
 ## 2026-11-25 — Conferência: as duas suítes passam com a devolução por item
 
 Dia sem código. Fecha o que a entrada de 24/11 deixou em aberto ("a suíte
@@ -85,12 +189,108 @@ convite, autorização, grupo, pessoas e produtos. Depois: comprar e se
 arrepender ou cancelar; registrar produção; administrar finanças;
 despesa; ganho; fazer repasses; receber repasses.
 
+**Conta denunciada como fraude (noite).** A operadora perguntou o que
+fazer quando alguém diz que uma conta foi criada por um criminoso. Saíram
+dois documentos, sem mudança de código:
+
+- o procedimento da operadora, em `privado/` (congelar, guardar, conferir,
+  decidir; o que nunca fazer; modelos de anotação e de resposta; perguntas
+  para o advogado);
+- a jornada **F9** em `docs/JORNADAS_A_PERCORRER.md`, para ensaiar o caso
+  com contas de teste.
+
+Para escrever os dois, li o que a suspensão fazia: bloqueava o login,
+derrubava as sessões, tirava os anúncios da vitrine e cancelava os
+pedidos pendentes que a conta tinha feito como compradora. Faltavam
+quatro coisas, e a operadora pediu as quatro na mesma sessão (D101):
+
+1. **Suspender direto.** Aba Usuários da moderação ganhou "Suspender uma
+   conta": busca pelo endereço do perfil, mostra quem é (nome, anúncios
+   no ar, vendas em aberto, sem e-mail) e suspende com motivo. Rota nova
+   `GET /auth/moderacao/usuarios/buscar`.
+2. **Perfil.** O perfil da conta suspensa deixa de abrir, como o de conta
+   apagada.
+3. **Link direto e compra.** O anúncio de quem está suspenso não abre
+   pelo link, e a compra (avulsa ou pelo carrinho) é recusada.
+4. **Vendas da conta.** Pedido sem pagamento confirmado é cancelado, com
+   aviso a quem comprou; pedido já pago fica como está e quem comprou
+   recebe o aviso novo `vendedor_suspenso`. Venda de grupo não é tocada.
+
+Correção da operadora no mesmo dia: o banco não devolve Pix por
+desacordo comercial, só por fraude. Os dois avisos a quem comprou
+prometiam a devolução; passaram a dizer "se suspeita de golpe, avise o
+seu banco e registre boletim; o banco analisa e só devolve quando há
+fraude". Segunda correção, em seguida: sugerir boletim de ocorrência
+num aviso automático acusa quem vende antes de qualquer conferência. Os
+dois avisos ficaram só com o fato (conta suspensa; o valor foi direto
+para quem vendia), sem golpe, boletim nem devolução. A orientação a cada
+compradora passa a ser da operadora, caso a caso, e só com a fraude
+confirmada; o procedimento em `privado/` foi reescrito assim. Terceira
+correção: os avisos também deixaram de dizer que a plataforma "não
+recebe nem guarda o valor", que soava como lavar as mãos; ficou "a
+moderação está verificando o caso; guarde o comprovante do Pix". Dessa
+conversa nasceu a ideia da operadora de conversar por WhatsApp e visitar
+quem vai vender antes de aprovar, como gerente de banco (bloco abaixo).
+
+Sem mudança de banco. Testes: arquivo novo `suspensaoVendedor.test.ts`
+(4), mais as suítes vizinhas do servidor (pagamentoManual, denuncia,
+contaExclusao, moderacaoLinhaDoTempo, userService: 93 passando) e a da
+tela da moderação (11, sendo 2 novos). `tsc` e `vue-tsc` limpos. As
+suítes completas não foram rodadas, e nada foi conferido no celular.
+
+**Conhecer quem vende antes de aprovar (D102, noite).** Os cartões das
+abas Vendedores e Grupos da moderação ganharam o bloco "Conhecer quem
+vende": marcas "sem conversa / conversa feita" e "sem visita / visita
+feita", a lista dos registros e um formulário com tipo (conversa por
+WhatsApp, chamada de vídeo, visita), o dia em que aconteceu, anotação
+opcional e botão Salvar. Não trava a aprovação e só a moderação lê.
+
+- Banco: tabela nova `vendedor_contato` (migração
+  `migracao_2026-11-25_vendedor_contato.sql`, aplicada no banco de
+  desenvolvimento; `criacao_das_tabelas.sql` atualizado e conferido pelo
+  `check-schema-sql.sh`). Prisma regenerado e API reiniciada.
+- Servidor: `vendedorContatoService.ts`; rotas
+  `POST /auth/moderacao/vendedor-contatos` e
+  `DELETE /auth/moderacao/vendedor-contatos/:contatoId`; as duas filas da
+  moderação passam a trazer `contatos`. A lista que a própria pessoa
+  recebe do pedido dela não traz.
+- Tela: `ContatosVendedor.vue`, usado em `Moderacao.vue`.
+- Testes: `vendedorContato.test.ts` (5) e `ContatosVendedor.test.ts` (5),
+  mais a suíte da tela da moderação (11). `tsc` e `vue-tsc` limpos. As
+  suítes completas não foram rodadas, e nada foi conferido no celular.
+- Em aberto: frase na Política de Privacidade sobre esse registro.
+
+**Política de Privacidade, versão de 25/11/2026 (noite).** A pedido da
+operadora, a Política acompanha as mudanças do dia (D100, D101, D102);
+os Termos mudaram só de data. Entraram: a fase de teste com venda só de
+convidados (2.1) e a lista de convidados (3.11, novo); a conversa e a
+visita antes de aprovar, sem fotos nem gravações (3.5); o que acontece
+quando alguém diz que uma conta usa os dados dela (3.12, novo, e 4.4); o
+que sobra ao apagar a conta (5.6, 5.7 c); conta suspensa não é apagada
+durante a verificação (5.8, novo); direitos de quem não tem conta (6.3,
+novo). Saiu do 3.8 uma linha de base legal que sobrava da época da
+doação. O resumo, com os compromissos novos e as perguntas para o
+advogado, está em `docs/TERMOS_E_PRIVACIDADE.md`. Não publicada.
+
+Para o texto ser verdadeiro, dois ajustes de código:
+
+- apagar a conta apaga a anotação das conversas e visitas e mantém o
+  tipo e o dia (`UserService.deleteUser`);
+- a varredura diária não apaga conta suspensa pela moderação
+  (`ContaExclusaoService.executarPendentes`).
+
+Testes: `vendedorContato.test.ts` (6) e `contaExclusao.test.ts` (15)
+passando; `Privacidade.test.ts` (3) passando; `tsc` e `vue-tsc` limpos.
+
 Continua em aberto, das entradas anteriores:
 
+- Publicar a versão de 25/11/2026 dos Termos e da Política em
+  `/admin/termos` (substitui a de 24/11, que não foi publicada).
 - Conferir no celular o que as entradas de 23 e 24/11 marcam com "falta
   conferir no celular".
-- Commit: a devolução por item (D99), as datas novas (D98), as jornadas
-  de 24/11 e o teste fechado (D100) ainda estão só na pasta de trabalho.
+- Commit: o teste fechado e as fases já foram enviados pela operadora;
+  falta a F9, a suspensão de quem vende (D101) e o registro de conversa
+  e visita (D102).
 - Depois de 22/12/2026: apagar o caminho antigo da conferência de sessão
   (trecho LEGADO em `sessionServiceSecure.ts`).
 - Decisão da operadora: gravar ou não as ameaças de nota menor que 7 em

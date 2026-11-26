@@ -1045,6 +1045,17 @@ export const pedirDocumentoVendedorBody = Joi.object({
 export const conviteTesteIdParams = Joi.object({
     conviteId: Joi.string().uuid().required(),
 });
+// D102: registro de conversa/vídeo/visita com quem pede para vender.
+export const vendedorContatoIdParams = Joi.object({
+    contatoId: Joi.string().uuid().required(),
+});
+export const vendedorContatoBody = Joi.object({
+    usuario_id: Joi.string().uuid(),
+    grupo_id: Joi.string().uuid(),
+    tipo: Joi.string().valid('conversa', 'video', 'visita').required(),
+    feito_em: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+    nota: Joi.string().trim().max(1000).allow('', null),
+}).xor('usuario_id', 'grupo_id');
 export const conviteTesteBody = Joi.object({
     tipo: Joi.string().valid('pessoa', 'grupo').required(),
     email: Joi.when('tipo', { is: 'pessoa', then: Joi.string().trim().email({ tlds: false }).max(100).required(), otherwise: Joi.forbidden() }),

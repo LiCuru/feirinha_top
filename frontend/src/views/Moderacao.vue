@@ -107,6 +107,9 @@
               </div>
             </div>
 
+            <!-- D102: conversa / vídeo / visita com a pessoa, antes de aprovar. -->
+            <ContatosVendedor v-if="a.usuario?.id" alvo-tipo="usuario" :alvo-id="a.usuario.id" :contatos="a.contatos ?? []" @mudou="loadVendedores(true)" />
+
             <template v-if="modo === 'pendente' && emAnaliseVendedor(a)">
               <!-- D95: pedidos de documento e respostas desta solicitação. -->
               <div v-if="a.historico?.length" class="historico" data-test="vend-historico-analise">
@@ -124,7 +127,7 @@
                 <n-button :loading="busy === a.id" @click="abrirRejeicaoVendedor(a)">
                   Rejeitar
                 </n-button>
-                <PedirDocumentoVendedor :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadVendedores" />
+                <PedirDocumentoVendedor :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadVendedores()" />
               </div>
             </template>
             <template v-else>
@@ -256,7 +259,10 @@
                   · {{ formatDate(a.submitted_at) }}
                 </div>
               </div>
-              <n-tag :type="statusTagType(a.status)">{{ a.status }}</n-tag>
+              <n-space :size="4" align="center">
+                <n-tag v-if="a.suspensao?.suspenso" type="error" data-test="grupo-suspenso-tag">grupo suspenso</n-tag>
+                <n-tag :type="statusTagType(a.status)">{{ a.status }}</n-tag>
+              </n-space>
             </div>
 
             <p v-if="a.observacao" class="item-observacao">
@@ -336,7 +342,10 @@
               </div>
             </div>
 
-            <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
+<!-- D102: conversa / vídeo / visita com o grupo, antes de aprovar. -->
+            <ContatosVendedor v-if="a.grupo?.id" alvo-tipo="grupo" :alvo-id="a.grupo.id" :contatos="a.contatos ?? []" @mudou="loadGrupos(true)" />
+
+                        <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
               <n-button type="primary" :loading="busy === a.id" :disabled="!podeAprovarGrupo(a)" data-test="grupo-aprovar" @click="confirmarAprovacaoGrupo(a)">
                 Aprovar
               </n-button>
@@ -364,6 +373,26 @@
                   <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
                 </div>
               </div>
+              <!-- D103: suspensão do GRUPO (tira a página e os anúncios do ar). -->
+              <div v-if="a.suspensao" class="suspensao-grupo" data-test="grupo-suspensao">
+                <div class="item-sub">
+                  {{ a.suspensao.anuncios_ativos }} anúncio(s) do grupo · {{ a.suspensao.vendas_em_aberto }} venda(s) em aberto
+                </div>
+                <div v-if="a.suspensao.suspenso" class="rejection">
+                  <strong>Grupo suspenso</strong>
+                  em {{ a.suspensao.suspenso_em ? formatDate(a.suspensao.suspenso_em) : '—' }}
+                  por {{ a.suspensao.suspenso_por?.nome ?? a.suspensao.suspenso_por?.username_slug ?? '—' }}:
+                  {{ a.suspensao.suspenso_motivo }}
+                </div>
+                <div v-if="a.suspensao.historico.length > 0" class="historico" data-test="grupo-suspensao-historico">
+                  <div class="historico-label">Histórico de suspensão</div>
+                  <div v-for="h in a.suspensao.historico" :key="h.id" class="historico-item">
+                    <n-tag size="tiny" :type="h.acao === 'suspenso' ? 'error' : 'success'">{{ h.acao }}</n-tag>
+                    <span class="historico-meta">{{ formatDate(h.em) }} · {{ h.por?.nome ?? h.por?.username_slug ?? '—' }}</span>
+                    <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
+                  </div>
+                </div>
+              </div>
               <div class="acoes">
                 <n-button v-if="a.status === 'aprovada'" type="error" tertiary :loading="busy === a.id" @click="abrirRevogacaoGrupo(a)">
                   Revogar autorização
@@ -371,7 +400,16 @@
                 <n-button v-if="a.status === 'revogada'" type="primary" tertiary :loading="busy === a.id" data-test="grupo-reativar" @click="abrirReativacaoGrupo(a)">
                   Reverter revogação
                 </n-button>
+                <n-button v-if="a.grupo?.id && a.suspensao && !a.suspensao.suspenso" type="error" :loading="busy === a.grupo.id" data-test="grupo-suspender" @click="abrirSuspensaoGrupo(a)">
+                  Suspender grupo
+                </n-button>
+                <n-button v-if="a.grupo?.id && a.suspensao?.suspenso" type="primary" tertiary :loading="busy === a.grupo.id" data-test="grupo-reverter-suspensao" @click="abrirReativacaoSuspensaoGrupo(a)">
+                  Reverter suspensão
+                </n-button>
               </div>
+              <p v-if="a.grupo?.id && a.suspensao && !a.suspensao.suspenso" class="item-sub" data-test="grupo-revogar-x-suspender">
+                Revogar só impede anúncio novo: os anúncios já publicados continuam no ar. Suspender tira o grupo do ar.
+              </p>
             </template>
           </n-card>
         </div>
@@ -595,6 +633,31 @@
     <!-- ══════════════ USUÁRIOS (denúncias contra pessoas + suspensões) ══════════════ -->
     <template v-else-if="aba === 'usuarios'">
       <div class="container">
+        <!-- F9 (2026-11-25): suspender uma conta direto, sem denúncia — para a
+             reclamação que chega de fora ("usaram meus dados nesta conta"). -->
+        <n-card class="item-card" size="small" :bordered="true" title="Suspender uma conta" data-test="suspender-direto">
+          <p class="item-sub">O endereço do perfil: o que vem depois de <code>/u/</code> (pode colar o link inteiro).</p>
+          <div class="busca-linha">
+            <n-input v-model:value="buscaRef" placeholder="nome-da-conta" :disabled="buscando" data-test="suspender-busca" @keyup.enter="buscarConta" />
+            <n-button :loading="buscando" :disabled="!buscaRef.trim()" data-test="suspender-buscar" @click="buscarConta">Buscar</n-button>
+          </div>
+          <div v-if="contaAchada" class="busca-resultado" data-test="suspender-resultado">
+            <div class="item-titulo">
+              {{ nomeDe(contaAchada.usuario) }}
+              <n-tag v-if="contaAchada.suspenso" size="tiny" type="error">suspensa</n-tag>
+            </div>
+            <div class="item-sub">
+              <template v-if="contaAchada.username_slug">/u/{{ contaAchada.username_slug }} · </template>conta criada em {{ formatDate(contaAchada.conta_criada_em) }}
+              · {{ contaAchada.anuncios_ativos }} anúncio(s) no ar · {{ contaAchada.vendas_em_aberto }} venda(s) em aberto
+            </div>
+            <div class="acoes">
+              <n-button v-if="!contaAchada.suspenso" type="error" :loading="busy === contaAchada.usuario.id" data-test="suspender-direto-botao" @click="abrirSuspensaoDireta">
+                Suspender esta conta
+              </n-button>
+              <span v-else class="item-sub">Já está suspensa. Para reverter, use o histórico abaixo.</span>
+            </div>
+          </div>
+        </n-card>
         <n-spin v-if="loadingDenUsu" />
         <template v-else>
           <n-empty
@@ -756,10 +819,12 @@
     </Teleport>
 
     <!-- Reject / revoke reason modal -->
-    <n-modal :mask-closable="false" v-model:show="showReasonModal" preset="card" :title="reasonTitle" style="width: 92vw; max-width: 460px;">
+    <n-modal :mask-closable="false" v-model:show="showReasonModal" preset="card" :title="reasonTitle" :style="{ width: '92vw', maxWidth: tabelaSuspensao ? '560px' : '460px' }">
       <!-- Resumo do que vai acontecer e com quem: o modal de motivo é também a
            confirmação da ação, então deixa explícito antes de pedir o texto. -->
       <p class="reason-resumo" data-test="reason-resumo">{{ reasonResumo }}</p>
+      <!-- D103: antes de suspender, a tabela do que a suspensão alcança. -->
+      <OQueASuspensaoFaz v-if="tabelaSuspensao" :alvo="tabelaSuspensao" />
       <n-input
         v-model:value="reasonText"
         type="textarea"
@@ -770,8 +835,8 @@
       />
       <n-space justify="end" style="margin-top: 16px;">
         <n-button @click="showReasonModal = false">Cancelar</n-button>
-        <n-button :type="reasonMode === 'reativar' ? 'primary' : 'error'" :loading="busy === reasonTarget?.id" :disabled="!reasonText.trim()" @click="confirmReason">
-          {{ reasonMode === 'reativar' ? 'Reverter revogação' : reasonMode === 'reativar_usuario' ? 'Reverter suspensão' : 'Confirmar' }}
+        <n-button :type="(reasonMode === 'reativar' || reasonMode === 'reativar_grupo') ? 'primary' : 'error'" data-test="reason-confirmar" :loading="busy === reasonTarget?.id" :disabled="!reasonText.trim()" @click="confirmReason">
+          {{ reasonMode === 'reativar' ? 'Reverter revogação' : (reasonMode === 'reativar_usuario' || reasonMode === 'reativar_grupo') ? 'Reverter suspensão' : 'Confirmar' }}
         </n-button>
       </n-space>
     </n-modal>
@@ -859,6 +924,8 @@ import ComprovantesPix from '../components/ComprovantesPix.vue'
 import LinhaDoTempoModeracao from '../components/LinhaDoTempoModeracao.vue'
 import PedirDocumentoVendedor from '../components/PedirDocumentoVendedor.vue'
 import ConvitesTeste from '../components/ConvitesTeste.vue'
+import ContatosVendedor, { type ContatoVendedor } from '../components/ContatosVendedor.vue'
+import OQueASuspensaoFaz from '../components/OQueASuspensaoFaz.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface DocumentoRef { id: string; descricao: string | null; imagem_url: string | null; uploaded_at: string }
@@ -880,6 +947,8 @@ interface HistoricoItem { id: string; acao: 'aprovada' | 'rejeitada' | 'revogada
 // Vendedor (Tier 0) — mesmo shape da Autorizacao de sementes, sem categoria.
 interface VendedorAutorizacao {
   id: string
+  /** D102: conversas/visitas registradas pela moderação. */
+  contatos?: ContatoVendedor[]
   usuario: UserRef | null
   // D95: aguardando_documento = a moderação pediu um documento e espera a pessoa.
   status: 'pendente' | 'aguardando_documento' | 'aprovada' | 'rejeitada' | 'revogada'
@@ -911,6 +980,7 @@ interface SolicitanteDados {
 }
 interface GrupoAutorizacao {
   id: string
+  contatos?: ContatoVendedor[]
   grupo: { id: string; nome: string | null; username_slug?: string | null } | null
   grupo_fiscal?: GrupoFiscal | null
   solicitante: UserRef | null
@@ -922,6 +992,16 @@ interface GrupoAutorizacao {
   reviewer: UserRef | null
   rejection_reason: string | null
   historico?: HistoricoItem[]
+  /** D103: estado da suspensão do GRUPO (não da autorização) e a trilha dela. */
+  suspensao?: {
+    suspenso: boolean
+    suspenso_em: string | null
+    suspenso_motivo: string | null
+    suspenso_por: UserRef | null
+    anuncios_ativos: number
+    vendas_em_aberto: number
+    historico: { id: string; acao: 'suspenso' | 'reativado'; motivo: string | null; por: UserRef | null; em: string }[]
+  } | null
 }
 interface Denuncia {
   id: string
@@ -1167,8 +1247,10 @@ async function resolverPrivadas(urls: Array<string | null>) {
 }
 const privadasPdf = ref<Record<string, string>>({})
 
-async function loadVendedores() {
-  loadingVend.value = true
+// `silencioso`: recarrega sem trocar a lista pelo spinner (depois de registrar
+// uma conversa/visita, o cartão não pode sumir e voltar).
+async function loadVendedores(silencioso = false) {
+  if (!silencioso) loadingVend.value = true
   try {
     const r = await api.get('/auth/vendedor/autorizacao')
     if (r.ok) {
@@ -1180,8 +1262,8 @@ async function loadVendedores() {
   finally { loadingVend.value = false }
 }
 
-async function loadGrupos() {
-  loadingGrupos.value = true
+async function loadGrupos(silencioso = false) {
+  if (!silencioso) loadingGrupos.value = true
   try {
     const r = await api.get('/auth/grupo-vendedor/autorizacao')
     if (r.ok) {
@@ -1459,7 +1541,16 @@ const reasonTarget = ref<{ id: string } | null>(null)
 const reasonAlvo = ref('')
 /** Decisão de denúncia aguardando o motivo no modal (A3). */
 const denunciaPendente = ref<{ status: 'procedente' | 'improcedente'; action: string; fila: 'produto' | 'usuario' } | null>(null)
-const reasonMode = ref<'rejeitar' | 'revogar' | 'reativar' | 'denuncia' | 'reativar_usuario' | 'quarentena_usuario' | 'liberar_quarentena'>('rejeitar')
+const reasonMode = ref<'rejeitar' | 'revogar' | 'reativar' | 'denuncia' | 'reativar_usuario' | 'suspender_usuario' | 'suspender_grupo' | 'reativar_grupo' | 'quarentena_usuario' | 'liberar_quarentena'>('rejeitar')
+/** D103: a suspensão que o modal vai aplicar (mostra a tabela do que ela alcança). */
+const tabelaSuspensao = computed<'usuario' | 'grupo' | null>(() => {
+  const m = reasonMode.value
+  if (m === 'suspender_grupo') return 'grupo'
+  if (m === 'suspender_usuario') return 'usuario'
+  if (m === 'denuncia' && denunciaPendente.value?.status === 'procedente'
+    && (denunciaPendente.value.action === 'suspender_usuario' || denunciaPendente.value.action === 'banir_usuario')) return 'usuario'
+  return null
+})
 const reasonQueue = ref<'sementes' | 'vendedor' | 'grupo' | 'identidade'>('sementes')
 const reasonTitle = computed(() =>
   reasonMode.value === 'rejeitar' ? 'Rejeitar solicitação'
@@ -1467,6 +1558,9 @@ const reasonTitle = computed(() =>
     : reasonMode.value === 'quarentena_usuario' ? 'Quarentena de compra'
     : reasonMode.value === 'liberar_quarentena' ? 'Liberar compras'
     : reasonMode.value === 'reativar_usuario' ? 'Reverter suspensão'
+    : reasonMode.value === 'suspender_usuario' ? 'Suspender a conta'
+    : reasonMode.value === 'suspender_grupo' ? 'Suspender o grupo'
+    : reasonMode.value === 'reativar_grupo' ? 'Reverter suspensão do grupo'
     : reasonMode.value === 'denuncia'
       ? (denunciaPendente.value?.status === 'improcedente' ? 'Marcar como improcedente' : `Procedente — ${actionLabel(denunciaPendente.value?.action ?? '')}`)
     : 'Revogar autorização',
@@ -1481,13 +1575,16 @@ const reasonResumo = computed(() => {
     if (denunciaPendente.value?.status === 'improcedente') return `A denúncia contra ${quem} será arquivada como improcedente. Nada acontece com a conta ou o anúncio; a nota abaixo fica registrada.`
     if (action === 'remover_produto') return `O produto ${alvo} será removido do mercado e o vendedor receberá a nota abaixo.`
     if (action === 'avisar_vendedor') return `O vendedor do produto ${alvo} receberá um aviso da moderação com a nota abaixo. O anúncio continua no ar.`
-    if (action === 'suspender_usuario' || action === 'banir_usuario') return `A conta de ${alvo} será suspensa: a pessoa não consegue mais entrar até a suspensão ser revertida aqui no histórico.`
+    if (action === 'suspender_usuario' || action === 'banir_usuario') return `A conta de ${alvo} será suspensa. A tabela abaixo diz o que isso alcança. A nota é mostrada à dona da conta.`
     if (action === 'avisar_usuario') return `${alvo} receberá um aviso da moderação com a nota abaixo. A conta continua ativa.`
     return `A denúncia contra ${quem} será marcada como procedente.`
   }
   if (m === 'quarentena_usuario') return `${alvo} entra em quarentena de compra: não fecha pedidos novos e pedidos presos aguardando comprovante são cancelados. Reversível em "Liberar compras".`
   if (m === 'liberar_quarentena') return `${alvo} sai da quarentena e volta a poder comprar. A pessoa é avisada.`
   if (m === 'reativar_usuario') return `A suspensão de ${alvo} será revertida: a pessoa volta a poder entrar na conta.`
+  if (m === 'suspender_usuario') return `A conta de ${alvo} será suspensa. A tabela abaixo diz o que isso alcança. O motivo é mostrado à dona da conta.`
+  if (m === 'suspender_grupo') return `O grupo ${alvo} será suspenso. A tabela abaixo diz o que isso alcança. O motivo é mostrado a quem responde pelo grupo.`
+  if (m === 'reativar_grupo') return `A suspensão do grupo ${alvo} será revertida: a página e os anúncios voltam ao ar. Os pedidos cancelados não voltam.`
   const q = reasonQueue.value
   if (m === 'rejeitar') {
     if (q === 'identidade') return `O documento de identidade de ${alvo} será rejeitado e a pessoa avisada com o motivo abaixo. Ela pode enviar outro.`
@@ -1511,6 +1608,39 @@ function abrirDecisaoDenuncia(d: Denuncia, status: 'procedente' | 'improcedente'
   reasonAlvo.value = fila === 'produto' ? `${d.produto_id.slice(0, 8)}…` : nomeDe(d.usuario)
   denunciaPendente.value = { status, action, fila }
   reasonMode.value = 'denuncia'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+// F9: suspender direto, sem denúncia — busca pelo endereço do perfil.
+interface ContaAchada {
+  usuario: UserRef
+  username_slug: string | null
+  suspenso: boolean
+  conta_criada_em: string
+  anuncios_ativos: number
+  vendas_em_aberto: number
+}
+const buscaRef = ref('')
+const buscando = ref(false)
+const contaAchada = ref<ContaAchada | null>(null)
+async function buscarConta() {
+  const ref_ = buscaRef.value.trim()
+  if (!ref_ || buscando.value) return
+  buscando.value = true
+  contaAchada.value = null
+  try {
+    const r = await api.get(`/auth/moderacao/usuarios/buscar?ref=${encodeURIComponent(ref_)}`)
+    const b = await r.json().catch(() => ({}))
+    if (r.ok) contaAchada.value = b
+    else message.error(r.status === 404 ? 'Nenhuma conta com esse endereço' : (b?.error ?? 'Falha na busca'))
+  } catch { message.error('Erro de conexão') }
+  finally { buscando.value = false }
+}
+function abrirSuspensaoDireta() {
+  if (!contaAchada.value) return
+  reasonTarget.value = { id: contaAchada.value.usuario.id }
+  reasonAlvo.value = nomeDe(contaAchada.value.usuario)
+  reasonMode.value = 'suspender_usuario'
   reasonText.value = ''
   showReasonModal.value = true
 }
@@ -1603,6 +1733,23 @@ function abrirRevogacaoGrupo(a: GrupoAutorizacao) {
   reasonText.value = ''
   showReasonModal.value = true
 }
+// D103: suspensão do GRUPO (tira do ar), diferente de revogar a autorização.
+function abrirSuspensaoGrupo(a: GrupoAutorizacao) {
+  if (!a.grupo?.id) return
+  reasonTarget.value = { id: a.grupo.id }
+  reasonAlvo.value = a.grupo.nome ?? '—'
+  reasonMode.value = 'suspender_grupo'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+function abrirReativacaoSuspensaoGrupo(a: GrupoAutorizacao) {
+  if (!a.grupo?.id) return
+  reasonTarget.value = { id: a.grupo.id }
+  reasonAlvo.value = a.grupo.nome ?? '—'
+  reasonMode.value = 'reativar_grupo'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
 function abrirReativacaoGrupo(a: GrupoAutorizacao) {
   reasonTarget.value = a
   reasonAlvo.value = a.grupo?.nome ?? '—'
@@ -1641,6 +1788,38 @@ async function confirmReason() {
         showReasonModal.value = false
         await loadDenunciasUsuarios()
       } else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha na operação') }
+    } catch { message.error('Erro de conexão') }
+    finally { busy.value = null }
+    return
+  }
+  if (reasonMode.value === 'suspender_usuario') {
+    busy.value = id
+    try {
+      const r = await api.post(`/auth/moderacao/usuarios/${id}/suspender`, { motivo: reasonText.value.trim() })
+      if (r.ok) {
+        message.success('Conta suspensa')
+        showReasonModal.value = false
+        contaAchada.value = null
+        buscaRef.value = ''
+        await loadDenunciasUsuarios()
+      } else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha na operação') }
+    } catch { message.error('Erro de conexão') }
+    finally { busy.value = null }
+    return
+  }
+  if (reasonMode.value === 'suspender_grupo' || reasonMode.value === 'reativar_grupo') {
+    busy.value = id
+    const suspender = reasonMode.value === 'suspender_grupo'
+    try {
+      const r = await api.post(`/auth/moderacao/grupos/${id}/${suspender ? 'suspender' : 'reativar'}`, { motivo: reasonText.value.trim() })
+      const b = await r.json().catch(() => ({}))
+      if (r.ok) {
+        message.success(suspender
+          ? `Grupo suspenso — ${b?.pedidos_cancelados ?? 0} pedido(s) cancelado(s), ${b?.pedidos_avisados ?? 0} avisado(s)`
+          : 'Suspensão revertida — o grupo voltou ao ar')
+        showReasonModal.value = false
+        await loadGrupos()
+      } else message.error(b?.error ?? 'Falha na operação')
     } catch { message.error('Erro de conexão') }
     finally { busy.value = null }
     return
@@ -1909,6 +2088,18 @@ $tablet: 640px
   gap: 12px
   padding: 3px 0
   border-top: 1px solid rgba(255, 255, 255, 0.08)
+
+.busca-linha
+  display: flex
+  gap: 8px
+  align-items: center
+  flex-wrap: wrap
+  > .n-input
+    flex: 1 1 200px
+    min-width: 0
+
+.busca-resultado
+  margin-top: 10px
 
 .item-sub
   font-size: 0.78rem

@@ -7,6 +7,7 @@
 // navigation emits (+ "Falar no WhatsApp", which opens the seller's WhatsApp the
 // parent already owns).
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import type { CarouselInst } from 'naive-ui'
@@ -202,6 +203,8 @@ function irParaCarrinho() {
 // login, com o anúncio lembrado para depois da autenticação.
 function entrarParaComprar() {
   message.info('Entre ou cadastre-se para concluir a compra.')
+  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
+  guardarIntencaoDeCompra(props.produto.id, (props.produto as any).titulo ?? null)
   router.push({ name: 'login', query: { tab: 'entrar', redirect: props.loginRedirect ?? `/produto/${props.produto.id}` } })
 }
 

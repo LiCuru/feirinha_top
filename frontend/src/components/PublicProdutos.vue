@@ -8,6 +8,7 @@
 // explicit path in — Login turns `comprar` into a post-login redirect to the
 // product's dedicated page.
 import { ref, onMounted, nextTick } from 'vue'
+import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { darkTheme } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
@@ -134,6 +135,8 @@ function destinoPosLogin(p: PublicProduto): string {
 }
 function comprar(p: PublicProduto) {
   lembrar(p.id)
+  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
+  guardarIntencaoDeCompra(p.id, p.titulo)
   emit('comprar', p.id, destinoPosLogin(p))
 }
 /** Título do card → página pública do anúncio (/produto/:id), com o próprio "Entrar para comprar". */

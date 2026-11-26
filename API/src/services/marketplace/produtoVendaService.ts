@@ -4,6 +4,7 @@ import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { TagProdutoService, chaveDaTag, etiquetasDaFeira } from './tagProdutoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
+import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { ImageService } from '../content/imageService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
@@ -499,6 +500,10 @@ export class ProdutoVendaService {
      * 'disponivel' status) + its first title/descrição. Single transaction.
      */
     static async create(userId: string, input: CreateProdutoInput, grupoId: string | null = null) {
+        // D103: grupo suspenso pela moderação não publica anúncio novo.
+        if (grupoId && (await GrupoSuspensaoService.estaSuspenso(grupoId))) {
+            throw new ForbiddenError('O grupo está suspenso pela moderação e não pode publicar anúncios no momento.');
+        }
         // Tier 0 do onboarding de vendedor: todo anúncio exige a aprovação
         // manual na fila usuario_vendedor_autorizacao (documentos + revisão de
         // moderador). Desligável em dev via MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false.
@@ -1150,6 +1155,8 @@ export class ProdutoVendaService {
 
         // Vendedor suspenso pela moderação: os anúncios dele saem da vitrine.
         const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
+        // D103: grupo suspenso pela moderação — os anúncios do grupo também saem.
+        const gruposSuspensos = await GrupoSuspensaoService.idsSuspensos();
         // D56: vendedor/grupo que bloqueou ESTE visitante também some para ele.
         const bloqueadores = args.forUserId ? await CompraBloqueioService.bloqueadoresDe(args.forUserId) : { vendedores: [], grupos: [] };
         // D93: dono da venda com a mensalidade suspensa sai da vitrine até
@@ -1188,6 +1195,7 @@ export class ProdutoVendaService {
                     ] }] : []),
                     { OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }] },
                     ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
+                    ...(gruposSuspensos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: gruposSuspensos } }] }] : []),
                     ...(bloqueadores.vendedores.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: bloqueadores.vendedores } }] }] : []),
                     ...(bloqueadores.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: bloqueadores.grupos } }] }] : []),
                     ...(semMensalidade.usuarios.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: semMensalidade.usuarios } }] }] : []),
@@ -1292,6 +1300,19 @@ export class ProdutoVendaService {
         await attachContatoWhatsapp(pageItems);
         await attachMinhaNota(pageItems, args.forUserId ?? null);
         return { items: pageItems, total, page, pageSize, ocultos_fora_da_area, etiquetas };
+    }
+
+    /**
+     * A página do anúncio para quem visita (link direto, F9 — 2026-11-25): a
+     * vitrine já escondia o anúncio de vendedor suspenso pela moderação, mas o
+     * link compartilhado continuava abrindo. Aqui ele some como o apagado.
+     */
+    static async getParaVisitante(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {
+        const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true } });
+        if (dono && (await UsuarioSuspensaoService.estaSuspenso(dono.usuario_vendedor_id))) throw new NotFoundError('Produto');
+        // D103: o mesmo para anúncio de grupo suspenso.
+        if (dono && (await GrupoSuspensaoService.estaSuspenso(dono.grupo_vendedor_id))) throw new NotFoundError('Produto');
+        return this.getById(id, forUserId, comprador);
     }
 
     static async getById(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {

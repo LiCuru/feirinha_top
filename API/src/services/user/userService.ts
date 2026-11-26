@@ -52,8 +52,10 @@ export class UserService {
      * ficam para dentro, como em getUserByUsernameSlug.
      */
     static async getUsuarioPublicoById(id: string) {
-        const u = await prisma.usuario.findUnique({ where: { id }, select: { perfil_publico: true, deleted_at: true, username_slug: true } });
-        if (!u || u.deleted_at) throw new NotFoundError('Usuário');
+        const u = await prisma.usuario.findUnique({ where: { id }, select: { perfil_publico: true, deleted_at: true, username_slug: true, banned: true } });
+        // F9: conta suspensa pela moderação some como a apagada — nome e foto
+        // podem ser de outra pessoa (identidade usada).
+        if (!u || u.deleted_at || u.banned) throw new NotFoundError('Usuário');
         if (!u.perfil_publico) return { id, username_slug: u.username_slug, perfil_publico: false };
         const { deleted_at: _apagado, ...publico } = await this.getUsuarioById(id);
         return { ...publico, perfil_publico: true };
@@ -216,6 +218,8 @@ export class UserService {
                 // slug — A1 no scan de segurança.
                 email_validado: true,
                 website: true,
+                // F9: conta suspensa não tem página pública.
+                banned: true,
                 // Drives whether logged-out visitors may view this storefront.
                 perfil_publico: true,
                 // Autorização para listar grupos e anúncios feitos pelo grupo.
@@ -230,11 +234,11 @@ export class UserService {
             }
         });
 
-        if (!usuario) {
+        if (!usuario || usuario.banned) {
             throw new NotFoundError('Usuário não encontrado');
         }
 
-        const { usuario_bios, usuario_nomes, usuario_imagens, ...rest } = usuario;
+        const { usuario_bios, usuario_nomes, usuario_imagens, banned: _suspenso, ...rest } = usuario;
         // Perfil privado: só o @ sai; nome e foto ficam para dentro.
         const identidade = usuario.perfil_publico
             ? toUserProfile({ ...usuario, usuario_nomes, usuario_imagens })
@@ -1125,6 +1129,19 @@ export class UserService {
             if (identidade?.imagem) {
                 await tx.usuarioIdentidade.deleteMany({ where: { usuario_id: userId } });
                 await tx.imagem.deleteMany({ where: { id: identidade.imagem.id } });
+            }
+
+            // 3b. Conversas e visitas da moderação (D102): a ANOTAÇÃO é texto
+            //     livre sobre a pessoa e sai; ficam o tipo e o dia, que são a
+            //     prova de que houve o cuidado (Política, item 5.7 c).
+            await tx.vendedorContato.updateMany({ where: { usuario_id: userId, nota: { not: null } }, data: { nota: null } });
+
+            // 3c. Convite da fase de teste (D100): a linha guarda o E-MAIL da
+            //     pessoa, que não pode sobrar depois do apagamento (Política,
+            //     itens 3.11 e 5.6). Lido aqui, antes de o e-mail ser trocado.
+            const conta = await tx.usuario.findUnique({ where: { id: userId }, select: { email: true } });
+            if (conta?.email) {
+                await tx.conviteTeste.deleteMany({ where: { tipo: 'pessoa', email: conta.email.trim().toLowerCase() } });
             }
 
             // 4. Aceites: remove IP e navegador (PII), preserva a prova do

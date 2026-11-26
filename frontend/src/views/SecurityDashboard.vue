@@ -356,6 +356,26 @@
                 </n-button>
               </n-space>
             </template>
+            <!-- 2026-11-26: bloqueio (acesso) x suspensão (moderação) — são
+                 coisas diferentes e os nomes se parecem. -->
+            <n-alert type="info" :show-icon="false" style="margin-bottom:10px" data-test="bloqueio-x-suspensao">
+              <p style="margin:0 0 6px">
+                <strong>O bloqueio só impede a pessoa de entrar na conta.</strong>
+                Os anúncios dela continuam no ar, as vendas em andamento seguem
+                e quem compra continua podendo fazer pedido.
+              </p>
+              <p style="margin:0 0 6px">
+                Para tirar a conta e os anúncios do ar, use
+                <router-link :to="{ path: '/moderacao', query: { aba: 'usuarios' } }" data-test="link-suspender">Suspender uma conta, na moderação</router-link>.
+                Com a suspensão:
+              </p>
+              <ul style="margin:0; padding-left:18px">
+                <li>o perfil e os anúncios saem da vitrine e ninguém consegue fazer pedido novo;</li>
+                <li>os pedidos em que o pagamento ainda não foi confirmado são cancelados, e quem comprou é avisado (se já tinha feito o Pix, o aviso pede que guarde o comprovante);</li>
+                <li>os pedidos com pagamento já confirmado não são cancelados: quem comprou recebe um aviso de que a conta foi suspensa e que deve guardar o comprovante do Pix;</li>
+                <li>os pedidos de um grupo de que a pessoa participa não mudam: para tirar um grupo do ar, use "Suspender grupo", na aba Grupos da moderação.</li>
+              </ul>
+            </n-alert>
             <n-data-table
               :columns="adminLockoutColumns"
               :data="filteredAllUsersLockout"

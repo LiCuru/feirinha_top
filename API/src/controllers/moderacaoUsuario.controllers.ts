@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { UsuarioSuspensaoService } from '../services/user/usuarioSuspensaoService';
+import { GrupoSuspensaoService } from '../services/grupo/grupoSuspensaoService';
 import { CompraQuarentenaService } from '../services/marketplace/compraQuarentenaService';
 import { CompraService } from '../services/marketplace/compraService';
 import { handleServiceError } from '../middleware/errorHandler';
@@ -17,6 +18,14 @@ export const suspenderUsuario = async (req: Request, res: Response): Promise<voi
     try {
         const userId = requireAuth(req, res); if (!userId) return;
         res.json(await UsuarioSuspensaoService.suspender(req.params.usuarioId, userId, req.body?.motivo ?? '', getClientIP(req)));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** F9: a moderação acha uma conta pelo endereço do perfil, para suspender direto. */
+export const buscarUsuarioModeracao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await UsuarioSuspensaoService.buscar(String(req.query.ref ?? '')));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -62,5 +71,20 @@ export const listUsuariosQuarentena = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res); if (!userId) return;
         res.json(await CompraQuarentenaService.listar());
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// D103 (2026-11-26): suspensão de GRUPO pela moderação (grant moderacao/gerenciar).
+export const suspenderGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await GrupoSuspensaoService.suspender(req.params.grupoId, userId, req.body?.motivo ?? '', getClientIP(req)));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const reativarGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await GrupoSuspensaoService.reativar(req.params.grupoId, userId, req.body?.motivo ?? '', getClientIP(req)));
     } catch (e) { handleServiceError(e, res); }
 };

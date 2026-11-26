@@ -73,9 +73,20 @@ describe('Exclusão de conta com carência (D57)', () => {
         expect(await UsuarioSuspensaoService.bannedSellerIds()).toContain(userId);
     });
 
+    it('conta suspensa pela moderação não é apagada pela varredura (Política 5.8)', async () => {
+        await prisma.usuario.update({ where: { id: userId }, data: { banned: true, exclusao_solicitada_em: new Date(Date.now() - (ContaExclusaoService.CARENCIA_DIAS + 1) * DIA) } });
+        expect(await ContaExclusaoService.executarPendentes()).toEqual([]);
+        expect((await prisma.usuario.findUniqueOrThrow({ where: { id: userId } })).deleted).toBe(false);
+        await prisma.usuario.update({ where: { id: userId }, data: { banned: false, exclusao_solicitada_em: null } });
+    });
+
     it('a varredura só apaga depois da carência, e mantém os dados fiscais', async () => {
         await prisma.usuario.update({ where: { id: userId }, data: { cpf: '123.456.789-09', perfil_fiscal: 'nao_contribuinte', exclusao_solicitada_em: new Date(Date.now() - 5 * DIA) } });
         await prisma.cadastroFiscalHistorico.create({ data: { usuario_id: userId, para_perfil: 'nao_contribuinte', snapshot: { cpf: '123.456.789-09' }, alterado_por: userId } });
+        // Convite da fase de teste: guarda o e-mail, tem de sair junto com a conta.
+        const emailDaConta = (await prisma.usuario.findUniqueOrThrow({ where: { id: userId } })).email.trim().toLowerCase();
+        await prisma.conviteTeste.deleteMany({ where: { email: emailDaConta } });
+        await prisma.conviteTeste.create({ data: { tipo: 'pessoa', email: emailDaConta } });
 
         expect(await ContaExclusaoService.executarPendentes()).toEqual([]);
         expect((await prisma.usuario.findUniqueOrThrow({ where: { id: userId } })).deleted).toBe(false);
@@ -89,6 +100,7 @@ describe('Exclusão de conta com carência (D57)', () => {
         // Coluna viva zerada (o CPF é único: a pessoa pode se cadastrar de novo);
         // o retrato final está no histórico, que fica 6 anos.
         expect(u.cpf).toBeNull();
+        expect(await prisma.conviteTeste.count({ where: { email: emailDaConta } })).toBe(0);
         const hist = await prisma.cadastroFiscalHistorico.findMany({ where: { usuario_id: userId }, orderBy: { criado_em: 'asc' } });
         expect(hist).toHaveLength(2);
         expect(hist[1].snapshot).toMatchObject({ cpf: '123.456.789-09', motivo: 'exclusao_de_conta' });

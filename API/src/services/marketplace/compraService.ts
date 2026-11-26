@@ -10,6 +10,8 @@ import { AccessGrantService } from '../security/accessGrantService';
 import { PixManualService } from './pixManualService';
 import { PixQrArquivoService } from './pixQrArquivoService';
 import { NotificacaoService } from './notificacaoService';
+import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
+import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { GrupoRepasseService } from './grupoRepasseService';
@@ -217,6 +219,78 @@ export class CompraService {
     }
 
     /**
+     * F9 (2026-11-25): a conta VENDEDORA foi suspensa pela moderação. As
+     * vendas pessoais dela (venda de grupo é do grupo, não entra) não podem
+     * seguir: ninguém mais vai conferir Pix nem entregar.
+     *   - pedido ainda cancelável (sem pagamento confirmado): cancela, devolve
+     *     o estoque e avisa quem comprou — que pode já ter feito o Pix e só
+     *     não teve a baixa;
+     *   - pedido com pagamento confirmado e não encerrado: não se cancela (a
+     *     regra do dinheiro), mas quem comprou é avisado.
+     * A plataforma não devolve valor: o Pix foi direto para a chave de quem
+     * vendia. O aviso é só o FATO, sem conselho: não promete devolução (o
+     * banco só devolve Pix em caso de fraude, nunca por desacordo comercial)
+     * e não fala em golpe nem em boletim de ocorrência — a suspensão pode ter
+     * outro motivo, e um aviso automático não acusa ninguém. A orientação a
+     * cada pessoa, quando a fraude se confirma, é da operadora, caso a caso.
+     * Também não diz "a plataforma não se responsabiliza": num momento em que
+     * a pessoa pode ter perdido dinheiro, isso soa como lavar as mãos.
+     */
+    static async encerrarVendasDoVendedorSuspenso(vendedorId: string, atorId: string | null): Promise<{ cancelados: number; avisados: number }> {
+        return this.encerrarVendasSuspensas({ usuario_vendedor_id: vendedorId, grupo_vendedor_id: null }, atorId, {
+            notaCancelamento: 'A conta de quem vendia foi suspensa pela moderação, que está verificando o caso. Se você já pagou, guarde o comprovante do Pix.',
+            tituloAviso: 'A conta de quem vendeu seu pedido foi suspensa',
+            corpoAviso: 'A moderação suspendeu a conta de quem vendeu este pedido e está verificando o caso. Guarde o comprovante do Pix.',
+        });
+    }
+
+    /**
+     * D103 (2026-11-26): o mesmo, para as vendas feitas por um GRUPO que a
+     * moderação suspendeu.
+     */
+    static async encerrarVendasDoGrupoSuspenso(grupoId: string, atorId: string | null): Promise<{ cancelados: number; avisados: number }> {
+        return this.encerrarVendasSuspensas({ grupo_vendedor_id: grupoId }, atorId, {
+            notaCancelamento: 'O grupo que vendia foi suspenso pela moderação, que está verificando o caso. Se você já pagou, guarde o comprovante do Pix.',
+            tituloAviso: 'O grupo que vendeu seu pedido foi suspenso',
+            corpoAviso: 'A moderação suspendeu o grupo que vendeu este pedido e está verificando o caso. Guarde o comprovante do Pix.',
+        });
+    }
+
+    private static async encerrarVendasSuspensas(
+        dono: { usuario_vendedor_id: string; grupo_vendedor_id: null } | { grupo_vendedor_id: string },
+        atorId: string | null,
+        txt: { notaCancelamento: string; tituloAviso: string; corpoAviso: string },
+    ): Promise<{ cancelados: number; avisados: number }> {
+        const abertas = await prisma.compra.findMany({
+            where: { ...dono, status: { notIn: [...CompraService.STATUS_ENCERRADO] } },
+            select: { id: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true },
+        });
+        let cancelados = 0;
+        let avisados = 0;
+        for (const c of abertas) {
+            try {
+                await this.executarCancelamento(c.id, c.status, atorId, null, txt.notaCancelamento, 'sistema');
+                cancelados++;
+            } catch {
+                // Não cancelável (pagamento confirmado, devolução em curso): o
+                // pedido fica como está e quem comprou é avisado.
+                try {
+                    await NotificacaoService.emit({
+                        usuarioId: c.usuario_comprador_id, tipo: 'vendedor_suspenso',
+                        titulo: txt.tituloAviso,
+                        corpo: txt.corpoAviso,
+                        refTipo: 'compra', refId: c.id, createdBy: null, grupoId: c.grupo_comprador_id ?? null,
+                    });
+                    avisados++;
+                } catch (e) {
+                    console.error(`encerrarVendasSuspensas: falha ao avisar a compra ${c.id}`, e);
+                }
+            }
+        }
+        return { cancelados, avisados };
+    }
+
+    /**
      * Coloca a conta em quarentena de compra e cancela os pedidos pendentes
      * dela que já têm comprovante recusado (os presos). `por` NULL = sistema.
      */
@@ -393,6 +467,15 @@ export class CompraService {
         // D93: dono da venda com a mensalidade suspensa não recebe pedido
         // novo. Sem detalhe: a conta de quem vende não é assunto do comprador.
         if (await MensalidadeService.vendaSuspensa(tipo.produto)) {
+            throw new ValidationError('Este anúncio não está recebendo pedidos no momento');
+        }
+        // F9 (2026-11-25): vendedor suspenso pela moderação não recebe pedido
+        // novo — a vitrine já escondia, o link direto e o carrinho antigo não.
+        if (await UsuarioSuspensaoService.estaSuspenso(tipo.produto.usuario_vendedor_id)) {
+            throw new ValidationError('Este anúncio não está recebendo pedidos no momento');
+        }
+        // D103: o mesmo para o GRUPO suspenso pela moderação.
+        if (await GrupoSuspensaoService.estaSuspenso(tipo.produto.grupo_vendedor_id)) {
             throw new ValidationError('Este anúncio não está recebendo pedidos no momento');
         }
         if (tipo.produto.usuario_vendedor_id === userId) {
@@ -884,6 +967,12 @@ export class CompraService {
             }
             // D93: mesma trava da compra avulsa — mensalidade suspensa não recebe pedido novo.
             if (await MensalidadeService.vendaSuspensa(t.produto)) {
+                const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
+                throw new ValidationError(`“${titulo}” não está recebendo pedidos no momento`);
+            }
+            // F9: mesma trava da compra avulsa — vendedor suspenso pela moderação.
+            if (await UsuarioSuspensaoService.estaSuspenso(t.produto.usuario_vendedor_id)
+                || await GrupoSuspensaoService.estaSuspenso(t.produto.grupo_vendedor_id)) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” não está recebendo pedidos no momento`);
             }
@@ -2669,7 +2758,9 @@ export class CompraService {
                 await transitionCompraProdutoUnits(tx, it.id, ['reservado'], 'disponivel');
             }
         });
-        const porque = rotulo ? ` Motivo: ${rotulo.toLowerCase()}${notaLimpa ? ` (${notaLimpa})` : ''}.` : '';
+        // Sem motivo de lista mas com nota (cancelamento pelo sistema, F9): a
+        // nota vai inteira no aviso — antes ela se perdia.
+        const porque = rotulo ? ` Motivo: ${rotulo.toLowerCase()}${notaLimpa ? ` (${notaLimpa})` : ''}.` : (notaLimpa ? ` ${notaLimpa}` : '');
         if (quem === 'comprador') {
             await this.notifySellers(id, c.usuario_vendedor_id, atorId ?? c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `O comprador cancelou o pedido.${porque}`);
         } else if (quem === 'vendedor') {

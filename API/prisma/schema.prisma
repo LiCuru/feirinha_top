@@ -221,6 +221,9 @@ model Usuario {
   grupo_vendedor_autorizacoes_reviewed  GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoReviewer")
   convites_teste_feitos                 ConviteTeste[]                     @relation("ConviteTesteConvidadoPor")
   convites_teste_removidos              ConviteTeste[]                     @relation("ConviteTesteRemovidoPor")
+  vendedor_contatos                     VendedorContato[]                  @relation("VendedorContatoUsuario")
+  vendedor_contatos_registrados         VendedorContato[]                  @relation("VendedorContatoRegistradoPor")
+  vendedor_contatos_removidos           VendedorContato[]                  @relation("VendedorContatoRemovidoPor")
   // Moderation denúncias (generic — any target type)
   denuncias_feitas                      Denuncia[]                         @relation("DenunciaReporter")
   denuncias_revisadas                   Denuncia[]                         @relation("DenunciaReviewer")
@@ -941,6 +944,10 @@ model Grupo {
   // 'mensal' (repasse_dia 1-28). CHECK no banco. Obrigatório para anunciar.
   repasse_ciclo           String?   @db.VarChar(10)
   repasse_dia             Int?      @db.SmallInt
+  // D103 (2026-11-26): suspensão pela moderação. NULL = grupo normal.
+  suspenso_em             DateTime? @db.Timestamp(3)
+  suspenso_por            String?   @db.Uuid
+  suspenso_motivo         String?   @db.Text
 
   // Relations
   criador                   Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
@@ -949,6 +956,7 @@ model Grupo {
   username_slugs            GrupoUsernameSlug[]
   vendedor_autorizacoes     GrupoVendedorAutorizacao[]
   convites_teste            ConviteTeste[]
+  vendedor_contatos         VendedorContato[]
   repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
   pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
   produto_tags              ProdutoTag[]                       @relation("ProdutoTagGrupo")
@@ -1647,6 +1655,32 @@ model GrupoVendedorAutorizacaoEvento {
 // Teste fechado (D100, 2026-11-25): com MODO_TESTE_FECHADO=true, só pede
 // autorização para vender quem está aqui — pessoa pelo e-mail da conta, grupo
 // pelo id. Únicos parciais (convite ativo) vivem só no SQL.
+// Conhecer quem vende antes de aprovar (D102, 2026-11-25): conversa por
+// WhatsApp, chamada de vídeo ou visita que a moderação fez com a pessoa ou o
+// grupo. Só a moderação vê. removido_em NULL = registro valendo.
+model VendedorContato {
+  id             String    @id @default(uuid()) @db.Uuid
+  usuario_id     String?   @db.Uuid
+  grupo_id       String?   @db.Uuid
+  // conversa | video | visita
+  tipo           String    @db.VarChar(10)
+  feito_em       DateTime  @db.Date
+  nota           String?   @db.Text
+  registrado_por String?   @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+  removido_em    DateTime? @db.Timestamp(3)
+  removido_por   String?   @db.Uuid
+
+  usuario    Usuario? @relation("VendedorContatoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  grupo      Grupo?   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  registrou  Usuario? @relation("VendedorContatoRegistradoPor", fields: [registrado_por], references: [id], onDelete: SetNull)
+  removeu    Usuario? @relation("VendedorContatoRemovidoPor", fields: [removido_por], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id], map: "idx_vendedor_contato_usuario")
+  @@index([grupo_id], map: "idx_vendedor_contato_grupo")
+  @@map("vendedor_contato")
+}
+
 model ConviteTeste {
   id            String    @id @default(uuid()) @db.Uuid
   // pessoa | grupo

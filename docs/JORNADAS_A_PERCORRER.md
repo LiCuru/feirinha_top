@@ -25,7 +25,21 @@
 > dois de 24/11 e ainda não percorridos no celular.
 > No mesmo dia, mais tarde: entraram as **fases** (jornadas gerais, de 0 a
 > 8), que costuram os trechos na ordem da vida real e passam a ser a ordem
-> de trabalho.
+> de trabalho. E a F9 (conta denunciada como criada por um criminoso); a
+> suspensão ganhou o que faltava para ela ser percorrida (D101). A F1
+> ganhou o registro de conversa e visita com quem pede para vender (D102).
+>
+> Revisado em 2026-11-26: entrou a F10 (suspender um grupo, D103). F8
+> ganhou a lista de convites retirados; F9 ganhou a tabela "o que
+> acontece" antes de suspender e o aviso no cartão "Bloqueio de conta" da
+> tela de Segurança. Nada disso foi visto no celular.
+> A1 (aprovada) ganhou um trecho novo: o anúncio tocado antes de entrar vai
+> para o carrinho depois do login. O estado dela continua `[x]`, com o
+> trecho novo anotado como não visto.
+> No fim do dia: entrou a seção "Trechos novos ainda não vistos no
+> celular", que junta num lugar só tudo o que mudou em 25 e 26/11; A2, A5,
+> B1, D5, F3, F5, F6 e F7 receberam o trecho que cabe a cada uma, e o
+> resumo marca com "+ trecho novo" as jornadas aprovadas que mudaram.
 
 ## Como usar
 
@@ -42,10 +56,10 @@
   recue a data no banco e dispare a varredura correspondente, como os testes
   automatizados fazem.
 
-## O que falta percorrer (em 2026-11-25)
+## O que falta percorrer (em 2026-11-26)
 
-Das 41 jornadas vivas, 12 estão percorridas e aprovadas (A1, A2, B1, B2,
-C3, C4, C5, C6, D7, D11, F1, F3), 8 estão pela metade e 21 não foram
+Das 43 jornadas vivas, 12 estão percorridas e aprovadas (A1, A2, B1, B2,
+C3, C4, C5, C6, D7, D11, F1, F3), 8 estão pela metade e 23 não foram
 começadas. O teste fechado, só de convidados, começa em 11/04/2027
 (D100). A ordem de trabalho agora é a das **fases** (seção seguinte); a
 lista abaixo agrupa as mesmas jornadas por assunto:
@@ -55,9 +69,11 @@ lista abaixo agrupa as mesmas jornadas por assunto:
    - Não começadas: A3, C1, C2, C7 (mensalidade), F4 (conferir a
      mensalidade), F5, F7, F8 (convidar para o teste fechado; anda junto
      com C1).
-   - Aprovadas, mas com trecho novo sem conferir no celular: B1 (o nome
-     passou a ser exigido na compra, 24/11) e F1 (o "Pedir documento", de
-     18/11).
+   - Aprovadas, mas com trecho novo sem conferir no celular: A1 e A2 (o
+     anúncio tocado antes de entrar vai para o carrinho, 26/11), B1 (o
+     nome passou a ser exigido na compra, 24/11; chegar com o produto já
+     no carrinho, 26/11) e F1 (o "Pedir documento", de 18/11, e o registro
+     de conversa e visita, de 25/11).
 2. **Repasse do grupo.**
    - Aprovadas em 2026-11-24: D7, D11.
    - Pela metade: D8 (o teste manual é anterior à regra nova, D90).
@@ -66,12 +82,22 @@ lista abaixo agrupa as mesmas jornadas por assunto:
    - Pela metade: D1, D5, D6, E3 (andadas em outubro, com achados
      corrigidos; falta fechar do começo ao fim).
    - Não começadas: D2, D3, D4, D12, E4.
-4. **Conta e pós-venda.** Não começadas: A4, A5, A6, B3 (inclui a
-   devolução por item, de 24/11).
+4. **Conta e pós-venda.** Não começadas: A4, A5 (com o que o apagamento
+   passou a fazer em 26/11), A6, B3 (inclui a devolução por item, de
+   24/11).
 5. **Produção e finanças pessoais.** Pela metade: E2. Não começadas: E1,
    E5.
 6. **Operadora.** Pela metade: F2 (falta o vínculo com a conta anterior),
-   F6 (falta a unificação de espécies). Repetir a suspensão de F3.
+   F6 (falta a unificação de espécies; o painel ganhou o aviso no cartão
+   "Bloqueio de conta", 26/11). Repetir a suspensão de F3, agora com a
+   tabela "o que acontece". Não começadas: F9 (conta denunciada como
+   fraude; as quatro faltas que ela revelou na suspensão foram corrigidas
+   em 25/11, D101), F10 (suspender um grupo, D103) e F5 (há uma versão
+   nova dos textos, de 25/11, para publicar).
+
+A lista completa do que mudou em 25 e 26/11 e ainda não foi visto no
+celular está na seção "Trechos novos ainda não vistos no celular", logo
+depois das fases.
 
 As marcas "pela metade" de D1, D5, D6, E2 e E3 vêm do diário de bordo, não
 de uma conferência com quem percorreu: confirmar até onde cada uma foi.
@@ -106,7 +132,10 @@ da fase, porque é na emenda entre dois trechos que as coisas quebram.
 (A2) → comprar (B1) → pagar, enviar o comprovante e acompanhar o pedido até
 a entrega (B2).
 **Ficou por conferir depois da aprovação:** o nome completo exigido no modal
-de dados da primeira compra (B1, de 24/11). Entra na Fase 2.
+de dados da primeira compra (B1, de 24/11), que entra na Fase 2; e o
+anúncio tocado antes de entrar, que agora vai sozinho para o carrinho
+depois do login (A1 e A2, de 26/11). Este último muda o fim da fase: vale
+refazer a emenda A1 → B1 uma vez, do link até o carrinho aberto.
 
 ### Fase 1 — Quem vende: do zero, no teste fechado, até vender online
 **Quem:** uma conta nova, sem autorização para vender; a operadora do outro
@@ -141,7 +170,13 @@ moderação. Uma terceira para ser a pessoa convidada ao grupo.
    o pagamento em si fica com F4).
 10. **Compartilhar para vender online.** Compartilhar o perfil da pessoa
     (A4) e a página do grupo (`/g/:slug`, fim da D1), abrir o link no
-    WhatsApp, ver a prévia e abrir deslogada.
+    WhatsApp, ver a prévia e abrir deslogada. Deslogada, tocar em "Entrar
+    para comprar" num produto e seguir até o carrinho (trecho novo da A1).
+**Na moderação, ao longo da fase (trechos novos):** registrar a conversa
+e a visita antes de aprovar a pessoa e o grupo (F1, D102); depois de
+aprovar o grupo, abrir "Ver histórico" na aba Grupos e só olhar o cartão:
+números do grupo, a frase que diferencia revogar de suspender e o botão
+"Suspender grupo" (D5; a suspensão em si é a F10).
 **Fecha quando:** uma pessoa de fora consegue abrir o link compartilhado e
 ver os produtos à venda, e nenhum passo precisou de ajuda fora da tela.
 
@@ -234,21 +269,47 @@ vendas, e até quando pode reclamar.
 Continuam valendo, sem fase por enquanto: A5 e A6 (apagar a conta e
 voltar), C6 e D11 (já aprovadas), D12 (migrar de pessoa para grupo), F3
 (outras moderações), F4 (conferir a mensalidade, junto com o resto da C7),
-F5 (publicar termos e viver o reaceite), F6 (segurança e espécies) e F7
-(avisos). Das necessárias para o teste de 11/04/2027, ficam de fora das
-fases: F4, F5 e F7.
+F5 (publicar termos e viver o reaceite), F6 (segurança e espécies), F7
+(avisos), F9 (conta denunciada como fraude) e F10 (suspender um grupo).
+Das necessárias para o teste de 11/04/2027, ficam de fora das fases: F4,
+F5, F7, F9 e F10 (com gente de fora vendendo, a reclamação pode chegar, e
+pode ser contra um grupo).
+
+## Trechos novos ainda não vistos no celular (2026-11-25 e 26)
+
+Tudo o que entrou nestes dois dias passa nos testes automáticos e não foi
+visto no aparelho. Esta lista existe para ninguém precisar lembrar: cada
+linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
+
+| Feito | O que mudou | Jornada | Onde olhar |
+|---|---|---|---|
+| `[ ]` | Teste fechado: só vende quem foi convidado (D100) | F8, C1, D5 | "Quero vender", Configurações do perfil e do grupo, aba Convites |
+| `[ ]` | Convites retirados aparecem numa lista de histórico | F8 | `/moderacao` → Convites → "Convites retirados" |
+| `[ ]` | Tirar o convite de quem não criou conta apaga o e-mail | F8 | o aviso do botão "Tirar convite" e a lista depois |
+| `[ ]` | Suspender uma conta direto, sem denúncia (D101) | F9 | `/moderacao` → Usuários → "Suspender uma conta" |
+| `[ ]` | Conta suspensa: perfil, link do anúncio e compra fechados; vendas canceladas ou avisadas (D101) | F9, F3 | como compradora, depois de suspender |
+| `[ ]` | Tabela "O que acontece ao suspender a conta" | F9, F3 | janela do motivo, nos dois caminhos de suspender |
+| `[ ]` | Aviso no cartão "Bloqueio de conta": bloqueio não é suspensão | F6, F9 | `/seguranca` → Gerenciar Acessos |
+| `[ ]` | Suspender um grupo e reverter (D103) | F10 | `/moderacao` → Grupos → "Ver histórico" |
+| `[ ]` | Tabela "O que acontece ao suspender o grupo" | F10 | janela do motivo |
+| `[ ]` | Cartão do grupo com números e a frase revogar x suspender | D5, F10 | `/moderacao` → Grupos → "Ver histórico" |
+| `[ ]` | Conversa e visita antes de aprovar (D102) | F1, D5 | cartões das abas Vendedores e Grupos |
+| `[ ]` | Avisos novos: "A conta de quem vendeu seu pedido foi suspensa", "O grupo foi suspenso", "O grupo voltou ao ar" | F7, F9, F10 | sino e push, de quem comprou e de quem responde pelo grupo |
+| `[ ]` | Anúncio tocado antes de entrar vai para o carrinho | A1, A2, B1 | "Entrar para comprar" nos cinco lugares, aviso no login, carrinho |
+| `[ ]` | Apagar a conta: some a anotação das conversas e visitas e o convite do teste; conta suspensa não é apagada | A5, A6 | depois da varredura, na moderação |
+| `[ ]` | Política de Privacidade de 25/11 (itens 2.1, 3.3, 3.5, 3.11, 3.12, 4.4, 5.6 a 5.9, 6.3) | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
 
 ## Resumo
 
 | # | Jornada | Persona | Estado |
 |---|---|---|---|
-| A1 | Entrar pela primeira vez | qualquer pessoa | `[x]` 2026-11-24: refeita do zero com conta nova, aprovada |
-| A2 | Entrar com Google | qualquer pessoa | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada |
+| A1 | Entrar pela primeira vez | qualquer pessoa | `[x]` 2026-11-24: refeita do zero com conta nova, aprovada. + trecho novo de 26/11 (produto vai para o carrinho) |
+| A2 | Entrar com Google | qualquer pessoa | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada. + trecho novo de 26/11 (produto vai para o carrinho) |
 | A3 | Editar o perfil pessoal | qualquer pessoa | `[ ]` |
 | A4 | Procurar o próprio perfil e compartilhar | vendedora | `[ ]` |
 | A5 | Apagar a conta e voltar dentro de 30 dias | qualquer pessoa | `[ ]` |
 | A6 | Conta apagada há mais de 30 dias quer os dados de volta (mesmo CPF) | pessoa + moderação | `[ ]` |
-| B1 | Comprar | comprador | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada |
+| B1 | Comprar | comprador | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada. + trechos novos de 24/11 (nome) e 26/11 (chegar com o produto no carrinho) |
 | B2 | Enviar o comprovante e acompanhar o pedido | comprador | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada |
 | B3 | Devolver, pedir reembolso, contestar, receber o produto de volta | comprador + vendedora | `[ ]` |
 | C1 | Virar vendedora | vendedora avulsa | `[ ]` |
@@ -276,14 +337,16 @@ fases: F4, F5 e F7.
 | E4 | Compartilhar uma planta com o grupo e devolver | produtora | `[ ]` |
 | E5 | Olhar o risco ZARC | produtora | `[ ]` |
 | E6 | ~~Cadastrar dicas de cultivo~~ | — | removida em 2026-10-12 (D63) |
-| F1 | Aceitar que um perfil vire vendedor | moderação | `[x]` 2026-10-08 |
+| F1 | Aceitar que um perfil vire vendedor | moderação | `[x]` 2026-10-08. + trechos novos de 18/11 (pedir documento) e 25/11 (conversa e visita) |
 | F2 | Aceitar a identidade (e vincular a conta anterior) | moderação | `[~]` 2026-10-08, sem o vínculo (novo em 10/10) |
-| F3 | As outras moderações | moderação | `[x]` 2026-10-08 |
+| F3 | As outras moderações | moderação | `[x]` 2026-10-08. Repetir a suspensão, com os trechos novos de 25 e 26/11 |
 | F4 | Conferir a mensalidade e dar cortesia (voltou na D93, 2026-11-18) | operadora | `[ ]` |
 | F5 | Publicar termos e política e viver o reaceite | compliance + qualquer pessoa | `[ ]` |
-| F6 | Painel de segurança e unificação de espécies | operadora | `[x]` 2026-10-08 (painel); `[ ]` espécies |
+| F6 | Painel de segurança e unificação de espécies | operadora | `[x]` 2026-10-08 (painel, + aviso novo de 26/11); `[ ]` espécies |
 | F7 | Avisos: sino, push e e-mail | qualquer pessoa | `[ ]` |
 | F8 | Convidar para o teste fechado (nova na D100, 2026-11-25) | moderação + pessoa e grupo convidados | `[ ]` |
+| F9 | Conta denunciada como criada por um criminoso (nova em 2026-11-25) | moderação + vítima, conta falsa e compradora | `[ ]` |
+| F10 | Suspender um grupo (nova na D103, 2026-11-26) | moderação + grupo que vende e compradora | `[ ]` |
 
 ---
 
@@ -302,6 +365,19 @@ do login leva às páginas públicas; a senha temporária força a troca.
 foi apagada do banco antes) e aprovada. Primeira passada em 2026-10-05, do
 link ao login (achados: logo morta, redirect perdido, produtos fora da
 área), já corrigidos.
+**Trecho novo depois da aprovação (2026-11-26, ainda não visto no
+celular):** o anúncio tocado em "Entrar para comprar" fica guardado no
+aparelho. A tela de login mostra o aviso "Guardamos (nome do produto) para
+você"; depois de entrar (ou de criar a conta e aceitar os Termos), o
+produto vai sozinho para o carrinho, aparece a mensagem "foi para o seu
+carrinho" e o carrinho abre. O final da jornada mudou: em vez de parar na
+vitrine de quem vende, a pessoa termina no carrinho. Conferir nos cinco
+lugares do botão: página do anúncio, vitrine da pessoa, vitrine do grupo,
+aba Produtos da tela de entrada e o "+" do card para quem não entrou.
+Conferir também: fechar o aviso no "x" esquece o produto; criar a conta
+pelo link do e-mail, no mesmo navegador, ainda leva o produto ao carrinho;
+produto sem estoque ou fora da área avisa por que não entrou; entrar com
+Google (A2) dá o mesmo resultado.
 
 ### A2 — Entrar com Google
 **Quem:** pessoa que prefere não criar senha.
@@ -311,6 +387,10 @@ dos termos → destino.
 **Conferir:** o botão só aparece com `VITE_GOOGLE_CLIENT_ID`; e-mail não
 verificado no Google é recusado; conta suspensa é recusada; a pessoa cria
 senha depois em Segurança se quiser.
+**Trecho novo depois da aprovação (2026-11-26, ainda não visto no
+celular):** tocar em "Entrar para comprar" num anúncio e entrar com o
+Google. O aviso "Guardamos (nome do produto) para você" aparece na tela de
+entrada, e depois do Google o produto está no carrinho, que abre sozinho.
 **Estado:** `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada. O ID do cliente no Google Cloud já existe (ver
 `LOGIN_COM_GOOGLE.md`).
 
@@ -346,6 +426,13 @@ pausado ou de vendedora suspensa dá 404; o link abre no app e no navegador.
 **Conferir:** nada além de ver, cancelar, baixar dados e sair responde na
 carência (API devolve `ACCOUNT_DELETION_PENDING`); pedidos em andamento
 seguem; "Baixar meus dados" funciona antes de apagar.
+**Conferir (2026-11-26, ainda não visto no celular):** depois que a conta
+é apagada de vez (forçar a carência, como na A6), na moderação: o cartão
+de "Conhecer quem vende" da pessoa mantém o tipo e o dia das conversas e
+visitas, sem a anotação; o convite do teste fechado dela some da aba
+Convites, inclusive de "Convites retirados"; uma conta **suspensa** que
+tinha pedido o apagamento **não** é apagada pela varredura enquanto durar
+a suspensão.
 **Estado:** `[ ]`
 
 ### A6 — Conta apagada há mais de 30 dias quer os dados de volta
@@ -379,6 +466,12 @@ tem (conta criada por e-mail); o servidor recusa o pedido sem nome.
 Desde 2026-11-22 (D96) a porta do carrinho pede também o CPF de quem ainda
 não informou, e o pedido mostra "CPF no pedido": conferir no repasse da
 jornada.
+**Trecho novo depois da aprovação (2026-11-26, ainda não visto no
+celular):** começar a compra já com o produto no carrinho, vindo do
+"Entrar para comprar" (A1). Conferir que entrou 1 unidade da embalagem
+certa, que dá para mudar a quantidade e a embalagem ali mesmo, e que as
+portas do carrinho (cidade, nome, CPF, WhatsApp) aparecem normalmente
+para a conta recém-criada.
 **Estado:** `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada.
 
 ### B2 — Enviar o comprovante e acompanhar o pedido
@@ -589,6 +682,12 @@ moderação convida o grupo pelo endereço dele (F8) e o botão volta.
 **Conferir:** quem pede precisa estar identificada; a moderação vê os dados
 antes de aprovar; com o teste fechado, o grupo sem convite continua
 funcionando para todo o resto.
+**Conferir (2026-11-25 e 26, ainda não visto no celular):** antes de
+aprovar, o cartão do grupo na moderação mostra "Conhecer quem vende", com
+conversa e visita (D102); depois de aprovado, em "Ver histórico", o cartão
+mostra quantos anúncios e vendas em aberto o grupo tem, a frase "Revogar
+só impede anúncio novo... Suspender tira o grupo do ar" e o botão
+"Suspender grupo" (a suspensão em si é a F10).
 **Estado:** `[~]` 2026-10-25 e 26: pedido de autorização feito na jornada
 "vender no grupo". Falta a volta inteira com a moderação do outro lado.
 
@@ -733,11 +832,22 @@ discussão e o perfil da espécie saíram do sistema.
 
 ### F1 — Aceitar que um perfil vire vendedor
 **Quem:** `moderacao / gerenciar`.
-**Caminho:** `/moderacao` → vendedores → documentos → aprovar, rejeitar com
-motivo ou "Pedir documento" (D95) → a pessoa é avisada → histórico e CSV.
+**Caminho:** `/moderacao` → vendedores → documentos → conversar com a
+pessoa por WhatsApp (e visitar, quando der) → no cartão, "Registrar
+conversa ou visita" → tipo, dia e anotação → Salvar (D102) → aprovar,
+rejeitar com motivo ou "Pedir documento" (D95) → a pessoa é avisada →
+histórico e CSV.
+**Conferir (D102):** o cartão começa com "sem conversa" e "sem visita";
+depois de salvar, a marca vira "conversa feita" (chamada de vídeo também
+conta) ou "visita feita" e o registro aparece com o dia e quem lançou; o
+cartão não some enquanto recarrega; data no futuro é recusada; "tirar"
+remove um registro lançado por engano; a aprovação não fica travada sem
+registro; a pessoa que pediu não vê nada disso na conta dela; o mesmo
+bloco aparece no cartão do grupo (aba Grupos) e é separado do da pessoa.
 **Estado:** `[x]` 2026-10-08. O "Pedir documento" é de 2026-11-18 e ainda
 não foi percorrido (anda junto com C1). Com o teste fechado ligado (D100),
-só chegam à fila os pedidos de quem foi convidado (F8).
+só chegam à fila os pedidos de quem foi convidado (F8). O registro de
+conversa e visita é de 2026-11-25 (D102) e também não foi percorrido.
 
 ### F2 — Aceitar a identidade (e vincular a conta anterior)
 **Quem:** moderação.
@@ -754,6 +864,13 @@ recuperação".
 usuários (suspender com motivo, reverter) → repasses atrasados.
 **Conferir:** conta suspensa não entra por senha nem por Google e perde as
 sessões na hora; a quarentena libera.
+**Ao repetir a suspensão (trechos de 2026-11-25 e 26, ainda não vistos no
+celular):** em "Procedente — Suspender", a janela do motivo mostra a
+tabela "O que acontece ao suspender a conta"; depois de suspender, o
+perfil e o link do anúncio dizem "não encontrado", a compra é recusada e
+os pedidos em aberto da conta são cancelados ou avisados (o roteiro
+inteiro está na F9). Na aba Grupos, o caminho agora tem também
+"Suspender grupo" (F10), diferente de "Revogar autorização".
 **Estado:** `[x]` 2026-10-08 (modais de confirmação, CSV). Repetir a
 suspensão depois de 2026-10-10.
 
@@ -783,12 +900,23 @@ dois valores.
 colchetes → publicar → outra conta entra e cai em `/termos` → um clique
 aceita os dois → `/privacidade` e `/termos-de-uso` mostram a versão
 publicada → publicar de novo e ver os 30 dias de tolerância.
+**O que há para publicar (2026-11-26):** a versão de 25/11/2026 dos dois
+textos. Os Termos mudaram só de data; a Política mudou nos itens 2.1,
+3.3, 3.5, 3.11, 3.12, 4.4, 5.6 a 5.9 e 6.3 (o resumo está em
+`TERMOS_E_PRIVACIDADE.md`). Conferir na página pública `/privacidade`,
+no celular, que os itens novos 3.11, 3.12, 5.8 e 6.3 aparecem e que a
+numeração do 5 e do 6 não ficou repetida.
 **Estado:** `[ ]`
 
 ### F6 — Painel de segurança e unificação de espécies
 **Quem:** `seguranca`.
 **Caminho:** `/seguranca` (alertas, histórico, logs, dispositivos, IPs,
 contestações) → `/admin/plantas` (unificar duplicatas e desfazer).
+**Conferir (2026-11-26, ainda não visto no celular):** em Gerenciar
+Acessos, o cartão "Bloqueio de conta" tem o aviso que separa bloqueio de
+suspensão, com a lista do que a suspensão faz com as vendas; o link
+"Suspender uma conta, na moderação" abre `/moderacao` já na aba Usuários;
+o texto cabe na tela do celular sem empurrar a tabela para fora.
 **Estado:** `[x]` 2026-10-08 para o painel; `[ ]` para espécies.
 
 ### F7 — Avisos: sino, push e e-mail
@@ -796,6 +924,13 @@ contestações) → `/admin/plantas` (unificar duplicatas e desfazer).
 **Caminho:** "Ativar avisos" → push chega com o app fechado (silêncio 21h às
 7h) → toque abre a tela certa na lente certa → e-mail de aviso com link de
 descadastro (`/avisos/descadastrar`) → sino continua.
+**Avisos novos de 2026-11-25 e 26 (ainda não vistos no celular):** "A
+conta de quem vendeu seu pedido foi suspensa" e "O grupo que vendeu seu
+pedido foi suspenso", para quem comprou e já tinha o pagamento
+confirmado; "O grupo foi suspenso pela moderação" e "O grupo voltou ao
+ar", para quem criou o grupo e para quem pediu a autorização. Conferir
+que os quatro chegam no sino e por push, e que o toque abre o pedido ou o
+grupo certo. Eles são disparados dentro da F9 e da F10.
 **Estado:** `[ ]`
 
 ### F8 — Convidar para o teste fechado
@@ -810,6 +945,7 @@ e-mail → a conta recarrega e o formulário aparece → segue a C1 até a
 aprovação. Para o grupo: Configurações do grupo mostram o aviso → convidar
 o grupo pelo endereço (o que vem depois de `/g/`) → o botão de solicitar
 aparece → segue a D5. Por fim, tirar um convite e ver a porta fechar.
+Tirar também o convite de um e-mail que ainda não criou conta.
 **Conferir:** a aba diz se o modo está ligado ou desligado no servidor; dá
 para convidar um e-mail que ainda não tem conta ("ainda não criou a
 conta") e ele passa a "já tem conta" depois do cadastro; e-mail com
@@ -819,4 +955,100 @@ estava aprovado ou com pedido em análise não é afetado; tirar o convite
 não revoga uma aprovação; quem anuncia por um grupo convidado precisa do
 próprio convite de pessoa; com a variável desligada, tudo volta a aparecer
 para todo mundo.
+**Conferir (2026-11-26, ainda não visto no celular):** o convite retirado
+de quem tem conta, ou de um grupo, desce para "Convites retirados", com
+quem convidou, quem tirou e as duas datas; o de quem ainda não criou a
+conta some de vez (o e-mail é apagado) e o aviso do botão diz isso;
+convidar de novo quem está em "retirados" funciona e a linha antiga
+continua no histórico.
+**Estado:** `[ ]`
+
+### F9 — Conta denunciada como criada por um criminoso
+**Quem:** `moderacao / gerenciar`, com três papéis do outro lado: a conta
+"falsa" (uma conta de teste que vende), uma compradora com pedido pago e
+a "vítima", que fala de fora do sistema. Nova em 2026-11-25. O
+procedimento completo da operadora (o que pedir, o que nunca fazer, os
+modelos de resposta) fica fora do repositório público.
+**A regra:** não acreditar em nenhum dos dois lados de início. Congelar,
+guardar, conferir e só então decidir. Nada é apagado no começo.
+**Preparar:** uma conta de teste aprovada como vendedora, com perfil
+público, um anúncio no ar e chave Pix; outra conta que compra dela e
+deixa um pedido pago e ainda não entregue; a conta "falsa" aberta em um
+segundo aparelho ou navegador.
+**Caminho:** chega a reclamação ("usaram meus dados nesta conta") →
+anotar data, canal e o endereço do perfil → `/moderacao` → aba Usuários →
+"Suspender uma conta" → colar o endereço (ou o link inteiro) → Buscar →
+conferir nome, anúncios no ar e vendas em aberto → "Suspender esta conta"
+→ motivo neutro ("suspensa para verificação de identidade") → no segundo
+aparelho a conta cai e não entra mais → abrir o perfil e o link direto do
+anúncio em janela anônima → na conta compradora, ver o pedido cancelado e
+o aviso do pedido pago → conferir o documento da "vítima" com o cadastro
+→ decidir: manter suspensa (confirmada) ou reverter no histórico, com
+motivo (não confirmada) → responder → só depois do prazo de guarda,
+apagar a conta.
+**Segunda volta, conta invadida:** a dona ainda tem o e-mail do cadastro
+→ redefine a senha por ele → as outras sessões caem → ela confere chave
+Pix, telefone e anúncios.
+**Conferir:** a busca acha a conta pelo endereço, pelo link inteiro e
+com `@`, e não mostra e-mail nem telefone; endereço que não existe avisa;
+a suspensão derruba a sessão aberta na hora e o login passa a responder
+"conta suspensa"; os anúncios somem da vitrine e da prévia de link; o
+perfil (`/u/...`) e o link direto do anúncio dão "não encontrado"; quem
+tinha o produto no carrinho não fecha a compra ("não está recebendo
+pedidos no momento"); o pedido ainda não pago é cancelado, o estoque
+volta e a compradora recebe o aviso, que diz só o fato (a conta foi
+suspensa, a moderação está verificando, guarde o comprovante) e não fala
+em golpe, boletim, devolução nem "não nos responsabilizamos"; o pedido
+já pago continua como está e a
+compradora recebe o aviso "a conta de quem vendeu seu pedido foi
+suspensa"; venda feita pelo grupo não é tocada; a conta suspensa aparece
+no histórico, com quem suspendeu, quando e o motivo; o motivo mostrado à
+dona da conta não cita a reclamante; reverter devolve o perfil e os
+anúncios, mas não desfaz os cancelamentos; redefinir a senha encerra as
+outras sessões.
+**O que faltava no sistema:** suspender direto, esconder o perfil, fechar
+o link direto e a compra, e encerrar as vendas da conta. As quatro
+entraram em 2026-11-25 (D101), com testes automáticos; nenhuma foi
+conferida no celular ainda.
+**Conferir (2026-11-26, ainda não visto no celular):** em `/seguranca` →
+Gerenciar Acessos, o cartão "Bloqueio de conta" explica que o bloqueio só
+impede a entrada, diz o que a suspensão faz com as vendas e tem o link que
+abre a moderação já na aba de usuários, no cartão "Suspender uma conta".
+**Conferir (2026-11-26, ainda não visto no celular):** ao tocar em
+"Suspender esta conta" (ou em "Procedente — Suspender", numa denúncia), a
+janela mostra a tabela "O que acontece ao suspender a conta", com onze
+linhas; ela cabe na tela do celular e dá para ler sem rolar de lado.
+**Estado:** `[ ]`
+
+### F10 — Suspender um grupo
+**Quem:** `moderacao / gerenciar`, com um grupo que vende e uma compradora
+do outro lado. Nova na D103 (2026-11-26).
+**A regra:** revogar a autorização só impede anúncio novo; suspender tira
+o grupo do ar. As contas das integrantes não são atingidas.
+**Preparar:** um grupo de teste aprovado para vender, com um anúncio no
+ar; uma compradora com dois pedidos nesse grupo, um só feito e outro com
+o pagamento já confirmado pelo grupo.
+**Caminho:** `/moderacao` → aba Grupos → "Ver histórico" → no cartão do
+grupo, ler os números (anúncios e vendas em aberto) e a frase que
+diferencia revogar de suspender → "Suspender grupo" → ler a tabela "O que
+acontece ao suspender o grupo" → escrever o motivo → Confirmar. Depois,
+como compradora: abrir a vitrine, o link do anúncio e a página do grupo;
+ver os avisos dos dois pedidos. Como integrante: entrar na própria conta,
+abrir o caixa do grupo e tentar publicar um anúncio pelo grupo. Por fim,
+"Reverter suspensão".
+**Conferir:** a mensagem ao confirmar diz quantos pedidos foram cancelados
+e quantos foram avisados; o cartão passa a mostrar a etiqueta "grupo
+suspenso", o motivo e o histórico de suspensão; a página do grupo e o
+link do anúncio dizem "não encontrado"; o anúncio some da vitrine; o
+pedido sem pagamento confirmado aparece cancelado, com o aviso de que o
+grupo foi suspenso; o pedido pago continua de pé e a compradora recebe o
+aviso para guardar o comprovante; os avisos não falam em golpe, boletim
+nem devolução; quem criou o grupo recebe a notificação com o motivo; a
+integrante entra normalmente, vê o caixa e a prestação de contas, e é
+recusada ao publicar pelo grupo com a frase "o grupo está suspenso pela
+moderação"; depois de reverter, página e anúncio voltam e o pedido
+cancelado continua cancelado.
+**Escolhas a confirmar (D103):** a página do grupo some também para as
+integrantes; as integrantes não veem um aviso de suspensão dentro do
+grupo; grupo que nunca pediu autorização não tem botão de suspender.
 **Estado:** `[ ]`

@@ -2082,3 +2082,89 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   ar; um aviso de "fase de teste" no cadastro de quem compra; o que do
   roteiro de deploy precisa estar pronto para o teste. Entrou durante o
   congelamento, a pedido da operadora.
+
+- **D101 — A suspensão de uma conta passa a valer também para quem vende
+  (2026-11-25).** Nasceu da pergunta "o que fazer quando alguém diz que
+  uma conta foi criada por um criminoso" (jornada F9). A suspensão já
+  bloqueava o login, derrubava as sessões, tirava os anúncios da vitrine
+  e cancelava os pedidos que a conta tinha feito como compradora.
+  Faltavam quatro coisas, e as quatro entraram: **(1)** a moderação
+  suspende uma conta direto, na aba Usuários, buscando pelo endereço do
+  perfil; antes só dava por uma denúncia julgada, e a denúncia contra
+  pessoa só nasce de um pedido. A busca devolve nome, endereço, anúncios
+  no ar e vendas em aberto, sem e-mail nem contato. **(2)** o perfil da
+  conta suspensa deixa de abrir, como o de conta apagada. **(3)** o
+  anúncio de quem está suspenso deixa de abrir pelo link direto, e a
+  compra (avulsa ou pelo carrinho) é recusada com "não está recebendo
+  pedidos no momento". **(4)** as vendas pessoais da conta são
+  encerradas: pedido sem pagamento confirmado é cancelado, o estoque
+  volta e quem comprou é avisado só do fato (a conta foi suspensa, a
+  moderação está verificando, guarde o comprovante do Pix). O aviso automático não
+  promete devolução (o banco só devolve Pix em caso de fraude, não por
+  desacordo comercial) e não fala em golpe nem em boletim de ocorrência:
+  a suspensão pode ter outro motivo, e a orientação a cada pessoa é da
+  operadora, caso a caso. Também não diz que a plataforma "não se
+  responsabiliza": nessa hora, soa como lavar as mãos; pedido com pagamento confirmado não é
+  cancelado (a regra do dinheiro continua), mas quem comprou recebe o
+  aviso novo `vendedor_suspenso`, com sino e push. **Escolhas minhas, a
+  confirmar:** venda feita pelo grupo não é tocada, porque quem vende é
+  o grupo; reativar a conta devolve perfil e anúncios, mas não desfaz os
+  cancelamentos; o motivo da suspensão continua sendo mostrado à dona da
+  conta, então deve ser neutro. Sem mudança de banco. Entrou durante o
+  congelamento, a pedido da operadora.
+
+- **D102 — Conhecer quem vende antes de aprovar: a moderação registra a
+  conversa e a visita (2026-11-25).** Ideia da operadora, vinda da
+  mesma conversa da D101: o pior caso é a conta de vendedora criada com
+  dados de outra pessoa, e documento se falsifica, mas uma horta, uma
+  cozinha ou um ateliê, não. Como gerente de banco faz com alguns
+  clientes, a operadora conversa por WhatsApp e, quando dá, visita quem
+  pede para vender. **No sistema:** os cartões das abas Vendedores e
+  Grupos da moderação ganharam o bloco "Conhecer quem vende", com duas
+  marcas (conversa feita ou não, visita feita ou não), a lista do que
+  já foi registrado e um formulário: tipo (conversa por WhatsApp,
+  chamada de vídeo ou visita), o dia em que aconteceu e uma anotação
+  opcional, com botão Salvar. Chamada de vídeo conta como conversa. O
+  registro é da pessoa ou do grupo, não do pedido: continua valendo se
+  ela pedir de novo. Tabela nova `vendedor_contato`; tirar um registro
+  não apaga a linha. **Escolhas minhas, a confirmar:** não trava a
+  aprovação, só mostra o que falta; só a moderação lê (a dona do pedido
+  não vê os registros nem a anotação); data no futuro é recusada.
+  **Em aberto:** a Política de Privacidade deve dizer que a moderação
+  guarda o registro desses contatos e por quanto tempo; como dizer
+  "conversei e visitei" sem que isso vire promessa de garantia a quem
+  compra (pergunta para o advogado). Entrou durante o congelamento, a
+  pedido da operadora.
+- **D103 — A moderação pode suspender um grupo (2026-11-26).** Pergunta
+  da operadora: o sistema deveria ter a opção de suspender um grupo?
+  **O buraco:** contra um grupo só existia "revogar a autorização de
+  venda", que impede anúncio novo e mais nada: os anúncios já publicados
+  continuavam na vitrine e os pedidos continuavam entrando. E a
+  suspensão de pessoa (D101) não alcança os pedidos do grupo. Quem
+  aplicasse golpe vendendo pelo grupo seguia recebendo Pix na chave do
+  grupo. **No sistema:** na aba Grupos da moderação, em "Ver histórico",
+  cada cartão ganhou "Suspender grupo" e, depois, "Reverter suspensão",
+  os dois com motivo obrigatório. Suspenso, o grupo sai do ar: a página
+  pública, os anúncios (vitrine, link direto e prévia de link) e a
+  compra; ninguém publica anúncio por ele. As vendas em aberto seguem a
+  regra da D101: sem pagamento confirmado, canceladas com aviso; com
+  pagamento confirmado, ficam e quem comprou é avisado para guardar o
+  comprovante. Quem criou o grupo e quem pediu a autorização recebem o
+  motivo. Fica na trilha da moderação (`admin_action_log`,
+  `suspender_grupo` / `reativar_grupo`). Três colunas novas em `grupo`
+  (`suspenso_em`, `suspenso_por`, `suspenso_motivo`). **A tabela "o que
+  acontece":** pedido da operadora no mesmo dia. Antes de confirmar
+  qualquer suspensão, de grupo ou de conta individual, a tela mostra uma
+  tabela com o que a ação alcança e o que não alcança; são duas tabelas,
+  uma para cada caso. O cartão "Bloqueio de conta", na tela de
+  Segurança, explica que bloqueio não é suspensão e leva à moderação.
+  **Escolhas minhas, a confirmar:** a página do grupo some para todo
+  mundo, inclusive para as integrantes (as telas internas do grupo
+  continuam); o caixa e a prestação de contas continuam visíveis às
+  integrantes; as contas das integrantes não são tocadas; reverter não
+  desfaz os cancelamentos; o botão fica só nos cartões da fila de
+  autorização, então um grupo que nunca pediu para vender não tem como
+  ser suspenso pela tela. **Em aberto:** as integrantes não veem, dentro
+  do grupo, um aviso de que ele está suspenso (só as duas responsáveis
+  são avisadas); os Termos não citam a suspensão de grupo (advogado).
+  Entrou durante o congelamento, a pedido da operadora.

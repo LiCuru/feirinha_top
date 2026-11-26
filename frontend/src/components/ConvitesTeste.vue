@@ -64,10 +64,40 @@
               </template>
               Tirar o convite fecha a porta para um pedido novo. Quem já foi
               aprovado continua aprovado — para isso use "revogar" na fila.
+              Se a pessoa ainda não criou a conta, o e-mail dela é apagado.
             </n-popconfirm>
           </div>
         </n-card>
       </div>
+
+      <template v-if="retirados.length > 0">
+        <div class="lista-titulo">Convites retirados ({{ retirados.length }})</div>
+        <p class="sub">
+          Histórico: estes convites não valem mais. Para reabrir a porta,
+          convide de novo. O convite de quem não chegou a criar a conta não
+          aparece aqui, porque o e-mail é apagado ao tirar.
+        </p>
+        <div class="lista">
+          <n-card v-for="c in retirados" :key="c.id" size="small" class="retirado" data-test="convite-retirado">
+            <div class="item-texto">
+              <template v-if="c.tipo === 'pessoa'">
+                <div class="item-nome">{{ c.email }}</div>
+                <div class="sub">Pessoa{{ c.pessoa_nome ? ` — ${c.pessoa_nome}` : '' }}</div>
+              </template>
+              <template v-else>
+                <div class="item-nome">{{ c.grupo?.nome ?? 'Grupo' }}</div>
+                <div class="sub">Grupo{{ c.grupo?.username_slug ? ` · /g/${c.grupo.username_slug}` : '' }}</div>
+              </template>
+              <div class="sub">
+                Convidado em {{ data(c.created_at) }}{{ c.convidado_por_nome ? ` por ${c.convidado_por_nome}` : '' }}
+              </div>
+              <div class="sub">
+                Retirado em {{ c.removido_em ? data(c.removido_em) : '—' }}{{ c.removido_por_nome ? ` por ${c.removido_por_nome}` : '' }}
+              </div>
+            </div>
+          </n-card>
+        </div>
+      </template>
     </template>
   </div>
 </template>
@@ -86,12 +116,15 @@ interface Convite {
   grupo: { id: string; nome: string | null; username_slug: string | null } | null
   convidado_por_nome: string | null
   created_at: string
+  removido_em?: string | null
+  removido_por_nome?: string | null
 }
 
 const message = useMessage()
 const loading = ref(true)
 const ativo = ref(false)
 const convites = ref<Convite[]>([])
+const retirados = ref<Convite[]>([])
 const email = ref('')
 const grupo = ref('')
 const salvando = ref<'pessoa' | 'grupo' | null>(null)
@@ -109,6 +142,7 @@ async function carregar(silencioso = false) {
       const d = await r.json()
       ativo.value = d?.ativo === true
       convites.value = Array.isArray(d?.convites) ? d.convites : []
+      retirados.value = Array.isArray(d?.retirados) ? d.retirados : []
     } else message.error('Falha ao carregar os convites')
   } catch { message.error('Erro de conexão') }
   finally { loading.value = false }
@@ -185,6 +219,9 @@ onMounted(() => carregar())
 .item-texto
   min-width: 0
   flex: 1 1 200px
+
+.retirado
+  opacity: 0.8
 
 .item-nome
   font-weight: 600

@@ -13,6 +13,8 @@ import { SementesAutorizacaoService } from '../services/marketplace/sementesAuto
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
 import { TesteFechadoService } from '../services/marketplace/testeFechadoService';
+import { VendedorContatoService } from '../services/marketplace/vendedorContatoService';
+import { GrupoSuspensaoService } from '../services/grupo/grupoSuspensaoService';
 import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
 import { TagProdutoService } from '../services/marketplace/tagProdutoService';
 import { ResourceAuthService } from '../services/auth/resourceAuthService';
@@ -165,7 +167,7 @@ export const searchProdutosPublic = async (req: Request, res: Response): Promise
 export const getProduto = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ProdutoVendaService.getById(req.params.produtoId, userId, parseCompradorLocal(req)));
+    res.json(await ProdutoVendaService.getParaVisitante(req.params.produtoId, userId, parseCompradorLocal(req)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -175,7 +177,7 @@ export const getProduto = async (req: Request, res: Response): Promise<void> => 
 // disponibilidade. Quem compartilha o anúncio manda o visitante para cá.
 export const getProdutoPublico = async (req: Request, res: Response): Promise<void> => {
   try {
-    res.json(await ProdutoVendaService.getById(req.params.produtoId, null, parseCompradorLocal(req)));
+    res.json(await ProdutoVendaService.getParaVisitante(req.params.produtoId, null, parseCompradorLocal(req)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1207,7 +1209,8 @@ export const listVendedorAutorizacoes = async (req: Request, res: Response): Pro
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
-    res.json(await VendedorAutorizacaoService.list({ status }));
+    // D102: a fila da moderação traz as conversas/visitas já registradas.
+    res.json(await VendedorContatoService.anexarAFila(await VendedorAutorizacaoService.list({ status }), 'usuario_id', (a: any) => a.usuario?.id));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1279,6 +1282,27 @@ export const criarConviteTeste = async (req: Request, res: Response): Promise<vo
   } catch (e) { handleServiceError(e, res); }
 };
 
+// D102 — conhecer quem vende antes de aprovar: a moderação registra a
+// conversa, a chamada de vídeo ou a visita (grant moderacao/gerenciar).
+export const registrarVendedorContato = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const b = req.body ?? {};
+    res.status(201).json(await VendedorContatoService.registrar(
+      { usuario_id: b.usuario_id ?? null, grupo_id: b.grupo_id ?? null },
+      { tipo: String(b.tipo ?? ''), feito_em: String(b.feito_em ?? ''), nota: b.nota ?? null },
+      userId,
+    ));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const removerVendedorContato = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorContatoService.remover(req.params.contatoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const removerConviteTeste = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -1299,7 +1323,9 @@ export const listGrupoVendedorAutorizacoes = async (req: Request, res: Response)
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
-    res.json(await GrupoVendedorAutorizacaoService.list({ status }));
+    const fila = await VendedorContatoService.anexarAFila(await GrupoVendedorAutorizacaoService.list({ status }), 'grupo_id', (a: any) => a.grupo?.id);
+    // D103: cada linha leva o estado da suspensão do grupo (e a trilha).
+    res.json(await GrupoSuspensaoService.anexarAFila(fila, (a: any) => a.grupo?.id));
   } catch (e) { handleServiceError(e, res); }
 };
 

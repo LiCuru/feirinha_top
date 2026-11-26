@@ -15,6 +15,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
+import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 import { compartilharLink, precoBRL } from '../utils/compartilhar'
 import { useAuthStore } from '../stores/AuthStore'
@@ -146,6 +147,8 @@ function entrarParaComprar() {
   const u = p.vendedor?.username_slug
   const vitrine = g ? `/g/${encodeURIComponent(g)}` : u ? `/u/${encodeURIComponent(u)}` : null
   const redirect = vitrine ? `${vitrine}?produto=${encodeURIComponent(p.id)}` : `/produto/${p.id}`
+  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
+  guardarIntencaoDeCompra(p.id, p.titulo, variantSel.value?.id ?? null)
   router.push({ name: 'login', query: { tab: 'entrar', redirect } })
 }
 

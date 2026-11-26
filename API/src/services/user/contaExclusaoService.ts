@@ -80,8 +80,12 @@ export class ContaExclusaoService {
     /** Pedidos que completaram a carência → apagamento (anonimização) de verdade. */
     static async executarPendentes(agora: Date = new Date()): Promise<string[]> {
         const limite = new Date(agora.getTime() - ContaExclusaoService.CARENCIA_DIAS * DIA_MS);
+        // Conta SUSPENSA pela moderação não é apagada (F9, 2026-11-25; Política
+        // 5.8): quem pede o apagamento e depois é suspenso por suspeita de
+        // fraude sumiria com os registros que a vítima e a autoridade vão
+        // precisar. Revertida a suspensão, a varredura seguinte a apaga.
         const pendentes = await prisma.usuario.findMany({
-            where: { deleted: false, exclusao_solicitada_em: { not: null, lte: limite } },
+            where: { deleted: false, banned: false, exclusao_solicitada_em: { not: null, lte: limite } },
             select: { id: true },
         });
         const feitos: string[] = [];

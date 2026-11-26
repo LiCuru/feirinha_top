@@ -89,6 +89,8 @@
           <!-- Portão da lente: documento de identidade aprovado ou nada de
                agir pelo grupo (o servidor trava; este modal explica e coleta). -->
           <IdentidadeGate v-if="showShell" />
+          <!-- Anúncio tocado antes de entrar: vai para o carrinho depois do login. -->
+          <IntencaoDeCompra />
         </div>
       </n-dialog-provider>
     </n-message-provider>
@@ -104,6 +106,7 @@ import FotoLightbox from './components/FotoLightbox.vue'
 import ConviteInstalarApp from './components/ConviteInstalarApp.vue'
 import ConfirmarArquivo from './components/ConfirmarArquivo.vue'
 import IdentidadeGate from './components/IdentidadeGate.vue'
+import IntencaoDeCompra from './components/IntencaoDeCompra.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'

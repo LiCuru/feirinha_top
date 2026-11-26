@@ -1,5 +1,5 @@
 POLÍTICA DE PRIVACIDADE — FEIRINHA TOP
-Versão de 24 de novembro de 2026.
+Versão de 25 de novembro de 2026.
 
 Esta política explica, em linguagem simples, quais dados pessoais a Feirinha Top coleta, por quê, com quem eles são compartilhados, por quanto tempo ficam guardados e quais são os seus direitos. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018) e faz parte dos Termos de Uso.
 
@@ -8,7 +8,7 @@ Esta política explica, em linguagem simples, quais dados pessoais a Feirinha To
 1.2. Para falar sobre seus dados (dúvidas, pedidos, reclamações): [E-MAIL DE CONTATO]. Responderemos no menor prazo possível.
 
 2. EM QUE FASE ESTAMOS
-2.1. O aplicativo está em piloto, com um grupo pequeno de pessoas convidadas. Muitas funções (venda, pagamento, entrega, grupos) só tratam dados quando você de fato as usa. Esta política descreve tudo o que o aplicativo pode coletar, para você saber de antemão.
+2.1. O aplicativo está em fase de teste. Qualquer pessoa pode criar conta, comprar e criar um grupo; por enquanto só vende quem a moderação convidou (item 3.11). Muitas funções (venda, pagamento, entrega, grupos) só tratam dados quando você de fato as usa. Esta política descreve tudo o que o aplicativo pode coletar, para você saber de antemão.
 
 3. QUAIS DADOS COLETAMOS E POR QUÊ
 
@@ -29,7 +29,7 @@ Base legal: execução dos Termos; seu consentimento ao tornar público.
 3.3. DADOS DE SEGURANÇA E DO SEU DISPOSITIVO (coletados automaticamente)
 - Endereço IP e histórico de IPs de cada sessão; navegador, sistema, tipo de dispositivo e características técnicas (resolução e cor de tela, proporção de pixels), usados para montar uma "impressão digital" que prende a sessão ao aparelho.
 - Registro de cada requisição autenticada: endereço chamado, método, resultado, data, hora e dispositivo; tentativas de login, de código de verificação e de redefinição de senha; sinais usados para detectar acessos suspeitos (rede de anonimização, viagem impossível, força bruta, sessões simultâneas de redes diferentes) e as ações automáticas tomadas (bloqueio temporário de IP, limitação de aparelho, encerramento de sessão).
-- As decisões da moderação sobre a sua conta e os seus anúncios (denúncia julgada, anúncio retirado, aviso, suspensão, documento aprovado ou rejeitado), com data, quem decidiu e o motivo, numa trilha que não se apaga. Quem denunciou não aparece para a pessoa denunciada.
+- As decisões da moderação sobre a sua conta e os seus anúncios (denúncia julgada, anúncio retirado, aviso, suspensão, inclusive a suspensão para verificar a identidade de quem usa a conta, documento aprovado ou rejeitado), com data, quem decidiu e o motivo, numa trilha que não se apaga. O mesmo vale para a suspensão de um grupo: fica registrado quem decidiu, quando e por quê, e o motivo é mostrado a quem criou o grupo e a quem pediu a autorização de venda. Quem denunciou ou reclamou não aparece para a pessoa dona da conta.
 - Na tela de login, um captcha da Cloudflare (Turnstile) verifica que você não é um robô; ele recebe dados técnicos da sua conexão.
 - Para avaliar um alerta de segurança, a operadora pode consultar a localidade aproximada (cidade/região) de um IP num serviço externo (ip-api.com); esse dado é visto só pela operadora.
 - Ao aceitar os Termos e esta Política, guardamos a data, o seu IP, o seu navegador e um resumo (hash) do texto exato que você aceitou.
@@ -46,8 +46,9 @@ Base legal: execução dos Termos; seu consentimento para o que tornar público 
 3.5. DADOS FISCAIS E DOCUMENTOS (só se você vende ou age por um grupo)
 - Cadastro fiscal: CPF ou CNPJ, razão social, inscrição estadual, condição de MEI e o perfil fiscal derivado; chave Pix para receber. O histórico fiscal e a chave Pix ficam em histórico.
 - Documentos que você envia para ser autorizada como vendedora e o documento de identidade exigido para agir em nome de um grupo. Ficam num cofre privado, fora do acesso público; a moderação aprova ou rejeita, e cada leitura é registrada.
+- CONVERSA E VISITA ANTES DE APROVAR. Antes de autorizar uma pessoa ou um grupo a vender, a moderação pode conversar com você por WhatsApp ou chamada de vídeo e, se você concordar, fazer uma visita. O que fica registrado: o tipo de contato (conversa, chamada de vídeo ou visita), o dia em que aconteceu, quem da moderação registrou e uma anotação curta sobre o que foi visto e com quem se falou. NÃO guardamos fotos, gravações nem o conteúdo das conversas. Esse registro não aparece para outros usuários; só a moderação o vê no aplicativo, e você pode pedir para ver ou corrigir o que foi anotado sobre você pelo contato do item 1.2.
 - Se o produto anunciado é de origem animal, o número do registro da inspeção sanitária (SIM, SIE, SIF ou ARTE) que você declara no anúncio. Ele é PÚBLICO: aparece no anúncio para quem compra conferir.
-Para quê: saber quem vende e quem age em nome de um grupo, permitir vender de forma regular e avisar quando a lei exige nota fiscal.
+Para quê: saber quem vende e quem age em nome de um grupo, conferir que a pessoa existe e produz o que anuncia, permitir vender de forma regular e avisar quando a lei exige nota fiscal.
 Base legal: execução dos Termos; cumprimento de obrigações legais e fiscais; legítimo interesse na prevenção de fraude.
 
 3.6. DADOS DE COMPRA, VENDA E ENTREGA (só se houver pedidos)
@@ -72,7 +73,6 @@ Base legal: execução dos Termos; legítimo interesse do grupo e das pessoas pr
 - A responsável vê a lista de quem vende com a situação da mensalidade de cada um. Essa lista não é pública e não aparece para outros usuários. Quem só compra não tem nenhum dado tratado aqui.
 Para quê: cobrar a mensalidade, conferir os pagamentos e liberar o uso.
 Base legal: execução dos Termos; cumprimento de obrigação legal (registros fiscais e contábeis).
-Base legal: legítimo interesse em transparência, para os lançamentos; nenhum dado pessoal de doador é tratado pela Feirinha.
 
 3.9. DADOS DE USO DO APLICATIVO (medição)
 - Usamos o PostHog para contar quantas pessoas usam o aplicativo e quais telas são abertas. O que vai para lá: um identificador interno da sua conta (nunca seu e-mail ou nome), o caminho da tela (sem parâmetros) e alguns eventos que o próprio código envia de propósito.
@@ -84,6 +84,24 @@ Base legal: legítimo interesse, com os dados reduzidos ao mínimo.
 3.10. COOKIES E ARMAZENAMENTO NO SEU NAVEGADOR
 - A sessão fica num cookie "httpOnly" (que o JavaScript da página não lê) e, no ambiente de desenvolvimento, também no armazenamento local do navegador. Guardamos ainda, no seu navegador, preferências de tela (última aba, cidade escolhida, rascunhos de formulário) e, se você ativar, a assinatura de notificações. Ao sair, isso é limpo.
 - Não usamos cookies de publicidade nem pixels de anúncios.
+
+3.11. LISTA DE CONVIDADOS DA FASE DE TESTE
+- Enquanto durar a fase de teste, a moderação mantém uma lista de quem foi convidado a vender: da pessoa, o e-mail (o mesmo da conta); do grupo, o próprio grupo. Guardamos também quem convidou, quando, e, se o convite for retirado, quem retirou e quando.
+- O e-mail pode entrar na lista ANTES de você criar a conta. Ele é informado por você mesma à responsável, ao combinar a participação no teste; não buscamos e-mails em outras fontes e não enviamos mensagens a partir dessa lista.
+- A lista é vista só pela moderação. Estar nela apenas libera o pedido de autorização para vender; a aprovação continua sendo feita caso a caso.
+- Se você foi convidada e não quer estar na lista, peça a retirada do convite pelo contato do item 1.2. Se você ainda não criou a conta, o seu e-mail é apagado da lista quando pedir.
+- Encerrada a fase de teste, apagamos da lista o e-mail de quem foi convidada e NÃO criou conta. O convite de quem criou conta fica guardado, só para a moderação, como parte do histórico de como a pessoa passou a vender (item 3.3), e é apagado junto com a conta (item 5.6). O convite de grupo fica enquanto o grupo existir.
+Para quê: fazer um teste pequeno, com pessoas e grupos conhecidos, antes de abrir a venda a todos.
+Base legal: legítimo interesse em testar o serviço com segurança; execução dos Termos, para quem já tem conta.
+
+3.12. SE ALGUÉM DISSER QUE UMA CONTA USA OS DADOS DELA
+- Se uma pessoa nos avisar que uma conta foi criada com o nome, o CPF, a foto ou um documento dela, sem que ela tenha se cadastrado, a moderação pode SUSPENDER essa conta enquanto verifica. Com a suspensão, o perfil e os anúncios da conta saem da vista pública, ninguém entra nela e os pedidos em aberto são encerrados ou avisados. A conta NÃO é apagada nesse momento: os registros são preservados.
+- Para conferir a reclamação, pedimos a quem reclama o mínimo necessário: um documento com foto e, quando houver, o registro da ocorrência. Esses documentos servem só para comparar com o cadastro da conta, ficam guardados fora do aplicativo, com acesso só da responsável, e são apagados quando o caso é encerrado; fica apenas a anotação de que a conferência foi feita, com a data e a decisão.
+- Não entregamos a quem reclama os dados usados na conta (e-mail, telefone, endereços de acesso, chave Pix): eles podem ser de outra pessoa e só são fornecidos na forma do item 4.4. A quem reclama, confirmamos apenas o que diz respeito a ela.
+- Confirmado o uso indevido, a conta permanece suspensa: o perfil e os anúncios feitos com os dados da pessoa atingida não aparecem mais ao público. Nos pedidos já feitos, o nome usado na conta continua visível a quem comprou dela, porque faz parte do registro daquele pedido. Os registros ficam guardados pelos prazos do item 5.
+- Se a conta é sua e foi suspensa para verificação, você pode responder e comprovar a identidade pelo contato do item 1.2.
+Para quê: proteger a pessoa cujos dados foram usados e quem comprou dessa conta; preservar o que uma autoridade possa requisitar.
+Base legal: legítimo interesse na prevenção de fraude; cumprimento de obrigação legal quanto à guarda de registros; exercício regular de direitos.
 
 4. COM QUEM COMPARTILHAMOS
 Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebem apenas o dado necessário para a tarefa deles. Vários ficam fora do Brasil (Estados Unidos, principalmente), o que é uma transferência internacional permitida pela LGPD quando o destinatário oferece garantias adequadas, como é o caso dos serviços abaixo.
@@ -110,6 +128,7 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 
 4.4. AUTORIDADES
 - Fornecemos dados mediante ordem judicial ou requisição legal. Entre as partes de um pedido, mediante pedido fundamentado, respeitando a privacidade da outra pessoa.
+- Os registros de uma conta suspensa por suspeita de uso de dados de outra pessoa (item 3.12) são entregues só à autoridade que os requisitar, e não a quem fez a reclamação.
 
 5. POR QUANTO TEMPO GUARDAMOS, E COMO VOCÊ EXCLUI
 5.1. Guardamos seus dados enquanto sua conta existir e pelo tempo necessário aos fins acima. Os prazos abaixo são fixos e valem mesmo depois de a conta ser apagada.
@@ -118,19 +137,21 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 5.4. Muitas informações ficam em histórico (mudanças de nome, de @, de preço de anúncio, de chave Pix, de estoque, e o histórico de cada card de Produção e de Finanças) para manter a integridade dos registros, pelo tempo em que o registro principal existir.
 5.5. Você pode PEDIR O APAGAMENTO DA SUA CONTA a qualquer momento, pela tela de perfil ("Apagar minha conta") ou pelo contato do item 1.2. O pedido tem uma CARÊNCIA DE 30 DIAS: na hora, você é desconectada de todos os aparelhos e seus anúncios saem da vitrine; se entrar de novo dentro dos
 30 dias e escolher "Manter minha conta", o pedido é cancelado e nada é apagado. Enviamos um e-mail com a data marcada.
-5.6. Passados os 30 dias, apagamos: nome, e-mail, nome de usuário, bio, foto, contatos, endereços, senha e verificação em duas etapas, documentos enviados (inclusive o arquivo do documento de identidade), chave Pix e preferências; seus lançamentos pessoais de finanças são retirados; a conta deixa de identificar você e passa a aparecer como "Conta removida" onde outras pessoas a veem.
+5.6. Passados os 30 dias, apagamos: nome, e-mail, nome de usuário, bio, foto, contatos, endereços, senha e verificação em duas etapas, documentos enviados (inclusive o arquivo do documento de identidade), a anotação das conversas e visitas da moderação (item 3.5), o convite da fase de teste (item 3.11), chave Pix e preferências; seus lançamentos pessoais de finanças são retirados; a conta deixa de identificar você e passa a aparecer como "Conta removida" onde outras pessoas a veem.
 5.7. O que permanece depois do apagamento, e por quê:
 (a) registros de acesso e de segurança, até completarem os 2 anos do item 5.2;
 (b) dados fiscais e registros de pedido, até completarem os 6 anos do item 5.3, contados do apagamento no caso do cadastro fiscal;
-(c) registros que pertencem também a outras pessoas ou a um grupo (uma compra ou venda em que você foi a outra parte, lançamentos que você fez no caixa de um grupo, linhas do histórico de cards de um grupo, decisões da moderação), que continuam existindo com "Conta removida" no lugar do seu nome, pelos prazos acima. Nos pedidos em que você comprou, o CPF informado na compra continua gravado e visível a quem vendeu, pelo prazo do item 5.3;
+(c) registros que pertencem também a outras pessoas ou a um grupo (uma compra ou venda em que você foi a outra parte, lançamentos que você fez no caixa de um grupo, linhas do histórico de cards de um grupo, decisões da moderação), que continuam existindo com "Conta removida" no lugar do seu nome, pelos prazos acima. Das conversas e visitas da moderação ficam só o tipo e o dia, sem a anotação: é o registro de que houve o cuidado antes de aprovar a venda. Nos pedidos em que você comprou, o CPF informado na compra continua gravado e visível a quem vendeu, pelo prazo do item 5.3;
 (d) a prova do seu aceite destes documentos (data e resumo do texto), sem IP nem navegador;
 (e) o que a lei obrigue a guardar.
-5.8. Uma conta nova criada com o mesmo CPF ou CNPJ NÃO é ligada aos dados guardados da conta apagada. Saber o CPF de alguém não dá acesso ao histórico dessa pessoa. Se você quiser recuperar o seu histórico (o cadastro fiscal e os registros de compras e vendas da conta antiga), envie o documento de identidade pela tela de perfil; depois de a moderação aprovar o documento, ela faz a ligação, que fica registrada. Cada conta apagada só pode ser recuperada por uma conta nova.
+5.8. Uma conta SUSPENSA não é apagada enquanto durar a verificação (item 3.12), mesmo que o apagamento seja pedido: os registros são preservados pelos prazos dos itens 5.2 e 5.3, e a conta é apagada depois, quando esses prazos permitirem ou a autoridade liberar.
+5.9. Uma conta nova criada com o mesmo CPF ou CNPJ NÃO é ligada aos dados guardados da conta apagada. Saber o CPF de alguém não dá acesso ao histórico dessa pessoa. Se você quiser recuperar o seu histórico (o cadastro fiscal e os registros de compras e vendas da conta antiga), envie o documento de identidade pela tela de perfil; depois de a moderação aprovar o documento, ela faz a ligação, que fica registrada. Cada conta apagada só pode ser recuperada por uma conta nova.
 
 6. SEUS DIREITOS (LGPD)
 6.1. Você pode, a qualquer momento: confirmar se tratamos seus dados e acessá-los; corrigir dados incompletos ou errados; pedir a exclusão; pedir uma cópia (portabilidade); saber com quem compartilhamos; e retirar um consentimento que você tenha dado (por exemplo, voltar um contato a privado), sem afetar o que já foi feito antes.
 6.2. A cópia dos seus dados pode ser baixada pelo próprio aplicativo, na tela de perfil ("Baixar meus dados"), em formato aberto (JSON): conta, contatos, endereços, aceites, cadastro fiscal, grupos, conteúdo, compras e vendas e os registros de acesso mais recentes.
-6.3. Para exercer qualquer outro direito, fale conosco pelo contato do item
+6.3. Quem NÃO tem conta também tem esses direitos sobre o que guardamos dela: a pessoa cadastrada num grupo (item 3.7), a convidada da fase de teste (item 3.11) e a pessoa cujos dados foram usados numa conta que não é dela (item 3.12).
+6.4. Para exercer qualquer outro direito, fale conosco pelo contato do item
 1.2. Você também pode procurar a Autoridade Nacional de Proteção de Dados (ANPD) se entender que seus direitos não foram respeitados.
 
 7. SEGURANÇA

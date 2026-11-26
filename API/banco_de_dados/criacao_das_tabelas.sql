@@ -240,6 +240,13 @@ CREATE TABLE grupo (
         CHECK (horario_entregas_dias IS NULL OR horario_entregas_dias ~ '^[0-6](,[0-6]){0,6}$'),
     CHECK ((horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL)),
     CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)),
+    -- Suspensão pela moderação (D103, 2026-11-26): suspenso_em NULL = grupo
+    -- normal. Suspenso, a página pública e os anúncios saem do ar e ninguém
+    -- faz pedido novo; as integrantes continuam com as próprias contas e com
+    -- o caixa do grupo. Ida e volta em admin_action_log.
+    suspenso_em TIMESTAMP(3),
+    suspenso_por UUID,
+    suspenso_motivo TEXT,
     -- Dia do repasse (D53, 2026-10-03): o ciclo em que o grupo paga o quinhão
     -- a quem produziu. 'semanal' + dia da semana (0 = domingo) ou 'mensal' +
     -- dia do mês (1-28, para existir em todo mês). Cada venda liberada VENCE
@@ -1558,6 +1565,33 @@ CREATE INDEX idx_grupo_vendedor_autorizacao_evento_aut
     ON grupo_vendedor_autorizacao_evento (autorizacao_id, created_at);
 
 COMMENT ON TABLE grupo_vendedor_autorizacao_evento IS 'Histórico append-only das decisões (aprovada/rejeitada/revogada/reativada) de cada grupo_vendedor_autorizacao.';
+
+-- vendedor_contato
+-- Conhecer quem vende antes de aprovar (D102, 2026-11-25): a conversa, a
+-- chamada de vídeo ou a visita que a moderação fez com quem pede para vender.
+CREATE TABLE vendedor_contato (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- De quem é o contato: uma pessoa OU um grupo (nunca os dois).
+    usuario_id UUID,
+    grupo_id UUID,
+    tipo VARCHAR(10) NOT NULL CHECK (tipo IN ('conversa', 'video', 'visita')),
+    -- O dia em que a conversa/visita aconteceu (não o dia do registro).
+    feito_em DATE NOT NULL,
+    nota TEXT,
+    registrado_por UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    removido_em TIMESTAMP(3),
+    removido_por UUID,
+    CONSTRAINT vendedor_contato_alvo_check CHECK (
+        (usuario_id IS NOT NULL AND grupo_id IS NULL)
+        OR (usuario_id IS NULL AND grupo_id IS NOT NULL)
+    )
+);
+
+CREATE INDEX idx_vendedor_contato_usuario ON vendedor_contato (usuario_id) WHERE usuario_id IS NOT NULL;
+CREATE INDEX idx_vendedor_contato_grupo ON vendedor_contato (grupo_id) WHERE grupo_id IS NOT NULL;
+
+COMMENT ON TABLE vendedor_contato IS 'Conhecer quem vende antes de aprovar (D102): conversa por WhatsApp, chamada de vídeo ou visita que a moderação fez com a pessoa ou o grupo. Só a moderação vê. removido_em NULL = registro valendo.';
 
 -- convite_teste
 -- Teste fechado (D100, 2026-11-25): com MODO_TESTE_FECHADO=true na API, só
@@ -2988,6 +3022,14 @@ ADD CONSTRAINT fk_usuario_banned_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE grupo
+ADD CONSTRAINT fk_grupo_suspenso_por
+    FOREIGN KEY (suspenso_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+CREATE INDEX idx_grupo_suspenso ON grupo (suspenso_em) WHERE suspenso_em IS NOT NULL;
+
 ALTER TABLE usuario
 ADD CONSTRAINT fk_usuario_deleted_by
     FOREIGN KEY (deleted_by)
@@ -3757,6 +3799,31 @@ ADD CONSTRAINT fk_grupo_vendedor_autorizacao_evento_autorizacao
 ALTER TABLE grupo_vendedor_autorizacao_evento
 ADD CONSTRAINT fk_grupo_vendedor_autorizacao_evento_por
     FOREIGN KEY (por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+-- vendedor_contato FKs
+ALTER TABLE vendedor_contato
+ADD CONSTRAINT fk_vendedor_contato_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE vendedor_contato
+ADD CONSTRAINT fk_vendedor_contato_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE vendedor_contato
+ADD CONSTRAINT fk_vendedor_contato_registrado_por
+    FOREIGN KEY (registrado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE vendedor_contato
+ADD CONSTRAINT fk_vendedor_contato_removido_por
+    FOREIGN KEY (removido_por)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 

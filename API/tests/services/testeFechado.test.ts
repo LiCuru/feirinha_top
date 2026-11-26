@@ -102,8 +102,22 @@ describe('Teste fechado — inscrição para vender só de convidados', () => {
         // O registro fica (quem convidou, quem tirou).
         const linha = await prisma.conviteTeste.findUniqueOrThrow({ where: { id: daPessoa!.id } });
         expect(linha.removido_por).toBe(moderadora.id);
+        // E aparece no histórico da tela, com quem tirou.
+        const depois = await TesteFechadoService.listar();
+        expect(depois.convites.find((c) => c.id === daPessoa!.id)).toBeUndefined();
+        const retirado = depois.retirados.find((c) => c.id === daPessoa!.id);
+        expect(retirado?.email).toBe(emailPessoa);
+        expect(retirado?.removido_em).toBeTruthy();
         // E a pessoa pode ser convidada de novo.
         await TesteFechadoService.convidarPessoa(emailPessoa, moderadora.id);
         await expect(TesteFechadoService.exigirPessoaConvidada(pessoa.id)).resolves.toBeUndefined();
+    });
+
+    it('tirar o convite de quem ainda não criou a conta apaga o e-mail de vez', async () => {
+        const semConta = `sem-conta-${Date.now()}@exemplo.test`;
+        const { id } = await TesteFechadoService.convidarPessoa(semConta, moderadora.id);
+        await TesteFechadoService.remover(id, moderadora.id);
+        expect(await prisma.conviteTeste.count({ where: { email: semConta } })).toBe(0);
+        expect((await TesteFechadoService.listar()).retirados.find((c) => c.email === semConta)).toBeUndefined();
     });
 });

@@ -21,6 +21,10 @@ const PUSH_TIPOS = new Set([
     'comprovante_recebido', 'comprovante_recusado', 'pagamento_recebido',
     'pedido_pago', 'pedido_separado', 'pedido_conferido', 'pedido_entregue',
     'pedido_revertido', 'pedido_cancelado', 'pedido_reembolsado',
+    // F9: a conta de quem vendeu foi suspensa e o pedido já estava pago.
+    'vendedor_suspenso',
+    // D103: o grupo foi suspenso / voltou ao ar — quem responde por ele sabe na hora.
+    'grupo_suspenso', 'grupo_reativado',
     // Entrega que não deu certo: quem comprou precisa saber na hora para
     // combinar outra; quem vende, quando foi outra pessoa que tentou.
     'pedido_entrega_falhou', 'entrega_nao_realizada',

@@ -48,6 +48,12 @@
     <PublicUsuarios v-if="tab === 'usuarios'" />
 
     <div v-show="tab === 'entrar'">
+    <!-- Anúncio tocado antes de entrar: fica guardado e vai para o carrinho
+         assim que a pessoa entra ou cria a conta. -->
+    <n-alert v-if="intencao" type="info" :show-icon="false" closable class="intencao-aviso" data-test="intencao-aviso" @close="esquecerIntencao">
+      <strong>Guardamos "{{ intencao.titulo ?? 'o produto' }}" para você.</strong>
+      Entre ou crie a sua conta e ele vai direto para o seu carrinho.
+    </n-alert>
     <n-card class="login-card" title="Fazer Login" size="large">
       <template #cover>
         <img src="/logo.png" alt="Feirinha de Sementes" class="site-logo" />
@@ -613,6 +619,7 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 import { useRoute, useRouter } from 'vue-router'
 import { redirectSeguro } from '../router';
+import { lerIntencaoDeCompra, limparIntencaoDeCompra, type IntencaoDeCompra } from '../utils/intencaoDeCompra';
 import { useMessage, darkTheme, useThemeVars } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
@@ -669,6 +676,12 @@ const estiloLinkInfo = computed(() => ({ color: themeVars.value.infoColor }))
 // deep-link block below).
 type LoginTab = 'entrar' | 'produtos' | 'usuarios';
 const tab = ref<LoginTab>('produtos');
+// Anúncio tocado antes de entrar (utils/intencaoDeCompra): o aviso na aba
+// Entrar diz que ele está guardado. Relido a cada troca de aba, porque a
+// pessoa pode tocar outro anúncio na aba Produtos desta mesma tela.
+const intencao = ref<IntencaoDeCompra | null>(lerIntencaoDeCompra());
+watch(tab, () => { intencao.value = lerIntencaoDeCompra() });
+function esquecerIntencao() { limparIntencaoDeCompra(); intencao.value = null; }
 // Barra Entrar / Feirinha / Usuários: recolhe com o scroll, como o TopMenu
 // logado; trocar de aba começa com ela à vista.
 const topbarEl = ref<HTMLElement | null>(null)
@@ -1642,6 +1655,10 @@ useBackButtonClose(showTwoFactor)
   display: block
   width: 100%
   padding: 1.25rem 1.25rem 0
+
+.intencao-aviso
+  max-width: 420px
+  margin: 0 auto 12px
 
 .login-card
   width: 100%

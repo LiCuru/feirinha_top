@@ -196,6 +196,93 @@ describe('Moderacao — aba Usuários', () => {
     })
 })
 
+// F9 (2026-11-25): suspender uma conta direto, sem denúncia — a reclamação
+// que chega de fora ("usaram meus dados nesta conta") não tem pedido de onde
+// uma denúncia pudesse nascer.
+describe('Moderacao — aba Usuários: suspender uma conta direto', () => {
+    const ACHADA = {
+        usuario: { id: 'u-falsa', username_slug: 'conta-falsa', nome: 'Conta Falsa', avatar_url: null },
+        username_slug: 'conta-falsa', suspenso: false, conta_criada_em: '2026-11-01T10:00:00.000Z',
+        anuncios_ativos: 2, vendas_em_aberto: 1,
+    }
+
+    it('busca pelo endereço, mostra quem é e suspende com motivo', async () => {
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'usuarios'
+        await flushPromises()
+        const getPadrao = apiMock.get.getMockImplementation()!
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/moderacao/usuarios/buscar')) return ok(ACHADA)
+            return getPadrao(url)
+        })
+
+        expect(wrapper.find('[data-test="suspender-direto"]').exists()).toBe(true)
+        expect(wrapper.find('[data-test="suspender-resultado"]').exists()).toBe(false)
+        state.buscaRef = 'https://feirinha.example/u/conta-falsa'
+        await flushPromises()
+        await wrapper.find('[data-test="suspender-buscar"]').trigger('click')
+        await flushPromises()
+        expect(apiMock.get).toHaveBeenCalledWith(`/auth/moderacao/usuarios/buscar?ref=${encodeURIComponent('https://feirinha.example/u/conta-falsa')}`)
+
+        const resultado = wrapper.find('[data-test="suspender-resultado"]')
+        expect(resultado.text()).toContain('Conta Falsa')
+        expect(resultado.text()).toContain('/u/conta-falsa')
+        expect(resultado.text()).toContain('2 anúncio(s) no ar')
+        expect(resultado.text()).toContain('1 venda(s) em aberto')
+
+        await wrapper.find('[data-test="suspender-direto-botao"]').trigger('click')
+        await flushPromises()
+        expect(state.showReasonModal).toBe(true)
+        expect(bodyTexto()).toContain('Suspender a conta')
+        expect(bodyTexto()).toContain('A conta de Conta Falsa será suspensa')
+        // D103: a tabela do que a suspensão da CONTA alcança aparece antes de confirmar.
+        const tabela = document.body.querySelector('[data-test="suspensao-efeitos-usuario"]')
+        expect(tabela?.textContent).toContain('O que acontece ao suspender a conta')
+        expect(tabela?.textContent).toContain('Vendas com pagamento confirmado')
+        expect(tabela?.textContent).toContain('Compras dela ainda não pagas')
+        expect(document.body.querySelector('[data-test="suspensao-efeitos-grupo"]')).toBeNull()
+
+        state.reasonText = 'Conta suspensa para verificação de identidade.'
+        await flushPromises()
+        botaoNoBody('Confirmar')!.click()
+        await flushPromises()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/usuarios/u-falsa/suspender', { motivo: 'Conta suspensa para verificação de identidade.' })
+        // Fecha, limpa a busca e recarrega a lista de suspensas.
+        expect(state.showReasonModal).toBe(false)
+        expect(wrapper.find('[data-test="suspender-resultado"]').exists()).toBe(false)
+        wrapper.unmount()
+    })
+
+    it('conta já suspensa não oferece o botão; endereço que não existe avisa', async () => {
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'usuarios'
+        await flushPromises()
+        const getPadrao = apiMock.get.getMockImplementation()!
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/moderacao/usuarios/buscar')) return ok({ ...ACHADA, suspenso: true })
+            return getPadrao(url)
+        })
+        state.buscaRef = 'conta-falsa'
+        await flushPromises()
+        await wrapper.find('[data-test="suspender-buscar"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('[data-test="suspender-resultado"]').text()).toContain('Já está suspensa')
+        expect(wrapper.find('[data-test="suspender-direto-botao"]').exists()).toBe(false)
+
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/moderacao/usuarios/buscar')) return { ok: false, status: 404, json: async () => ({ error: 'Usuário não encontrado' }) }
+            return getPadrao(url)
+        })
+        state.buscaRef = 'nao-existe'
+        await flushPromises()
+        await wrapper.find('[data-test="suspender-buscar"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('[data-test="suspender-resultado"]').exists()).toBe(false)
+        expect(bodyTexto()).toContain('Nenhuma conta com esse endereço')
+        wrapper.unmount()
+    })
+})
+
 describe('Moderacao — aba Sementes crioulas', () => {
     it('autorização revogada no histórico mostra a trilha e o botão de reverter', async () => {
         const { wrapper, state } = await mountModeracao()
@@ -349,6 +436,79 @@ describe('Moderacao — aba Grupos (dados fiscais, quem pediu, identidade)', () 
         expect(wrapper.find('[data-test="grupo-solicitante"]').text()).toContain('ainda não é vendedor aprovado')
         expect(wrapper.find('[data-test="grupo-aprovar"]').attributes('disabled')).toBeDefined()
         expect(wrapper.find('[data-test="grupo-aprovar-trava"]').text()).toContain('identidade aprovada')
+        wrapper.unmount()
+    })
+})
+
+describe('Moderacao — aba Grupos: suspender o grupo (D103)', () => {
+    const SUSP = { suspenso: false, suspenso_em: null, suspenso_motivo: null, suspenso_por: null, anuncios_ativos: 3, vendas_em_aberto: 2, historico: [] }
+    const GRUPO_APROVADO = { ...GRUPO_PENDENTE, id: 'grp-9', status: 'aprovada', reviewed_at: '2026-10-26T10:00:00.000Z', reviewer: MOD, suspensao: SUSP }
+
+    async function abrirHistorico(fila: unknown[]) {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/grupo-vendedor/autorizacao')) return ok(fila)
+            if (url.startsWith('/auth/moderacao/identidades/')) return { ok: true, blob: async () => new Blob(['x'], { type: 'image/jpeg' }) }
+            return ok([])
+        })
+        const m = await mountModeracao()
+        m.state.aba = 'grupos'
+        m.state.modo = 'historico'
+        await flushPromises()
+        return m
+    }
+
+    it('o cartão mostra os números, explica revogar x suspender e a tabela aparece antes de confirmar', async () => {
+        const { wrapper, state } = await abrirHistorico([GRUPO_APROVADO])
+        expect(wrapper.find('[data-test="grupo-suspensao"]').text()).toContain('3 anúncio(s) do grupo · 2 venda(s) em aberto')
+        expect(wrapper.find('[data-test="grupo-revogar-x-suspender"]').text()).toContain('Revogar só impede anúncio novo')
+        expect(wrapper.find('[data-test="grupo-suspenso-tag"]').exists()).toBe(false)
+
+        await wrapper.find('[data-test="grupo-suspender"]').trigger('click')
+        await flushPromises()
+        expect(state.showReasonModal).toBe(true)
+        expect(bodyTexto()).toContain('Suspender o grupo')
+        expect(bodyTexto()).toContain('O grupo Feirinha Top será suspenso')
+        const tabela = document.body.querySelector('[data-test="suspensao-efeitos-grupo"]')
+        expect(tabela?.textContent).toContain('O que acontece ao suspender o grupo')
+        expect(tabela?.textContent).toContain('Contas das integrantes')
+        expect(tabela?.textContent).toContain('Caixa e prestação de contas')
+        expect(document.body.querySelector('[data-test="suspensao-efeitos-usuario"]')).toBeNull()
+
+        apiMock.post.mockResolvedValue(ok({ pedidos_cancelados: 1, pedidos_avisados: 1 }))
+        state.reasonText = 'Grupo suspenso para verificação.'
+        await flushPromises()
+        botaoNoBody('Confirmar')!.click()
+        await flushPromises()
+        // O id enviado é o do GRUPO, não o da linha da autorização.
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/grupos/g1/suspender', { motivo: 'Grupo suspenso para verificação.' })
+        expect(state.showReasonModal).toBe(false)
+        wrapper.unmount()
+    })
+
+    it('grupo suspenso mostra a etiqueta, o motivo, a trilha e o botão de reverter', async () => {
+        const suspenso = {
+            ...GRUPO_APROVADO,
+            suspensao: {
+                ...SUSP, suspenso: true, suspenso_em: '2026-11-26T12:00:00.000Z', suspenso_motivo: 'Verificação em curso', suspenso_por: MOD,
+                historico: [{ id: 's1', acao: 'suspenso', motivo: 'Verificação em curso', por: MOD, em: '2026-11-26T12:00:00.000Z' }],
+            },
+        }
+        const { wrapper, state } = await abrirHistorico([suspenso])
+        expect(wrapper.find('[data-test="grupo-suspenso-tag"]').exists()).toBe(true)
+        expect(wrapper.find('[data-test="grupo-suspensao"]').text()).toContain('Verificação em curso')
+        expect(wrapper.find('[data-test="grupo-suspensao-historico"]').text()).toContain('Moderadora')
+        expect(wrapper.find('[data-test="grupo-suspender"]').exists()).toBe(false)
+
+        await wrapper.find('[data-test="grupo-reverter-suspensao"]').trigger('click')
+        await flushPromises()
+        expect(bodyTexto()).toContain('Reverter suspensão do grupo')
+        // Reverter não mostra a tabela: nada novo é atingido.
+        expect(document.body.querySelector('[data-test="suspensao-efeitos-grupo"]')).toBeNull()
+        state.reasonText = 'Conferido.'
+        await flushPromises()
+        botaoNoBody('Reverter suspensão')!.click()
+        await flushPromises()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/grupos/g1/reativar', { motivo: 'Conferido.' })
         wrapper.unmount()
     })
 })

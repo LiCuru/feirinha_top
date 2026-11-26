@@ -184,7 +184,7 @@
           <!-- Deslogado: convite para entrar — depois do login a pessoa volta
                a ESTA vitrine, rolada até o anúncio que tocou. -->
           <template v-if="!authStore.isAuthenticated" #footer>
-            <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
+            <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id, p.titulo)">
               Entrar para comprar
             </n-button>
           </template>
@@ -203,6 +203,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
@@ -474,7 +475,9 @@ function redirectPosLogin(id: string): string {
   return `/u/${encodeURIComponent(slug.value)}?produto=${encodeURIComponent(id)}`
 }
 /** Deslogado: entra pela aba Entrar e volta a esta vitrine, no anúncio, depois do login. */
-function entrarParaComprar(id: string) {
+function entrarParaComprar(id: string, titulo?: string | null) {
+  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
+  guardarIntencaoDeCompra(id, titulo)
   router.push({ name: 'login', query: { tab: 'entrar', redirect: redirectPosLogin(id) } })
 }
 /** `?produto=<id>` (link compartilhado do card, volta do login): rola até o

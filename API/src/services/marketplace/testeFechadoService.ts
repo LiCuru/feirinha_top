@@ -91,11 +91,14 @@ export class TesteFechadoService {
     // ── Moderação ───────────────────────────────────────────────────────────
 
     static async listar() {
-        const rows = await prisma.conviteTeste.findMany({
-            where: { removido_em: null },
-            orderBy: { created_at: 'desc' },
-            select: { id: true, tipo: true, email: true, grupo_id: true, convidado_por: true, created_at: true },
-        });
+        const sel = { id: true, tipo: true, email: true, grupo_id: true, convidado_por: true, created_at: true, removido_em: true, removido_por: true } as const;
+        const [ativos, retirados] = await Promise.all([
+            prisma.conviteTeste.findMany({ where: { removido_em: null }, orderBy: { created_at: 'desc' }, select: sel }),
+            // Histórico: convites retirados de quem tem conta, ou de grupo
+            // (o de pessoa sem conta é apagado de vez em `remover`).
+            prisma.conviteTeste.findMany({ where: { removido_em: { not: null } }, orderBy: { removido_em: 'desc' }, take: 200, select: sel }),
+        ]);
+        const rows = [...ativos, ...retirados];
         const emails = rows.filter((r) => r.email).map((r) => r.email as string);
         const contas = emails.length
             ? await prisma.usuario.findMany({
@@ -105,12 +108,10 @@ export class TesteFechadoService {
             : [];
         const contaPorEmail = new Map(contas.map((c) => [normalizarEmail(c.email), c.id]));
         const [perfis, grupos] = await Promise.all([
-            fetchUserProfiles([...contaPorEmail.values(), ...rows.map((r) => r.convidado_por)]),
+            fetchUserProfiles([...contaPorEmail.values(), ...rows.map((r) => r.convidado_por), ...rows.map((r) => r.removido_por)]),
             fetchGrupoRefs(rows.map((r) => r.grupo_id)),
         ]);
-        return {
-            ativo: this.ativo(),
-            convites: rows.map((r) => {
+        const montar = (r: (typeof rows)[number]) => {
                 const contaId = r.email ? contaPorEmail.get(r.email) ?? null : null;
                 const g = r.grupo_id ? grupos.get(r.grupo_id) ?? null : null;
                 return {
@@ -123,8 +124,14 @@ export class TesteFechadoService {
                     grupo: g ? { id: g.id, nome: g.nome, username_slug: g.username_slug } : null,
                     convidado_por_nome: r.convidado_por ? perfis.get(r.convidado_por)?.nome ?? null : null,
                     created_at: r.created_at,
+                    removido_em: r.removido_em,
+                    removido_por_nome: r.removido_por ? perfis.get(r.removido_por)?.nome ?? null : null,
                 };
-            }),
+        };
+        return {
+            ativo: this.ativo(),
+            convites: ativos.map(montar),
+            retirados: retirados.map(montar),
         };
     }
 
@@ -165,6 +172,25 @@ export class TesteFechadoService {
      * continua aprovada (para isso existe "revogar" na fila).
      */
     static async remover(id: string, moderadorId: string) {
+        // Pessoa que ainda NÃO criou a conta: o e-mail é o único dado dela que
+        // temos, e não há histórico de venda a preservar — a linha é apagada
+        // de vez (Política, item 3.11). Com conta, ou grupo: fica o registro
+        // de quem convidou e de quem tirou.
+        const alvo = await prisma.conviteTeste.findFirst({
+            where: { id, removido_em: null },
+            select: { tipo: true, email: true },
+        });
+        if (!alvo) throw new NotFoundError('Convite');
+        if (alvo.tipo === 'pessoa' && alvo.email) {
+            const conta = await prisma.usuario.findFirst({
+                where: { email: { equals: alvo.email, mode: 'insensitive' } },
+                select: { id: true },
+            });
+            if (!conta) {
+                await prisma.conviteTeste.delete({ where: { id } });
+                return { ok: true, apagado: true };
+            }
+        }
         const r = await prisma.conviteTeste.updateMany({
             where: { id, removido_em: null },
             data: { removido_em: new Date(), removido_por: moderadorId },

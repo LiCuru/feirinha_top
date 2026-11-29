@@ -4,6 +4,7 @@ import { AtividadeService, CreateAtividadeInput } from './atividadeService';
 import { ProdutoArtesanalService } from '../produtoArtesanal/produtoArtesanalService';
 import { ProdutoVendaService } from '../marketplace/produtoVendaService';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
+import { TagProdutoService, chaveDaTag, DonoTag } from '../marketplace/tagProdutoService';
 
 /**
  * Produção a partir do anúncio (D65, 2026-10-16).
@@ -112,6 +113,11 @@ export class ProducaoDoAnuncioService {
                 ? 'Este anúncio é do grupo — registre a produção na lente do grupo'
                 : 'Este anúncio é pessoal — registre a produção fora da lente do grupo');
         }
+        // 2026-11-29: produção de anúncio aparece na vitrine, e produção sem
+        // foto não se vincula — recusa antes de criar qualquer coisa.
+        if (!input.imagem_id && !(input.imagem_ids?.length)) {
+            throw new ValidationError('A produção de um anúncio aparece na vitrine, por isso precisa de ao menos uma foto dos produtos. Cadastre-a na aba Produção, com foto.');
+        }
         const anuncio = await prisma.produtoVenda.findUnique({
             where: { id: produtoVendaId },
             select: {
@@ -163,5 +169,88 @@ export class ProducaoDoAnuncioService {
         // Relida depois do vínculo: é aqui que ela já aparece pública.
         const atividadeVinculada = await AtividadeService.getById(atividade.id, userId);
         return { atividade: atividadeVinculada, produto_artesanal_id: produtoArtesanalId, produto_artesanal_criado: produtoCriado };
+    }
+
+    /**
+     * Produção com o nome da etiqueta (2026-11-27). No cadastro do anúncio, ao
+     * lado do "Vincular produção", a pessoa escolhe uma das etiquetas
+     * (categorias) do anúncio e a produção dela passa a existir:
+     *
+     *   1. acha o produto de Produção que JÁ é dessa etiqueta — mesma lente,
+     *      mesmo nome da etiqueta e carregando a etiqueta — ou cria um com o
+     *      nome dela e a etiqueta pendurada. Assim dois anúncios "hortaliças"
+     *      caem no mesmo card, em vez de cada um abrir um card repetido;
+     *   2. vincula ao anúncio o registro de produção mais recente desse
+     *      produto QUE TENHA FOTO (2026-11-29: sem foto não entra na vitrine);
+     *      se não houver nenhum, o card fica criado e o anúncio sem produção
+     *      (`vinculada: false`) — o vínculo do anúncio é com um registro de
+     *      produção, não com o card;
+     *   3. vincula pelo mesmo caminho do "Vincular produção"
+     *      (`ProdutoVendaService.update`), como o D65.
+     *
+     * As produções que o anúncio já tinha vinculadas continuam.
+     */
+    static async criarDaEtiqueta(userId: string, produtoVendaId: string, etiqueta: string, grupoLenteId: string | null) {
+        const nome = (etiqueta ?? '').trim().replace(/\s+/g, ' ');
+        if (nome.length < 2) throw new ValidationError('A etiqueta precisa ter ao menos 2 letras para virar produção');
+        const { grupoVendedorId } = await ProdutoVendaService.assertCanManage(produtoVendaId, userId);
+        if ((grupoVendedorId ?? null) !== (grupoLenteId ?? null)) {
+            throw new ValidationError(grupoVendedorId
+                ? 'Este anúncio é do grupo — registre a produção na lente do grupo'
+                : 'Este anúncio é pessoal — registre a produção fora da lente do grupo');
+        }
+        const anuncio = await prisma.produtoVenda.findUnique({
+            where: { id: produtoVendaId },
+            select: {
+                excluido_em: true,
+                usuario_vendedor_id: true,
+                responsavel_pessoa_id: true,
+                atividades: { select: { atividade: { select: { id: true, deleted: true } } } },
+            },
+        });
+        if (!anuncio || anuncio.excluido_em) throw new NotFoundError('Anúncio');
+
+        // A etiqueta é do dono da venda — a mesma partição da lente.
+        const dono: DonoTag = grupoLenteId ? { grupoId: grupoLenteId } : { usuarioId: anuncio.usuario_vendedor_id! };
+        const [tag] = await TagProdutoService.garantir(dono, [nome], userId);
+
+        const candidatos = await prisma.produtoArtesanal.findMany({
+            where: {
+                deleted_at: null,
+                ...(grupoLenteId ? { grupo_id: grupoLenteId } : { grupo_id: null, created_by: userId }),
+                tags: { some: { tag_id: tag.id } },
+            },
+            orderBy: { created_at: 'asc' },
+            select: { id: true, produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } },
+        });
+        const existente = candidatos.find((c) => chaveDaTag(c.produto_nomes[0]?.nome ?? '') === chaveDaTag(nome));
+        let produtoArtesanalId = existente?.id ?? null;
+        const produtoCriado = !produtoArtesanalId;
+        if (!produtoArtesanalId) {
+            const pa = await ProdutoArtesanalService.create(userId, {
+                nome: tag.nome,
+                grupo_id: grupoLenteId,
+                responsavel_pessoa_id: anuncio.responsavel_pessoa_id,
+            });
+            produtoArtesanalId = pa.id;
+            await TagProdutoService.definirDoProduto(pa.id, [tag.nome], userId);
+        }
+
+        // 2026-11-29: só produção COM foto entra na vitrine. Vincula o registro
+        // mais recente que tenha foto; sem nenhum, o card fica criado e o
+        // anúncio segue sem produção até a pessoa cadastrar uma com foto
+        // (antes criava um registro em branco só para ter o que vincular).
+        const recente = await prisma.atividade.findFirst({
+            where: { produto_artesanal_id: produtoArtesanalId, deleted: false, imagens: { some: { deleted: false } } },
+            orderBy: { created_at: 'desc' },
+            select: { id: true },
+        });
+        const atividadeId = recente?.id ?? null;
+
+        const vinculadas = anuncio.atividades.map((v) => v.atividade).filter((a) => !a.deleted).map((a) => a.id);
+        if (atividadeId && !vinculadas.includes(atividadeId)) {
+            await ProdutoVendaService.update(produtoVendaId, userId, { atividade_ids: [...vinculadas, atividadeId] });
+        }
+        return { produto_artesanal_id: produtoArtesanalId, produto_artesanal_criado: produtoCriado, atividade_id: atividadeId, vinculada: !!atividadeId, nome: tag.nome };
     }
 }

@@ -2,7 +2,7 @@ import { Response, NextFunction } from 'express';
 import ActivityLogService from '../services/security/activityLogService';
 import { AuthenticatedRequest } from './sessionAuth';
 import { requestContext } from '../requestContext';
-import { getClientIP } from '../utils/getClientIP';
+import { getClientIP, getClientPort } from '../utils/getClientIP';
 
 /**
  * Activity Logger Middleware
@@ -50,6 +50,7 @@ export const activityLogger = (req: AuthenticatedRequest, res: Response, next: N
             usuarioId:       req.user!.id,
             deviceDetailId:  (req as any).deviceDetailId  || null,
             ipAddress:       getClientIP(req) || null,
+            portaOrigem:     getClientPort(req),
             httpMethod:      req.method,
             endpoint:        req.path,
             statusCode:      res.statusCode,
@@ -77,7 +78,7 @@ export const logAuthenticatedAction = async (
   usuarioId: string,
   req: AuthenticatedRequest,
   statusCode: number,
-  opts: { deviceDetailId?: string | null } = {},
+  opts: { deviceDetailId?: string | null; sessaoId?: string | null } = {},
 ): Promise<void> => {
   try {
     const ctx = requestContext.getStore();
@@ -85,8 +86,11 @@ export const logAuthenticatedAction = async (
 
     await ActivityLogService.logActivity({
       usuarioId,
+      // O login cria a sessão: quem chama passa o id dela (2026-11-28).
+      sessaoId:       opts.sessaoId ?? req.sessionId ?? null,
       deviceDetailId: opts.deviceDetailId ?? (req as any).deviceDetailId ?? null,
       ipAddress:      getClientIP(req) || null,
+      portaOrigem:    getClientPort(req),
       httpMethod:     req.method,
       endpoint:       req.path,
       statusCode,

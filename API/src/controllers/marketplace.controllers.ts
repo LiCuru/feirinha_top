@@ -16,7 +16,8 @@ import { TesteFechadoService } from '../services/marketplace/testeFechadoService
 import { VendedorContatoService } from '../services/marketplace/vendedorContatoService';
 import { GrupoSuspensaoService } from '../services/grupo/grupoSuspensaoService';
 import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
-import { TagProdutoService } from '../services/marketplace/tagProdutoService';
+import { TagProdutoService, chaveDaTag, MAX_POR_ANUNCIO } from '../services/marketplace/tagProdutoService';
+import { compraPorGrupoAtiva, COMPRA_POR_GRUPO_DESLIGADA, recursosDoApp } from '../services/marketplace/recursos';
 import { ResourceAuthService } from '../services/auth/resourceAuthService';
 import { GrupoRepasseService } from '../services/marketplace/grupoRepasseService';
 import { FreteService } from '../services/marketplace/freteService';
@@ -75,7 +76,20 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
     // Lens: listing while in grupo context brands the produto as the grupo's
     // (requires a `produtos / gerenciar` grant).
     const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'gerenciar');
-    res.status(201).json(await ProdutoVendaService.create(userId, {
+    // 2026-11-27: "criar a produção desta etiqueta". Tudo o que dá para
+    // recusar é recusado ANTES de criar o anúncio: a etiqueta tem de ser uma
+    // das do anúncio e, no grupo, quem anuncia precisa poder gerenciar a
+    // produção (é um card novo na tela de Produção do grupo).
+    const etiquetaProducao = typeof b.producao_da_etiqueta === 'string' && b.producao_da_etiqueta.trim() ? b.producao_da_etiqueta.trim() : null;
+    if (etiquetaProducao) {
+      const doAnuncio = TagProdutoService.normalizar(b.tags, MAX_POR_ANUNCIO).map(chaveDaTag);
+      if (!doAnuncio.includes(chaveDaTag(etiquetaProducao))) {
+        res.status(400).json({ error: 'A produção só pode levar o nome de uma etiqueta deste anúncio' });
+        return;
+      }
+      await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+    }
+    const criado = await ProdutoVendaService.create(userId, {
       titulo: b.titulo,
       descricao: b.descricao ?? null,
       semente_crioula: b.semente_crioula === true,
@@ -92,7 +106,17 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       atividade_id: b.atividade_id,
       responsavel_pessoa_id: b.responsavel_pessoa_id,
       unidades_tipo,
-    }, grupoId));
+    }, grupoId);
+    if (!etiquetaProducao) { res.status(201).json(criado); return; }
+    // O anúncio já existe: se a produção falhar, ele fica (sem produção) e a
+    // tela avisa — o vínculo pode ser feito depois pelo card.
+    try {
+      const r = await ProducaoDoAnuncioService.criarDaEtiqueta(userId, criado.id, etiquetaProducao, grupoId);
+      res.status(201).json({ ...(await ProdutoVendaService.getById(criado.id)), producao_da_etiqueta: r });
+    } catch (e) {
+      console.error('[createProduto] produção da etiqueta falhou:', e);
+      res.status(201).json({ ...criado, producao_da_etiqueta_erro: (e as { message?: string })?.message ?? 'Não foi possível criar a produção' });
+    }
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -236,6 +260,11 @@ export const setProdutoImagemPrincipal = async (req: Request, res: Response): Pr
 
 // ── Compras (orders + PIX + workflow) ───────────────────────────────────────
 
+/** Recursos ligados neste servidor (público): o app esconde o que está desligado. */
+export const getRecursos = (_req: Request, res: Response): void => {
+  res.json(recursosDoApp());
+};
+
 export const createCarrinho = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -259,6 +288,11 @@ export const createCarrinho = async (req: Request, res: Response): Promise<void>
 export const avaliarFrete = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
+    // Compra em nome do grupo desligada (2026-11-28): nem cotação.
+    if (typeof req.body?.grupo_comprador_id === 'string' && !compraPorGrupoAtiva()) {
+      res.status(403).json({ error: COMPRA_POR_GRUPO_DESLIGADA });
+      return;
+    }
     res.json(await FreteService.avaliar(
       userId, req.body?.itens ?? [], req.body?.endereco_id,
       typeof req.body?.grupo_comprador_id === 'string' ? req.body.grupo_comprador_id : null,

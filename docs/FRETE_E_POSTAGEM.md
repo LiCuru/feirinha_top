@@ -1,5 +1,11 @@
 # Frete e postagem — como o cálculo e o fluxo de envio funcionam
 
+> Revisado em 2026-11-29 (D111): entrou a integração com o Melhor Envio,
+> opcional e por vendedor. Quem conecta a própria conta tem cotação real e
+> etiqueta comprada pelo pedido (§7). Para quem não conecta, tudo abaixo
+> continua valendo como está. A decisão "sem agregadores" do §6 foi
+> revista pela operadora nesse dia.
+
 > Revisado em 2026-09-11: a baixa nos Correios agora exige rastreio + valor pago + recibo (não é mais opcional; `frete_custo_real` e `frete_comprovante_imagem_id` existem e alimentam o card de Frete do Gastos); Correios só para vendedor que emite nota; a nota fiscal trava o clique de entregue/postado quando é obrigatória; na UI o método `local` aparece como "Entrega".
 
 > Última revisão: 2026-08-02. Código de referência:
@@ -31,10 +37,11 @@ Regras estruturais:
   (`produtoVendaService`); o formulário barra antes de enviar.
 - Config resolve **grupo primeiro, usuário como fallback**
   (`freteService.configDoVendedor`).
-- **Correios só para quem emite nota**: vendedor com perfil fiscal informal
-  (`nao_contribuinte`) não consegue ligar o opt-in
-  (`FiscalService.exigirPerfilParaCorreios`) — mercadoria sem nota pode ser
-  apreendida na estrada (ver `NOTA_FISCAL.md`).
+- **Despacho pede o cadastro fiscal respondido** (D112, 2026-11-29; antes
+  era "só para quem emite nota"). Quem vende só com CPF
+  (`nao_contribuinte`) liga o opt-in e vê um aviso: o pacote vai com
+  declaração de conteúdo, por conta dela. O risco de retenção do pacote
+  continua existindo (ver `NOTA_FISCAL.md`).
 
 ## 2. Cotação Correios — a arquitetura em camadas
 
@@ -162,7 +169,9 @@ O frete soma no total do Pix mas fica **fora da base de comissão**
 Misturar colunas vaza dinheiro: cotar preço de contrato e mandar o
 vendedor ao balcão = prejuízo sistemático de quem posta (por isso NÃO
 usamos Melhor Envio para cotar — o preço deles só vale se a etiqueta for
-comprada neles).
+comprada neles). Desde 2026-11-29 (§7) a terceira linha existe: com a
+conta do Melhor Envio conectada, a cotação e a etiqueta saem do mesmo
+lugar, então a regra continua respeitada.
 
 ## 4. O fluxo de postagem (hoje, sem contrato)
 
@@ -227,15 +236,21 @@ fluxo caneta-e-balcão era a versão final — e estava certa.
 - **Sem scraping da calculadora** — consultas manuais de navegador são uso
   normal do site; automação em massa é exposição legal e fragilidade por
   nada (a tabela muda uma vez por ano).
-- **Sem Melhor Envio/agregadores** — cota preço de contrato que o vendedor
-  não paga (§3); e o fluxo de etiqueta exige impressora, carteira pré-paga
-  e conta — barreiras exatamente para quem a feirinha serve. Reavaliar
-  apenas se alguém for comprar etiquetas de fato.
-- **Privacidade por arquitetura** — a cotação não manda nada para
-  terceiros; endereço do comprador só existe no pacote físico (que a
-  transportadora veria de qualquer forma). Sem relação de operador LGPD no
-  caminho do frete. CEPs/endereços no nosso banco continuam no mapeamento
-  como controlador.
+- **Melhor Envio só para quem conecta a conta** (revisto em 2026-11-29,
+  D111; antes era "sem agregadores"). Os motivos antigos continuam
+  verdadeiros para quem não conecta: o preço do agregador só vale se a
+  etiqueta for comprada nele (§3), e etiqueta pede impressora, carteira
+  pré-paga e conta. Por isso a integração é opcional, por vendedor, e o
+  fluxo de caneta e balcão não mudou.
+- **Privacidade por arquitetura, com uma exceção declarada** — sem conta
+  conectada, a cotação não manda nada para terceiros e o endereço do
+  comprador só existe no pacote físico. Com a conta do Melhor Envio
+  conectada (§7), os CEPs e o peso vão para lá na cotação, e nome, CPF,
+  telefone e endereço de quem vende e de quem comprou vão na compra da
+  etiqueta. Isso cria um compartilhamento de dados que a Política de
+  Privacidade precisa declarar antes de a integração ser ligada num
+  servidor de verdade. CEPs/endereços no nosso banco continuam no
+  mapeamento como controlador.
 - **Estimativa nunca some** — mesmo na era do contrato ela fica como
   fallback (`cotação nunca derruba o checkout`).
 - **Rastreio, valor pago e recibo obrigatórios na baixa dos Correios**
@@ -245,3 +260,148 @@ fluxo caneta-e-balcão era a versão final — e estava certa.
 - **`frete_custo_real` construído** — o valor pago no balcão é registrado na
   baixa e aparece no card de Frete do Gastos (fora dos totais de produção);
   serve de insumo para a calibração da tabela.
+
+## 7. Melhor Envio: cotação real e etiqueta pelo pedido (2026-11-29, D111)
+
+Código: `API/src/services/marketplace/melhorEnvioService.ts` (cliente da
+API deles), `compraService.ts` (etiqueta do pedido),
+`melhorEnvio.controllers.ts`, e no site `MelhorEnvioConta.vue`,
+`EtiquetaFrete.vue` e `MelhorEnvioRetorno.vue`. Migração:
+`API/banco_de_dados/migracao_2026-11-29_melhor_envio.sql`.
+
+### O que é
+
+O Melhor Envio é um agregador: uma conta só dá acesso a várias
+transportadoras (Correios, Jadlog, Loggi e outras). Quem vende conecta a
+**própria** conta. A partir daí:
+
+1. O frete do despacho é cotado na conta dela, com o preço que ela
+   realmente paga. A compradora vê a transportadora e o prazo, e se o
+   serviço busca o pacote no endereço de quem vende ("com coleta").
+2. A compradora paga produto + frete no Pix para quem vende, como sempre.
+3. Na fila de Entregas, quem despacha toca em **Gerar etiqueta**. O valor
+   sai do saldo da carteira do Melhor Envio conectada.
+4. Abre a etiqueta no Melhor Envio, imprime e cola no pacote. Se o
+   serviço tem coleta, a transportadora busca; se não, leva a um ponto de
+   postagem.
+5. Dá a baixa. Com etiqueta, a baixa **não pede** rastreio, valor nem
+   recibo: o rastreio e o valor vêm da etiqueta.
+
+O dinheiro do frete nunca passa pela plataforma: sai da compradora para
+quem vende (Pix) e de quem vende para o Melhor Envio (carteira dela).
+
+### O método continua `correios`
+
+Não existe um quarto método de entrega. `frete_metodo = 'correios'` passa
+a significar "despacho por transportadora"; permissões, baixa, histórico
+e a exigência do cadastro fiscal respondido para ligar o despacho são os
+mesmos. O que
+muda é de onde vem o preço e se existe etiqueta.
+
+### Ligar num servidor
+
+Cinco variáveis de ambiente (`API/exemplo.env.docker`, seção 13). Sem
+elas a integração não existe: nenhuma tela a mostra e nenhuma chamada
+sai. Passos:
+
+1. Criar o aplicativo no painel do Melhor Envio (Integrações > Área
+   Dev.). Sandbox e produção são aplicativos separados, em sites
+   separados.
+2. Cadastrar a URL de retorno `https://<domínio>/melhor-envio/retorno`.
+3. Preencher `MELHOR_ENVIO_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI`,
+   `_USER_AGENT` e `_TOKEN_KEY` (`openssl rand -hex 32`); em teste,
+   `MELHOR_ENVIO_SANDBOX=true`.
+4. Recriar o container da API (restart não relê o env).
+
+### Conexão da conta (OAuth)
+
+Em Configurações (da pessoa ou do grupo), com "Despacho pelos correios"
+ligado, aparece "Etiqueta pelo Melhor Envio". O botão leva ao site do
+Melhor Envio, a pessoa autoriza, e volta para `/melhor-envio/retorno`.
+
+- A conta de um **grupo** só é conectada por quem gerencia o grupo; a
+  permissão é conferida na ida e de novo na volta.
+- O `state` do OAuth é assinado, vale 15 minutos e só serve para quem
+  começou a conexão.
+- Os tokens ficam na tabela `melhor_envio_conta`, **cifrados**
+  (AES-256-GCM) com `MELHOR_ENVIO_TOKEN_KEY`, que só existe no ambiente
+  da API. Um dump do banco não dá acesso à conta de ninguém. Perder ou
+  trocar a chave desconecta todas as contas (basta conectar de novo).
+- O token de acesso é renovado sozinho. Se a pessoa ficar 45 dias sem
+  nenhum uso, a autorização vence e ela conecta de novo.
+- Os escopos pedidos são só os do fluxo: cotar, carrinho, pagar, gerar,
+  imprimir, rastrear, cancelar e ler pedidos.
+
+### Cotação
+
+`FreteService` tenta o Melhor Envio primeiro quando a conta de quem vende
+(ou do grupo, numa venda de grupo) está conectada; se a API deles falhar
+ou não houver serviço para o trecho, cai na estimativa de sempre. A
+cotação nunca derruba o checkout.
+
+Entre os serviços devolvidos, o site oferece **o mais barato que tem
+coleta**; não havendo nenhum com coleta, o mais barato de todos
+(`MELHOR_ENVIO_PREFERIR_COLETA=false` oferece sempre o mais barato). O
+valor é arredondado para cima em centavos. O id do serviço fica no pedido
+(`frete_me_servico_id`) para a etiqueta ser comprada no mesmo serviço
+que foi cobrado.
+
+### Etiqueta
+
+| Rota | O que faz |
+|---|---|
+| `POST /auth/compras/:id/frete-etiqueta` | Compra a etiqueta (carrinho, pagamento com o saldo, geração) |
+| `GET /auth/compras/:id/frete-etiqueta` | Devolve o link de impressão e atualiza status e rastreio |
+| `DELETE /auth/compras/:id/frete-etiqueta` | Cancela, enquanto o pedido não foi despachado |
+
+- **Quem pode:** quem pode dar a baixa da entrega daquele pedido.
+- **Quando:** pedido pago e ainda não despachado.
+- **Uma etiqueta por pedido.** Uma trava no banco impede que dois toques
+  (ou duas pessoas do grupo) comprem duas. A trava esquecida por uma
+  queda do servidor vence em 5 minutos.
+- **Dados conferidos antes de gastar:** nome, documento e endereço dos
+  dois lados. O grupo precisa ter CNPJ; a pessoa, CPF. Sem nota fiscal
+  anexada ao pedido, o envio vai com declaração de conteúdo; com a chave
+  da NF-e, vai como envio comercial.
+- **Saldo insuficiente** volta como mensagem em português e o pedido
+  fica como estava.
+- **O link de impressão é privado:** só abre para quem está logado na
+  conta do Melhor Envio dona da etiqueta. O PDF não passa pelo nosso
+  servidor nem fica no bucket.
+- **Valor:** vira `frete_custo_real` do pedido (card de Frete do Gastos).
+  Numa venda de grupo, fica marcado como pago pelo grupo.
+- **Cancelar** devolve o valor à carteira (segundo o Melhor Envio, em
+  até 12 horas) e o pedido volta ao que era antes da etiqueta.
+- Gerar e cancelar ficam no histórico do pedido (`gerar_etiqueta`,
+  `cancelar_etiqueta`).
+
+### O que NÃO existe
+
+- **Pedir ou agendar a coleta pelo site.** A documentação pública do
+  Melhor Envio (lida em 2026-11-29) não tem chamada para isso. A API só
+  informa se o serviço tem coleta; o agendamento a pessoa acompanha no
+  painel do Melhor Envio. O site escolhe o serviço com coleta e avisa.
+- **Avisos automáticos (webhook).** O status e o rastreio são buscados
+  quando alguém abre a etiqueta ou dá a baixa, não empurrados por eles.
+- **Etiqueta para compra feita em nome de grupo.** Recusada com
+  explicação; despacha-se pelo balcão.
+- **Um pedido em vários volumes.** É sempre um pacote: peso somado e a
+  maior medida de cada lado, como na cotação.
+- **Seguro, aviso de recebimento e mão própria:** sempre desligados.
+
+### Limites conhecidos
+
+- **Nada disto foi exercitado contra o Melhor Envio de verdade.** Os
+  testes automáticos usam respostas simuladas, montadas a partir da
+  documentação. A primeira prova real é no sandbox, com um aplicativo
+  cadastrado.
+- **Queda de rede bem na hora do pagamento.** Se o Melhor Envio cobrar e
+  a resposta não chegar, o site entende que falhou e libera nova
+  tentativa: pode haver uma etiqueta paga que o pedido não conhece. Ela
+  aparece no painel do Melhor Envio e pode ser cancelada lá.
+- **Desconectar a conta** não cancela etiquetas já compradas; elas
+  continuam valendo, mas deixam de ser impressas e canceladas pelo site.
+- **Pedido cotado pela estimativa** (a conta foi conectada depois da
+  compra): a etiqueta escolhe o serviço na hora, e o valor pode diferir
+  do frete cobrado.
+

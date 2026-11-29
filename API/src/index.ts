@@ -26,17 +26,19 @@ import {
 
 // Import authentication controllers
 import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, resetPasswordEtapa, resetPasswordRequestEmailOtp, requestEmailOtpAutenticado, deleteMyAccount, cancelMyAccountDeletion, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
-import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar } from './controllers/userProfile.controllers';
-import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
-import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
-import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas, resumoFiscalVendas } from './controllers/fiscal.controllers';
-import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
+import { melhorEnvioStatus, melhorEnvioConectar, melhorEnvioRetorno, melhorEnvioDesconectar, gerarEtiquetaFrete, imprimirEtiquetaFrete, cancelarEtiquetaFrete } from './controllers/melhorEnvio.controllers';
+import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar, getCpfCorrecao, pedirCpfCorrecao, cancelarCpfCorrecao, listarCpfCorrecoes, aprovarCpfCorrecao, recusarCpfCorrecao } from './controllers/userProfile.controllers';
+import { previewCep, listEnderecos, addEndereco, removeEndereco, setEnderecoPublico } from './controllers/userEndereco.controllers';
+import { listSocialProfiles, addSocialProfile, removeSocialProfile, setSocialProfilePublico } from './controllers/userSocialProfile.controllers';
+import { listWhatsapp, addWhatsapp, removeWhatsapp, setWhatsappPublico } from './controllers/userWhatsapp.controllers';
+import { getMeuCadastroFiscal, putMeuCadastroFiscal, consultarCnpjParaCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas, resumoFiscalVendas } from './controllers/fiscal.controllers';
+import { createGrupo, listMyGrupos, getGrupoConsulta, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
     previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco, setGrupoEnderecoPrincipal,
     listGrupoSocials, addGrupoSocial, removeGrupoSocial,
     listGrupoWhatsapps, addGrupoWhatsapp, removeGrupoWhatsapp,
+    setGrupoWhatsappPublico, setGrupoSocialPublico, setGrupoEnderecoPublico,
     setGrupoLogo, getGrupoLogo, clearGrupoLogo,
 } from './controllers/grupoSubresources.controllers';
 import {
@@ -47,6 +49,7 @@ import {
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
     avaliarFreteBody, updateEntregaBody,
+    melhorEnvioConectarBody, melhorEnvioRetornoBody,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
     grupoPessoaParams, grupoMembroParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody, migracaoGrupoBody, produtoResponsavelBody,
@@ -62,6 +65,7 @@ import {
     produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     produtoTagsBody,
+    produtoArtesanalTagsBody,
     createProdutoBody, updateProdutoBody, createCarrinhoBody, pagarGrupoRepasseBody, motivoRepasseBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, entregaNaoRealizadaBody, devolucaoRecebidaBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     gastoAlvoAtividadeBody,
@@ -93,7 +97,7 @@ import {
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue, registrarEntregaNaoRealizada, registrarDevolucaoRecebida,
-    addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
+    addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, getRecursos, reembolsarCompra,
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
     streamEvents,
@@ -233,6 +237,7 @@ import { requireAdmin, requireGrant, requireSecurityRead } from './middleware/ad
 
 // Import activity logging middleware
 import { initRequestContext, activityLogger } from './middleware/activityLogger';
+import { registrarUsoPwa, getPwaUso } from './controllers/pwaUso.controllers';
 
 // Import security check middleware
 import { checkSecurityRestrictions } from './middleware/securityCheck';
@@ -259,7 +264,7 @@ import { suspenderGrupo, reativarGrupo, suspenderUsuario, buscarUsuarioModeracao
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
 import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/moderacaoLinhaDoTempo.controllers';
 import { bloqueioIdParams } from './middleware/validationPerfil';
-import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, conviteTesteIdParams, conviteTesteBody, vendedorContatoIdParams, vendedorContatoBody } from './middleware/validationPerfil';
+import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, conviteTesteIdParams, conviteTesteBody, vendedorContatoIdParams, vendedorContatoBody, cpfCorrecaoBody, cpfCorrecaoIdParams, cpfCorrecaoRecusaBody, contatoPublicoBody } from './middleware/validationPerfil';
 import {
     getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
     getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
@@ -405,6 +410,9 @@ const corsOptions = {
         'X-Requested-With',
         'Accept',
         'x-device-info',
+        // Aparelho conhecido (D109): só é lido fora de produção, onde o cookie
+        // não atravessa o túnel; em produção o código viaja no cookie httpOnly.
+        'x-aparelho',
         // Lens: acting-as-grupo context (see middleware/grupoContexto.ts).
         // Without this entry the browser preflight rejects every in-context
         // request and fetch throws "Erro de conexão" across the whole app.
@@ -423,6 +431,9 @@ const corsOptions = {
         'Cache-Control',
         'Pragma',
     ].join(','),
+    // Aparelho conhecido (D109): fora de produção o código volta neste
+    // cabeçalho, e o frontend de desenvolvimento precisa conseguir lê-lo.
+    exposedHeaders: ['x-aparelho'],
     credentials: true,
     // Handle preflight caching to reduce OPTIONS requests through security proxies
     maxAge: 86400, // 24 hours
@@ -573,6 +584,10 @@ const cepLimiter = createIPRateLimiter(60 * 1000, 20, 'Máximo 20 consultas de C
 const passwordResetConfirmLimiter = createIPRateLimiter(60 * 60 * 1000, 10, 'Máximo 10 tentativas de redefinição de senha por IP a cada hora');
 
 // User-based limiters for authenticated endpoints (fair per-user limits)
+// Consulta do CNPJ na Receita ao preencher o cadastro fiscal: por conta, para
+// o servidor não virar consultador de CNPJ de ninguém.
+const cnpjPreenchimentoLimiter = createUserRateLimiter(10 * 60 * 1000, 10, 'Máximo 10 consultas de CNPJ a cada 10 minutos');
+const cpfCorrecaoLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 pedidos de correção de CPF por hora');
 const uploadImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 
@@ -711,6 +726,10 @@ taskRouter.put('/auth/profile/slug',                     ...A, validateBody(upda
 taskRouter.put('/auth/profile/horarios',                 ...A, validateBody(updateHorariosBody), updateHorarios);
 // Dados de recebimento do vendedor (CPF + chave Pix).
 taskRouter.put('/auth/profile/recebimento',              ...A, validateBody(updateRecebimentoBody), updateRecebimento);
+// D106: com venda em análise ou aprovada, o CPF só muda por pedido à moderação.
+taskRouter.get   ('/auth/profile/cpf-correcao',            ...A, getCpfCorrecao);
+taskRouter.post  ('/auth/profile/cpf-correcao',            ...A, cpfCorrecaoLimiter, validateBody(cpfCorrecaoBody), pedirCpfCorrecao);
+taskRouter.delete('/auth/profile/cpf-correcao',            ...A, cancelarCpfCorrecao);
 // Configuração de entrega do vendedor (taxa local fixa + opt-in Correios).
 taskRouter.put('/auth/profile/entrega',                  ...A, validateBody(updateEntregaBody), updateEntrega);
 taskRouter.put('/auth/profile/avatar',                   ...A, validateBody(setAvatarBody),  setAvatar);
@@ -718,23 +737,31 @@ taskRouter.put('/auth/profile/avatar',                   ...A, validateBody(setA
 // e grava histórico append-only. Gate para anunciar / Pix / Correios.
 taskRouter.get('/auth/perfil/cadastro-fiscal',           ...A, getMeuCadastroFiscal);
 taskRouter.put('/auth/perfil/cadastro-fiscal',           ...A, validateBody(cadastroFiscalBody), putMeuCadastroFiscal);
+taskRouter.get('/auth/cadastro-fiscal/consulta-cnpj/:cnpj', ...A, cnpjPreenchimentoLimiter, consultarCnpjParaCadastroFiscal);
 
 taskRouter.post('/auth/profile/enderecos/preview',       ...A, validateBody(cepPreviewBody),  previewCep);
 taskRouter.get('/auth/profile/enderecos',                ...A, listEnderecos);
 taskRouter.post('/auth/profile/enderecos',               ...A, validateBody(addEnderecoBody), addEndereco);
 taskRouter.delete('/auth/profile/enderecos/:enderecoId', ...A, validateParams(enderecoIdParams), removeEndereco);
+taskRouter.put('/auth/profile/enderecos/:enderecoId/publico', ...A, validateParams(enderecoIdParams), validateBody(contatoPublicoBody), setEnderecoPublico);
 
 taskRouter.get('/auth/profile/social-profiles',                          ...A, listSocialProfiles);
 taskRouter.post('/auth/profile/social-profiles',                         ...A, validateBody(socialProfileBody), addSocialProfile);
 taskRouter.delete('/auth/profile/social-profiles/:socialProfileId',      ...A, validateParams(socialProfileIdParams), removeSocialProfile);
+taskRouter.put('/auth/profile/social-profiles/:socialProfileId/publico', ...A, validateParams(socialProfileIdParams), validateBody(contatoPublicoBody), setSocialProfilePublico);
 
 taskRouter.get('/auth/profile/whatsapp',                 ...A, listWhatsapp);
 taskRouter.post('/auth/profile/whatsapp',                ...A, validateBody(whatsappBody), addWhatsapp);
 taskRouter.delete('/auth/profile/whatsapp/:whatsappId',  ...A, validateParams(whatsappIdParams), removeWhatsapp);
+taskRouter.put('/auth/profile/whatsapp/:whatsappId/publico', ...A, validateParams(whatsappIdParams), validateBody(contatoPublicoBody), setWhatsappPublico);
 
 // ── Grupo CRUD ─────────────────────────────────────────────────────────────
 taskRouter.post('/auth/grupos',          ...A, validateBody(createGrupoBody),                                    createGrupo);
 taskRouter.get('/auth/grupos',           ...A,                                                                   listMyGrupos);
+// D79 (2026-11-01; de volta em 2026-11-27, D107): o grupo da plataforma
+// (prestação de contas) para o seletor de lente de quem NÃO é membro. Antes de
+// `/auth/grupos/:grupoId` — "consulta" não é um id.
+taskRouter.get('/auth/grupos/consulta',  ...A,                                                                   getGrupoConsulta);
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites',  ...A,                                                                   listMyGrupoConvites);
 // Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
@@ -764,16 +791,19 @@ taskRouter.post('/auth/grupos/:grupoId/enderecos/preview',          ...A, valida
 taskRouter.get('/auth/grupos/:grupoId/enderecos',                   ...A, validateParams(grupoIdParams),                                         listGrupoEnderecos);
 taskRouter.post('/auth/grupos/:grupoId/enderecos',                  ...A, validateParams(grupoIdParams),       validateBody(addEnderecoBody),    addGrupoEndereco);
 taskRouter.delete('/auth/grupos/:grupoId/enderecos/:enderecoId',    ...A, validateParams(grupoEnderecoParams),                                   removeGrupoEndereco);
+taskRouter.put('/auth/grupos/:grupoId/enderecos/:enderecoId/publico', ...A, validateParams(grupoEnderecoParams), validateBody(contatoPublicoBody), setGrupoEnderecoPublico);
 // Which address the identity header displays (one per grupo).
 taskRouter.put('/auth/grupos/:grupoId/enderecos/:enderecoId/principal', ...A, validateParams(grupoEnderecoParams),                               setGrupoEnderecoPrincipal);
 
 taskRouter.get('/auth/grupos/:grupoId/social-profiles',                     ...A, validateParams(grupoIdParams),                                  listGrupoSocials);
 taskRouter.post('/auth/grupos/:grupoId/social-profiles',                    ...A, validateParams(grupoIdParams),     validateBody(socialProfileBody), addGrupoSocial);
 taskRouter.delete('/auth/grupos/:grupoId/social-profiles/:socialProfileId', ...A, validateParams(grupoSocialParams),                               removeGrupoSocial);
+taskRouter.put('/auth/grupos/:grupoId/social-profiles/:socialProfileId/publico', ...A, validateParams(grupoSocialParams), validateBody(contatoPublicoBody), setGrupoSocialPublico);
 
 taskRouter.get('/auth/grupos/:grupoId/whatsapp',                    ...A, validateParams(grupoIdParams),         listGrupoWhatsapps);
 taskRouter.post('/auth/grupos/:grupoId/whatsapp',                   ...A, validateParams(grupoIdParams),         validateBody(whatsappBody), addGrupoWhatsapp);
 taskRouter.delete('/auth/grupos/:grupoId/whatsapp/:whatsappId',     ...A, validateParams(grupoWhatsappParams),    removeGrupoWhatsapp);
+taskRouter.put('/auth/grupos/:grupoId/whatsapp/:whatsappId/publico', ...A, validateParams(grupoWhatsappParams), validateBody(contatoPublicoBody), setGrupoWhatsappPublico);
 
 taskRouter.get('/auth/grupos/:grupoId/logo',                        ...A, validateParams(grupoIdParams),         getGrupoLogo);
 taskRouter.put('/auth/grupos/:grupoId/logo',                        ...A, validateParams(grupoIdParams),         validateBody(setAvatarBody), setGrupoLogo);
@@ -912,7 +942,7 @@ taskRouter.get   ('/auth/tags',                            ...A,                
 taskRouter.get   ('/auth/tags/sugestoes',                  ...A,                                                                       listTagSugestoes);
 // Moderação da plataforma corrige as etiquetas de qualquer anúncio (2026-11-19).
 taskRouter.put   ('/auth/moderacao/produtos/:produtoId/tags', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(produtoIdParams), validateBody(produtoTagsBody), setProdutoTagsModeracao);
-taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/tags', ...A, validateParams(produtoArtesanalIdParams), validateBody(produtoTagsBody), setProdutoArtesanalTags);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/tags', ...A, validateParams(produtoArtesanalIdParams), validateBody(produtoArtesanalTagsBody), setProdutoArtesanalTags);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
 taskRouter.put   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams), validateBody(updateProdutoBody), updateProduto);
@@ -995,6 +1025,9 @@ taskRouter.get   ('/auth/moderacao/teste-fechado',                     ...A, req
 taskRouter.post  ('/auth/moderacao/teste-fechado/convites',            ...A, requireGrant('moderacao', 'gerenciar'), validateBody(conviteTesteBody), criarConviteTeste);
 taskRouter.delete('/auth/moderacao/teste-fechado/convites/:conviteId', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(conviteTesteIdParams), removerConviteTeste);
 // D102: conhecer quem vende antes de aprovar — conversa, vídeo ou visita registrada pela moderação.
+taskRouter.get   ('/auth/moderacao/cpf-correcoes',                     ...A, requireGrant('moderacao', 'gerenciar'), listarCpfCorrecoes);
+taskRouter.post  ('/auth/moderacao/cpf-correcoes/:correcaoId/aprovar', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(cpfCorrecaoIdParams), aprovarCpfCorrecao);
+taskRouter.post  ('/auth/moderacao/cpf-correcoes/:correcaoId/recusar', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(cpfCorrecaoIdParams), validateBody(cpfCorrecaoRecusaBody), recusarCpfCorrecao);
 taskRouter.post  ('/auth/moderacao/vendedor-contatos',                 ...A, requireGrant('moderacao', 'gerenciar'), validateBody(vendedorContatoBody), registrarVendedorContato);
 taskRouter.delete('/auth/moderacao/vendedor-contatos/:contatoId',      ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorContatoIdParams), removerVendedorContato);
 taskRouter.post  ('/auth/grupos/:grupoId/vendedor-autorizacao',        ...A,                                        requestGrupoVendedorAutorizacao);
@@ -1111,6 +1144,16 @@ taskRouter.post  ('/auth/compras/:compraId/devolucao-recebida', ...A, validatePa
 // proxy autenticado (bucket privado, sem URL pública). Um por pedido.
 taskRouter.post  ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, validateParams(compraIdParams),         baixarComprovanteFrete);
+// Melhor Envio (2026-11-29): quem vende (pessoa ou grupo) conecta a própria
+// conta; a etiqueta do pedido é comprada com o saldo dela. Sem as variáveis
+// MELHOR_ENVIO_* o status responde `disponivel: false` e o resto recusa.
+taskRouter.get   ('/auth/melhor-envio',                  ...A, melhorEnvioStatus);
+taskRouter.post  ('/auth/melhor-envio/conectar',         ...A, validateBody(melhorEnvioConectarBody),                melhorEnvioConectar);
+taskRouter.post  ('/auth/melhor-envio/retorno',          ...A, validateBody(melhorEnvioRetornoBody),                 melhorEnvioRetorno);
+taskRouter.delete('/auth/melhor-envio',                  ...A, melhorEnvioDesconectar);
+taskRouter.post  ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    gerarEtiquetaFrete);
+taskRouter.get   ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    imprimirEtiquetaFrete);
+taskRouter.delete('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    cancelarEtiquetaFrete);
 // Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
 // (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
 // dispensado). A trava de entregue/postado está em marcarEntregue.
@@ -1423,6 +1466,12 @@ taskRouter.post('/auth/trust-device',
     trustDevice
 );
 
+// App instalado (PWA): o app avisa que foi aberto pelo ícone / que acabou de
+// ser instalado. As rotas não gravam nada — a linha que o activityLogger
+// escreve em user_activity_log É o registro (ver PwaUsoService).
+taskRouter.post('/auth/pwa/aberto',    authenticateSession, registrarUsoPwa);
+taskRouter.post('/auth/pwa/instalado', authenticateSession, registrarUsoPwa);
+
 // ADAPTIVE IP BINDING: Get security info for user's sessions (requires authentication)
 taskRouter.get('/auth/security-info',
     authenticateSession,
@@ -1497,6 +1546,8 @@ taskRouter.patch('/usuarios/me/perfil-mostra-grupos', ...A, setMeuPerfilMostraGr
 // /produto/X, /u/X e /g/X para cá quando o User-Agent é de robô. Mesmo
 // portão público das páginas: nada além do que um visitante deslogado vê.
 // Ver previaLink.controllers.ts e docs/EXPLICADOR_GERAL_DO_SISTEMA.md.
+// Recursos ligados neste servidor (2026-11-28): hoje só a compra em nome do grupo.
+taskRouter.get('/recursos', leituraPublicaLimiter, getRecursos);
 taskRouter.get('/previa/produto/:produtoId',  leituraPublicaLimiter, validateParams(produtoIdParams),    monitorThreats, previaProduto);
 taskRouter.get('/previa/u/:username_slug',    leituraPublicaLimiter, validateParams(usernameSlugSchema), monitorThreats, previaUsuario);
 taskRouter.get('/previa/g/:username_slug',    leituraPublicaLimiter, validateParams(usernameSlugSchema), monitorThreats, previaGrupo);
@@ -1512,6 +1563,7 @@ taskRouter.get('/admin/security/lockouts',            authenticateSession, requi
 taskRouter.get('/admin/security/reembolsos-contestados', authenticateSession, requireSecurityRead, monitorThreats, getReembolsosContestados);
 taskRouter.get('/admin/security/comprovantes-recusados', authenticateSession, requireSecurityRead, monitorThreats, getComprovantesRecusados);
 taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireSecurityRead, monitorThreats, getActiveForbiddenDevices);
+taskRouter.get('/admin/security/pwa-uso',             authenticateSession, requireSecurityRead, monitorThreats, getPwaUso);
 taskRouter.get('/admin/security/device-swaps',        authenticateSession, requireSecurityRead, monitorThreats, getDeviceSwaps);
 taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetail);
 taskRouter.get('/admin/security/device-detail-view/:id', authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetailView);

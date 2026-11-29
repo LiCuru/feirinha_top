@@ -32,6 +32,11 @@ jest.mock('@aws-sdk/client-s3', () => {
   };
 });
 
+// Compra em nome do grupo está desligada por padrão (2026-11-28, ver
+// src/services/marketplace/recursos.ts). Os testes exercitam a função
+// inteira, então rodam com ela ligada; o teste do desligamento troca o valor.
+process.env.COMPRA_POR_GRUPO ??= 'true';
+
 // Schema is applied by pretest.sh via banco_de_dados/criacao_das_tabelas.sql before
 // any test run. No patching needed here.
 

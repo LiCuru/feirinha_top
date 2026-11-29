@@ -1,0 +1,71 @@
+<template>
+  <!--
+    Volta do Melhor Envio (2026-11-29). O Melhor Envio devolve a pessoa para
+    cá com `code` e `state` na URL; a tela entrega os dois ao servidor (que
+    confere a assinatura do `state` e troca o `code` pelos tokens) e manda de
+    volta às Configurações. O `code` sai da barra de endereço em seguida.
+  -->
+  <div class="me-retorno">
+    <n-spin v-if="fase === 'enviando'" />
+    <template v-else-if="fase === 'ok'">
+      <h2>Conta do Melhor Envio conectada ✓</h2>
+      <p>O frete do despacho passa a ser cotado na sua conta, e a etiqueta é gerada pelo pedido, na fila de Entregas.</p>
+    </template>
+    <template v-else>
+      <h2>Não foi possível conectar</h2>
+      <p>{{ erro }}</p>
+    </template>
+    <n-button v-if="fase !== 'enviando'" type="info" ghost data-test="melhor-envio-voltar" @click="voltar">Voltar às Configurações</n-button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NButton, NSpin } from 'naive-ui'
+import { api } from '../utils/api'
+
+const route = useRoute()
+const router = useRouter()
+const fase = ref<'enviando' | 'ok' | 'erro'>('enviando')
+const erro = ref('')
+const grupoId = ref<string | null>(null)
+
+function voltar() {
+  void router.replace(grupoId.value ? `/grupos/${grupoId.value}` : '/perfil')
+}
+
+onMounted(async () => {
+  const code = typeof route.query.code === 'string' ? route.query.code : ''
+  const state = typeof route.query.state === 'string' ? route.query.state : ''
+  // O código de autorização não fica na barra de endereço nem no histórico.
+  void router.replace({ path: route.path, query: {} })
+  if (!code || !state) {
+    erro.value = route.query.error
+      ? 'A autorização foi recusada no Melhor Envio.'
+      : 'O Melhor Envio não devolveu a autorização. Comece a conexão de novo em Configurações.'
+    fase.value = 'erro'
+    return
+  }
+  try {
+    const r = await api.post('/auth/melhor-envio/retorno', { code, state })
+    const body = await r.json().catch(() => ({}))
+    if (r.ok) {
+      grupoId.value = typeof body?.grupo_id === 'string' ? body.grupo_id : null
+      fase.value = 'ok'
+    } else {
+      erro.value = body?.error ?? 'O servidor não aceitou a autorização.'
+      fase.value = 'erro'
+    }
+  } catch {
+    erro.value = 'Erro de conexão. Comece a conexão de novo em Configurações.'
+    fase.value = 'erro'
+  }
+})
+</script>
+
+<style scoped>
+.me-retorno { max-width: 520px; margin: 48px auto; padding: 0 16px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; color: #fff; }
+.me-retorno h2 { margin: 0; }
+.me-retorno p { margin: 0; }
+</style>

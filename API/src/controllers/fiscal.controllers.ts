@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { FiscalService } from '../services/fiscal/fiscalService';
+import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
 import { CompraService } from '../services/marketplace/compraService';
 import { ImageService } from '../services/content/imageService';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
@@ -7,7 +8,7 @@ import { ActivityLogService } from '../services/security/activityLogService';
 import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
 import { handleServiceError } from '../middleware/errorHandler';
-import { getClientIP } from '../utils/getClientIP';
+import { getClientIP, getClientPort } from '../utils/getClientIP';
 import '../middleware/sessionAuth';
 
 // Cadastro fiscal ("qual destes você tem?") — do próprio usuário e do grupo.
@@ -41,6 +42,15 @@ export const putMeuCadastroFiscal = async (req: Request, res: Response): Promise
         const userId = requireAuth(req, res); if (!userId) return;
         const out = await FiscalService.atualizarCadastro({ usuarioId: userId }, docsDoBody(req.body ?? {}), userId, getClientIP(req) ?? null);
         res.json({ message: 'Cadastro fiscal atualizado', ...out });
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// Consulta do CNPJ na Receita para PREENCHER o cadastro fiscal (2026-11-27):
+// devolve só nome (sem CPF), MEI e situação. Limite por conta na rota.
+export const consultarCnpjParaCadastroFiscal = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await CnpjConsultaService.paraPreenchimento(req.params.cnpj));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -202,8 +212,10 @@ export const baixarCsvVendas = async (req: Request, res: Response): Promise<void
         const linhas = await CompraService.linhasCsvVendas(userId, grupoId, de, ate);
         await ActivityLogService.logActivity({
             usuarioId: userId,
+            sessaoId: req.sessionId ?? null,
             deviceDetailId: req.deviceDetailId,
             ipAddress: getClientIP(req),
+            portaOrigem: getClientPort(req),
             httpMethod: req.method,
             endpoint: req.originalUrl,
             statusCode: 200,

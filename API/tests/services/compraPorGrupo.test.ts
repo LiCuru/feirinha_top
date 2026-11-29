@@ -142,6 +142,25 @@ describe('checkout em nome do grupo — validações', () => {
         }
     });
 
+    // Desligada para o lançamento (2026-11-28): sem COMPRA_POR_GRUPO=true o
+    // checkout recusa pedido novo em nome de grupo, mesmo para quem tem o
+    // grant; a compra pessoal segue igual. Os testes rodam com ela ligada
+    // (tests/setup.ts).
+    it('COMPRA_POR_GRUPO desligada → 403 para o gestor; compra pessoal continua', async () => {
+        const antes = process.env.COMPRA_POR_GRUPO;
+        try {
+            delete process.env.COMPRA_POR_GRUPO;
+            await expect(comprarComoGrupo(gestor.id, [tipoMei])).rejects.toThrow(/desligada/);
+            process.env.COMPRA_POR_GRUPO = 'false';
+            await expect(comprarComoGrupo(gestor.id, [tipoMei])).rejects.toThrow(/desligada/);
+            const [pessoal]: any[] = await CompraService.createFromCart(gestor.id, [{ produto_unidade_tipo_id: tipoMei, quantidade: 1 }], enderecoGestor, []);
+            expect(pessoal.id).toBeTruthy();
+            await prisma.compra.deleteMany({ where: { id: pessoal.id } }).catch(() => undefined);
+        } finally {
+            process.env.COMPRA_POR_GRUPO = antes;
+        }
+    });
+
     it('item de vendedor informal → 422 com a lista de itens', async () => {
         await expect(comprarComoGrupo(gestor.id, [tipoMei, tipoInformal])).rejects.toThrow(/não emite nota.*Bolo informal/);
     });

@@ -725,13 +725,15 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
   <div class="repasses">
     <div class="container">
       <!-- Mesma etiqueta das outras telas do grupo, só na face do grupo:
-           "Meus repasses" é da pessoa (todo membro), então não leva etiqueta;
+           "Meus repasses" é da pessoa (todo membro): leva "Só você pode acessar";
            "Repasses do grupo" diz o nível ou "sem acesso" (com o painel). -->
       <AcessoTag
         v-if="ehLenteGrupo"
         :nivel="acessoDe('financeiro')"
         :sem-acesso="semAcessoFinanceiro"
       />
+      <!-- "Meus repasses" dentro do grupo: só de quem olha (2026-11-28). -->
+      <AcessoTag v-else-if="grupoContexto" :nivel="null" so-voce />
       <TituloSticky :texto="ehLenteGrupo ? 'Repasses do grupo' : 'Meus repasses'" icone="repasses" />
       <!-- D53: o "i" — como funciona o repasse neste grupo (dia, quem responde,
            o que acontece no atraso e quando o app avisa). Para todo membro que

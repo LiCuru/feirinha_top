@@ -212,3 +212,37 @@ export const clearGrupoLogo = async (req: Request, res: Response): Promise<void>
         handleServiceError(error, res);
     }
 };
+
+/** Torna o contato do grupo público ou privado (2026-11-27). */
+export const setGrupoWhatsappPublico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        await GrupoWhatsappService.setPublico(userId(req), req.params.grupoId, req.params.whatsappId, req.body?.publico === true);
+        res.status(200).json({ message: 'Visibilidade atualizada', publico: req.body?.publico === true });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Torna o contato do grupo público ou privado (2026-11-27). */
+export const setGrupoSocialPublico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        await GrupoSocialProfileService.setPublico(userId(req), req.params.grupoId, req.params.socialProfileId, req.body?.publico === true);
+        res.status(200).json({ message: 'Visibilidade atualizada', publico: req.body?.publico === true });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Torna o contato do grupo público ou privado (2026-11-27). */
+export const setGrupoEnderecoPublico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        await GrupoEnderecoService.setPublico(userId(req), req.params.grupoId, req.params.enderecoId, req.body?.publico === true);
+        res.status(200).json({ message: 'Visibilidade atualizada', publico: req.body?.publico === true });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+

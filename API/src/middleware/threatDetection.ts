@@ -11,8 +11,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { ThreatDetectionService } from '../services/security/threatDetection/ThreatDetectionService';
-import { DeviceDetailService } from '../services/security/deviceDetailService';
-import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
+import { fingerprintDoPedido } from '../services/auth/sessionServiceSecure';
 import { getClientIP } from '../utils/getClientIP';
 
 /**
@@ -73,9 +72,11 @@ export const detectThreats = async (
     // Get device detail ID if available
     let deviceDetailId: string | null = null;
     if (deviceInfo) {
-      const fingerprint = computeDeviceFingerprint(deviceInfo);
+      const fingerprint = fingerprintDoPedido(deviceInfo);
       if (fingerprint) {
-        const fingerprintHash = DeviceDetailService.hashFingerprint(fingerprint);
+        // fingerprintDoPedido já devolve o resumo gravado em fingerprint_hash;
+        // aplicar outro resumo por cima fazia a busca nunca achar o aparelho (corrigido em 2026-11-28).
+        const fingerprintHash = fingerprint;
         const { prisma } = await import('../prismaClient');
         const device = await prisma.deviceDetail.findFirst({
           where: { fingerprint_hash: fingerprintHash },
@@ -193,9 +194,11 @@ export const monitorThreats = async (
     
     let deviceDetailId: string | null = null;
     if (deviceInfo) {
-      const fingerprint = computeDeviceFingerprint(deviceInfo);
+      const fingerprint = fingerprintDoPedido(deviceInfo);
       if (fingerprint) {
-        const fingerprintHash = DeviceDetailService.hashFingerprint(fingerprint);
+        // fingerprintDoPedido já devolve o resumo gravado em fingerprint_hash;
+        // aplicar outro resumo por cima fazia a busca nunca achar o aparelho (corrigido em 2026-11-28).
+        const fingerprintHash = fingerprint;
         const { prisma } = await import('../prismaClient');
         const device = await prisma.deviceDetail.findFirst({
           where: { fingerprint_hash: fingerprintHash },

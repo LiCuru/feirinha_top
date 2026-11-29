@@ -227,8 +227,7 @@ export const removeAtividadeImagem = async (req: Request, res: Response): Promis
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        await AtividadeImagemService.remove(userId, req.params.atividadeId, req.params.atividadeImagemId);
-        res.status(204).end();
+        res.json(await AtividadeImagemService.remove(userId, req.params.atividadeId, req.params.atividadeImagemId));
     } catch (e) { handleServiceError(e, res); }
 };
 

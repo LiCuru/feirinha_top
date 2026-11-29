@@ -10,6 +10,8 @@
 
 import { ThreatDetectionContext, ThreatDetectionResult } from '../types';
 import { prisma } from '../../../../prismaClient';
+import { DeviceSecurityService } from '../../deviceSecurityService';
+import { faixaEstreita } from '../../../../utils/faixaDeRede';
 
 export class AttackPatternDetector {
   /**
@@ -74,6 +76,24 @@ export class AttackPatternDetector {
   }
 
   /**
+   * Por onde contar as falhas "deste aparelho" (2026-11-28).
+   *
+   * O identificador descreve o tipo de aparelho, não o exemplar. Usado por
+   * uma conta só (ou nenhuma), ele aponta para um aparelho de fato, e a
+   * contagem é só por ele: `{}`. Usado por várias contas, somar as falhas de
+   * todas pareceria um ataque — aí só contam as que vieram da MESMA faixa de
+   * rede de quem está pedindo agora: `{ ip_faixa }`. Compartilhado e sem IP
+   * conhecido, não há como contar com segurança: `null` (não detecta).
+   * Tentativas anteriores a esta data não têm faixa gravada e ficam de fora
+   * da contagem por rede.
+   */
+  private static async filtroDeRede(context: ThreatDetectionContext): Promise<{ ip_faixa?: string } | null> {
+    if (!(await DeviceSecurityService.identificadorCompartilhado(context.deviceDetailId))) return {};
+    if (!context.ipAddress) return null;
+    return { ip_faixa: faixaEstreita(context.ipAddress) };
+  }
+
+  /**
    * Detect brute force attack (repeated failed attempts on same account)
    */
   private static async detectBruteForce(context: ThreatDetectionContext): Promise<{
@@ -86,12 +106,22 @@ export class AttackPatternDetector {
     if (!context.usuarioId) {
       return { detected: false };
     }
+    // Só se julga quando o pedido É uma tentativa de login (2026-11-28, D109).
+    // Antes, qualquer requisição de quem estava LOGADA na conta somava as
+    // senhas erradas que outra pessoa tinha digitado: a dona, navegando,
+    // tinha o próprio IP bloqueado por causa do ataque à conta dela.
+    if (!context.loginAttemptId) {
+      return { detected: false };
+    }
 
-    // Count failed attempts in last 15 minutes
+    // Count failed attempts in last 15 minutes. As recusadas porque a conta já
+    // estava bloqueada não contam: quem insiste contra uma porta fechada não
+    // está testando senhas, e somá-las fazia o bloqueio escalar sozinho.
     const recentFailed = await prisma.loginAttempt.count({
       where: {
         usuario_id: context.usuarioId,
         success: false,
+        OR: [{ failure_reason: null }, { failure_reason: { not: 'account_locked' } }],
         attempt_time: {
           gte: new Date(Date.now() - 15 * 60 * 1000),
         },
@@ -120,7 +150,11 @@ export class AttackPatternDetector {
         detected: true,
         severity: 'brute_force_pattern_detected',
         riskScore: 6,
-        action: 'rate_limited',
+        // Senha errada numa conta só: quem segura é o bloqueio da própria
+        // conta (LoginAttemptService, 5 falhas em 15 min). A espera do
+        // APARELHO não acrescentava proteção e segurava quem só tinha um
+        // aparelho igual; desde 2026-11-28 isto só fica registrado.
+        action: 'additional_verification_required',
         failedAttempts: recentFailed,
       };
     }
@@ -139,6 +173,10 @@ export class AttackPatternDetector {
     if (!context.deviceDetailId) {
       return { detected: false };
     }
+    const daRede = await this.filtroDeRede(context);
+    if (daRede === null) {
+      return { detected: false };
+    }
 
     // Count failed attempts with "user_not_found" from this device in last hour
     const whereClause: any = {
@@ -148,6 +186,7 @@ export class AttackPatternDetector {
         gte: new Date(Date.now() - 60 * 60 * 1000),
       },
       device_detail_id: context.deviceDetailId,
+      ...daRede,
     };
 
     const attempts = await prisma.loginAttempt.findMany({
@@ -180,6 +219,10 @@ export class AttackPatternDetector {
     if (!context.deviceDetailId) {
       return { detected: false };
     }
+    const daRede = await this.filtroDeRede(context);
+    if (daRede === null) {
+      return { detected: false };
+    }
 
     // Count failed attempts from this device across different users in last hour
     const whereClause: any = {
@@ -189,6 +232,7 @@ export class AttackPatternDetector {
         gte: new Date(Date.now() - 60 * 60 * 1000),
       },
       device_detail_id: context.deviceDetailId,
+      ...daRede,
     };
 
     const attempts = await prisma.loginAttempt.findMany({
@@ -220,6 +264,10 @@ export class AttackPatternDetector {
     if (!context.deviceDetailId) {
       return { detected: false };
     }
+    const daRede = await this.filtroDeRede(context);
+    if (daRede === null) {
+      return { detected: false };
+    }
 
     // Count "user_not_found" attempts from this device in last 30 minutes
     const whereClause: any = {
@@ -229,6 +277,7 @@ export class AttackPatternDetector {
         gte: new Date(Date.now() - 30 * 60 * 1000),
       },
       device_detail_id: context.deviceDetailId,
+      ...daRede,
     };
 
     const probeAttempts = await prisma.loginAttempt.count({ where: whereClause });

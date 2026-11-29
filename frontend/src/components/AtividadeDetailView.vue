@@ -339,6 +339,16 @@ async function enviarFotos() {
   } catch { message.error('Erro de conexão') }
   finally { fotoUploading.value = false }
 }
+function avisarDesvinculo(anuncios: { id: string; titulo: string | null }[]) {
+  if (!anuncios.length) return
+  const nomes = anuncios.map((x) => `“${x.titulo?.trim() || 'sem título'}”`).join(', ')
+  dialog.warning({
+    title: 'Produção desvinculada da vitrine',
+    content: `Esta produção ficou sem foto e, por isso, foi desvinculada ${anuncios.length === 1 ? 'do produto' : 'dos produtos'} ${nomes} na vitrine. Para ela voltar a aparecer, adicione uma foto e vincule de novo pelo anúncio (Mercado → Meus anúncios → Vincular produção).`,
+    positiveText: 'Entendi',
+    maskClosable: false,
+  })
+}
 async function removeImagem(imagemId: string) {
   const a = atividade.value
   if (!a) return
@@ -350,6 +360,10 @@ async function removeImagem(imagemId: string) {
     if (!res.ok) { message.error('Erro ao excluir foto'); return }
     imagens.value = imagens.value.filter((i) => i.id !== imagemId)
     message.success('Foto excluída')
+    // 2026-11-29: era a última foto e a produção estava num anúncio — o
+    // servidor desfez o vínculo (produção sem foto não aparece na vitrine).
+    const corpo = await res.json().catch(() => ({}))
+    avisarDesvinculo(Array.isArray(corpo?.anuncios_desvinculados) ? corpo.anuncios_desvinculados : [])
     await refetch()
   } catch { message.error('Erro de conexão') }
   finally { imagemDeletingId.value = null }
@@ -922,7 +936,12 @@ const mostraTaxa = computed(() => {
   position: relative
   :deep(.imagem-ou-video)
     height: auto
-  :deep(img)
+  // Só a FOTO do slide (2026-11-29). A regra era `:deep(img)` e pegava também
+  // a miniatura de quem enviou (UserChip, dentro da etiqueta da data): quando
+  // a autora era um grupo com foto de perfil, a miniatura esticava para a
+  // largura inteira, redonda, por cima da foto — e a etiqueta escura da data
+  // crescia junto, cobrindo tudo.
+  :deep(.imagem-ou-video img)
     display: block
     width: 100%
     height: auto

@@ -97,4 +97,21 @@ export class UserEnderecoService {
             },
         });
     }
+
+    /**
+     * Torna um endereço já cadastrado público ou privado (2026-11-27). O
+     * vínculo é uma trilha de eventos: acrescenta um UPDATE com a nova
+     * visibilidade — quem lê usa o evento mais recente que não seja DELETE.
+     */
+    static async setPublico(usuarioId: string, enderecoId: string, publico: boolean) {
+        const latest = await prisma.usuarioEndereco.findFirst({
+            where: { usuario_id: usuarioId, endereco_id: enderecoId },
+            orderBy: { timestamp: 'desc' },
+        });
+        if (!latest || latest.modification_type === 'DELETE') throw new NotFoundError('Endereço');
+        if (latest.publico === publico) return;
+        await prisma.usuarioEndereco.create({
+            data: { usuario_id: usuarioId, endereco_id: enderecoId, modified_by: usuarioId, modification_type: 'UPDATE', publico },
+        });
+    }
 }

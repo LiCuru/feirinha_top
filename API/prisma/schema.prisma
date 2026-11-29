@@ -151,6 +151,7 @@ model Usuario {
   grupo_endereco_deletador              GrupoEndereco[]                    @relation("GrupoEnderecoDeleter")
   sessao_details                        SessaoDetail[]
   login_attempts                        LoginAttempt[]
+  aparelhos_conhecidos                  UsuarioAparelhoConhecido[]
   usuario_lockouts                      UsuarioLockout[]
   lockouts_issued                       UsuarioLockout[]                   @relation("locker")
   lockouts_unlocked                     UsuarioLockout[]                   @relation("unlocker")
@@ -224,6 +225,8 @@ model Usuario {
   vendedor_contatos                     VendedorContato[]                  @relation("VendedorContatoUsuario")
   vendedor_contatos_registrados         VendedorContato[]                  @relation("VendedorContatoRegistradoPor")
   vendedor_contatos_removidos           VendedorContato[]                  @relation("VendedorContatoRemovidoPor")
+  cpf_correcoes                         UsuarioCpfCorrecao[]               @relation("CpfCorrecaoUsuario")
+  cpf_correcoes_decididas               UsuarioCpfCorrecao[]               @relation("CpfCorrecaoDecididoPor")
   // Moderation denúncias (generic — any target type)
   denuncias_feitas                      Denuncia[]                         @relation("DenunciaReporter")
   denuncias_revisadas                   Denuncia[]                         @relation("DenunciaReviewer")
@@ -449,6 +452,7 @@ model DeviceDetail {
   sessoes                              Sessao[]
   usuario_passwords                    UsuarioPassword[]
   login_attempts                       LoginAttempt[]
+  aparelhos_conhecidos                 UsuarioAparelhoConhecido[]
   usuario_lockouts                     UsuarioLockout[]
   usuario_forbidden                    UsuarioForbiddenDevice[]
   usuario_trusted                      UsuarioTrustedDevice[]
@@ -474,8 +478,17 @@ model LoginAttempt {
   success          Boolean
   attempt_time     DateTime @default(now()) @db.Timestamp(3)
   failure_reason   String?  @db.VarChar(255)
+  /// De que rede veio a tentativa (2026-11-28, D108). NULL no histórico anterior.
+  ip_address       String?  @db.VarChar(45)
+  /// Faixa ESTREITA do IP (faixaEstreita: /24 do IPv4, /48 do IPv6), gravada junto: as regras por aparelho contam por aparelho + faixa.
+  ip_faixa         String?  @db.VarChar(45)
+  /// De qual aparelho conhecido veio a tentativa (D109). NULL = navegador desconhecido.
+  aparelho_conhecido_id String? @db.Uuid
+  /// Porta de origem do IPv4 (2026-11-28). Ver UserActivityLog.porta_origem.
+  porta_origem     Int?
 
   // Relations
+  aparelho_conhecido       UsuarioAparelhoConhecido? @relation(fields: [aparelho_conhecido_id], references: [id], onDelete: SetNull)
   usuario                  Usuario?                @relation(fields: [usuario_id], references: [id], onDelete: Restrict)
   device_detail            DeviceDetail?           @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   sessao_details           SessaoDetail[]
@@ -485,7 +498,39 @@ model LoginAttempt {
   @@index([attempt_time(sort: Desc)])
   @@index([usuario_id, attempt_time(sort: Desc)])
   @@index([success, attempt_time(sort: Desc)])
+  @@index([device_detail_id, ip_faixa, attempt_time(sort: Desc)])
+  @@index([aparelho_conhecido_id, attempt_time(sort: Desc)])
   @@map("login_attempt")
+}
+
+/// Aparelho conhecido da conta (2026-11-28, D109). O navegador que já entrou
+/// certo guarda um código sorteado (cookie httpOnly); aqui fica só o resumo
+/// dele, por conta. O bloqueio automático por senhas erradas vale só para
+/// quem NÃO apresenta um código conhecido da conta.
+model UsuarioAparelhoConhecido {
+  id               String    @id @default(uuid()) @db.Uuid
+  usuario_id       String    @db.Uuid
+  token_hash       String    @db.VarChar(64)
+  device_detail_id String?   @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamp(3)
+  last_used_at     DateTime? @db.Timestamp(3)
+  expires_at       DateTime  @db.Timestamp(3)
+  /// 5 senhas erradas vindas deste código travam só ele, por 15 minutos.
+  bloqueado_ate    DateTime? @db.Timestamp(3)
+  revoked_at       DateTime? @db.Timestamp(3)
+  revoked_reason   String?   @db.VarChar(60)
+  /// Quando e por que este código foi travado pela última vez (D110).
+  bloqueado_em       DateTime? @db.Timestamp(3)
+  bloqueado_motivo   String?   @db.VarChar(255)
+  bloqueado_detalhes Json?
+
+  usuario        Usuario        @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  device_detail  DeviceDetail?  @relation(fields: [device_detail_id], references: [id], onDelete: SetNull)
+  login_attempts LoginAttempt[]
+
+  @@unique([usuario_id, token_hash])
+  @@index([token_hash])
+  @@map("usuario_aparelho_conhecido")
 }
 
 model UsuarioLockout {
@@ -498,6 +543,8 @@ model UsuarioLockout {
   locked_by        String?   @db.Uuid
   unlocked_at      DateTime? @db.Timestamp(3)
   unlocked_by      String?   @db.Uuid
+  /// Por que o bloqueio aconteceu (D110): JSON de services/security/motivoBloqueio.ts — regra, descricao, decidido_por, numeros, provas.
+  detalhes         Json?
 
   // Relations
   usuario       Usuario       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -519,6 +566,10 @@ model UsuarioForbiddenDevice {
   unforbidden      Boolean   @default(false)
   unforbidden_at   DateTime? @db.Timestamp(3)
   unforbidden_by   String?   @db.Uuid
+  /// A regra que disparou, em poucas palavras (ou o texto de quem proibiu).
+  reason           String?   @db.VarChar(255)
+  /// Por que o bloqueio aconteceu (D110): JSON de services/security/motivoBloqueio.ts — regra, descricao, decidido_por, numeros, provas.
+  detalhes         Json?
 
   // Relations
   usuario         Usuario      @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
@@ -539,6 +590,10 @@ model ForbiddenDevice {
   unforbidden      Boolean   @default(false)
   unforbidden_at   DateTime? @db.Timestamp(3)
   unforbidden_by   String?   @db.Uuid
+  /// A regra que disparou, em poucas palavras (ou o texto de quem proibiu).
+  reason           String?   @db.VarChar(255)
+  /// Por que o bloqueio aconteceu (D110): JSON de services/security/motivoBloqueio.ts — regra, descricao, decidido_por, numeros, provas.
+  detalhes         Json?
 
   // Relations
   device_detail   DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
@@ -755,6 +810,8 @@ model UserActivityLog {
   tabela_modificada_id               String?  @db.Uuid
   usuario_termos_de_uso_id           String?  @db.Uuid
   usuario_politica_de_privacidade_id String?  @db.Uuid
+  /// Porta de origem do IPv4 (2026-11-28): em CGNAT o IP é de muitos clientes; a porta os distingue. NULL em IPv6 e quando o proxy não informa.
+  porta_origem                       Int?
 
   // Relations
   sessao_detail                   SessaoDetail?                 @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
@@ -1652,6 +1709,29 @@ model GrupoVendedorAutorizacaoEvento {
   @@map("grupo_vendedor_autorizacao_evento")
 }
 
+// Correção de CPF de quem vende (D106, 2026-11-27): com pedido de venda em
+// análise ou aprovado, o CPF não muda direto — a pessoa pede e a moderação
+// decide. O único parcial (um pendente por conta) vive só no SQL.
+model UsuarioCpfCorrecao {
+  id            String    @id @default(uuid()) @db.Uuid
+  usuario_id    String    @db.Uuid
+  cpf_anterior  String?   @db.VarChar(11)
+  cpf_novo      String    @db.VarChar(11)
+  motivo        String?   @db.Text
+  // pendente | aprovada | recusada | cancelada
+  status        String    @default("pendente") @db.VarChar(12)
+  created_at    DateTime  @default(now()) @db.Timestamp(3)
+  decidido_por  String?   @db.Uuid
+  decidido_em   DateTime? @db.Timestamp(3)
+  motivo_recusa String?   @db.Text
+
+  usuario Usuario  @relation("CpfCorrecaoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  decisor Usuario? @relation("CpfCorrecaoDecididoPor", fields: [decidido_por], references: [id], onDelete: SetNull)
+
+  @@index([status, created_at], map: "idx_usuario_cpf_correcao_status")
+  @@map("usuario_cpf_correcao")
+}
+
 // Teste fechado (D100, 2026-11-25): com MODO_TESTE_FECHADO=true, só pede
 // autorização para vender quem está aqui — pessoa pelo e-mail da conta, grupo
 // pelo id. Únicos parciais (convite ativo) vivem só no SQL.
@@ -1977,6 +2057,16 @@ model Compra {
   // padrão dos comprovantes de Pix.
   frete_comprovante_imagem_id     String?   @db.Uuid
   frete_comprovante_em            DateTime? @db.Timestamp(3)
+  // Melhor Envio (2026-11-29). servico_id = serviço cotado no checkout (NULL =
+  // estimativa/balcão); frete_coleta = o serviço busca no endereço de quem
+  // vende; ordem/protocolo/status/etiqueta_em = a etiqueta comprada pelo
+  // pedido (NULL sem etiqueta, e de novo após cancelar).
+  frete_me_servico_id             Int?
+  frete_coleta                    Boolean?
+  frete_me_ordem_id               String?   @db.Uuid
+  frete_me_protocolo              String?   @db.VarChar(40)
+  frete_me_status                 String?   @db.VarChar(20)
+  frete_me_etiqueta_em            DateTime? @db.Timestamp(3)
   // Comprovante do REEMBOLSO (Pix devolvido por fora, modo manual / sem PSP):
   // o vendedor anexa o comprovante da transferência — bucket PRIVADO, proxy
   // autenticado (/auth/compras/:id/reembolso-comprovante/arquivo) — e o
@@ -3576,4 +3666,22 @@ model MensalidadePreco {
 
   @@index([alvo, created_at(sort: Desc)], map: "idx_mensalidade_preco_alvo")
   @@map("mensalidade_preco")
+}
+
+// Conta do Melhor Envio conectada por um vendedor (pessoa) OU grupo, via
+// OAuth (2026-11-29). Tokens cifrados com MELHOR_ENVIO_TOKEN_KEY. FKs no
+// banco (CASCADE no dono, SET NULL em conectado_por), sem relação Prisma.
+model MelhorEnvioConta {
+  id                    String   @id @default(uuid()) @db.Uuid
+  usuario_id            String?  @db.Uuid
+  grupo_id              String?  @db.Uuid
+  access_token_cifrado  String   @db.Text
+  refresh_token_cifrado String   @db.Text
+  access_expira_em      DateTime @db.Timestamp(3)
+  refresh_expira_em     DateTime @db.Timestamp(3)
+  conectado_por         String?  @db.Uuid
+  created_at            DateTime @default(now()) @db.Timestamp(3)
+  updated_at            DateTime @default(now()) @db.Timestamp(3)
+
+  @@map("melhor_envio_conta")
 }

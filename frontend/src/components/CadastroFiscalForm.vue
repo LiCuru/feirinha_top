@@ -19,23 +19,42 @@
       </n-space>
     </n-radio-group>
 
+    <!-- "Nenhum — só CPF" (2026-11-27): mostra o CPF que já está em Dados
+         financeiros, para a pessoa ver qual documento vale e não procurar
+         onde digitar. Só quando a tela de fora informa o CPF (perfil da
+         pessoa); no grupo este bloco não existe. -->
+    <div v-if="opcao === 'nenhum' && cpf !== undefined" class="campos" data-test="fiscal-cpf-info">
+      <p v-if="cpfFormatado" class="consulta-info">
+        Seu CPF: <strong data-test="fiscal-cpf-valor">{{ cpfFormatado }}</strong>.
+        É o mesmo que você já informou em Dados financeiros, logo acima. Não precisa digitar de novo.
+      </p>
+      <p v-else class="consulta-aviso" data-test="fiscal-cpf-falta">
+        Você ainda não informou o CPF. Preencha em Dados financeiros, logo acima.
+      </p>
+    </div>
+
     <div v-if="opcao === 'mei' || opcao === 'cnpj'" class="campos">
-      <!-- Máscara só ao SAIR do campo (2026-10-10). Reescrever o valor a cada
-           tecla (campo controlado + máscara) embaralhava dígitos com o teclado
-           do Android — o IME recompunha o texto por cima do valor trocado e
-           sobrava um CNPJ "inválido" que a pessoa não tinha digitado. Enquanto
-           digita, entra só dígito e separador, até 14 dígitos. -->
+      <!-- Máscara ENQUANTO digita (2026-11-27): 00.000.000/0000-00 vai se
+           montando a cada dígito. Em 2026-10-10 a máscara tinha ido para o
+           blur porque o teclado do Android embaralhava os dígitos; agora ela
+           é aplicada direto no <input> nativo (ver aplicarMascaraCnpj), como
+           no InputDecimalMascara, o que encerra a composição do teclado. -->
       <n-form-item label="CNPJ" :show-feedback="false">
         <n-input
-          v-model:value="cnpj"
+          ref="cnpjInputRef"
+          :value="cnpj"
           placeholder="00.000.000/0000-00"
           :input-props="{ inputmode: 'numeric' }"
-          :allow-input="permiteCnpj"
           :disabled="somenteLeitura || saving"
           data-test="fiscal-cnpj"
-          @blur="cnpj = mascararCnpjInput(cnpj)"
+          @update:value="aplicarMascaraCnpj"
         />
       </n-form-item>
+      <!-- Consulta na Receita (2026-11-27): com o CNPJ completo e válido, o
+           servidor busca o nome oficial e preenche a razão social (sem o CPF
+           que vem embutido no nome do MEI). Os avisos não bloqueiam. -->
+      <p v-if="consultandoCnpj" class="consulta-info" data-test="fiscal-cnpj-consultando">Buscando o nome na Receita…</p>
+      <p v-for="aviso in avisosCnpj" :key="aviso" class="consulta-aviso" data-test="fiscal-cnpj-aviso">{{ aviso }}</p>
       <!-- A razão social grava no Enter ou ao sair do campo (2026-10-10 /
            2026-10-25): é texto livre, e gravar a cada pausa mandava nomes
            pela metade; só no Enter, quem saía do campo sem apertar não
@@ -51,6 +70,9 @@
           @blur="agendarSalvar(0)"
         />
       </n-form-item>
+      <p v-if="razaoVeioDaReceita" class="consulta-info" data-test="fiscal-razao-receita">
+        Preenchido com o nome que está na Receita. Confira e corrija se precisar.
+      </p>
     </div>
 
     <div v-if="opcao === 'ie'" class="campos">
@@ -105,11 +127,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { useMessage } from 'naive-ui'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { useMessage, type NInput } from 'naive-ui'
 import { api } from '../utils/api'
 import {
-  isValidCnpj, isValidIE, somenteDigitos, mascararCnpjInput, derivarPerfil,
+  isValidCnpj, isValidIE, somenteDigitos, mascararCnpjInput, mascararCpfInput, derivarPerfil,
   UFS, PERFIL_FISCAL_LABEL, TEXTO_D30,
 } from '../utils/documentosFiscais'
 
@@ -135,9 +157,14 @@ const props = withDefaults(defineProps<{
   /** Valor inicial (se o pai já carregou); senão o form faz GET. */
   inicial?: CadastroFiscalDto | null
   somenteLeitura?: boolean
-}>(), { inicial: null, somenteLeitura: false })
+  /** CPF já gravado em Dados financeiros (só dígitos ou mascarado; '' = não
+   *  informado). Ausente = a tela de fora não tem CPF a mostrar (grupo). */
+  cpf?: string | null
+}>(), { inicial: null, somenteLeitura: false, cpf: undefined })
 
 const emit = defineEmits<{ (e: 'salvo', dto: CadastroFiscalDto): void }>()
+/** CPF completo e mascarado para mostrar; '' se ainda não há CPF válido gravado. */
+const cpfFormatado = computed(() => (somenteDigitos(props.cpf).length === 11 ? mascararCpfInput(props.cpf ?? '') : ''))
 const message = useMessage()
 
 const opcao = ref<Opcao | null>(null)
@@ -153,10 +180,114 @@ const respondido = ref(false)
 const respondidoEm = ref<string | null>(null)
 
 const ufOptions = UFS.map((u) => ({ label: u, value: u }))
-/** Enquanto digita: dígitos e separadores do CNPJ, no máximo 14 dígitos. */
-function permiteCnpj(v: string): boolean {
-  return /^[\d./-]*$/.test(v) && somenteDigitos(v).length <= 14
+// Máscara do CNPJ enquanto digita. O n-input segura a digitação enquanto o
+// teclado está "compondo" (Samsung/Android compõe até dígito), então ouvimos
+// também o `input` nativo e reescrevemos o <input> na hora. O cursor volta
+// para depois do mesmo número de dígitos que tinha antes — dá para corrigir
+// um dígito no meio sem o cursor pular para o fim.
+const cnpjInputRef = ref<InstanceType<typeof NInput> | null>(null)
+function cnpjEl(): HTMLInputElement | undefined {
+  return cnpjInputRef.value?.inputElRef as HTMLInputElement | undefined
 }
+function aplicarMascaraCnpj(texto: string) {
+  const el = cnpjEl()
+  const focado = !!el && document.activeElement === el
+  const cursor = focado && el.value === texto ? (el.selectionStart ?? texto.length) : texto.length
+  const digitosAntes = Math.min(somenteDigitos(texto.slice(0, cursor)).length, 14)
+  const mascarado = mascararCnpjInput(texto)
+  cnpj.value = mascarado
+  void consultarCnpjNaReceita()
+  // Posição logo depois do N-ésimo dígito; no fim do texto, fica no fim.
+  let pos = 0
+  for (let vistos = 0; pos < mascarado.length && vistos < digitosAntes; pos++) {
+    if (/\d/.test(mascarado[pos] ?? '')) vistos++
+  }
+  if (digitosAntes >= somenteDigitos(mascarado).length) pos = mascarado.length
+  const realinhar = () => {
+    const e = cnpjEl()
+    if (!e) return
+    if (e.value !== cnpj.value) e.value = cnpj.value
+    if (document.activeElement === e) e.setSelectionRange(pos, pos)
+  }
+  realinhar()
+  void nextTick(realinhar)
+}
+function onCnpjNativeInput(ev: Event) {
+  const el = ev.target as HTMLInputElement | null
+  if (el && el.value !== cnpj.value) aplicarMascaraCnpj(el.value)
+}
+// O campo só existe com MEI/CNPJ marcado: liga o ouvinte quando ele aparece.
+let cnpjElOuvido: HTMLInputElement | undefined
+watch(cnpjInputRef, () => {
+  cnpjElOuvido?.removeEventListener('input', onCnpjNativeInput)
+  cnpjElOuvido = cnpjEl()
+  cnpjElOuvido?.addEventListener('input', onCnpjNativeInput)
+}, { flush: 'post' })
+onBeforeUnmount(() => cnpjElOuvido?.removeEventListener('input', onCnpjNativeInput))
+// Consulta do CNPJ na Receita para preencher a razão social (2026-11-27).
+// Só dispara quando a PESSOA digita (não ao abrir um cadastro já salvo) e o
+// CNPJ está completo e com os dígitos verificadores certos. Preenche a razão
+// social se ela estiver vazia ou ainda for a que o sistema preencheu antes —
+// o que a pessoa digitou nunca é trocado. Falha da consulta não atrapalha: o
+// campo fica como está e a pessoa digita.
+interface ConsultaReceita { cnpj: string; razao_social: string | null; mei: boolean | null; situacao: string | null; situacao_ativa: boolean | null; naoEncontrado?: boolean }
+const consultaReceita = ref<ConsultaReceita | null>(null)
+const consultandoCnpj = ref(false)
+/** O último nome que o sistema preencheu sozinho ('' = nenhum). */
+const razaoPreenchida = ref('')
+let cnpjConsultado = ''
+let consultasEmVoo = 0
+async function consultarCnpjNaReceita() {
+  const digitos = somenteDigitos(cnpj.value)
+  if (digitos !== consultaReceita.value?.cnpj) consultaReceita.value = null
+  if (props.somenteLeitura || !isValidCnpj(digitos) || digitos === cnpjConsultado) return
+  cnpjConsultado = digitos
+  consultasEmVoo++
+  consultandoCnpj.value = true
+  try {
+    const r = await api.get(`/auth/cadastro-fiscal/consulta-cnpj/${digitos}`)
+    if (somenteDigitos(cnpj.value) !== digitos) return
+    if (r.status === 404) {
+      consultaReceita.value = { cnpj: digitos, razao_social: null, mei: null, situacao: null, situacao_ativa: null, naoEncontrado: true }
+      return
+    }
+    if (!r.ok) { cnpjConsultado = ''; return }
+    const b = await r.json()
+    consultaReceita.value = {
+      cnpj: digitos,
+      razao_social: typeof b?.razao_social === 'string' ? b.razao_social : null,
+      mei: typeof b?.mei === 'boolean' ? b.mei : null,
+      situacao: typeof b?.situacao === 'string' ? b.situacao : null,
+      situacao_ativa: typeof b?.situacao_ativa === 'boolean' ? b.situacao_ativa : null,
+    }
+    const nome = consultaReceita.value.razao_social?.slice(0, 120) ?? ''
+    const atual = razaoSocial.value.trim()
+    if (nome && (!atual || atual === razaoPreenchida.value)) {
+      razaoSocial.value = nome
+      razaoPreenchida.value = nome
+      agendarSalvar(0)
+    }
+  } catch {
+    // sem rede ou serviço fora: a pessoa digita a razão social como antes
+    if (cnpjConsultado === digitos) cnpjConsultado = ''
+  } finally {
+    consultandoCnpj.value = --consultasEmVoo > 0
+  }
+}
+/** A razão social na tela é a que o sistema trouxe da Receita. */
+const razaoVeioDaReceita = computed(() => !!razaoPreenchida.value && razaoSocial.value.trim() === razaoPreenchida.value)
+/** Avisos do que a Receita diz sobre o CNPJ digitado — informam, não bloqueiam. */
+const avisosCnpj = computed<string[]>(() => {
+  const c = consultaReceita.value
+  if (!c || c.cnpj !== somenteDigitos(cnpj.value)) return []
+  if (c.naoEncontrado) return ['Não encontramos este CNPJ na Receita. Confira os dígitos.']
+  const avisos: string[] = []
+  if (opcao.value === 'mei' && c.mei === false) avisos.push('Na Receita este CNPJ não aparece como MEI. Se for empresa ou cooperativa, marque "CNPJ".')
+  if (opcao.value === 'cnpj' && c.mei === true) avisos.push('Na Receita este CNPJ é de MEI. Se for o seu caso, marque "MEI".')
+  if (c.situacao_ativa === false) avisos.push(`Na Receita a situação deste CNPJ é "${c.situacao}".`)
+  return avisos
+})
+
 /** Inscrição Estadual: só dígitos, no máximo 14. */
 function permiteIe(v: string): boolean {
   return /^\d*$/.test(v) && v.length <= 14
@@ -309,4 +440,6 @@ defineExpose({ perfilDerivado, erroLocal, respondido })
 .ajuda-link { margin-left: 4px; }
 .acoes { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .respondido { font-size: 0.8rem; color: #888; }
+.consulta-info { font-size: 0.8rem; color: #888; margin: 0; }
+.consulta-aviso { font-size: 0.85rem; color: #c77700; margin: 0; }
 </style>

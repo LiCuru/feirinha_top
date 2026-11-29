@@ -135,7 +135,9 @@
                 :minha-nota="p.minha_nota ?? 0"
                 show-compartilhar
                 :tags-editaveis="podeModerarEtiquetas"
+                etiquetas-filtram
                 @editar-tags="abrirTagsModeracao"
+                @filtrar-etiqueta="filtrarPelaEtiquetaDoCard"
                 @ver-produto="verProduto"
                 @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
                 @go-vendedor="goToVendedor"
@@ -158,13 +160,24 @@
           <TituloSticky :texto="grupoContexto ? 'Compras do grupo' : 'Minhas Compras'" icone="compras" />
           <!-- Sob a lente a lista é a do GRUPO (compras em nome dele): porta
                sempre visível, trancada e explicada sem compras/visualizar. -->
-          <AcessoTag v-if="grupoContexto" :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
-          <GrupoAcessoPainel v-if="semAcessoCompras" funcionalidade="compras" titulo="Compras do grupo" />
+          <!-- Compra em nome do grupo desligada para o lançamento (2026-11-28,
+               utils/recursos.ts): sob a lente, no lugar da lista do grupo, o
+               aviso e a saída para as compras pessoais. -->
+          <n-alert v-if="compraPeloGrupoDesligada" type="info" :show-icon="false" style="margin-bottom: 12px;" data-test="compras-grupo-desligadas">
+            <strong>Só a pessoa física pode comprar.</strong>
+            <div style="font-size: 13px; margin: 4px 0 8px;">
+              Atuando como grupo não há compras. Para ver as suas compras
+              ou comprar, saia de {{ grupoContexto?.nome ?? 'este grupo' }}.
+            </div>
+            <n-button size="small" type="info" ghost data-test="compras-grupo-sair" @click="sairDoGrupoParaComprar">Sair do grupo e ver minhas compras</n-button>
+          </n-alert>
+          <AcessoTag v-if="grupoContexto && !compraPeloGrupoDesligada" :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
+          <GrupoAcessoPainel v-if="semAcessoCompras && !compraPeloGrupoDesligada" funcionalidade="compras" titulo="Compras do grupo" />
           <!-- Período das compras — mesmo filtro de Minhas finanças e Minhas
                vendas: presets + dois pickers, recorte no cliente sobre a lista
                já carregada. Fora do v-if de loading para o picker não
                desmontar no meio de uma seleção. -->
-          <div v-if="!semAcessoCompras" class="hist-filtro">
+          <div v-if="!semAcessoCompras && !compraPeloGrupoDesligada" class="hist-filtro">
             <div class="filtro-presets">
               <n-button size="small" :type="comprasPreset === '7' ? 'primary' : 'default'" @click="aplicarComprasPreset(7)">7 dias</n-button>
               <n-button size="small" :type="comprasPreset === '30' ? 'primary' : 'default'" @click="aplicarComprasPreset(30)">30 dias</n-button>
@@ -310,7 +323,7 @@
                       <span>{{ c.frete.rastreio }}</span>
                       <n-icon :size="15" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z" /></svg></n-icon>
                     </button>
-                    <a class="rastreio-site" :href="linkRastreioCorreios(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
+                    <a v-if="ehCodigoDosCorreios(c.frete.rastreio)" class="rastreio-site" :href="linkRastreioCorreios(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
                       <span>Site dos</span><span>Correios</span>
                     </a>
                   </div>
@@ -1254,6 +1267,18 @@
                       </n-button>
                     </div>
 
+                    <!-- Etiqueta do Melhor Envio (despacho, conta conectada):
+                         gerar, imprimir e cancelar aqui; a baixa depois não
+                         pede rastreio, valor nem recibo. -->
+                    <EtiquetaFrete
+                      v-if="e.frete_metodo === 'correios' && (e.melhor_envio || e.etiqueta) && podeEntregarMetodo('correios')"
+                      :compra-id="e.id"
+                      :tem-etiqueta="!!e.etiqueta"
+                      :servico="e.frete_servico"
+                      :coleta="e.frete_coleta"
+                      @mudou="(v: boolean) => { e.etiqueta = v }"
+                    />
+
                     <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o
                          pedido já estivesse entregue; "Registrar entrega" diz
                          o que o toque faz. -->
@@ -1549,7 +1574,7 @@
                         <span>{{ e.frete_rastreio }}</span>
                         <n-icon :size="15" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z" /></svg></n-icon>
                       </button>
-                      <a class="rastreio-site" :href="linkRastreioCorreios(e.frete_rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
+                      <a v-if="ehCodigoDosCorreios(e.frete_rastreio)" class="rastreio-site" :href="linkRastreioCorreios(e.frete_rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
                         <span>Site dos</span><span>Correios</span>
                       </a>
                     </div>
@@ -1902,7 +1927,7 @@
                       <span>{{ c.frete.rastreio }}</span>
                       <n-icon :size="15" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z" /></svg></n-icon>
                     </button>
-                    <a class="rastreio-site" :href="linkRastreioCorreios(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
+                    <a v-if="ehCodigoDosCorreios(c.frete.rastreio)" class="rastreio-site" :href="linkRastreioCorreios(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
                       <span>Site dos</span><span>Correios</span>
                     </a>
                   </div>
@@ -2464,14 +2489,14 @@
       <!-- Etiquetas do anúncio (2026-10-26): adicionar/tirar direto do card
            de "Nossos anúncios", sem passar pelo editar. -->
       <n-modal :mask-closable="false" v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: 92vw; max-width: 440px;">
-        <n-dynamic-tags v-model:value="tagsAnuncio.nomes" :max="10" :input-props="{ maxlength: 40 }" />
-        <div v-if="tagsSugeridas(tagsAnuncio.nomes, tagsAnuncio.moderacao).length" class="tags-sugeridas">
-          <n-tag v-for="t in tagsSugeridas(tagsAnuncio.nomes, tagsAnuncio.moderacao)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="tagsAnuncio.nomes = [...tagsAnuncio.nomes, t.nome]">+ {{ t.nome }}</n-tag>
+        <n-dynamic-tags v-model:value="tagsAnuncio.nomes" :max="4" :input-props="{ maxlength: 40 }" class="etiquetas-campo" data-tags-modal><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="tagsAnuncio.nomes" :so-da-feira="tagsAnuncio.moderacao" /></template></n-dynamic-tags>
+        <div v-if="tagsAnuncio.nomes.length < 4 && tagsSugeridas(tagsAnuncio.nomes, tagsAnuncio.moderacao).length" class="tags-sugeridas">
+          <n-tag v-for="t in tagsSugeridas(tagsAnuncio.nomes, tagsAnuncio.moderacao)" :key="t.id" size="small" round :bordered="false" class="etiqueta tag-sugerida" @click="tagsAnuncio.nomes = [...tagsAnuncio.nomes, t.nome]">+ {{ t.nome }}</n-tag>
         </div>
         <p v-if="tagsAnuncio.moderacao" class="campo-explicacao" style="margin: 8px 0 0;" data-test="tags-moderacao-aviso">Você está corrigindo este anúncio pela moderação. Toque numa etiqueta que já existe na feira ou digite uma nova. A troca fica registrada na linha do tempo do anúncio.</p>
         <p v-else class="campo-explicacao" style="margin: 8px 0 0;">{{ EXPLICACAO_ETIQUETAS }}</p>
         <template #footer>
-          <n-space justify="center" size="small">
+          <n-space justify="center" size="small" class="etiquetas-acoes">
             <n-button :disabled="tagsAnuncio.salvando" @click="showTagsModal = false">Cancelar</n-button>
             <n-button strong type="primary" :loading="tagsAnuncio.salvando" data-test="tags-anuncio-salvar" @click="salvarTagsAnuncio">Salvar</n-button>
           </n-space>
@@ -2657,9 +2682,9 @@
              e gastou. As que já existem aparecem para tocar e colocar. -->
         <div class="campo" data-test="novo-tags">
           <label class="campo-label">Etiquetas (categorias)</label>
-          <n-dynamic-tags v-model:value="novoForm.tags" :max="10" :input-props="{ maxlength: 40 }" />
-          <div v-if="tagsSugeridas(novoForm.tags).length" class="tags-sugeridas">
-            <n-tag v-for="t in tagsSugeridas(novoForm.tags)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="novoForm.tags = [...novoForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
+          <n-dynamic-tags v-model:value="novoForm.tags" :max="4" :input-props="{ maxlength: 40 }" class="etiquetas-campo"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="novoForm.tags" /></template></n-dynamic-tags>
+          <div v-if="novoForm.tags.length < 4 && tagsSugeridas(novoForm.tags).length" class="tags-sugeridas">
+            <n-tag v-for="t in tagsSugeridas(novoForm.tags)" :key="t.id" size="small" round :bordered="false" class="etiqueta tag-sugerida" @click="novoForm.tags = [...novoForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
           </div>
           <p class="campo-explicacao" style="margin: 4px 0 0;">Ex.: hortaliças, doces, artesanato. {{ EXPLICACAO_ETIQUETAS }}</p>
         </div>
@@ -2797,9 +2822,22 @@
             </div>
           </div>
         </div>
+        <!-- Produção da etiqueta (2026-11-27): em vez de escolher uma produção
+             que já existe, a etiqueta (categoria) do anúncio vira o card de
+             Produção — criado com o nome dela, ou reaproveitado se já existir. -->
+        <div v-if="etiquetasParaProducao.length && podeCriarProducao" class="campo" data-test="novo-producao-etiqueta">
+          <label class="campo-label">Ou criar a produção de uma etiqueta</label>
+          <n-select v-model:value="novoProducaoDaEtiqueta" :options="etiquetasParaProducao.map((t) => ({ label: t, value: t }))" clearable placeholder="Nenhuma — só as produções escolhidas acima" :disabled="criando" />
+          <p class="campo-explicacao" style="margin: 4px 0 0;">
+            <template v-if="novoProducaoDaEtiqueta">
+              Ao publicar, a produção <strong>{{ novoProducaoDaEtiqueta }}</strong> passa a existir na aba Produção, com esta etiqueta. Se você já tem uma produção com esse nome e essa etiqueta, é ela que será usada. O anúncio só nasce vinculado se ela já tiver um registro <strong>com foto</strong>; sem foto, a produção não aparece na vitrine.
+            </template>
+            <template v-else>Escolha uma das etiquetas deste anúncio para ela virar a categoria de produção dele.</template>
+          </p>
+        </div>
         <p class="provenancia-hint" style="margin: 0 0 20px;">
           Vincular um registro o torna <strong>público</strong> para que compradores possam vê-lo.
-          A mesma produção pode estar em vários anúncios.
+          A mesma produção pode estar em vários anúncios. Só produção <strong>com foto</strong> pode ser vinculada.
           <template v-if="grupoContexto"> Só produções <strong>deste grupo</strong> entram num anúncio do grupo.</template>
         </p>
 
@@ -2971,9 +3009,9 @@
 
         <div class="campo" data-test="editar-tags">
           <label class="campo-label">Etiquetas (categorias)</label>
-          <n-dynamic-tags v-model:value="editForm.tags" :max="10" :input-props="{ maxlength: 40 }" />
-          <div v-if="tagsSugeridas(editForm.tags).length" class="tags-sugeridas">
-            <n-tag v-for="t in tagsSugeridas(editForm.tags)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="editForm.tags = [...editForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
+          <n-dynamic-tags v-model:value="editForm.tags" :max="4" :input-props="{ maxlength: 40 }" class="etiquetas-campo"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="editForm.tags" /></template></n-dynamic-tags>
+          <div v-if="editForm.tags.length < 4 && tagsSugeridas(editForm.tags).length" class="tags-sugeridas">
+            <n-tag v-for="t in tagsSugeridas(editForm.tags)" :key="t.id" size="small" round :bordered="false" class="etiqueta tag-sugerida" @click="editForm.tags = [...editForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
           </div>
           <p class="campo-explicacao" style="margin: 4px 0 0;">{{ EXPLICACAO_ETIQUETAS }}</p>
         </div>
@@ -2998,7 +3036,7 @@
         <p class="provenancia-hint" style="margin: 20px 0;">
           Vincular um registro o torna <strong>público</strong> para que compradores
           possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
-          permanece pública).
+          permanece pública). Só produção <strong>com foto</strong> pode ser vinculada.
         </p>
 
         <n-button type="primary" block :loading="salvandoEdicao" :disabled="!editForm.titulo.trim() || editForm.titulo.trim().length < 2" data-test="btn-salvar-edicao" @click="recuperandoAnuncio ? (showConfirmarRecuperar = true) : salvarEdicao()">{{ recuperandoAnuncio ? 'Salvar e recuperar' : 'Salvar alterações' }}</n-button>
@@ -3048,7 +3086,7 @@
         <p class="provenancia-hint" style="margin: 20px 0;">
           Vincular um registro o torna <strong>público</strong> para que compradores
           possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
-          permanece pública).
+          permanece pública). Só produção <strong>com foto</strong> pode ser vinculada.
         </p>
         <n-button type="primary" block :loading="salvandoVinculo" style="font-weight: 700;" @click="salvarVinculo">Vincular produção</n-button>
       </n-modal>
@@ -3113,7 +3151,7 @@
                   <div v-if="op.endereco" class="frete-retirada-endereco">📍 {{ op.endereco }}</div>
                 </template>
                 <template v-else>
-                  <strong>Correios{{ op.servico && op.servico !== 'estimado' ? ` (${op.servico})` : '' }}</strong>
+                  <strong>{{ rotuloDespacho(op.servico) }}</strong>
                   — R$ {{ op.valor.toFixed(2) }}
                   <span v-if="op.prazo_dias"> · {{ op.prazo_dias }} dia(s) útil(eis)</span>
                   <n-tag v-if="op.estimado" size="tiny" type="warning" style="margin-left: 6px;">estimado</n-tag>
@@ -3462,7 +3500,18 @@
                seletor. Sem lente, da pessoa. -->
           <!-- Lente SEM compras/gerenciar: porta trancada que se explica, no
                lugar do botão de fechar pedido. Carrinho intacto. -->
-          <template v-if="lenteSemGerenciarCompras">
+          <!-- Compra em nome do grupo desligada (2026-11-28): sob a lente o
+               pedido não fecha; o carrinho fica intacto e a pessoa sai do
+               grupo para comprar no próprio nome. -->
+          <n-alert v-if="compraPeloGrupoDesligada" type="info" :show-icon="false" data-test="carrinho-grupo-desligado">
+            <strong>Só a pessoa física pode comprar.</strong>
+            <div style="font-size: 13px; margin: 4px 0 8px;">
+              Atuando como grupo não dá para comprar nem pôr no carrinho. O que
+              já estava no seu carrinho continua aqui: saia de {{ grupoContexto?.nome ?? 'este grupo' }} para fechar o pedido no seu nome.
+            </div>
+            <n-button size="small" type="info" ghost data-test="carrinho-grupo-sair" @click="sairDoGrupoParaComprar">Sair do grupo e comprar como pessoa</n-button>
+          </n-alert>
+          <template v-else-if="lenteSemGerenciarCompras">
             <n-tag type="error" size="small" round>Você não tem acesso a compras em {{ grupoContexto?.nome ?? 'este grupo' }}</n-tag>
             <GrupoAcessoPainel funcionalidade="compras" titulo="Comprar pelo grupo" />
           </template>
@@ -3528,6 +3577,15 @@
             already groups by seller; here we slice the cart locally so each
             click only sends that seller's items.
           -->
+          <!-- 2+ vendedores: avisa, antes dos blocos, que cada um é uma
+               compra e uma entrega (título no tamanho dos cards de venda e
+               de compra — .pedido-titulo). -->
+          <div v-if="carrinhoPorVendedor.length > 1" class="cart-varios-vendedores" data-test="cart-varios-vendedores">
+            <div class="pedido-titulo">{{ carrinhoPorVendedor.length }} Vendedores</div>
+            <div class="modal-sub">
+              Você comprou de {{ carrinhoPorVendedor.length }} vendedores, cada vendedor é uma compra e uma entrega diferente
+            </div>
+          </div>
           <div
             v-for="grupo in carrinhoPorVendedor"
             :key="grupo.vendedorKey"
@@ -3643,7 +3701,7 @@
                 <StepperCarrinho
                   :value="item.quantidade"
                   :max="Math.max(0, item.variante.disponivel)"
-                  @update:value="(v: number | null) => cartStore.setQuantity(item.produto, item.variante, v)"
+                  @update:value="(v: number | null) => mudarQuantidadeNoCarrinho(item, v)"
                 />
               </div>
             </div>
@@ -3660,7 +3718,7 @@
               :disabled="!pixConfigurado || !enderecoAtivoId || carrinhoSemWhatsapp || carrinhoSemCpf || carrinhoSemNome || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
               @click="finalizarVendedor(grupo)"
             >
-              Pagar com PIX · {{ formatBRL(grupo.total) }}
+              Pagar com PIX · {{ formatBRL(grupo.total) }} + entrega
             </n-button>
           </div>
           <!-- Sem "Total geral" nem aviso do CDC aqui (2026-10-11): cada
@@ -3853,7 +3911,12 @@
           <!-- Correios: a baixa é a POSTAGEM — quem postou cola aqui o código
                de rastreio do comprovante. Obrigatório (como o valor e o
                recibo): é a resposta do comprador para "cadê meu pedido?". -->
-          <template v-if="entregaToCheckout?.frete_metodo === 'correios'">
+          <span v-if="entregaToCheckout?.frete_metodo === 'correios' && entregaToCheckout?.etiqueta" class="confirm-hint" data-test="checkout-com-etiqueta">
+            Este pedido tem etiqueta do Melhor Envio: o rastreio e o valor pago
+            vêm dela, sem recibo para anexar. Confirme quando o pacote tiver
+            saído (coletado ou postado).
+          </span>
+          <template v-if="precisaDadosDoBalcao(entregaToCheckout)">
             <n-input
               v-model:value="rastreioCheckout"
               size="small"
@@ -3909,7 +3972,7 @@
               size="small"
               type="primary"
               :loading="checkoutPendente !== null"
-              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem || (!!grupoContexto && !custoPagoPorCheckout))) || freteComprovanteUploading"
+              :disabled="(precisaDadosDoBalcao(entregaToCheckout) && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem || (!!grupoContexto && !custoPagoPorCheckout))) || freteComprovanteUploading"
               @click="confirmarCheckout"
             >
               Confirmar entrega
@@ -4494,8 +4557,8 @@
           Os itens continuam no carrinho até você anexar o comprovante. Para ver este Pix de novo, abra o carrinho e toque em Pagar com PIX.
         </p>
         <!-- Cada pagamento no MESMO cartão de Minhas Compras (2026-10-11):
-             cabeçalho (vendedor + status), resumo, endereço de entrega,
-             lista com a entrega e os itens, total e divisão — e só então o
+             cabeçalho (vendedor + status), resumo, lista com a entrega e
+             os itens, total, endereço de entrega e divisão — e só então o
              Pix (QR, copia e cola, comprovante). Assim o que a pessoa vê ao
              pagar é o que vai reencontrar na aba de compras. -->
         <div v-for="c in checkoutCompras" :key="c.id" class="batch-card aberto checkout-pix-card">
@@ -4514,10 +4577,6 @@
             </div>
           </div>
           <div class="batch-body">
-            <template v-if="c.endereco">
-              <div class="pedido-sub pedido-sub-titulo checkout-bloco-titulo">Endereço de entrega</div>
-              <div class="pedido-sub checkout-bloco-texto">{{ c.endereco.resumo }}</div>
-            </template>
             <!-- Dois blocos com o mesmo desenho (2026-11-21): título centrado
                  como os do Histórico de entregas, lista nome / detalhe / valor
                  e a linha de total. Primeiro o que se paga, depois para onde
@@ -4542,6 +4601,12 @@
               <span>Total a pagar</span>
               <strong>{{ formatBRL(c.total) }}</strong>
             </div>
+            <!-- 2026-11-29: o endereço vem depois de "Produtos e frete" (antes
+                 abria o card). -->
+            <template v-if="c.endereco">
+              <div class="pedido-sub pedido-sub-titulo checkout-bloco-titulo">Endereço de entrega</div>
+              <div class="pedido-sub checkout-bloco-texto">{{ c.endereco.resumo }}</div>
+            </template>
             <!-- Transparência: para onde vai cada parte do pagamento. -->
             <template v-if="divisaoLinhas(c).length">
               <div class="pedido-sub pedido-sub-titulo checkout-bloco-titulo" data-test="checkout-divisao-titulo">Para onde vai o seu dinheiro</div>
@@ -4683,6 +4748,8 @@
 </template>
 
 <script setup lang="ts">
+import EtiquetaInput from '../components/EtiquetaInput.vue'
+import { abrirCampoDeEtiqueta } from '../utils/etiquetaEnter'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { useMessage, NTag, useThemeVars } from 'naive-ui'
 import { somenteDigitos } from '../utils/documentosFiscais'
@@ -4697,11 +4764,12 @@ import ProdutoCard from '../components/ProdutoCard.vue'
 import FiltroEtiquetas, { type EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
 import { useVoltarAoTopoDoFeed } from '../utils/voltarAoTopoDoFeed'
 import { abrirNaLente } from '../utils/lente'
+import { compraPorGrupo, carregarRecursos } from '../utils/recursos'
 import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import { DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
-import { grupoContexto } from '../stores/GrupoContexto'
+import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import EnderecoObrigatorioModal from '../components/EnderecoObrigatorioModal.vue'
@@ -4715,6 +4783,7 @@ import type { Divisao } from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
+import EtiquetaFrete from '../components/EtiquetaFrete.vue'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { formatQuantidadeItem } from '../utils/quantidadeItem'
@@ -4808,6 +4877,8 @@ interface ProvenanciaOpcao {
   data: string | null; visibility: string
   /** Grupo dono da produção (null = pessoal) — o seletor só oferece as da lente atual. */
   grupo_id?: string | null
+  /** 2026-11-29: produção sem foto não pode ser vinculada (não aparece na vitrine). */
+  tem_foto?: boolean
 }
 interface PixInfo {
   status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null
@@ -4886,7 +4957,7 @@ interface Compra {
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
-  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null } | null;
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; etiqueta?: { status: string | null; em: string | null } | null } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -5010,6 +5081,12 @@ const etiquetaFiltro = ref<string | null>(null)
 function filtrarPorEtiqueta(chave: string | null) {
   etiquetaFiltro.value = chave
   aplicarFiltros()
+}
+// Toque na etiqueta do card (2026-11-28): o card já perguntou; aqui só filtra
+// e sobe ao topo, onde o botão da etiqueta aparece marcado.
+function filtrarPelaEtiquetaDoCard(nome: string) {
+  filtrarPorEtiqueta(chaveEtiqueta(nome))
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 const page = ref(1)
 const pageSize = 24
@@ -5230,6 +5307,21 @@ const grupoCompradorLente = computed<GrupoComprador | null>(() => {
 })
 /** Sob a lente, grupos carregados, e sem compras/gerenciar: porta trancada. */
 const lenteSemGerenciarCompras = computed(() => !!grupoContexto.value && gruposCompraProntos.value && !grupoCompradorLente.value)
+// Compra em nome do grupo desligada para o lançamento (2026-11-28,
+// utils/recursos.ts): sob a lente não se fecha pedido nem se lista "Compras do
+// grupo" — a tela avisa e oferece sair do grupo. O servidor recusa igual.
+void carregarRecursos()
+const compraPeloGrupoDesligada = computed(() => !!grupoContexto.value && !compraPorGrupo.value)
+// Stepper do carrinho: erro do servidor vira aviso; o aumento recusado por
+// estar atuando como grupo já abre o modal próprio (`avisado`).
+async function mudarQuantidadeNoCarrinho(item: { produto: Parameters<typeof cartStore.setQuantity>[0]; variante: Parameters<typeof cartStore.setQuantity>[1] }, v: number | null) {
+  const res = await cartStore.setQuantity(item.produto, item.variante, v)
+  if (!res.ok && res.error && !res.avisado) message.error(res.error)
+}
+function sairDoGrupoParaComprar() {
+  // Trocar a lente recarrega o que depende dela (os watches de grupoContexto).
+  setGrupoContexto(null)
+}
 /** Endereço que vai no checkout: do grupo (sob a lente) ou o pessoal. */
 const enderecoAtivoId = computed(() => (grupoContexto.value ? enderecoGrupoSel.value : enderecoSel.value))
 /** Itens de vendedor informal — recusados em compra em nome de empresa. */
@@ -5266,6 +5358,12 @@ async function removerItensInformais() {
 }
 /** Bloco copiável "destinatário da nota" no card da venda. */
 /** Página de rastreamento dos Correios com o objeto já preenchido. */
+/** O link de acompanhamento é do site dos Correios: só vale para código no
+ *  formato deles. Código de outra transportadora (etiqueta do Melhor Envio)
+ *  aparece só para copiar. */
+function ehCodigoDosCorreios(codigo?: string | null): boolean {
+  return /^[A-Z]{2}\d{9}[A-Z]{2}$/.test((codigo ?? '').trim().toUpperCase())
+}
 function linkRastreioCorreios(codigo: string): string {
   return `https://rastreamento.correios.com.br/app/index.php?objetos=${encodeURIComponent(codigo)}`
 }
@@ -5959,6 +6057,7 @@ async function carregarProvenancia() {
         // O nome próprio: o do produto.
         nome: a.produto_artesanal?.nome ?? null,
         data: a.data ?? null, visibility: a.visibility,
+        tem_foto: !!a.imagem_url,
       }))
     }
   } catch { /* non-fatal — the select just stays empty */ }
@@ -5973,6 +6072,11 @@ function provOption(a: ProvenanciaOpcao) {
     value: a.id,
     nome: `${nomeProvenancia(a)} — ${rotuloTipoAtividade(a.tipo, a.subtipo)}`,
     data: a.data ? formatData(a.data) : null,
+    // 2026-11-29: sem foto não se vincula — a opção aparece, apagada, dizendo
+    // o porquê (o servidor recusa de qualquer jeito). `undefined` = lista
+    // guardada de antes desta regra: deixa escolher e o servidor decide.
+    semFoto: a.tem_foto === false,
+    disabled: a.tem_foto === false,
   }
 }
 // Só produções do dono da venda (2026-10-26): sob a lente, as do grupo; sem
@@ -5994,11 +6098,12 @@ function renderProvTag({ option, handleClose }: { option: { nome?: string; label
 
 // Two-line option: bold "nome — tipo", date underneath. Used as :render-label
 // on the Vincular selects (applies to both the menu options and the trigger).
-function renderProvOption(option: { nome?: string; data?: string | null; label?: string }) {
+function renderProvOption(option: { nome?: string; data?: string | null; label?: string; semFoto?: boolean }) {
   if (option.nome == null) return option.label ?? ''
   return h('div', { class: 'prov-opt' }, [
     h('div', { class: 'prov-opt-nome' }, option.nome),
     option.data ? h('div', { class: 'prov-opt-data' }, option.data) : null,
+    option.semFoto ? h('div', { class: 'prov-opt-data', 'data-test': 'prov-sem-foto' }, 'Sem foto — adicione uma foto na aba Produção para vincular') : null,
   ])
 }
 
@@ -6175,11 +6280,17 @@ function nomeVendedorCompra(c: Compra): string {
 }
 /** Como o pedido foi combinado: entrega local, Correios ou retirada. */
 /** Tipo de entrega sem emoji, para a linha "Entrega" dos cards de Compras e Vendas. */
+/** Despacho: "Correios", "Correios (PAC)" ou, na cotação pelo Melhor Envio, a
+ *  transportadora e o serviço como vieram de lá (ex.: "Jadlog .Package"). */
+function rotuloDespacho(servico?: string | null): string {
+  if (!servico || servico === 'estimado') return 'Correios'
+  return servico === 'PAC' ? 'Correios (PAC)' : servico
+}
 function entregaTipo(c: Compra): string {
   const f = c.frete
   if (!f) return ''
   if (f.metodo === 'retirada') return 'Retirada no local'
-  if (f.metodo === 'correios') return f.servico && f.servico !== 'estimado' ? `Correios (${f.servico})` : 'Correios'
+  if (f.metodo === 'correios') return rotuloDespacho(f.servico)
   return 'Delivery'
 }
 // Cada item de "Compras/Vendas feitas" linka para a página do produto — que
@@ -6419,6 +6530,10 @@ function recortePedidosQuery(desde: number | null, expandidas: Record<string, bo
 }
 async function loadMinhasCompras() {
   const seq = ++comprasSeq
+  // Sob a lente com a compra pelo grupo desligada não há lista do grupo a mostrar.
+  await carregarRecursos()
+  if (seq !== comprasSeq) return
+  if (compraPeloGrupoDesligada.value) { compras.value = []; comprasMaisAntigos.value = 0; loadingPedidos.value = false; return }
   loadingPedidos.value = true
   const desde = comprasFromDate.value
   try {
@@ -7100,7 +7215,9 @@ const freteComprovanteUploading = ref(false)
 const workflowPrecisaCustoCorreios = computed(() =>
   workflowPrompt.value?.kind === 'forward' &&
   workflowPrompt.value.action === 'entregar' &&
-  workflowPrompt.value.compra.frete?.metodo === 'correios',
+  workflowPrompt.value.compra.frete?.metodo === 'correios' &&
+  // Com etiqueta do Melhor Envio, rastreio e valor vêm dela (sem recibo).
+  !workflowPrompt.value.compra.frete?.etiqueta,
 )
 /** Unchecking the current step → ask before stepping the status back one. */
 function pedirDesfazer(c: Compra) {
@@ -7816,6 +7933,12 @@ interface EntregaPendente {
   contato_whatsapp_comprador?: string | null
   /** Correios: o recibo da postagem já está no pedido (a baixa exige). */
   comprovante_postagem?: boolean
+  /** Melhor Envio: conta de quem vende conectada; etiqueta já comprada;
+   *  transportadora cotada e se ela busca no endereço de quem vende. */
+  melhor_envio?: boolean
+  etiqueta?: boolean
+  frete_servico?: string | null
+  frete_coleta?: boolean | null
   /** Nota fiscal: quando exigida e ausente, a baixa é recusada pelo servidor. */
   nota_fiscal?: NotaFiscalDto | null
   /** Tentativas de entrega que não deram certo (mais recente primeiro). */
@@ -8112,6 +8235,10 @@ const rastreioCheckoutOk = computed(() => RASTREIO_RE.test(rastreioCheckout.valu
 const custoCorreiosCheckout = ref<number | null>(null)
 // Venda de grupo pelos Correios: quem pagou a postagem (obrigatório sob a lente).
 const custoPagoPorCheckout = ref<'membro' | 'grupo' | null>(null)
+/** Despacho SEM etiqueta do Melhor Envio: a baixa pede o que veio do balcão. */
+function precisaDadosDoBalcao(e: EntregaPendente | null | undefined): boolean {
+  return e?.frete_metodo === 'correios' && !e.etiqueta
+}
 function pedirCheckout(e: EntregaPendente) {
   if (!podeEntregarMetodo(e.frete_metodo) || checkoutPendente.value) return
   rastreioCheckout.value = ''
@@ -8186,7 +8313,7 @@ async function confirmarNaoEntregue() {
 async function confirmarCheckout() {
   const e = entregaToCheckout.value
   if (!e || checkoutPendente.value) return
-  if (e.frete_metodo === 'correios' && (!rastreioCheckoutOk.value || custoCorreiosCheckout.value == null || !e.comprovante_postagem || (grupoContexto.value && !custoPagoPorCheckout.value))) return
+  if (precisaDadosDoBalcao(e) && (!rastreioCheckoutOk.value || custoCorreiosCheckout.value == null || !e.comprovante_postagem || (grupoContexto.value && !custoPagoPorCheckout.value))) return
   checkoutPendente.value = e.id
   try {
     const rastreio = rastreioCheckout.value.trim().toUpperCase()
@@ -8314,6 +8441,17 @@ function historicoLabel(e: HistoricoEvento): string {
 /** Origem do pré-preenchimento (botão "anunciar" do card da produção); null = modal em branco. */
 const novoOrigem = ref<AnunciarPrefill | null>(null)
 watch(showNovoModal, (aberto) => { if (!aberto) novoOrigem.value = null })
+// Produção da etiqueta (2026-11-27): qual etiqueta do anúncio vira o card de
+// Produção. Só vale enquanto a etiqueta continuar no anúncio; nome de produção
+// pede ao menos 2 letras. No grupo, criar produção pede producao/gerenciar.
+const novoProducaoDaEtiqueta = ref<string | null>(null)
+watch(showNovoModal, () => { novoProducaoDaEtiqueta.value = null })
+const etiquetasParaProducao = computed(() => (novoForm.value.tags ?? []).map((t) => t.trim()).filter((t) => t.length >= 2))
+const podeCriarProducao = computed(() => !grupoContexto.value || acessoDe('producao') === 'gerenciar')
+const producaoDaEtiquetaEscolhida = computed(() =>
+  novoProducaoDaEtiqueta.value && podeCriarProducao.value && etiquetasParaProducao.value.includes(novoProducaoDaEtiqueta.value)
+    ? novoProducaoDaEtiqueta.value : null)
+watch(etiquetasParaProducao, (lista) => { if (novoProducaoDaEtiqueta.value && !lista.includes(novoProducaoDaEtiqueta.value)) novoProducaoDaEtiqueta.value = null })
 
 async function abrirNovoProduto(origem: AnunciarPrefill | null = null) {
   // Só aceita um pacote de verdade. O botão "+ Anunciar produto" chamava a
@@ -8585,16 +8723,27 @@ async function criarProduto() {
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
       comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
-      // Vínculo com a produção não se faz no cadastro (2026-10-20) — depois,
-      // pelo modal "Vincular produção" do card. Exceção: vindo do botão
-      // "anunciar" do card da produção, as produções dela já vão vinculadas.
-      ...(novoOrigem.value && f.atividade_ids.length ? { atividade_ids: f.atividade_ids } : {}),
+      // Produções escolhidas no "Vincular produção" do cadastro. Até
+      // 2026-11-27 só iam quando o modal vinha do card da produção: o seletor
+      // tinha voltado ao cadastro em 26/10, mas a escolha feita num anúncio
+      // em branco era descartada em silêncio.
+      ...(f.atividade_ids.length ? { atividade_ids: f.atividade_ids } : {}),
+      // Produção da etiqueta: a API cria (ou reaproveita) e vincula.
+      ...(producaoDaEtiquetaEscolhida.value ? { producao_da_etiqueta: producaoDaEtiquetaEscolhida.value } : {}),
       // D42: só quando escolhido; ausente = herda da produção vinculada ou,
       // sem ela, é de quem anuncia (2026-10-20). "Do grupo" (sem produtor,
       // sem repasse) vai como do_grupo.
       ...(grupoContexto.value ? corpoDono(f.responsavel_pessoa_id) : {}),
     })
-    if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
+    if (res.ok) {
+      message.success('Anúncio publicado!')
+      // O anúncio saiu, mas a produção da etiqueta pode ter falhado: avisa.
+      const feito = await res.json().catch(() => ({}))
+      if (feito?.producao_da_etiqueta_erro) message.warning(`O anúncio foi publicado, mas a produção da etiqueta não foi criada: ${feito.producao_da_etiqueta_erro}`, { duration: 9000 })
+      else if (feito?.producao_da_etiqueta && feito.producao_da_etiqueta.vinculada === false) message.warning(`Produção “${feito.producao_da_etiqueta.nome}” ${feito.producao_da_etiqueta.produto_artesanal_criado ? 'criada na aba Produção' : 'já existia na aba Produção'}, mas ainda não foi vinculada ao anúncio: ela não tem registro com foto. Cadastre lá uma produção com foto para ela aparecer na vitrine.`, { duration: 12000 })
+      else if (feito?.producao_da_etiqueta?.produto_artesanal_criado) message.info(`Produção “${feito.producao_da_etiqueta.nome}” criada na aba Produção.`, { duration: 6000 })
+      showNovoModal.value = false; irMeusAnuncios()
+    }
     else {
       const body = await res.json().catch(() => ({}))
       const msg: string = body?.error ?? 'Não foi possível publicar'
@@ -8761,12 +8910,14 @@ const showTagsModal = ref(false)
 useBackButtonClose(showTagsModal)
 // O texto do cadastro, da edição e do modal do card: diz os DOIS lugares onde
 // a etiqueta aparece (antes só falava de Finanças, onde ela fica atrás de um botão).
-const EXPLICACAO_ETIQUETAS = 'A etiqueta aparece no anúncio e vira filtro no topo da Feirinha Top para quem compra. Em Finanças, o botão "Por etiqueta" soma ganhos e gastos de cada uma.'
+const EXPLICACAO_ETIQUETAS = 'Até 4 etiquetas por anúncio. A etiqueta aparece no anúncio e vira filtro no topo da Feirinha Top para quem compra. Em Finanças, o botão "Por etiqueta" soma ganhos e gastos de cada uma.'
 const tagsAnuncio = ref<{ id: string | null; titulo: string | null; nomes: string[]; salvando: boolean; moderacao: boolean }>({ id: null, titulo: null, nomes: [], salvando: false, moderacao: false })
 function abrirTagsAnuncio(p: { id: string; titulo: string | null; tags?: { id: string; nome: string }[] }) {
   tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false, moderacao: false }
   void carregarTagsExistentes()
   showTagsModal.value = true
+  // 2026-11-29: o modal já abre com o cursor no campo de escrever.
+  void nextTick(() => abrirCampoDeEtiqueta('[data-tags-modal]'))
 }
 // Moderação da plataforma (2026-11-19): quem tem o acesso de moderação vê o
 // lápis das etiquetas em QUALQUER card do feed e corrige ali mesmo. Fora da
@@ -8776,6 +8927,8 @@ function abrirTagsModeracao(p: { id: string; titulo: string | null; tags?: { id:
   tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false, moderacao: true }
   void carregarTagsExistentes()
   showTagsModal.value = true
+  // 2026-11-29: o modal já abre com o cursor no campo de escrever.
+  void nextTick(() => abrirCampoDeEtiqueta('[data-tags-modal]'))
 }
 async function salvarTagsAnuncio() {
   const t = tagsAnuncio.value
@@ -9984,7 +10137,9 @@ $tablet: 640px
 .endereco-titulo
   margin: 0
   text-align: center
-  font-size: 0.95rem
+  // Mesmo tamanho dos títulos dos cards de compras e vendas (.pedido-titulo
+  // herda o tamanho do texto do card) — vale para todos os títulos do carrinho.
+  font-size: inherit
   font-weight: 600
   color: #fff
 
@@ -10023,6 +10178,10 @@ $tablet: 640px
   width: max-content
   background-color: rgb(24, 24, 28)
 
+.cart-varios-vendedores
+  margin: 12px 0 50px
+  text-align: center
+
 // Per-seller block inside the cart modal — light surface to visually separate
 // each seller's items from the next, with a header row showing the seller's
 // avatar + name and the "Pagar com PIX" button at the bottom.
@@ -10031,7 +10190,9 @@ $tablet: 640px
   border: 1px solid rgba(255, 255, 255, 0.06)
   border-radius: 8px
   padding: 10px
-  margin-bottom: 14px
+  margin-bottom: 50px
+  &:last-child
+    margin-bottom: 0
 
 .cart-vendedor-header
   display: flex
@@ -10042,7 +10203,7 @@ $tablet: 640px
   border-bottom: 1px solid rgba(255, 255, 255, 0.08)
 
 .cart-vendedor-nome
-  font-size: 0.92rem
+  font-size: inherit
   font-weight: 600
   color: #fff
 
@@ -11362,9 +11523,10 @@ $tablet: 640px
     padding-top: 10px
   :deep(.n-collapse-item__content-inner)
     padding-top: 0
-  :deep(.n-collapse-item:last-child)
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12)
-    padding-bottom: 14px
+  // 2026-11-29: a divisória fica no TOPO de cada gaveta (a do Naive, do
+  // segundo item em diante; a do primeiro é o border-top deste bloco). A
+  // linha que fechava a lista embaixo da última gaveta saiu — mesmo ajuste
+  // dos detalhes de Finanças (GastosResumo).
 
 // Na fila de Entregas pendentes as gavetas são o card inteiro (não há o
 // cabeçalho do entregador em cima): sem a linha divisória do topo.

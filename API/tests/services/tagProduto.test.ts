@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
-import { TagProdutoService, chaveDaTag, etiquetasDaFeira } from '../../src/services/marketplace/tagProdutoService';
+import { TagProdutoService, chaveDaTag, etiquetasDaFeira, MAX_POR_ANUNCIO } from '../../src/services/marketplace/tagProdutoService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
@@ -41,12 +41,15 @@ afterAll(async () => {
 });
 
 describe('TagProdutoService', () => {
-    it('normaliza: apara, junta espaços, ignora repetidas (sem diferença de caixa), limita 10 e 40 letras', () => {
+    it('normaliza: apara, junta espaços, ignora repetidas (sem diferença de caixa), limita 10 (produto) ou 4 (anúncio) e 40 letras', () => {
         expect(TagProdutoService.normalizar(['  Doces ', 'doces', 'DOCES  finos', 'doces finos', ''])).toEqual(['Doces', 'DOCES finos']);
         expect(TagProdutoService.normalizar(undefined)).toEqual([]);
         expect(() => TagProdutoService.normalizar('doces')).toThrow(/lista/);
         expect(() => TagProdutoService.normalizar(['x'.repeat(41)])).toThrow(/40/);
         expect(() => TagProdutoService.normalizar(Array.from({ length: 11 }, (_, i) => `t${i}`))).toThrow(/10/);
+        // Anúncio (2026-11-28): até 4, duas por linha no card.
+        expect(TagProdutoService.normalizar(['a', 'b', 'c', 'd'], MAX_POR_ANUNCIO)).toEqual(['a', 'b', 'c', 'd']);
+        expect(() => TagProdutoService.normalizar(['a', 'b', 'c', 'd', 'e'], MAX_POR_ANUNCIO)).toThrow(/4 etiquetas por anúncio/);
         expect(chaveDaTag('  Doces   Finos ')).toBe('doces finos');
     });
 

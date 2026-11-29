@@ -36,6 +36,10 @@ export interface CotacaoFrete {
     prazo_dias: number | null;
     servico: string;
     estimado: boolean;
+    /** Só na cotação pelo Melhor Envio: o serviço busca no endereço de quem vende. */
+    coleta?: boolean;
+    /** Só na cotação pelo Melhor Envio: id do serviço (vai para a compra da etiqueta). */
+    me_servico_id?: number;
 }
 
 export interface CotacaoInput {

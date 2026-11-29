@@ -31,7 +31,8 @@
                      aba "gastos" JÁ É Minhas finanças e fica na ponta direita.
                      ZARC e Repasses (só lente) ficam à esquerda de Produção.
                      A ordem do swipe (useSubTabSwipe) espelha esta faixa. -->
-                <n-tab-pane name="zarc">
+                <!-- D79: na lente de CONSULTA (prestação de contas) só Finanças existe. -->
+                <n-tab-pane v-if="!emConsulta" name="zarc">
                     <template #tab>
                         <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
                             <svg viewBox="0 0 15 15" fill="none">
@@ -44,7 +45,7 @@
                      SÓ na lente de grupo: repasses são a relação do membro com
                      aquele grupo (partição das finanças); a lente pessoal não
                      tem a aba. -->
-                <n-tab-pane v-if="mostrarRepasses" name="repasses">
+                <n-tab-pane v-if="mostrarRepasses && !emConsulta" name="repasses">
                     <template #tab>
                         <n-icon :size="20" title="Repasses do grupo" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24">
@@ -56,10 +57,11 @@
                 <!-- Doors visible under the lens: the production tab exists
                      for every member; without a `producao` grant the screen
                      explains itself (empty state + "Pedir acesso"). -->
-                <n-tab-pane name="plantas">
+                <n-tab-pane v-if="!emConsulta" name="plantas">
                     <template #tab>
                         <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minha produção'" style="vertical-align: middle;">
-                            <span class="planta-solo-icon" />
+                            <!-- 2026-11-29: o mesmo glifo do botão "+ adicionar produção". -->
+                            <span class="produto-artesanal-icon" />
                         </n-icon>
                     </template>
                 </n-tab-pane>
@@ -68,7 +70,7 @@
                      Every member has one, so the door is always there under
                      the lens; it replaced the Nossas/Minhas toggle that lived
                      in GastosResumo's bottom bar until 2026-10-13. -->
-                <n-tab-pane v-if="grupoContexto" name="minhas-financas">
+                <n-tab-pane v-if="grupoContexto && !emConsulta" name="minhas-financas">
                     <template #tab>
                         <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
                             <IconeAba nome="financas-minhas" />
@@ -527,6 +529,9 @@
                                             <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
                                         </n-button>
                                     </div>
+                                    <div v-if="pr.tags?.length" style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;" data-test="produto-card-tags">
+                                        <n-tag v-for="t in pr.tags" :key="t" size="small" round :bordered="false" class="etiqueta">{{ t }}</n-tag>
+                                    </div>
                                     <span v-if="pr.nome_creator" class="titulo-autor">
                                         <UserChip :user="pr.nome_creator" />
                                     </span>
@@ -698,9 +703,9 @@
                         v-if="produtos.length === 0 && !semAcessoPlantas && anunciosProducao.length === 0"
                         :description="grupoContexto
                             ? (podeEditar
-                                ? 'O grupo ainda não tem produção — cadastre no botão “+ produção” abaixo, ou compartilhe uma produção sua pela lente pessoal (ícone de grupo no card)'
+                                ? 'O grupo ainda não tem produção — cadastre no botão “+ adicionar produção” abaixo, ou compartilhe uma produção sua pela lente pessoal (ícone de grupo no card)'
                                 : 'O grupo ainda não cadastrou nenhuma produção')
-                            : 'Você ainda não cadastrou nenhuma produção — use o botão “+ produção” abaixo'"
+                            : 'Você ainda não cadastrou nenhuma produção — use o botão “+ adicionar produção” abaixo'"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
@@ -775,6 +780,7 @@
                         Esta produção fica <strong>vinculada ao anúncio</strong> e nasce <strong>pública</strong>:
                         quem compra poderá vê-la pelo “Clique para ver a produção”, nas fotos do anúncio. Um produto chamado
                         “{{ ativPaiNome }}” passa a guardar as produções deste anúncio aqui em Produção.
+                        Por aparecer na vitrine, ela precisa de <strong>ao menos uma foto</strong> dos produtos.
                     </n-text>
 
                     <!-- Só data e descrição (2026-10-16): o cadastro é um rascunho
@@ -912,6 +918,17 @@
                         maxlength="5000"
                         show-count
                     />
+                    <!-- Etiquetas (2026-11-27): a produção escolhe a categoria no
+                         cadastro, como o anúncio escolhe a produção no dele. São as
+                         mesmas etiquetas dos anúncios. -->
+                    <div data-test="produto-tags">
+                        <div style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 4px;">Etiquetas (categorias)</div>
+                        <n-dynamic-tags :value="produtoForm.tags ?? []" :max="10" :input-props="{ maxlength: 40 }" class="etiquetas-campo" :disabled="produtoCreating" @update:value="(v: string[]) => produtoForm.tags = v"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="produtoForm.tags ?? []" /></template></n-dynamic-tags>
+                        <div v-if="etiquetasSugeridas.length" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+                            <n-tag v-for="t in etiquetasSugeridas" :key="t.id" size="small" round :bordered="false" class="etiqueta" style="cursor: pointer;" data-test="produto-tag-sugerida" @click="produtoForm.tags = [...(produtoForm.tags ?? []), t.nome]">+ {{ t.nome }}</n-tag>
+                        </div>
+                        <div style="font-size: 0.8rem; opacity: 0.65; margin-top: 4px;">Ex.: hortaliças, doces, artesanato. São as mesmas etiquetas dos seus anúncios; em Finanças cada uma soma o que a categoria vendeu e gastou.</div>
+                    </div>
 
                     <n-space justify="space-around" class="modal-acoes">
                         <n-button :disabled="produtoCreating" @click="cancelProdutoCreate">Cancelar</n-button>
@@ -942,7 +959,7 @@
                 <n-icon :size="20">
                     <span class="produto-artesanal-icon" />
                 </n-icon>
-                <span>+ produção</span>
+                <span>+ adicionar produção</span>
             </button>
         </div>
         </Teleport>
@@ -951,6 +968,7 @@
 </template>
 
 <script setup lang="ts">
+import EtiquetaInput from '../components/EtiquetaInput.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 
@@ -964,8 +982,8 @@ import { grupoContexto } from '../stores/GrupoContexto'
 const podeEditar = computed(() => podeGerenciar('producao'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
 const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
-import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
-import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL } from '../utils/subabas'
+import { acessoDe, podeGerenciar, podeVer, permissoesProntas, emConsulta } from '../stores/GrupoPermissoes'
+import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL, SUBABAS_PLANTAS_CONSULTA } from '../utils/subabas'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -1054,6 +1072,8 @@ interface ProdutoArtesanalListItem {
   anuncio_imagens?: string[]
   /** D67: anúncios ligados ao produto. Com anúncio, o produto vive no card do anúncio e não tem card próprio. */
   anuncio_ids?: string[]
+  /** Etiquetas (categorias) próprias do produto (2026-11-27). */
+  tags?: string[]
   visibility: Visibility
   /** @deprecated derived from visibility — kept for back-compat in some helpers */
   public: boolean
@@ -1116,8 +1136,11 @@ const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
 // lente pessoal JÁ É "Minhas finanças". (Nossa Produção sem grant NÃO
 // redireciona mais: a porta fica visível e se explica — estado vazio +
 // "Pedir acesso".)
-watch([mostrarRepasses, activeSubTab], () => {
-    if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
+watch([mostrarRepasses, activeSubTab, emConsulta], () => {
+    // D79: na lente de consulta só Finanças existe — qualquer outra sub-aba cai nela.
+    if (emConsulta.value && activeSubTab.value !== 'gastos') {
+        router.replace({ name: 'gastos' })
+    } else if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
         router.replace({ name: 'plantas' })
     } else if (activeSubTab.value === 'minhas-financas' && !grupoContexto.value) {
         router.replace({ name: 'gastos' })
@@ -1130,7 +1153,7 @@ watch([mostrarRepasses, activeSubTab], () => {
 // (lente), e Finanças na ponta direita. Swiping past either end is declined and propagates
 // to TopMenu, which steps to the neighbouring top-level tab.
 useSubTabSwipe({
-    subViews: () => (mostrarRepasses.value ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL),
+    subViews: () => (emConsulta.value ? SUBABAS_PLANTAS_CONSULTA : mostrarRepasses.value ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -1643,6 +1666,11 @@ async function handleCreateAtividade() {
   const pai = ativCreatePai.value
   if (!pai) return
   const f = ativForm.value
+  // 2026-11-29: produção de anúncio aparece na vitrine — sem foto não vincula.
+  if (pai.kind === 'anuncio' && ativFiles.value.length === 0) {
+    message.warning('Adicione ao menos uma foto dos produtos: a produção de um anúncio aparece na vitrine.')
+    return
+  }
   atividadeCreating.value = true
   try {
     let imagemIds: string[] = []
@@ -1946,7 +1974,22 @@ function anunciarProduto(pr: ProdutoArtesanalListItem) {
 // Create modal
 const showProdutoCreate      = ref(false)
 const produtoCreating        = ref(false)
-const produtoForm            = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null }>({ nome: '', descricao: '', responsavel_pessoa_id: null })
+const produtoForm            = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null; tags: string[] }>({ nome: '', descricao: '', responsavel_pessoa_id: null, tags: [] })
+// Etiquetas (categorias) no cadastro da produção (2026-11-27) — as mesmas dos
+// anúncios do dono da lente; as que já existem aparecem para tocar e colocar.
+const etiquetasExistentes = ref<{ id: string; nome: string }[]>([])
+async function carregarEtiquetasExistentes() {
+  try {
+    const r = await api.get('/auth/tags')
+    const lista = r.ok ? await r.json() : []
+    etiquetasExistentes.value = Array.isArray(lista) ? lista : []
+  } catch { etiquetasExistentes.value = [] }
+}
+const chaveEtiqueta = (nome: string) => nome.trim().replace(/\s+/g, ' ').toLowerCase()
+const etiquetasSugeridas = computed(() => {
+  const tem = new Set((produtoForm.value.tags ?? []).map(chaveEtiqueta))
+  return etiquetasExistentes.value.filter((t) => !tem.has(chaveEtiqueta(t.nome)))
+})
 const produtoFiles           = ref<File[]>([])
 const produtoFilePreviews    = ref<string[]>([])
 
@@ -2021,15 +2064,16 @@ function clearProdutoFile() {
 
 function openProdutoCreateModal() {
   closingDetailModalViaBack = false
-  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
+  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null, tags: [] }
   clearProdutoFile()
+  void carregarEtiquetasExistentes()
   showProdutoCreate.value = true
   history.pushState({ ...history.state, modal: 'produto-create' }, '')
 }
 
 function cancelProdutoCreate() {
   showProdutoCreate.value = false
-  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
+  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null, tags: [] }
   clearProdutoFile()
   if (closingDetailModalViaBack) closingDetailModalViaBack = false
   else history.back()
@@ -2058,6 +2102,9 @@ async function handleCreateProduto() {
     const body: Record<string, unknown> = { nome }
     if (produtoForm.value.descricao.trim()) body.descricao = produtoForm.value.descricao.trim()
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
+    // `?? []`: um rascunho guardado antes de 2026-11-27 não tem o campo.
+    const etiquetas = (produtoForm.value.tags ?? []).map((t) => t.trim()).filter(Boolean)
+    if (etiquetas.length) body.tags = etiquetas
     if (grupoContexto.value && produtoForm.value.responsavel_pessoa_id) body.responsavel_pessoa_id = produtoForm.value.responsavel_pessoa_id
 
     const res = await api.post('/auth/produtos-artesanais', body)
@@ -2354,11 +2401,13 @@ function restoreOpenModalHistory() {
 }
 onMounted(restoreOpenModalHistory)
 
-// A produção carrega quando as permissões da lente chegaram. Fora da lente,
-// permissoesProntas já é true e o carregamento é imediato.
+// A produção carrega quando se sabe a lente: na lente de CONSULTA (D79) a aba
+// de produção não existe e /auth/produtos-artesanais recusaria (403) — era o
+// toast "Erro ao carregar produtos artesanais" na prestação de contas. Fora da
+// lente, permissoesProntas já é true e o carregamento é imediato, como antes.
 let producaoCarregada = false
-watch(permissoesProntas, (prontas) => {
-  if (!prontas || producaoCarregada) return
+watch([permissoesProntas, emConsulta], ([prontas, consulta]) => {
+  if (!prontas || consulta || producaoCarregada) return
   producaoCarregada = true
   void loadProducao()
 }, { immediate: true })

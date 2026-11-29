@@ -21,6 +21,8 @@ const { apiMock } = vi.hoisted(() => ({
     apiMock: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
+// 2026-11-29: a produção do anúncio exige foto — a compressão vira identidade no teste.
+vi.mock('../../utils/imageCompression', async (orig) => ({ ...(await orig<Record<string, unknown>>()), compressImage: async (f: File) => f }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
 const ANUNCIO = { id: 'an1', titulo: 'Mel silvestre', descricao: 'Mel de flores do campo', imagem_url: null, imagens: [], ativo: true, responsavel: null, atividades: [] }
@@ -80,8 +82,25 @@ describe('MinhasPlantas — anúncio sem produção (D65)', () => {
         expect(botoes.length).toBeGreaterThan(0)
         ;(botoes[botoes.length - 1] as HTMLElement).click()
         await flushPromises()
+        // 2026-11-29: sem foto não salva — produção de anúncio aparece na vitrine.
+        expect(aviso?.textContent).toContain('ao menos uma foto')
+        expect(apiMock.post).not.toHaveBeenCalled()
 
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades', expect.objectContaining({ tipo: 'producao', produto_venda_id: 'an1' }))
+        // Com foto: sobe a imagem e envia a produção com ela.
+        URL.createObjectURL = vi.fn(() => 'blob:foto')
+        URL.revokeObjectURL = vi.fn()
+        const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ imagem: { id: 'img1' } }) }))
+        vi.stubGlobal('fetch', fetchMock)
+        const input = document.querySelector('.n-modal input[type=file]') as HTMLInputElement
+        expect(input).toBeTruthy()
+        Object.defineProperty(input, 'files', { value: [new File(['x'], 'mel.jpg', { type: 'image/jpeg' })], configurable: true })
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        await flushPromises()
+        ;(botoes[botoes.length - 1] as HTMLElement).click()
+        await flushPromises()
+        vi.unstubAllGlobals()
+
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades', expect.objectContaining({ tipo: 'producao', produto_venda_id: 'an1', imagem_ids: ['img1'] }))
         const body = apiMock.post.mock.calls[0]?.[1] as Record<string, unknown>
         expect(body.produto_artesanal_id).toBeUndefined()
         // Depois de salvar, recarrega os dois lados: produtos e anúncios sem produção.

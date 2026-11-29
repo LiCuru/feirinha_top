@@ -1,6 +1,24 @@
 @import "tailwindcss";
 @import "tailwindcss-primeui";
 
+/* Tamanho da letra do app inteiro. Quase todo tamanho de letra do app é em
+   rem, então basta mexer na raiz; os componentes do Naive são em px e seguem
+   pelo FONTE_TEMA em App.vue — os dois precisam mudar juntos. Os filtros que
+   já foram a 10,5px (bloco mais abaixo) ficam como estão.
+   Histórico: 90% em 2026-11-28 (pedido da operadora); +15% sobre isso em
+   2026-11-29, junto com a fonte mista: 90% x 1,15 = 103,5%.
+   Para voltar ao padrão do navegador: apagar esta regra e o FONTE_TEMA. */
+html {
+  font-size: 103.5%;
+}
+
+/* 20px entre um bloco de texto e o seguinte (mesmo pedido): vale para
+   parágrafos vizinhos em qualquer tela. !important porque os estilos de cada
+   tela (scoped) têm especificidade maior e manteriam as margens antigas. */
+p + p {
+  margin-top: 20px !important;
+}
+
 html, body {
   /* The app scrolls inside #app-scroll, not the document body. Keeping the body
      non-scrollable stops mobile browsers from collapsing their toolbar (which in
@@ -10,9 +28,133 @@ html, body {
   overflow: hidden;
 }
 
+/* Fonte do app: MISTA (2026-11-29). Texto em IBM Plex Sans; preços, totais,
+   saldos, quantidades e códigos em IBM Plex Mono. As duas são da mesma
+   família (licença OFL, em assets/fonts) e servidas pelo próprio app para ter
+   a mesma cara em qualquer aparelho — sem CDN externa.
+   Histórico: até 27/11 a pilha era "Gill Sans", "Gill Sans MT", Calibri,
+   "Trebuchet MS", sans-serif; em 28/11 o app inteiro foi para a mono (cara
+   retrô); em 29/11 a operadora comparou e ficou com a mista — a mono lê
+   devagar em texto corrido e ocupa mais largura no celular.
+
+   Os nomes "v-sans" e "v-mono" são o gancho do Naive UI: todo componente dele
+   pede `v-sans` (texto) ou `v-mono` (código) antes das fontes do sistema, então
+   registrar as fontes com esses nomes alcança todos os n-config-provider
+   do app sem repetir um themeOverrides em cada um. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "v-sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "v-sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "v-sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "v-mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "v-mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "v-mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+}
+
 body {
-  font-family: "Gill Sans", "Gill Sans MT", Calibri, "Trebuchet MS", sans-serif;
+  font-family: "IBM Plex Sans", "Gill Sans", "Gill Sans MT", Calibri, "Trebuchet MS", sans-serif;
   background-color: rgb(24, 24, 28);
+}
+
+/* Onde a mono fica: preços, totais, saldos, quantidades e códigos. O app não
+   tem uma classe única para "número", então a lista pega pelos pedaços de
+   nome que as telas já usam (produto-preco, proc-total, repasse-valor,
+   bar-saldo, batch-item-qtd, rastreio-codigo, nf-chave…). Os filtros ficam
+   de fora: "filtro-preco" é rótulo, não valor. Uma tela nova que mostre
+   dinheiro entra na mono se a classe tiver um desses pedaços no nome. */
+[class*="preco"]:not([class*="filtro"]),
+[class*="-total"],
+[class*="total-"],
+[class*="-valor"],
+[class*="valor-"],
+[class*="saldo"],
+[class*="-qtd"],
+[class*="quantidade"],
+[class*="codigo"],
+[class*="-chave"],
+.pix-usado-codigo,
+.n-input-number input,
+.n-statistic-value,
+code,
+kbd,
+pre {
+  font-family: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Cor de nome clicável (produtor, grupo, entregador…) em todo o app: o azul
@@ -136,6 +278,36 @@ body {
   object-fit: var(--carousel-fit-fit, contain);
 }
 
+/* ── Moldura quadrada (2026-11-28, pedido da operadora) ───────────────────
+   EXPERIMENTO que se sobrepõe à regra acima: com cada foto na sua própria
+   proporção, um carrossel de fotos de formatos diferentes ficava com sobras,
+   a foto em pé ganhava barras dos lados e cards vizinhos tinham alturas
+   diferentes. Agora toda foto de card (produto, Produção, Finanças, e a
+   prévia nos formulários de envio) aparece numa moldura 1:1, preenchida, com
+   o excesso cortado pelas bordas. O arquivo não muda: a tela cheia e as telas
+   de detalhe (AtividadeDetailView, que não usa .carousel-fit-slide) seguem
+   mostrando a foto inteira.
+
+   O teto de 480px só atua em tela larga (card com mais de 480px de largura):
+   ali a moldura deixa de ser quadrada, mas continua preenchida. No celular é
+   sempre quadrada. Enquanto esta regra existir, os botões por tela
+   --carousel-fit-max-h e --carousel-fit-fit ficam sem efeito.
+   Para desfazer: apagar este bloco. */
+.carousel-fit .carousel-fit-slide > img {
+  aspect-ratio: 1 / 1;
+  max-height: 480px;
+  object-fit: cover;
+}
+/* Card de produto sem foto (cesta) e slide de procedência sem foto: a mesma
+   moldura, para a prateleira não ter um card mais baixo que os outros.
+   !important porque a altura de 200px vem de estilos scoped. */
+.produto-carousel-empty,
+.carousel-fit-slide > .produto-prov-noimg {
+  aspect-ratio: 1 / 1;
+  height: auto !important;
+  max-height: 480px;
+}
+
 /* ── Telas de administração no celular ───────────────────────────────────────
    Segurança (.dashboard), Moderação (.moderacao-page), Financeiro
    (.financeiro-page), Termos e Plantas (.container dentro de /admin/*).
@@ -185,6 +357,156 @@ body {
   --n-text-color-pressed: #000 !important;
   --n-text-color-focus: #000 !important;
   color: #000 !important;
+}
+
+/* ── Filtros com letra 25% menor (2026-11-28, pedido da operadora) ────────
+   Com a fonte mono os filtros ficaram largos demais. O tamanho "small" do
+   Naive é 14px; aqui cai para 10,5px (14 × 0,75) em três lugares:
+   1. filtros do feed da Feirinha Top: preço mín/máx, ordem e etiquetas
+      (desde 2026-11-29 em 13,125px — ver o bloco logo abaixo);
+   2. botões do cabeçalho de período (7 dias / 30 dias / Tudo), em todas as
+      telas que usam .filtro-presets — menos o seletor pendentes/entregues de
+      Vendas feitas (.vendas-toggle), que só empresta a classe;
+   3. filtros de Finanças: Produção/Comissão/Frete (.visao-linha) e a linha
+      de ordenação e de modo de lista (.ordenar-linha).
+   !important pelo mesmo motivo do bloco acima: o Naive injeta --n-font-size
+   por instância, depois deste arquivo. Para desfazer, apagar este bloco. */
+.filtro-presets:not(.vendas-toggle) .n-button,
+.visao-linha .n-button,
+.ordenar-linha .n-button {
+  --n-font-size: 10.5px !important;
+  font-size: 10.5px !important;
+}
+
+/* Filtros do feed da Feirinha Top (preço mín/máx, ordem e etiquetas): 25%
+   maiores desde 2026-11-29 (pedido da operadora: ainda estavam pequenos) —
+   10,5px × 1,25 = 13,125px. Os outros filtros do bloco acima (período e
+   Finanças) continuam em 10,5px. */
+.filtros-ordem .n-button,
+.filtro-etiquetas .n-button,
+.filtros-preco .n-input {
+  --n-font-size: 13.125px !important;
+  font-size: 13.125px !important;
+}
+
+/* ── Etiqueta: um visual só no sistema inteiro (2026-11-28) ────────────────
+   Toda etiqueta (categoria de anúncio/produção) tem a cara dos filtros do
+   topo do feed da Feirinha Top: pílula de contorno azul, letra azul, fundo
+   transparente. Vale no card do produto, no cadastro e na edição do anúncio,
+   nos cards de Finanças e nos de Produção.
+   Letra de 15,75px desde 2026-11-29: dois pedidos da operadora no mesmo dia
+   — 10,5px → 12,6px (20% maior) e depois 12,6px → 15,75px (mais 25%). Os
+   botões de filtro do topo do feed têm o bloco próprio, logo acima.
+   - `.etiqueta` vai em cada <n-tag> de etiqueta;
+   - `.etiquetas-campo` vai no <n-dynamic-tags> (o campo de digitar), que
+     desenha os próprios n-tag por dentro;
+   - `.etiqueta-ativa` é a etiqueta que está filtrando: preenchida, como o
+     botão marcado do filtro;
+   - `.etiqueta-adicionar` é o botão "+ adicionar etiqueta" dos cards.
+   O azul é o `info` do tema escuro do Naive (#70c0e8), o mesmo dos botões do
+   filtro. !important porque o Naive injeta as variáveis por instância. */
+.n-tag.etiqueta,
+.etiquetas-campo .n-tag {
+  --n-color: transparent !important;
+  --n-text-color: #70c0e8 !important;
+  /* o contorno é o `border` abaixo; o do próprio Naive sai para não dobrar */
+  --n-border: none !important;
+  --n-height: 28px !important;
+  --n-font-size: 15.75px !important;
+  --n-close-icon-color: #70c0e8 !important;
+  --n-close-icon-color-hover: #70c0e8 !important;
+  --n-close-icon-color-pressed: #70c0e8 !important;
+  box-sizing: border-box;
+  border: 1px solid #70c0e8;
+  border-radius: 14px !important;
+  padding: 0 12px !important;
+  font-weight: 400;
+}
+.n-tag.etiqueta.etiqueta-ativa {
+  --n-color: #70c0e8 !important;
+  --n-text-color: #000 !important;
+  /* o ✕ azul sumia no fundo azul da etiqueta que está filtrando */
+  --n-close-icon-color: #000 !important;
+  --n-close-icon-color-hover: #000 !important;
+  --n-close-icon-color-pressed: #000 !important;
+}
+/* Área de toque do ✕ (2026-11-29): o desenho tem ~14px, pequeno demais para
+   o dedo — o toque caía no nome da etiqueta e ligava o filtro em vez de
+   apagar. A área invisível cobre a ponta direita inteira da pílula e sobra
+   para cima, para baixo e para a direita. */
+.n-tag.etiqueta .n-tag__close::after {
+  content: "";
+  position: absolute;
+  top: -14px;
+  bottom: -14px;
+  left: -6px;
+  right: -16px;
+}
+/* Botões de adicionar etiqueta (2026-11-29, pedido da operadora): a MESMA
+   cara da etiqueta — pílula de contorno azul contínuo, letra azul, fundo
+   transparente, 28px de altura, letra de 15,75px. São dois:
+   - "+ adicionar etiqueta" dos cards (`.etiqueta-adicionar`), que já é um
+     n-tag de etiqueta; aqui só ganha o cursor de botão (o contorno
+     tracejado de antes saiu);
+   - o "+" do campo de digitar (<n-dynamic-tags class="etiquetas-campo">),
+     que o Naive desenha como botão tracejado cinza. */
+.n-tag.etiqueta.etiqueta-adicionar {
+  cursor: pointer;
+}
+.etiquetas-campo .n-button,
+.etiquetas-acoes .n-button {
+  --n-height: 28px !important;
+  --n-font-size: 15.75px !important;
+  --n-border-radius: 14px !important;
+  --n-padding: 0 12px !important;
+  --n-color: transparent !important;
+  --n-color-hover: transparent !important;
+  --n-color-pressed: transparent !important;
+  --n-color-focus: transparent !important;
+  --n-text-color: #70c0e8 !important;
+  --n-text-color-hover: #70c0e8 !important;
+  --n-text-color-pressed: #70c0e8 !important;
+  --n-text-color-focus: #70c0e8 !important;
+  --n-border: 1px solid #70c0e8 !important;
+  --n-border-hover: 1px solid #70c0e8 !important;
+  --n-border-pressed: 1px solid #70c0e8 !important;
+  --n-border-focus: 1px solid #70c0e8 !important;
+  font-weight: 400;
+}
+.etiquetas-campo .n-button .n-button__border,
+.etiquetas-campo .n-button .n-button__state-border {
+  border-style: solid !important;
+}
+/* O campo de digitar a etiqueta nova (abre ao tocar no "+"): pílula como
+   as etiquetas, com o contorno e o brilho do foco no MESMO azul — o laranja
+   do tema destoava dos botões ao lado (2026-11-29). */
+.etiquetas-campo .n-input {
+  --n-height: 28px !important;
+  --n-font-size: 15.75px !important;
+  --n-border-radius: 14px !important;
+  --n-color: transparent !important;
+  --n-color-focus: rgba(112, 192, 232, 0.10) !important;
+  --n-border: 1px solid #70c0e8 !important;
+  --n-border-hover: 1px solid #70c0e8 !important;
+  --n-border-focus: 1px solid #70c0e8 !important;
+  --n-box-shadow-focus: 0 0 8px 0 rgba(112, 192, 232, 0.35) !important;
+  --n-caret-color: #70c0e8 !important;
+}
+
+/* "Cancelar" e "Salvar" da edição de etiquetas (`.etiquetas-acoes` no
+   n-space que os envolve — Finanças, no card; Mercado, no modal): a mesma
+   pílula do "+". "Cancelar" fica igual a ele; "Salvar" é a pílula
+   PREENCHIDA, como a etiqueta que está filtrando (`.etiqueta-ativa`), para
+   a ação principal continuar se distinguindo. */
+.etiquetas-acoes .n-button.n-button--primary-type {
+  --n-color: #70c0e8 !important;
+  --n-color-hover: #70c0e8 !important;
+  --n-color-pressed: #70c0e8 !important;
+  --n-color-focus: #70c0e8 !important;
+  --n-text-color: #000 !important;
+  --n-text-color-hover: #000 !important;
+  --n-text-color-pressed: #000 !important;
+  --n-text-color-focus: #000 !important;
 }
 
 /* ── Modais × teclado virtual (celular) ───────────────────────────────────

@@ -130,9 +130,9 @@ describe('AutoActionStrategy', () => {
     });
 
     describe('Medium Risk Threats (5-6)', () => {
-      it('should rate limit for brute force pattern', () => {
+      it('senha errada numa conta só: registra, sem segurar o aparelho (o bloqueio da conta cobre)', () => {
         const action = AutoActionStrategy.decideAction('brute_force_pattern_detected', 6);
-        expect(action).toBe('rate_limited');
+        expect(action).toBe('additional_verification_required');
       });
 
       it('should require verification for geolocation anomaly', () => {

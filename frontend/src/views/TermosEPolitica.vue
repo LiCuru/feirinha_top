@@ -8,39 +8,16 @@
       <template v-else>
         <n-alert v-if="algumPendente" type="warning" style="margin-bottom: 1rem;">
           Para usar o Feirinha, é necessário aceitar a versão atual dos
-          Termos de Uso e da Política de Privacidade. Leia os dois documentos
-          abaixo; um único botão aceita os dois.
+          Termos de Uso e da Política de Privacidade. Toque em cada botão
+          abaixo para ler o documento em tela inteira; um único botão aceita os dois.
         </n-alert>
 
-        <n-tabs v-model:value="aba" type="line" animated>
-          <n-tab-pane name="termos" :tab="termosSigned ? 'Termos de Uso ✓' : 'Termos de Uso'">
-            <div v-if="!termos" class="center">
-              <n-empty description="Nenhum Termos de Uso publicado" />
-            </div>
-            <template v-else>
-              <div class="doc-scroll">
-                <pre class="doc-text">{{ termos.text }}</pre>
-              </div>
-              <n-tag size="small" :type="termosSigned ? 'success' : 'warning'" style="margin-top: 8px;">
-                {{ termosSigned ? 'Versão atual aceita' : 'Aceite pendente' }}
-              </n-tag>
-            </template>
-          </n-tab-pane>
-
-          <n-tab-pane name="politica" :tab="politicaSigned ? 'Política de Privacidade ✓' : 'Política de Privacidade'">
-            <div v-if="!politica" class="center">
-              <n-empty description="Nenhuma Política de Privacidade publicada" />
-            </div>
-            <template v-else>
-              <div class="doc-scroll">
-                <pre class="doc-text">{{ politica.text }}</pre>
-              </div>
-              <n-tag size="small" :type="politicaSigned ? 'success' : 'warning'" style="margin-top: 8px;">
-                {{ politicaSigned ? 'Versão atual aceita' : 'Aceite pendente' }}
-              </n-tag>
-            </template>
-          </n-tab-pane>
-        </n-tabs>
+        <!-- Um botão por documento; o texto abre em tela inteira (sem scroll
+             dentro de scroll). -->
+        <div class="docs-legais">
+          <DocumentoLegalBotao titulo="Termos de Uso" :texto="termos?.text ?? null" :aceito="termosSigned" />
+          <DocumentoLegalBotao titulo="Política de Privacidade" :texto="politica?.text ?? null" :aceito="politicaSigned" />
+        </div>
 
         <!-- Um clique, os dois documentos (clickwrap). O que o servidor grava
              por aceite está nos próprios documentos (Política 3.3, Termos 16.2),
@@ -102,6 +79,7 @@ import { redirectSeguro } from '../router'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { api } from '../utils/api'
+import DocumentoLegalBotao from '../components/DocumentoLegalBotao.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -131,13 +109,6 @@ const politicaSigned = computed(() => {
   return !!cs && !cs.politica.required
 })
 
-// A aba aberta é a do documento pendente: quem acabou de publicar a Política
-// (ou só ela mudou) cai direto nela, não nos Termos.
-const aba = ref<'termos' | 'politica'>('termos')
-function abrirAbaPendente() {
-  aba.value = termosPendente.value ? 'termos' : politicaPendente.value ? 'politica' : 'termos'
-}
-
 async function loadAll() {
   loading.value = true
   try {
@@ -148,7 +119,6 @@ async function loadAll() {
     termos.value = termosRes.ok ? await termosRes.json() : null
     politica.value = politicaRes.ok ? await politicaRes.json() : null
     await authStore.refreshConsentStatus()
-    abrirAbaPendente()
     await loadMeusDocs()
   } catch (e: any) {
     message.error(`Erro ao carregar documentos${e?.message ? ` — ${e.message}` : ''}`)
@@ -235,8 +205,7 @@ onMounted(loadAll)
 <style scoped>
 .page-container { padding: 1.5rem; max-width: 800px; margin: auto; }
 .center { display: flex; justify-content: center; padding: 2rem; }
-.doc-scroll { max-height: 400px; overflow-y: auto; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; }
-.doc-text { white-space: pre-wrap; font-size: 0.875rem; line-height: 1.6; font-family: inherit; margin: 0; padding: 0.5rem; }
+.docs-legais { display: flex; flex-direction: column; gap: 24px; padding: 8px 0; }
 .aceite-linha { font-size: 0.85rem; padding: 3px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .aceite-hash { opacity: 0.6; font-family: monospace; font-size: 0.75rem; }
 .aceite-bloco { margin-top: 1rem; display: flex; flex-direction: column; align-items: center; gap: 8px; }

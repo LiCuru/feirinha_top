@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { CpfCorrecaoService } from './cpfCorrecaoService';
 import { normalizarChavePix } from '../../utils/chavePix';
 import { prisma } from '../../prismaClient';
 import { FiscalService } from '../fiscal/fiscalService';
@@ -234,6 +235,10 @@ export class UserProfileService {
                 });
                 if (dono) throw new ValidationError('CPF já cadastrado em outra conta');
             }
+            // D106: com pedido de venda em análise ou aprovado, o CPF só muda
+            // por pedido de correção à moderação (CpfCorrecaoService).
+            const atual = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { cpf: true } });
+            await CpfCorrecaoService.exigirTrocaLivre(usuarioId, atual?.cpf ?? null, digits || null);
             data.cpf = digits || null;
         }
         if (input.pix_key !== undefined) {

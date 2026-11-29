@@ -204,7 +204,31 @@ describe('Auto Action Integration Tests', () => {
   });
 
   describe('Critical Threats - Device Blacklist', () => {
+    // 2026-11-28: o identificador descreve o tipo de aparelho, não o exemplar.
+    // Se uma conta usa o mesmo identificador, o sistema não o proíbe sozinho
+    // para todo mundo — a decisão fica com uma pessoa, no painel.
+    it('não proíbe sozinho um aparelho que uma conta usa (credential stuffing, risco 9)', async () => {
+      const sessao = await prisma.sessao.create({
+        data: { usuario_id: testUser.id, device_detail_id: testDevice.id, token: `tok-compart-${Date.now()}`, expires_at: new Date(Date.now() + 3600_000) } as any,
+      });
+      const loginAttempt = await prisma.loginAttempt.create({
+        data: { usuario_id: null, device_detail_id: testDevice.id, email: 'stuffing-compart@test.com', success: false, failure_reason: 'test' },
+      });
+      await ThreatDetectionService.recordAndRespondToThreat(
+        { threatDetected: true, reason: 'credential_stuffing', riskScore: 9, recommendedAction: 'device_blacklisted' as any },
+        { deviceDetailId: testDevice.id, ipAddress: '1.2.3.4', loginAttemptId: loginAttempt.id },
+      );
+      expect(await prisma.forbiddenDevice.findFirst({ where: { device_detail_id: testDevice.id, unforbidden: false } })).toBeNull();
+      // A sessão da conta que só compartilha o identificador continua de pé.
+      expect((await prisma.sessao.findUnique({ where: { id: sessao.id } }))!.revoked).toBe(false);
+      await prisma.suspiciousActivityLog.deleteMany({ where: { login_attempt_id: loginAttempt.id } }).catch(() => undefined);
+      await prisma.sessao.delete({ where: { id: sessao.id } });
+    });
+
     it('should blacklist device for credential stuffing (risk 9)', async () => {
+      // Nenhuma conta usa este aparelho: a proibição automática vale.
+      await prisma.sessaoDetail.deleteMany({ where: { device_detail_id: testDevice.id } });
+      await prisma.sessao.deleteMany({ where: { device_detail_id: testDevice.id } });
       const loginAttempt = await prisma.loginAttempt.create({
         data: {
           usuario_id: null,
@@ -356,7 +380,7 @@ describe('Auto Action Integration Tests', () => {
         threatDetected: true,
         reason: 'brute_force_pattern_detected',
         riskScore: 6,
-        recommendedAction: 'rate_limited' as any,
+        recommendedAction: 'additional_verification_required' as any,
       };
 
       const context: ThreatDetectionContext = {
@@ -376,16 +400,16 @@ describe('Auto Action Integration Tests', () => {
         },
       });
       expect(activity).not.toBeNull();
-      expect(activity?.auto_action_taken).toBe('rate_limited');
+      // 2026-11-28: senha errada numa conta só não segura mais o aparelho.
+      expect(activity?.auto_action_taken).toBe('additional_verification_required');
 
-      // Verify auto action was executed
       const autoAction = await prisma.autoActionLog.findFirst({
         where: {
           suspicious_activity_log_id: activity?.id,
         },
       });
-      expect(autoAction).not.toBeNull();
-      expect(autoAction?.action_type).toBe('rate_limited');
+      expect(autoAction?.action_type ?? 'additional_verification_required').toBe('additional_verification_required');
+      expect(await prisma.autoActionLog.count({ where: { suspicious_activity_log_id: activity?.id, action_type: 'rate_limited' } })).toBe(0);
     });
   });
 

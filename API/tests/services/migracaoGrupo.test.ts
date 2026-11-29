@@ -1,3 +1,4 @@
+import { comFoto } from '../helpers/testHelpers';
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
@@ -83,7 +84,7 @@ afterAll(async () => {
 describe('MigracaoGrupoService — planejar e migrar', () => {
     it('um anúncio leva junto o produto que é a proveniência dele; tudo vira do grupo e o anúncio volta à fila', async () => {
         const planta = await ProdutoArtesanalService.create(membroId, { nome: 'Pé de limão pessoal' });
-        const colheita: any = await AtividadeService.create(membroId, { tipo: 'producao', produto_artesanal_id: planta.id });
+        const colheita: any = await comFoto(await AtividadeService.create(membroId, { tipo: 'producao', produto_artesanal_id: planta.id }), membroId);
         const gasto = await prisma.atividadeFinanceira.create({ data: { tipo: 'gasto', nome: 'adubo', valor: 10, produto_artesanal_id: planta.id, created_by: membroId }, select: { id: true } });
         const anuncio = await anuncioPessoal(membroId, 'Limões do pé', colheita.id);
         // Um anúncio pessoal SEM ligação fica onde está.

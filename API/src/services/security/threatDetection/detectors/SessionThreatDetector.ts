@@ -8,7 +8,8 @@
  * - 2FA bypass attempts
  */
 
-import { IpLocalidadeService, ehPrivado } from '../../ipLocalidadeService';
+import { IpLocalidadeService } from '../../ipLocalidadeService';
+import { faixaDeRede } from '../../../../utils/faixaDeRede';
 import { ThreatDetectionContext, ThreatDetectionResult } from '../types';
 import { prisma } from '../../../../prismaClient';
 import { GeographicThreatDetector } from './GeographicThreatDetector';
@@ -31,17 +32,7 @@ function resumoDispositivo(ua: string | null | undefined, tipo: string | null | 
  * - IPv6 → /32 (dois primeiros grupos), o bloco típico de uma operadora.
  * Antes, IPv6 não era dividido e cada endereço virava uma "rede" própria.
  */
-export function faixaDeRede(ip: string): string {
-  const v = ip.trim().toLowerCase();
-  if (ehPrivado(v)) return 'local';
-  const v4 = v.startsWith('::ffff:') ? v.slice(7) : v;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v4)) return v4.split('.').slice(0, 2).join('.');
-  if (v4.includes(':')) {
-    const grupos = v4.split(':').filter(Boolean);
-    return grupos.slice(0, 2).join(':') || v4;
-  }
-  return v4;
-}
+export { faixaDeRede };
 
 /** Mínimo de faixas de rede distintas para alertar (env CONCURRENT_SESSION_MIN_NETWORKS, padrão 3, mínimo 2). */
 export function minimoDeFaixas(): number {

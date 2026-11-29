@@ -101,15 +101,13 @@
             : 'Este grupo ainda não tem anúncios'"
         />
         <div v-else class="grupo-produtos">
-          <!-- Logado, o card traz o controle de quantidade (carrinho), como
-               no Mercado; deslogado, no lugar dele vai "Entrar para comprar". -->
+          <!-- O card traz o controle de quantidade, como no Mercado;
+               deslogado, ele mexe no carrinho de visitante (prévia). -->
           <ProdutoCard
             v-for="p in produtos"
             :key="p.id"
             :produto="p"
             :data-produto-id="p.id"
-            :login-redirect="redirectPosLogin(p.id)"
-            :show-stepper="authStore.isAuthenticated"
             :show-avaliar="false"
             :show-reviews="false"
             :show-denounce="false"
@@ -120,15 +118,7 @@
             @ver-provenancia="onVerProvenancia"
             @go-vendedor="goToVendedor"
             @go-grupo="() => {}"
-          >
-            <!-- Deslogado: convite para entrar — depois do login a pessoa
-                 volta a ESTA vitrine, rolada até o anúncio que tocou. -->
-            <template v-if="!authStore.isAuthenticated" #footer>
-              <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id, p.titulo)">
-                Entrar para comprar
-              </n-button>
-            </template>
-          </ProdutoCard>
+          />
         </div>
       </div>
 
@@ -199,7 +189,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NSpin, NTabs, NTabPane, NIcon, NAvatar, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
@@ -326,16 +315,6 @@ function onMercadoSubtab(v: string | number) {
 function verProduto(id: string) {
   router.push({ name: 'produto', params: { id } })
 }
-/** Deslogado: entra pela aba Entrar e volta ao anúncio depois do login (mesmo caminho da tela de entrada). */
-/** Depois do login, de volta a esta vitrine com o anúncio tocado na tela (ver `rolarAteProdutoDaQuery`). */
-function redirectPosLogin(id: string): string {
-  return `/g/${encodeURIComponent(slug.value)}?produto=${encodeURIComponent(id)}`
-}
-function entrarParaComprar(id: string, titulo?: string | null) {
-  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
-  guardarIntencaoDeCompra(id, titulo)
-  router.push({ name: 'login', query: { tab: 'entrar', redirect: redirectPosLogin(id) } })
-}
 /** `?produto=<id>` (link compartilhado do card, volta do login): rola até o
  *  card e limpa a query para o reload não rolar de novo. Se o card não está na
  *  vitrine — estoque zerado sai da prateleira (2026-10-20), anúncio pausado,
@@ -414,16 +393,6 @@ watch(slug, carregar)
 </script>
 
 <style scoped lang="sass">
-// Convite de compra na vitrine deslogada — mesmo respiro da tela de entrada.
-// Esquema invertido: fundo preto (o mesmo da página) e letras/borda no azul
-// `info` — o `ghost` do Naive dá texto e borda azuis sobre fundo transparente;
-// o preto é forçado aqui para não herdar o fundo translúcido do card.
-.cta-entrar
-  display: flex
-  margin: 10px auto 0
-  width: max-content
-  background-color: rgb(24, 24, 28)
-
 $tablet: 640px
 
 .grupo-publico

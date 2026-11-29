@@ -44,15 +44,16 @@
       </div>
     </div>
 
-    <PublicProdutos v-if="tab === 'produtos'" @comprar="onComprarPublic" />
+    <PublicProdutos v-if="tab === 'produtos'" />
     <PublicUsuarios v-if="tab === 'usuarios'" />
 
     <div v-show="tab === 'entrar'">
-    <!-- Anúncio tocado antes de entrar: fica guardado e vai para o carrinho
-         assim que a pessoa entra ou cria a conta. -->
-    <n-alert v-if="intencao" type="info" :show-icon="false" closable class="intencao-aviso" data-test="intencao-aviso" @close="esquecerIntencao">
-      <strong>Guardamos "{{ intencao.titulo ?? 'o produto' }}" para você.</strong>
-      Entre ou crie a sua conta e ele vai direto para o seu carrinho.
+    <!-- Carrinho de visitante: o que a pessoa escolheu antes de entrar vai
+         para o carrinho dela assim que entra ou cria a conta. -->
+    <n-alert v-if="cartStore.cartCount > 0" type="info" :show-icon="false" class="intencao-aviso" data-test="intencao-aviso">
+      <strong>Seu carrinho tem {{ cartStore.cartCount }} {{ cartStore.cartCount === 1 ? 'item guardado' : 'itens guardados' }}.</strong>
+      Entre ou crie a sua conta e eles vão direto para o seu carrinho.
+      <n-button text type="info" data-test="intencao-ver" @click="cartStore.showPrevia = true">Conferir o carrinho</n-button>
     </n-alert>
     <n-card class="login-card" title="Fazer Login" size="large">
       <template #cover>
@@ -619,7 +620,7 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 import { useRoute, useRouter } from 'vue-router'
 import { redirectSeguro } from '../router';
-import { lerIntencaoDeCompra, limparIntencaoDeCompra, type IntencaoDeCompra } from '../utils/intencaoDeCompra';
+import { useCartStore } from '../stores/CartStore';
 import { useMessage, darkTheme, useThemeVars } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
@@ -676,12 +677,9 @@ const estiloLinkInfo = computed(() => ({ color: themeVars.value.infoColor }))
 // deep-link block below).
 type LoginTab = 'entrar' | 'produtos' | 'usuarios';
 const tab = ref<LoginTab>('produtos');
-// Anúncio tocado antes de entrar (utils/intencaoDeCompra): o aviso na aba
-// Entrar diz que ele está guardado. Relido a cada troca de aba, porque a
-// pessoa pode tocar outro anúncio na aba Produtos desta mesma tela.
-const intencao = ref<IntencaoDeCompra | null>(lerIntencaoDeCompra());
-watch(tab, () => { intencao.value = lerIntencaoDeCompra() });
-function esquecerIntencao() { limparIntencaoDeCompra(); intencao.value = null; }
+// Carrinho de visitante (utils/carrinhoVisitante): o aviso na aba Entrar diz
+// quantos itens estão guardados e abre a prévia.
+const cartStore = useCartStore();
 // Barra Entrar / Feirinha / Usuários: recolhe com o scroll, como o TopMenu
 // logado; trocar de aba começa com ela à vista.
 const topbarEl = ref<HTMLElement | null>(null)
@@ -750,19 +748,6 @@ function onSwipeEnd(e: TouchEvent) {
   if (idx === -1) return;
   const next = dx < 0 && idx < LOGIN_TABS.length - 1 ? LOGIN_TABS[idx + 1] : dx > 0 && idx > 0 ? LOGIN_TABS[idx - 1] : undefined;
   if (next) tab.value = next;
-}
-// A logged-out visitor tapped "buy" on a public product → switch to the login
-// form and remember the destination, so after authenticating goAfterLogin sends
-// them straight to that product's page.
-// `redirect` vem da feirinha pública: a vitrine de quem vende, rolada até o
-// anúncio (ou a página do anúncio quando não há vitrine pública).
-function onComprarPublic(_id: string, redirect: string) {
-  // Aba e destino numa navegação só. Trocar a aba pelo ref logo depois do
-  // replace fazia o espelho da aba na URL (watch(tab), abaixo) rodar com a
-  // query ANTIGA e apagar o ?redirect= — a pessoa entrava e não chegava à
-  // vitrine do anúncio. O watch de route.query.tab troca a aba.
-  router.replace({ name: 'login', query: { tab: 'entrar', redirect } });
-  message.info('Entre ou cadastre-se para concluir a compra.');
 }
 const formRef = ref<FormInst | null>(null);
 const registerFormRef = ref<FormInst | null>(null);

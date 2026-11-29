@@ -21,6 +21,15 @@
   <section v-else class="mp" data-test="mensalidades-plataforma">
     <h2 class="mp-titulo">Mensalidades</h2>
 
+    <!-- Fase de teste (2026-11-27): com o teste fechado ligado ninguém é cobrado. -->
+    <n-alert v-if="painel.cobranca_desligada" type="info" :show-icon="false" data-test="mp-cobranca-desligada">
+      <strong>Cobrança desligada: fase de teste.</strong> Enquanto o teste fechado estiver ligado no
+      servidor, ninguém paga mensalidade: nenhum mês de teste começa, ninguém vence nem é suspenso,
+      os avisos de vencimento não saem e o site não aceita comprovante. As situações da lista abaixo
+      ficam paradas e só voltam a valer quando o teste fechado for desligado; nesse dia começa o mês
+      de teste de quem já vende.
+    </n-alert>
+
     <!-- As contas -->
     <div class="mp-cartoes" data-test="mp-contas">
       <div class="mp-cartao">
@@ -207,7 +216,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NSelect, NTag, useMessage } from 'naive-ui'
+import { NAlert, NButton, NCollapse, NCollapseItem, NInput, NPagination, NSelect, NTag, useMessage } from 'naive-ui'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import { api } from '../utils/api'
 import ComprovantesPix from './ComprovantesPix.vue'
@@ -229,6 +238,8 @@ interface Periodo {
   valido_de: string; valido_ate: string; motivo: string | null; created_at: string
 }
 interface Painel {
+  /** Teste fechado ligado: ninguém é cobrado. */
+  cobranca_desligada?: boolean
   precos: { usuario_centavos: number | null; grupo_centavos: number | null }
   resumo: {
     clientes: number; pessoas: number; grupos: number

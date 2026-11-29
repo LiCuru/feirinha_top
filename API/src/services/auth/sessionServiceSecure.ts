@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import crypto from 'crypto';
 import argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
+import { motivoBloqueio, resumoDoMotivo, REGRAS } from '../security/motivoBloqueio';
 import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService';
 import { ThreatDetectionService } from '../security/threatDetection/ThreatDetectionService';
 import { whereSessaoAtiva, whereSessaoOciosa, inactivityTimeoutMs } from './sessaoAtiva';
@@ -103,26 +104,58 @@ export function normalizeScreenResolution(res: string | null | undefined): strin
 }
 
 /**
- * Device IDENTITY hash — exact fields. Keys the device_detail row, per-device
- * blacklists and throttling; a new browser version is simply a new device row
- * (harmless). Session BINDING does not compare this one — see
- * generateBindingFingerprint.
+ * Identificador do APARELHO (device_detail.fingerprint_hash). Desde 2026-11-28
+ * usa os mesmos dados da amarra da sessão (generateBindingFingerprint):
+ *
+ *   entra:  tipo do navegador + sistema (ex.: "Chrome/Android"), tipo de
+ *           aparelho (celular, tablet, computador), tamanho da tela sem
+ *           orientação, profundidade de cor;
+ *   fica de fora: versão do navegador e do sistema, orientação da tela, zoom.
+ *
+ * Antes entrava o User-Agent inteiro, com a versão: o mesmo celular virava
+ * um aparelho novo a cada atualização do navegador (uma conta chegou a 20
+ * "aparelhos" em três meses), e quem era proibida escapava só atualizando.
+ *
+ * O limite que isso tem: dois aparelhos do mesmo modelo, com o mesmo
+ * navegador, têm o MESMO identificador — inclusive de pessoas diferentes. O
+ * identificador vale como "este tipo de aparelho, nesta conta"; por isso a
+ * lista geral de proibidos não é aplicada às cegas (ver
+ * DeviceSecurityService.contasQueUsam). Tudo aqui é informado pelo próprio
+ * navegador e pode ser forjado: serve para reconhecer, não para provar.
+ * Explicação completa: docs/COMO_OS_APARELHOS_SAO_GUARDADOS.md.
+ *
+ * O tipo de aparelho, quando não vem, é deduzido do User-Agent, para todo
+ * mundo que calcula o identificador chegar ao mesmo resultado.
  */
 function generateDeviceFingerprint(fields: DeviceInfo): string | null {
     if (!fields.userAgent) return null;
+    return generateBindingFingerprint({
+        userAgent: fields.userAgent,
+        deviceType: fields.deviceType || detectDeviceType(fields.userAgent),
+        screenResolution: fields.screenResolution,
+        screenColorDepth: fields.screenColorDepth,
+    });
+}
 
-    // Normalize pixelRatio to 1 to prevent zoom-related fingerprint mismatches
-    const normalizedPixelRatio = 1;
-
-    const characteristics = [
-        fields.userAgent,
-        fields.deviceType        ?? '',
-        fields.screenResolution  ?? '',
-        fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
-        normalizedPixelRatio.toString(),
-    ];
-
-    return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');
+/**
+ * O mesmo identificador, a partir dos dados do aparelho como os middlewares de
+ * segurança os leem da requisição: campos em snake_case (`user_agent`,
+ * `device_type`…) e 'unknown' onde falta. Até 2026-11-28 esses middlewares
+ * entregavam o objeto em snake_case direto a computeDeviceFingerprint, que lê
+ * camelCase — o resultado era sempre nulo, e o aparelho nunca era achado.
+ * Aceita os dois formatos e chega ao mesmo identificador do login.
+ */
+export function fingerprintDoPedido(info: any): string | null {
+    if (!info) return null;
+    const ua = info.userAgent ?? info.user_agent;
+    if (!ua || ua === 'unknown') return null;
+    const tipo = info.deviceType ?? info.device_type;
+    return generateDeviceFingerprint({
+        userAgent: ua,
+        deviceType: tipo && tipo !== 'unknown' ? tipo : undefined,
+        screenResolution: info.screenResolution ?? info.screen_resolution ?? null,
+        screenColorDepth: info.screenColorDepth ?? info.screen_color_depth ?? null,
+    });
 }
 
 /**
@@ -659,12 +692,26 @@ export class SecureSessionService {
                                     where: { usuario_id: candidate.usuario_id, device_detail_id: deviceId, unforbidden: false },
                                 });
                                 if (!alreadyForbidden) {
+                                    // D110: fica gravado por que o sistema proibiu o aparelho nesta conta.
+                                    const motivoRotacao = motivoBloqueio({
+                                        regra: REGRAS.troca_rapida_de_ip,
+                                        descricao: `Muitas trocas de IP na mesma sessão (${reason}); ${candidate.ip_change_count + 1} trocas desde que a sessão abriu${isTrusted ? ', em aparelho confiável (limites 3 vezes maiores)' : ''}. Sessão encerrada e aparelho proibido nesta conta.`,
+                                        decididoPor: 'sistema',
+                                        numeros: {
+                                            codigo: reason, trocas_na_sessao: candidate.ip_change_count + 1,
+                                            ip_anterior: candidate.ip_address, ip_novo: currentIP,
+                                            aparelho_confiavel: isTrusted, tipo_de_aparelho: candidate.device_type,
+                                        },
+                                        provas: { sessao_id: candidate.id },
+                                    });
                                     await prisma.usuarioForbiddenDevice.create({
                                         data: {
                                             usuario_id:       candidate.usuario_id,
                                             device_detail_id: deviceId,
                                             forbidden_by:     null, // system-initiated
                                             unforbidden:      false,
+                                            reason:           resumoDoMotivo(motivoRotacao),
+                                            detalhes:         motivoRotacao as any,
                                         },
                                     });
                                 }

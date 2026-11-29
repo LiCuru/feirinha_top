@@ -109,6 +109,11 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     // mensagem da moderação e o campo do documento; quem modera, na fila.
     vendedor_documento_pedido: () => '/mercado?vender=1',
     vendedor_documento_enviado: () => '/moderacao?aba=vendedores',
+    // D106: correção de CPF — quem modera cai na fila de vendedores (o bloco
+    // "Correções de CPF" fica no topo); quem pediu, nas Configurações do perfil.
+    cpf_correcao_pedida: () => '/moderacao?aba=vendedores',
+    cpf_correcao_aprovada: () => '/perfil',
+    cpf_correcao_recusada: () => '/perfil',
 };
 
 /**

@@ -577,6 +577,22 @@
       ═══════════════════════════════════════════════════════════════════════ -->
       <n-tab-pane name="activity" tab="📋 Logs de Atividade">
 
+        <!-- App instalado (PWA): contado a partir destes mesmos logs
+             (POST /auth/pwa/aberto e /auth/pwa/instalado). -->
+        <n-alert v-if="pwaUso" type="info" :show-icon="false" style="margin-bottom: 12px" data-testid="pwa-uso">
+          <strong>App instalado:</strong>
+          {{ pwaUso.pessoas_no_periodo }} {{ pwaUso.pessoas_no_periodo === 1 ? 'pessoa abriu' : 'pessoas abriram' }}
+          o app pelo ícone nos últimos {{ pwaUso.dias }} dias
+          ({{ pwaUso.pessoas_total }} em todo o registro guardado).
+          O navegador avisou a instalação de {{ pwaUso.instalacoes_avisadas }}
+          {{ pwaUso.instalacoes_avisadas === 1 ? 'pessoa' : 'pessoas' }} — só Chrome/Android e computador avisam; iPhone e Firefox não.
+          <br>
+          <n-text depth="3" style="font-size: 0.85rem">
+            É estimativa: conta quem abriu logada pelo ícone; não enxerga quem desinstalou nem quem instalou e nunca abriu.
+            Para ver as linhas, filtre o endpoint por <code>/auth/pwa</code>.
+          </n-text>
+        </n-alert>
+
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
             v-model:value="store.activityLogsDays"
@@ -2665,6 +2681,8 @@
 </template>
 
 <script setup lang="ts">
+import { agruparActivityLogs, type ActivityLogRow } from '../utils/activityLogGrupos'
+import { linhasDoMotivo, temDetalheDoMotivo } from '../utils/motivoBloqueio'
 import { ref, computed, onMounted, watch, h } from 'vue'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -3235,6 +3253,16 @@ function fmtFieldValue(val: unknown): string {
   return String(val)
 }
 
+// App instalado (PWA): resumo lido de user_activity_log (uma consulta leve).
+interface PwaUso { dias: number; pessoas_no_periodo: number; pessoas_total: number; instalacoes_avisadas: number; ultima_abertura: string | null }
+const pwaUso = ref<PwaUso | null>(null)
+async function carregarPwaUso() {
+  try {
+    const res = await api.get('/admin/security/pwa-uso?days=30')
+    if (res.ok) pwaUso.value = await res.json()
+  } catch { /* o resumo é acessório: sem ele a aba segue igual */ }
+}
+
 // Load activity logs when switching to that tab (lazy — avoids an extra call on mount)
 // FE-03: lazy-load a tab's data when it becomes active. Bound to <n-tabs>
 // @update:value (fires on tab change) — the previous @click on <n-tab-pane>
@@ -3243,6 +3271,7 @@ function onTabChange(name: string) {
   switch (name) {
     case 'activity':
       if (!store.activityLogs.length) store.fetchActivityLogs()
+      void carregarPwaUso()
       break
     case 'suspicious-logs':
       if (!store.suspiciousActivityLogs.length) store.fetchSuspiciousActivityLogs()
@@ -4106,9 +4135,11 @@ const filteredDevices = computed(() =>
 
 function handleBlacklistDevice(row: any) {
   const doBlacklist = async () => {
+    const motivo = await pedirMotivo('Proibir este aparelho nesta conta', 'Proibir')
+    if (!motivo) return
     deviceBlacklistLoading.value = row.device_detail_id
     deviceBlacklistError.value   = null
-    const result = await store.adminBlacklistDevice(row.usuario_id, row.device_detail_id)
+    const result = await store.adminBlacklistDevice(row.usuario_id, row.device_detail_id, motivo)
     deviceBlacklistLoading.value = null
     if (!result.ok) deviceBlacklistError.value = result.error ?? 'Erro ao adicionar à lista de proibidos'
   }
@@ -4203,11 +4234,28 @@ const filteredGlobalDevices = computed(() =>
 )
 
 function handleGlobalBlacklist(row: any) {
-  const doGlobalBlacklist = async () => {
+  // O motivo é pedido uma vez e reaproveitado se o servidor pedir a
+  // confirmação do identificador compartilhado.
+  let motivoGlobal: string | null = null
+  const doGlobalBlacklist = async (confirmarCompartilhado = false) => {
+    if (!motivoGlobal) motivoGlobal = await pedirMotivo('Proibir este aparelho para todas as contas', 'Proibir para todos')
+    if (!motivoGlobal) return
     globalBlacklistLoading.value = row.id
     globalBlacklistError.value   = null
-    const result = await store.globalBlacklistDevice(row.id)
+    const result = await store.globalBlacklistDevice(row.id, motivoGlobal, confirmarCompartilhado)
     globalBlacklistLoading.value = null
+    // O identificador é do TIPO de aparelho (navegador, sistema, tela): várias
+    // contas podem ter o mesmo. Antes de barrar todas, a pessoa vê quantas são.
+    if (!result.ok && result.contasCompartilhadas) {
+      dialog.warning({
+        title: `Este identificador é usado por ${result.contasCompartilhadas} contas`,
+        content: 'O identificador descreve o tipo de aparelho (navegador, sistema e tela), não um aparelho único: pessoas com o mesmo modelo de celular e o mesmo navegador têm o mesmo. Proibi-lo para todo mundo encerra a sessão de todas essas contas e impede que entrem por esse tipo de aparelho. Para barrar uma pessoa só, use a proibição do aparelho na conta dela.',
+        positiveText: `Proibir para as ${result.contasCompartilhadas} contas`,
+        negativeText: 'Cancelar',
+        onPositiveClick: () => doGlobalBlacklist(true),
+      })
+      return
+    }
     if (!result.ok) globalBlacklistError.value = result.error ?? 'Erro'
   }
 
@@ -4217,7 +4265,7 @@ function handleGlobalBlacklist(row: any) {
       content: 'Este dispositivo está marcado como confiável por um ou mais usuários. Ao bloqueá-lo globalmente, todos os registros de confiança serão revogados. Deseja continuar?',
       positiveText: 'Bloquear globalmente mesmo assim',
       negativeText: 'Cancelar',
-      onPositiveClick: doGlobalBlacklist,
+      onPositiveClick: () => doGlobalBlacklist(),
     })
   } else {
     doGlobalBlacklist()
@@ -4271,6 +4319,7 @@ const globalDevicesColumns = computed<DataTableColumns>(() => [
       type: row.blacklisted ? 'error' : 'success',
     }, { default: () => row.blacklisted ? 'Bloqueado' : 'Permitido' }),
   },
+  motivoCol(),
   {
     key: 'blacklisted_by_email', ellipsis: true,
     title: () => colHeader('Bloqueado por', 'blacklisted_by_email', gdFilters.value),
@@ -4650,72 +4699,10 @@ function handleDeviceClick(deviceDetailId: string) {
   })
 }
 
-// Group the per-table rows that the backend emits into one display row per
-// logical request. Rows sharing the same user + method + endpoint + status +
-// minute-truncated timestamp are merged; their tables become an array.
-interface ActivityLogRow {
-  _groupKey:        string
-  id:               string
-  timestamp:        string
-  _date:            string
-  _time:            string
-  timestamp_date:   string
-  timestamp_time:   string
-  usuarioId:        string
-  email:            string | null
-  deviceDetailId:   string | null
-  ipAddress:        string | null
-  httpMethod:       string | null
-  endpoint:         string | null
-  statusCode:       number | null
-  tables: { tableName: string; tableId: string | null }[]
-  tableName:        string | null
-}
-
-const enrichedActivityLogs = computed((): ActivityLogRow[] => {
-  const base = splitDatetime(store.activityLogs, ['timestamp'])
-
-  // Build groups
-  const groups = new Map<string, ActivityLogRow>()
-  for (const r of base) {
-    // Truncate to the minute so rows 1-2 s apart from the same request merge
-    const minute = (r.timestamp ?? '').slice(0, 16)
-    const key = `${r.usuarioId}|${r.httpMethod}|${r.endpoint}|${r.statusCode}|${minute}`
-
-    if (!groups.has(key)) {
-      groups.set(key, {
-        _groupKey:        key,
-        id:               r.id,
-        timestamp:        r.timestamp,
-        _date:            r.timestamp_date ?? '',
-        _time:            r.timestamp_time ?? '',
-        // dateCol/timeCol read these prefixed keys from splitDatetime output
-        timestamp_date:   r.timestamp_date ?? '',
-        timestamp_time:   r.timestamp_time ?? '',
-        usuarioId:        r.usuarioId,
-        email:            r.email,
-        deviceDetailId:   r.deviceDetailId,
-        ipAddress:        r.ipAddress,
-        httpMethod:       r.httpMethod,
-        endpoint:         r.endpoint,
-        statusCode:       r.statusCode,
-        tables:           [],
-        tableName:        r.tableName,
-      })
-    }
-    const group = groups.get(key)!
-    // Coalesce nullable fields — prefer first non-null value seen across merged rows
-    if (!group.deviceDetailId && r.deviceDetailId) group.deviceDetailId = r.deviceDetailId
-    if (!group.ipAddress      && r.ipAddress)      group.ipAddress      = r.ipAddress
-    if (r.tableName) {
-      const already = group.tables.some(t => t.tableName === r.tableName && t.tableId === r.tableId)
-      if (!already) group.tables.push({ tableName: r.tableName, tableId: r.tableId })
-    }
-  }
-
-  // No client-side filtering needed - backend handles all filters
-  return [...groups.values()]
-})
+// Uma linha por requisição (o servidor manda uma por tabela tocada): a regra
+// mora em utils/activityLogGrupos.ts, com teste próprio.
+const enrichedActivityLogs = computed((): ActivityLogRow[] =>
+  agruparActivityLogs(splitDatetime(store.activityLogs, ['timestamp'])))
 
 const enrichedSuspiciousActivityLogs = computed(() => {
   return splitDatetime(store.suspiciousActivityLogs, ['createdAt', 'reviewedAt'])
@@ -4833,13 +4820,14 @@ const activityColumns = computed<DataTableColumns>(() => [
     render: (row: any) => row.ipAddress
       ? h('span', {
           class: 'fp-link',
-          title: `${row.ipAddress}\nClique para filtrar`,
+          title: `${row.ipAddress}${row.portaOrigem ? `\nPorta de origem: ${row.portaOrigem}` : ''}\nClique para filtrar`,
           onClick: (e: MouseEvent) => {
             e.stopPropagation()
             store.activityLogsFilter.ipAddress = row.ipAddress
             store.fetchActivityLogs()
           },
-        }, row.ipAddress)
+          // A porta de origem só existe para IPv4 e quando o proxy a informa.
+        }, row.portaOrigem ? `${row.ipAddress}:${row.portaOrigem}` : row.ipAddress)
       : '—',
   },
 
@@ -5613,7 +5601,7 @@ const deviceViewLockoutsColumns = computed<DataTableColumns>(() => [
   },
   { key: 'locked_at', width: 150, title: 'Bloqueado em', render: (row: any) => formatTimestamp(row.locked_at) },
   { key: 'unlocked_at', width: 150, title: 'Desbloqueado em', render: (row: any) => row.unlocked_at ? formatTimestamp(row.unlocked_at) : '—' },
-  { key: 'reason', width: 200, title: 'Razão', ellipsis: { tooltip: true }, render: (row: any) => row.reason ?? '—' },
+  motivoCol(),
 ])
 
 const deviceViewForbiddenDevicesColumns = computed<DataTableColumns>(() => [
@@ -5627,6 +5615,7 @@ const deviceViewForbiddenDevicesColumns = computed<DataTableColumns>(() => [
     }, row.id.slice(0, 8)) 
   },
   { key: 'timestamp', width: 150, title: 'Proibido em', render: (row: any) => formatTimestamp(row.timestamp) },
+  motivoCol(),
   { key: 'unforbidden', width: 90, title: 'Despermitido', render: (row: any) => row.unforbidden ? h(NTag, { type: 'success', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'error', size: 'small' }, { default: () => 'Não' }) },
   { key: 'unforbidden_at', width: 150, title: 'Despermitido em', render: (row: any) => row.unforbidden_at ? formatTimestamp(row.unforbidden_at) : '—' },
 ])
@@ -5672,6 +5661,7 @@ const deviceViewUserForbiddenDevicesColumns = computed<DataTableColumns>(() => [
     }, row.usuario?.email ?? '—') : '—'
   },
   { key: 'timestamp', width: 150, title: 'Proibido em', render: (row: any) => formatTimestamp(row.timestamp) },
+  motivoCol(),
   { key: 'unforbidden_at', width: 150, title: 'Despermitido em', render: (row: any) => row.unforbidden_at ? formatTimestamp(row.unforbidden_at) : '—' },
 ])
 
@@ -5744,6 +5734,77 @@ const deviceViewPasswordsColumns = computed<DataTableColumns>(() => [
   { key: 'is_one_time', width: 120, title: 'Temporária', render: (row: any) => row.is_one_time ? h(NTag, { type: 'warning', size: 'small' }, { default: () => 'Sim' }) : h(NTag, { type: 'info', size: 'small' }, { default: () => 'Não' }) },
   { key: 'created_at', width: 150, title: 'Criado em', render: (row: any) => formatTimestamp(row.created_at) },
 ])
+
+// ── Motivo de um bloqueio (D110, 2026-11-28) ─────────────────────────────────
+// Coluna única para as tabelas de conta bloqueada e de aparelho proibido: a
+// frase do motivo e, ao tocar, a regra, quem decidiu, os números do momento e
+// os registros que serviram de base. Bloqueios antigos mostram o que tinham.
+function abrirMotivo(row: any) {
+  dialog.info({
+    title: 'Por que foi bloqueado',
+    style: 'width: 92vw; max-width: 560px;',
+    positiveText: 'Fechar',
+    content: () => h('div', { 'data-test': 'motivo-do-bloqueio' }, linhasDoMotivo(row).map((b) =>
+      h('div', { style: 'margin-bottom: 10px;' }, [
+        h('div', { style: 'font-weight: 600; font-size: 0.85rem;' }, b.titulo),
+        ...b.linhas.map((l) => h('div', { style: 'font-size: 0.85rem; overflow-wrap: anywhere;' }, l)),
+      ]))),
+  })
+}
+/**
+ * Bloqueio feito à mão exige o motivo escrito (D110): sem ele a decisão não
+ * pode ser conferida nem contestada depois. Abre uma janela com o campo e só
+ * devolve o texto quando há pelo menos 3 caracteres; cancelar devolve null.
+ */
+function pedirMotivo(titulo: string, botao: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const texto = ref('')
+    const erro = ref(false)
+    let resolvido = false
+    const fim = (v: string | null) => { if (!resolvido) { resolvido = true; resolve(v) } }
+    dialog.warning({
+      title: titulo,
+      style: 'width: 92vw; max-width: 480px;',
+      positiveText: botao,
+      negativeText: 'Cancelar',
+      maskClosable: false,
+      content: () => h('div', { 'data-test': 'pedir-motivo' }, [
+        h('p', { style: 'font-size: 0.88rem; margin: 0 0 8px;' },
+          'Escreva o motivo. Ele fica gravado junto do bloqueio e aparece na coluna "Motivo" para quem for conferir depois.'),
+        h(NInput, {
+          value: texto.value, type: 'textarea', rows: 3, maxlength: 255, showCount: true,
+          placeholder: 'Ex.: a dona da conta avisou que perdeu o celular',
+          status: erro.value ? 'error' : undefined,
+          'onUpdate:value': (v: string) => { texto.value = v; if (v.trim().length >= 3) erro.value = false },
+          inputProps: { 'data-test': 'pedir-motivo-texto' },
+        }),
+        erro.value ? h('p', { style: 'font-size: 0.82rem; color: #d03050; margin: 6px 0 0;', 'data-test': 'pedir-motivo-erro' }, 'O motivo é obrigatório (pelo menos 3 letras).') : null,
+      ]),
+      onPositiveClick: () => {
+        const t = texto.value.trim()
+        if (t.length < 3) { erro.value = true; return false }
+        fim(t)
+        return true
+      },
+      onNegativeClick: () => fim(null),
+      onClose: () => fim(null),
+      onMaskClick: () => fim(null),
+    })
+  })
+}
+
+function motivoCol(): any {
+  return {
+    key: 'reason', width: 260, title: 'Motivo', ellipsis: true,
+    render: (row: any) => row.reason
+      ? h('span', {
+          class: 'fp-link',
+          title: `${row.reason}\nClique para ver ${temDetalheDoMotivo(row) ? 'os números e as provas' : 'o detalhe'}`,
+          onClick: (e: MouseEvent) => { e.stopPropagation(); abrirMotivo(row) },
+        }, row.reason)
+      : h('span', { class: 'dim', title: 'Bloqueio anterior a 28/11/2026: o motivo não era gravado' }, '—'),
+  }
+}
 
 function methodTagType(method: string): 'default' | 'info' | 'success' | 'warning' | 'error' {
   if (method === 'GET')    return 'info'
@@ -5853,7 +5914,10 @@ const filteredAllUsersLockout = computed(() =>
 
 async function handleLockUser(row: any, indefinite: boolean = false) {
   const duration = indefinite ? -1 : (lockDuration.value[row.usuario_id] ?? 60)
-  const result = await store.adminLockUser(row.usuario_id, duration)
+  const motivo = await pedirMotivo(
+    indefinite ? 'Bloquear esta conta por tempo indeterminado' : `Bloquear esta conta por ${duration} minutos`, 'Bloquear')
+  if (!motivo) return
+  const result = await store.adminLockUser(row.usuario_id, duration, motivo)
   if (!result.ok) lockoutActionError.value = result.error ?? 'Erro ao bloquear usuário'
 }
 
@@ -5868,6 +5932,7 @@ const adminLockoutColumns = computed<DataTableColumns>(() => [
     title: () => colHeader('Usuário', 'email', loAdminFilters.value),
     render: (row: any) => userCell(row.usuario_id, row.nome, row.email),
   },
+  motivoCol(),
   {
     key: 'locked_by_email', width: 175, ellipsis: true,
     title: () => colHeader('Bloqueado por', 'locked_by_email', loAdminFilters.value),
@@ -6437,6 +6502,7 @@ const lockoutHistoryColumns = computed<DataTableColumns>(() => [
       distinctOpts(enrichedLockoutHistory.value, 'device_type')),
     render: (row: any) => row.device_type ?? '—',
   },
+  motivoCol(),
   {
     key: 'locked_by_email', width: 175, ellipsis: true,
     title: () => colHeader('Bloqueado por', 'locked_by_email', lohFilters.value),
@@ -6563,6 +6629,7 @@ const blacklistHistoryColumns = computed<DataTableColumns>(() => [
     render: (row: any) => h(NTag, { size: 'small', type: row.unblacklisted ? 'success' : 'error' },
       { default: () => row.unblacklisted ? 'Permitido' : 'Bloqueado' }),
   },
+  motivoCol(),
   {
     key: 'blacklisted_by_email', width: 180, ellipsis: true,
     title: () => colHeader('Bloqueado por', 'blacklisted_by_email', blhFilters.value),
@@ -6609,6 +6676,7 @@ const globallyBlacklistedColumns = computed<DataTableColumns>(() => [
   },
   dateCol('Registrado em', 'created_at', gbFilters.value, enrichedGloballyBlacklisted.value),
   timeCol(gbFilters.value)('created_at'),
+  motivoCol(),
   {
     key: 'blacklisted_by_email', width: 190, ellipsis: true,
     title: () => colHeader('Bloqueado por', 'blacklisted_by_email', gbFilters.value),

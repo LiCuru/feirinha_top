@@ -3,12 +3,10 @@
 // SAME ProdutoCard the logged-in Mercado shelf and public profiles use (single
 // source of truth), so the card here matches the logged Feirinha: seller header
 // with grupo credit, photo/provenance carousel, pack-labelled price, entrega
-// selo, reviews. The card's own cart/denúncia affordances already guard for
-// logged-out visitors with a "Faça login" message; the footer CTA keeps the
-// explicit path in — Login turns `comprar` into a post-login redirect to the
-// product's dedicated page.
+// selo, reviews. O stepper do card põe o produto no carrinho de visitante
+// (utils/carrinhoVisitante.ts) e "Ir para o carrinho" abre a prévia — a
+// pessoa só entra na hora de concluir a compra.
 import { ref, onMounted, nextTick } from 'vue'
-import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { darkTheme } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
@@ -49,11 +47,6 @@ interface PublicProduto {
   atividades?: AtividadeRef[]
 }
 
-// `comprar` carrega o destino pós-login: a vitrine de quem vende (grupo, se o
-// anúncio é do grupo; senão a pessoa) com `?produto=<id>`, para a tela abrir já
-// rolada até o anúncio (ver rolarAteProdutoDaQuery em UserProfile/GrupoPublico).
-// Sem vitrine pública (sem slug), a página do anúncio.
-const emit = defineEmits<{ comprar: [id: string, redirect: string] }>()
 // Feed rolado: o Voltar do celular sobe ao topo (filtros e etiquetas) antes de sair.
 useVoltarAoTopoDoFeed(() => true)
 const router = useRouter()
@@ -69,6 +62,13 @@ const etiqueta = ref<string | null>(null)
 function filtrarPorEtiqueta(chave: string | null) {
   etiqueta.value = chave
   void carregar()
+}
+// Toque na etiqueta do card (2026-11-28): o card já perguntou; aqui só filtra
+// e sobe ao topo, onde o botão da etiqueta aparece marcado. A chave é a mesma
+// da API: espaços normalizados, minúsculas.
+function filtrarPelaEtiquetaDoCard(nome: string) {
+  filtrarPorEtiqueta(nome.trim().replace(/\s+/g, ' ').toLowerCase())
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 // Mesma regra do Mercado logado: entrega e retirada dependem da região que o
 // vendedor atende, então sem a cidade do comprador a vitrine não tem o que
@@ -105,7 +105,7 @@ const voltarAlvo: VoltarAlvo | null = (() => {
 function slideInicialDe(p: PublicProduto): number {
   if (!voltarAlvo || voltarAlvo.id !== p.id || !voltarAlvo.kind) return 0
   // N:N: o slide é o da atividade tocada (mesma ordem do ProdutoCard: fotos, depois cada vínculo).
-  const idx = (p.atividades ?? []).findIndex((a) => a.tipo === voltarAlvo!.kind)
+  const idx = (p.atividades ?? []).filter((a) => !!a.imagem_url).findIndex((a) => a.tipo === voltarAlvo!.kind)
   if (idx < 0) return 0
   return (p.imagens?.length ?? 0) + idx
 }
@@ -127,19 +127,7 @@ async function restaurar(): Promise<void> {
   }
 }
 
-function destinoPosLogin(p: PublicProduto): string {
-  const g = p.grupo_vendedor?.username_slug
-  const u = p.vendedor?.username_slug
-  const vitrine = g ? `/g/${encodeURIComponent(g)}` : u ? `/u/${encodeURIComponent(u)}` : null
-  return vitrine ? `${vitrine}?produto=${encodeURIComponent(p.id)}` : `/produto/${p.id}`
-}
-function comprar(p: PublicProduto) {
-  lembrar(p.id)
-  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
-  guardarIntencaoDeCompra(p.id, p.titulo)
-  emit('comprar', p.id, destinoPosLogin(p))
-}
-/** Título do card → página pública do anúncio (/produto/:id), com o próprio "Entrar para comprar". */
+/** Título do card → página pública do anúncio (/produto/:id). */
 function verProdutoPublico(id: string) {
   lembrar(id)
   router.push({ name: 'produto', params: { id } })
@@ -216,17 +204,13 @@ onMounted(carregar)
           :initial-slide="slideInicialDe(p)"
           show-compartilhar
           compartilhar-pagina
+          etiquetas-filtram
+          @filtrar-etiqueta="filtrarPelaEtiquetaDoCard"
           @ver-produto="verProdutoPublico"
           @ver-provenancia="(payload) => verProvenancia(payload, p.id)"
           @go-vendedor="(u) => verVendedor(u, p.id)"
           @go-grupo="(g) => verGrupo(g, p.id)"
-        >
-          <template #footer>
-            <n-button size="small" type="info" ghost class="cta-entrar" @click="comprar(p)">
-              Entrar para comprar
-            </n-button>
-          </template>
-        </ProdutoCard>
+        />
       </div>
       <p v-if="!loading && produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
         {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
@@ -263,13 +247,4 @@ $tablet: 640px
   gap: 12px
   @media (max-width: $tablet)
     grid-template-columns: 1fr
-
-// Esquema invertido: fundo preto (o mesmo da página) e letras/borda no azul
-// `info` — o `ghost` do Naive dá texto e borda azuis sobre fundo transparente;
-// o preto é forçado aqui para não herdar o fundo translúcido do card.
-.cta-entrar
-  display: flex
-  margin: 10px auto 0
-  width: max-content
-  background-color: rgb(24, 24, 28)
 </style>

@@ -52,6 +52,10 @@ export const compraSelect = {
     frete_custo_pago_por: true,
     frete_comprovante_imagem_id: true,
     frete_comprovante_em: true,
+    frete_coleta: true,
+    frete_me_ordem_id: true,
+    frete_me_status: true,
+    frete_me_etiqueta_em: true,
     reembolso_comprovante_imagem_id: true,
     // Histórico append-only dos comprovantes do reembolso (mais recente primeiro).
     reembolso_comprovantes: {
@@ -651,6 +655,14 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   servico: c.frete_servico,
                   prazo_dias: c.frete_prazo_dias,
                   rastreio: c.frete_rastreio ?? null,
+                  // Melhor Envio: a transportadora busca no endereço de quem
+                  // vende (dito por eles na cotação), e a etiqueta comprada
+                  // pelo pedido. O id da etiqueta não sai daqui — o cliente
+                  // só precisa saber que ela existe.
+                  coleta: c.frete_coleta ?? null,
+                  etiqueta: c.frete_me_ordem_id
+                      ? { status: c.frete_me_status ?? null, em: c.frete_me_etiqueta_em ?? null }
+                      : null,
                   // Correios: a postagem só fecha com o valor pago no balcão E
                   // o recibo anexado (marcarEntregue exige os dois). O cliente
                   // usa isto para saber se o recibo já está no pedido.

@@ -115,7 +115,7 @@ The system is automatically integrated into:
 | 3-4 (low) | `captcha_required` (account_enumeration, default), `additional_verification_required` (unusual_access_time) |
 | 0-2 | `none` |
 
-Only `rate_limited` (device, 15 min, looked up in `auto_action_log`) and `temporary_ip_block` (row in `ip_block`; duration by risk: 24 h for 9-10, 4 h for 7-8, 1 h for 5-6, 15 min below) are enforced on later requests, by `checkSecurityRestrictions` on the authentication routes only. `session_revoked`, `device_blacklisted` and `account_locked` take effect immediately; `captcha_required`, `additional_verification_required` and `request_blocked` are only logged.
+Only `rate_limited` (device, 15 min, looked up in `auto_action_log`) and `temporary_ip_block` (row in `ip_block`; duration by risk: 24 h for 9-10, 4 h for 7-8, 1 h for 5-6, 15 min below) are enforced on later requests, by `checkSecurityRestrictions` on the authentication routes only. `session_revoked`, `device_blacklisted` and `account_locked` take effect immediately (since 2026-11-28 `device_blacklisted` only forbids the device globally when no other account used that device identifier in the last 90 days — the identifier describes a device type, not a unique device; otherwise only the involved account's sessions on it are revoked, see docs/COMO_OS_APARELHOS_SAO_GUARDADOS.md); `captcha_required`, `additional_verification_required` and `request_blocked` are only logged.
 
 ## Integration Points
 

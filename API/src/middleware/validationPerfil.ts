@@ -448,6 +448,9 @@ export const createProdutoArtesanalBody = Joi.object({
     descricao:  Joi.string().trim().max(5000).optional().allow('', null),
     imagem_id:  Joi.string().guid({ version: ['uuidv4'] }).optional(),
     imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(20).optional(),
+    // Etiquetas (categorias) no cadastro da produção (2026-11-27) — as mesmas
+    // do anúncio: até 10 nomes livres de até 40 letras.
+    tags:       Joi.array().items(Joi.string().trim().min(1).max(40)).max(10).optional(),
 });
 
 export const updateProdutoArtesanalNomeBody = Joi.object({
@@ -818,13 +821,19 @@ const produtoVarianteItem = Joi.object({
     quantidade_inicial:     Joi.number().integer().min(0).required(),
 });
 
-/** Etiquetas de produto (2026-10-26): até 10 nomes livres de até 40 letras. */
-const produtoTagsItem = Joi.array().items(Joi.string().trim().min(1).max(40)).max(10);
+/** Etiquetas (2026-10-26): nomes livres de até 40 letras. Anúncio: até 4
+ *  (2026-11-28); produto da Produção: até 10. */
+const produtoTagsItem = Joi.array().items(Joi.string().trim().min(1).max(40)).max(4)
+    .messages({ 'array.max': 'No máximo 4 etiquetas por anúncio' });
 export const produtoTagsBody = Joi.object({ tags: produtoTagsItem.required() });
+export const produtoArtesanalTagsBody = Joi.object({ tags: Joi.array().items(Joi.string().trim().min(1).max(40)).max(10).required() });
 
 export const createProdutoBody = Joi.object({
     titulo:                Joi.string().trim().min(2).max(255).required(),
     tags:                  produtoTagsItem,
+    // 2026-11-27: cria (ou reaproveita) a produção com o nome desta etiqueta
+    // — uma das `tags` — e já vincula ao anúncio.
+    producao_da_etiqueta:  Joi.string().trim().min(2).max(40).allow('', null),
     descricao:             Joi.string().trim().allow('', null).max(5000),
     // Multi-variant shape (preferred) — N packs in one request.
     unidades_tipo:         Joi.array().items(produtoVarianteItem).min(1).max(20),
@@ -1046,6 +1055,21 @@ export const conviteTesteIdParams = Joi.object({
     conviteId: Joi.string().uuid().required(),
 });
 // D102: registro de conversa/vídeo/visita com quem pede para vender.
+// Tornar um contato (WhatsApp, rede social, endereço) público ou privado.
+export const contatoPublicoBody = Joi.object({
+    publico: Joi.boolean().strict().required(),
+});
+// D106 — correção de CPF de quem vende.
+export const cpfCorrecaoBody = Joi.object({
+    cpf: Joi.string().trim().max(18).required(),
+    motivo: Joi.string().trim().max(500).allow('', null),
+});
+export const cpfCorrecaoIdParams = Joi.object({
+    correcaoId: Joi.string().uuid().required(),
+});
+export const cpfCorrecaoRecusaBody = Joi.object({
+    motivo: Joi.string().trim().min(1).max(500).required(),
+});
 export const vendedorContatoIdParams = Joi.object({
     contatoId: Joi.string().uuid().required(),
 });
@@ -1060,4 +1084,14 @@ export const conviteTesteBody = Joi.object({
     tipo: Joi.string().valid('pessoa', 'grupo').required(),
     email: Joi.when('tipo', { is: 'pessoa', then: Joi.string().trim().email({ tlds: false }).max(100).required(), otherwise: Joi.forbidden() }),
     grupo: Joi.when('tipo', { is: 'grupo', then: Joi.string().trim().min(1).max(200).required(), otherwise: Joi.forbidden() }),
+});
+
+// Melhor Envio (2026-11-29): conectar a conta (da pessoa, ou do grupo com
+// `grupo_id`) e a volta do OAuth (`code` + `state` assinado).
+export const melhorEnvioConectarBody = Joi.object({
+    grupo_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+});
+export const melhorEnvioRetornoBody = Joi.object({
+    code: Joi.string().min(10).max(4000).required(),
+    state: Joi.string().min(20).max(1000).required(),
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
-import { createUserWithPassword } from '../helpers/testHelpers';
+import { createUserWithPassword, comFoto } from '../helpers/testHelpers';
 import { TestSetup } from '../setup';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { AtividadeService } from '../../src/services/atividade/atividadeService';
@@ -503,6 +503,7 @@ describe('Provenance link (atividade)', () => {
         const plantio: any = await AtividadeService.create(vendedor.id, {
             tipo: 'producao', data: '2026-01-10',
         });
+        await comFoto(plantio, vendedor.id);
         const p = await novoProduto({ atividade_ids: [plantio.id] } as any);
         expect((p as any).atividade_ids).toEqual([plantio.id]);
         expect((p as any).atividades?.[0]?.id).toBe(plantio.id);
@@ -518,7 +519,7 @@ describe('Provenance link (atividade)', () => {
             const doGrupo: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-01-12' }, grupo.id);
             await expect(novoProduto({ atividade_ids: [doGrupo.id] } as any)).rejects.toThrow(/fora de grupo/);
             // A pessoal continua passando.
-            const pessoal: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-01-13' });
+            const pessoal: any = await comFoto(await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-01-13' }), vendedor.id);
             const p = await novoProduto({ atividade_ids: [pessoal.id] } as any);
             expect((p as any).atividade_ids).toEqual([pessoal.id]);
         } finally {
@@ -537,7 +538,7 @@ describe('Provenance link (atividade)', () => {
     });
 
     it('update links and then unlinks a colheita (legacy single `atividade_id` still accepted)', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao' });
+        const colheita: any = await comFoto(await AtividadeService.create(vendedor.id, { tipo: 'producao' }), vendedor.id);
         const p = await novoProduto();
         await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: colheita.id } as any);
         let r: any = await ProdutoVendaService.getById(p.id);
@@ -550,9 +551,9 @@ describe('Provenance link (atividade)', () => {
     });
 
     it('links more than one atividade (plantio + colheita + fabricação), diffs on update and logs each change', async () => {
-        const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-02-01' });
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao' });
-        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', subtipo: 'farinha' });
+        const plantio: any = await comFoto(await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-02-01' }), vendedor.id);
+        const colheita: any = await comFoto(await AtividadeService.create(vendedor.id, { tipo: 'producao' }), vendedor.id);
+        const fab: any = await comFoto(await AtividadeService.create(vendedor.id, { tipo: 'producao', subtipo: 'farinha' }), vendedor.id);
         const p: any = await novoProduto({ atividade_ids: [plantio.id, colheita.id] } as any);
         expect(p.atividade_ids).toEqual([plantio.id, colheita.id]);
         expect(p.atividades.map((a: any) => a.tipo)).toEqual(['producao', 'producao']);
@@ -588,6 +589,7 @@ describe('Provenance link (atividade)', () => {
         const proc: any = await AtividadeService.create(vendedor.id, {
             tipo: 'producao', subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
         });
+        await comFoto(proc, vendedor.id);
         const p: any = await novoProduto({ atividade_ids: [proc.id] } as any);
         expect(p.atividades?.[0]?.rotulo).toBe('Produção (fermentacao)');
         expect(Number(p.atividades?.[0]?.taxa_germinacao)).toBe(95);

@@ -7,7 +7,6 @@
 // navigation emits (+ "Falar no WhatsApp", which opens the seller's WhatsApp the
 // parent already owns).
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
-import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import type { CarouselInst } from 'naive-ui'
@@ -97,6 +96,9 @@ const props = withDefaults(defineProps<{
   showSeller?: boolean
   /** "Nossos anúncios" (2026-10-26): mostra o lápis das etiquetas e emite `editar-tags`. */
   tagsEditaveis?: boolean
+  /** Feed com filtro por etiqueta (2026-11-28): tocar na etiqueta pergunta se
+   *  quer ver só os anúncios dela e, no sim, emite `filtrar-etiqueta`. */
+  etiquetasFiltram?: boolean
   showDenounce?: boolean
   showFalar?: boolean
   showAvaliar?: boolean
@@ -112,11 +114,6 @@ const props = withDefaults(defineProps<{
   // da vitrine com `?produto=`. É o que a área deslogada usa: a página do
   // anúncio é pública e é a "casa" dele para quem ainda não tem conta.
   compartilharPagina?: boolean
-  // Para onde o login manda quem tocou no carrinho deslogado. As vitrines
-  // (pessoa/grupo) passam a própria URL com `?produto=<id>` para a pessoa
-  // voltar à vitrine, já logada, com o anúncio na tela. Sem isso: a página
-  // do anúncio.
-  loginRedirect?: string
   // Vitrine de grupo em que o card está (slug, GrupoPublico). Quando o grupo
   // do card é o dono da própria página, o nome dele fica BRANCO em vez do
   // azul de link — tocar nele só levaria à mesma tela — e o azul passa para
@@ -139,6 +136,7 @@ const props = withDefaults(defineProps<{
   minhaNota: 0,
   showSeller: true,
   tagsEditaveis: false,
+  etiquetasFiltram: false,
   showDenounce: true,
   showFalar: true,
   showAvaliar: true,
@@ -154,6 +152,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'editar-tags', produto: Produto): void
+  (e: 'filtrar-etiqueta', nome: string): void
   (e: 'ver-produto', id: string): void
   (e: 'ver-provenancia', payload: { kind: ProvSlide['kind']; id: string }): void
   (e: 'go-vendedor', vendedor: UserRef | null): void
@@ -194,18 +193,10 @@ const route = useRoute()
 // do anúncio e o mesmo gesto do CartIcon do top menu: marca a intenção ANTES
 // de navegar (o modal mora em Mercado.vue e abre assim que a view monta).
 function irParaCarrinho() {
+  // Deslogado: a prévia do carrinho de visitante (CarrinhoVisitante.vue).
+  if (!authStore.isAuthenticated) { cartStore.showPrevia = true; return }
   cartStore.showModal = true
   if (route.name !== 'mercado') void router.push({ name: 'mercado' })
-}
-
-// Visitante deslogado mexeu no carrinho (vitrine pública / perfil / tela de
-// entrada): mesmo destino do botão "Entrar para comprar" — a aba Entrar do
-// login, com o anúncio lembrado para depois da autenticação.
-function entrarParaComprar() {
-  message.info('Entre ou cadastre-se para concluir a compra.')
-  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
-  guardarIntencaoDeCompra(props.produto.id, (props.produto as any).titulo ?? null)
-  router.push({ name: 'login', query: { tab: 'entrar', redirect: props.loginRedirect ?? `/produto/${props.produto.id}` } })
 }
 
 // Cart steppers accept both the +/- buttons and direct typing; `inputmode:
@@ -266,7 +257,9 @@ onMounted(() => {
 // record's first photo under a shaded overlay).
 const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { producao: 'Clique para ver a produção' }
 const provSlides = computed<ProvSlide[]>(() =>
-  (props.produto.atividades ?? []).map((a) => ({ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' })),
+  // 2026-11-29: produção sem foto não vira slide (o servidor já não deixa
+  // vincular; isto cobre vínculos antigos).
+  (props.produto.atividades ?? []).filter((a) => !!a.imagem_url).map((a) => ({ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' })),
 )
 
 const podeFalar = computed(() =>
@@ -414,8 +407,7 @@ const estiloNomeVendedor = computed(() => {
 // The cart is keyed by VARIANT, so every add has to name one. Single-variant
 // listings pick it implicitly; multi-variant ones ask, via the modal below.
 async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null) {
-  // Logged-out visitor (public profile/storefront) — the cart requires an account.
-  if (!authStore.isAuthenticated) { entrarParaComprar(); return }
+  // Deslogado, o CartStore guarda a linha no aparelho (carrinho de visitante).
   const produto = props.produto
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
@@ -428,7 +420,8 @@ async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null
     v,
   )
   if (!res.ok) {
-    message.error(res.error ?? 'Não foi possível atualizar o carrinho')
+    // `avisado`: o CartStore já abriu o modal "Só a pessoa física pode comprar".
+    if (!res.avisado) message.error(res.error ?? 'Não foi possível atualizar o carrinho')
     return
   }
   // Feedback on every direction, not just adds: in the picker several packs of
@@ -465,9 +458,7 @@ async function onStepperChange(v: number | null) {
 // visit. Back closes it, like every other modal here.
 const showVariantesModal = ref(false)
 useBackButtonClose(showVariantesModal)
-// Deslogado, o picker não teria para onde mandar as quantidades — vai ao login.
 function abrirVariantes() {
-  if (!authStore.isAuthenticated) { entrarParaComprar(); return }
   showVariantesModal.value = true
 }
 
@@ -504,6 +495,26 @@ async function toggleReviews() {
 }
 
 // ── Denúncia modal ───────────────────────────────────────────────────────────
+// Etiquetas do card (2026-11-28): no máximo 4, duas por linha, encostadas à
+// direita. Anúncio antigo com mais mostra só as 4 primeiras.
+const linhasDeTags = computed(() => {
+  const t = (props.produto.tags ?? []).slice(0, 4)
+  return [t.slice(0, 2), t.slice(2, 4)].filter((l) => l.length > 0)
+})
+// Tocar numa etiqueta (só nos feeds com filtro) pergunta antes de filtrar.
+const etiquetaParaFiltrar = ref<string | null>(null)
+const showFiltrarEtiquetaModal = ref(false)
+useBackButtonClose(showFiltrarEtiquetaModal)
+function perguntarFiltroDaEtiqueta(nome: string) {
+  if (!props.etiquetasFiltram) return
+  etiquetaParaFiltrar.value = nome
+  showFiltrarEtiquetaModal.value = true
+}
+function confirmarFiltroDaEtiqueta() {
+  showFiltrarEtiquetaModal.value = false
+  if (etiquetaParaFiltrar.value) emit('filtrar-etiqueta', etiquetaParaFiltrar.value)
+}
+
 const showDenunciaModal = ref(false)
 // Phone/browser Back closes the denúncia modal instead of navigating away.
 useBackButtonClose(showDenunciaModal)
@@ -733,28 +744,6 @@ async function confirmarAvaliacao() {
           <slot name="title-action" />
         </div>
       </div>
-      <!--
-        Acima do título: como o produto chega ao comprador. Correios só aparece quando o
-        PRODUTO é enviável (não perecível) E o dono da venda (grupo num
-        anúncio grupo-branded, senão o vendedor) fez o opt-in envio_correios;
-        entrega local só quando o dono a oferece — vem do backend em
-        entrega_correios_disponivel / entrega_local_disponivel (fallback para
-        o flag do produto em respostas antigas).
-
-        Entrega local e RETIRADA NO LOCAL são regionais: valem só nas cidades
-        que o vendedor/grupo atende. Com a localização do comprador pinada o
-        backend já filtra os dois aqui, casando com o que o checkout aceita;
-        sem pin ele marca entrega_local_confirmada = false e o selo avisa que
-        depende do endereço, em vez de prometer.
-      -->
-      <div class="produto-entrega">
-        <span>
-          {{ entregaLabel }}
-          <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
-          <!-- Perecível é o campo declarado no anúncio (CDC art. 49), não o Correios. -->
-          <span v-if="produto.perecivel === true" class="produto-entrega-nota">· perecível</span>
-        </span>
-      </div>
       <!-- D80 (2026-11-01): produto de origem animal mostra o registro da inspeção
            sanitária declarado por quem vende — é o que o comprador confere. -->
       <div v-if="produto.origem_animal && produto.registro_sanitario" class="produto-entrega produto-inspecao" data-test="produto-inspecao">
@@ -765,16 +754,6 @@ async function confirmarAvaliacao() {
           {{ produto.titulo ?? 'Produto' }}
         </div>
       </div>
-      <!-- Etiquetas (2026-10-26): categorias do anúncio. No "Nossos anúncios"
-           (tagsEditaveis) o lápis abre o modal de adicionar/tirar. -->
-      <div v-if="(produto.tags?.length ?? 0) > 0 || tagsEditaveis" class="produto-tags" data-test="produto-tags">
-        <n-tag v-for="t in (produto.tags ?? [])" :key="t.id" size="small" round :bordered="false" class="produto-tag">{{ t.nome }}</n-tag>
-        <span v-if="tagsEditaveis && !(produto.tags?.length)" class="produto-tags-vazio">sem etiqueta</span>
-        <n-button v-if="tagsEditaveis" text size="tiny" title="Adicionar ou tirar etiquetas" data-test="produto-tags-editar" @click.stop="emit('editar-tags', produto)">
-          <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
-        </n-button>
-      </div>
-
       <!-- Preço à esquerda e quanto ainda tem à direita, na mesma linha. -->
       <div class="produto-preco-row">
         <div class="produto-preco">
@@ -800,6 +779,52 @@ async function confirmarAvaliacao() {
       </div>
 
       <p v-if="produto.descricao" class="produto-descricao">{{ produto.descricao }}</p>
+
+      <!--
+        Abaixo da descrição, junto das etiquetas (2026-11-28; antes ficava acima do título): como o produto chega ao comprador. Correios só aparece quando o
+        PRODUTO é enviável (não perecível) E o dono da venda (grupo num
+        anúncio grupo-branded, senão o vendedor) fez o opt-in envio_correios;
+        entrega local só quando o dono a oferece — vem do backend em
+        entrega_correios_disponivel / entrega_local_disponivel (fallback para
+        o flag do produto em respostas antigas).
+
+        Entrega local e RETIRADA NO LOCAL são regionais: valem só nas cidades
+        que o vendedor/grupo atende. Com a localização do comprador pinada o
+        backend já filtra os dois aqui, casando com o que o checkout aceita;
+        sem pin ele marca entrega_local_confirmada = false e o selo avisa que
+        depende do endereço, em vez de prometer.
+      -->
+      <div class="produto-entrega produto-entrega-envio" data-test="produto-envio">
+        <span>
+          {{ entregaLabel }}
+          <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
+          <!-- Perecível é o campo declarado no anúncio (CDC art. 49), não o Correios. -->
+          <span v-if="produto.perecivel === true" class="produto-entrega-nota">· perecível</span>
+        </span>
+      </div>
+      <!-- Etiquetas (2026-10-26): categorias do anúncio. No "Nossos anúncios"
+           (tagsEditaveis) o botão "+ adicionar etiqueta" abre o modal de adicionar/tirar. -->
+      <div v-if="(produto.tags?.length ?? 0) > 0 || tagsEditaveis" class="produto-tags" data-test="produto-tags">
+        <div v-for="(linha, i) in linhasDeTags" :key="i" class="produto-tags-linha">
+          <n-tag
+            v-for="t in linha" :key="t.id" size="small" round :bordered="false"
+            class="etiqueta produto-tag" :class="{ 'produto-tag-filtra': etiquetasFiltram }"
+            :role="etiquetasFiltram ? 'button' : undefined" :tabindex="etiquetasFiltram ? 0 : undefined"
+            :title="etiquetasFiltram ? `Ver só os anúncios de ${t.nome}` : undefined"
+            data-test="produto-tag"
+            @click.stop="perguntarFiltroDaEtiqueta(t.nome)"
+            @keydown.enter.stop="perguntarFiltroDaEtiqueta(t.nome)"
+          >{{ t.nome }}</n-tag>
+        </div>
+        <!-- 2026-11-28: no lugar do lápis, um botão com a cara da etiqueta. -->
+        <n-tag
+          v-if="tagsEditaveis" size="small" round :bordered="false"
+          class="etiqueta etiqueta-adicionar" role="button" tabindex="0"
+          title="Adicionar ou tirar etiquetas" data-test="produto-tags-editar"
+          @click.stop="emit('editar-tags', produto)"
+          @keydown.enter.stop="emit('editar-tags', produto)"
+        >+ adicionar etiqueta</n-tag>
+      </div>
 
       <!-- Rating summary + reviews toggle. -->
       <div v-if="showReviews" class="produto-rating-row">
@@ -893,11 +918,11 @@ async function confirmarAvaliacao() {
         />
       </div>
 
-      <!-- Logado: o mesmo "Ir para o carrinho" da página do anúncio, no esquema
-           do "Entrar para comprar" (fundo preto, letras e borda azuis). O
-           fechamento (endereço, frete, Pix) é do carrinho. -->
+      <!-- O mesmo "Ir para o carrinho" da página do anúncio (fundo preto,
+           letras e borda azuis). Logado, o fechamento (endereço, frete, Pix)
+           é do carrinho; deslogado, abre a prévia do carrinho de visitante. -->
       <n-button
-        v-if="showStepper && authStore.isAuthenticated"
+        v-if="showStepper"
         type="info"
         ghost
         size="small"
@@ -1047,22 +1072,50 @@ async function confirmarAvaliacao() {
         </n-button>
       </n-space>
     </n-modal>
+
+    <!-- Toque na etiqueta (2026-11-28): pergunta antes de filtrar o feed. -->
+    <n-modal
+      v-model:show="showFiltrarEtiquetaModal"
+      preset="card"
+      title="Filtrar por etiqueta"
+      style="width: 92vw; max-width: 400px;"
+      data-test="filtrar-etiqueta-modal"
+    >
+      <p style="margin: 0;">Quer ver só os anúncios com a etiqueta <strong>{{ etiquetaParaFiltrar }}</strong>?</p>
+      <n-space justify="end" style="margin-top: 16px;">
+        <n-button @click="showFiltrarEtiquetaModal = false">Não</n-button>
+        <n-button type="info" ghost data-test="filtrar-etiqueta-confirmar" @click="confirmarFiltroDaEtiqueta">Filtrar</n-button>
+      </n-space>
+    </n-modal>
   </div>
 </template>
 
 <style scoped lang="sass">
 // Etiquetas (2026-10-26)
-// À esquerda, como o título e o preço do card (pedido de 2026-10-26); em Finanças é centralizado.
+// Duas por linha, até duas linhas (máximo 4), encostadas à direita (pedido de
+// 2026-11-28). Nome comprido encolhe com reticências em vez de quebrar a
+// linha de duas. Em Finanças é centralizado.
 .produto-tags
   display: flex
-  flex-wrap: wrap
-  align-items: center
-  justify-content: flex-start
-  gap: 6px
+  flex-direction: column
+  align-items: flex-end
+  gap: 4px
   margin: 4px 0 2px
-.produto-tags-vazio
-  font-size: 0.78rem
-  color: #888
+.produto-tags-linha
+  display: flex
+  flex-wrap: nowrap
+  justify-content: flex-end
+  gap: 6px
+  max-width: 100%
+.produto-tag
+  flex: 0 1 auto
+  min-width: 0
+  :deep(.n-tag__content)
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+.produto-tag-filtra
+  cursor: pointer
 
 .produto-card
   position: relative
@@ -1335,8 +1388,8 @@ async function confirmarAvaliacao() {
 
 // Selo de entrega — sempre o mesmo verde, seja Correios, entrega ou retirada
 // (o tipo está no texto; a cor só diz "é o selo de entrega"). Discreto: uma
-// linha, mesma escala da descrição. Fica logo acima do título, na própria
-// linha (inline-flex + o título em bloco).
+// linha, mesma escala da descrição. Fica abaixo da descrição, antes das
+// etiquetas (2026-11-28), na própria linha.
 .produto-entrega
   display: inline-flex
   align-items: center
@@ -1349,6 +1402,25 @@ async function confirmarAvaliacao() {
   color: #63e2b7
   background: rgba(99, 226, 183, 0.10)
   border: 1px solid rgba(99, 226, 183, 0.28)
+
+// O selo do tipo de envio fica encostado à direita, como as etiquetas
+// (2026-11-28). Vira bloco do tamanho do texto, empurrado pela margem; frase
+// comprida quebra dentro do selo, alinhada à direita.
+.produto-entrega-envio
+  display: flex
+  width: fit-content
+  max-width: 100%
+  margin-left: auto
+  text-align: right
+  // 2026-11-29: mesma letra das etiquetas (15,75px — o `.etiqueta` de
+  // style.css); se uma mudar, mudar a outra.
+  font-size: 15.75px
+  // 15px entre a pílula de envio e as etiquetas logo abaixo (antes ficavam
+  // coladas). A margem é toda das etiquetas, para as duas não se somarem.
+  &:has(+ .produto-tags)
+    margin-bottom: 0
+  & + .produto-tags
+    margin-top: 15px
 
 .produto-entrega-nota
   opacity: 0.75

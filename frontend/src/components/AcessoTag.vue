@@ -1,7 +1,7 @@
 <template>
   <!--
-    Access tag — the "what may I do on this screen" badge, right-aligned in its
-    own row just beneath the title strip. Since 2026-10-23 it is a normal flex
+    Access tag — the "what may I do on this screen" badge, centered in its
+    own row just beneath the title strip (centered since 2026-11-28). Since 2026-10-23 it is a normal flex
     child of the app shell: the view teleports it into `#app-acesso-slot`
     (App.vue), which sits right after the title slot — so it is always below
     the title and never over the view's first row, with no measuring, no
@@ -17,13 +17,18 @@
     ("Você não tem acesso") instead of leaving the screen unlabeled. The
     caller decides (it knows which funcionalidade the surface is), so the
     personal context and the still-loading state never show it.
+
+    `soVoce` (2026-11-28): a tela está DENTRO do grupo, mas é a face pessoal
+    de quem olha ("Minhas finanças", "Meus repasses") — ninguém mais do grupo
+    vê aquilo. A etiqueta diz "Só você pode acessar", em azul, no lugar do
+    nível. Quem chama só passa `soVoce` sob a lente de um grupo.
   -->
-  <Teleport v-if="nivel || semAcesso" :to="alvo ?? 'body'" :disabled="!alvo">
+  <Teleport v-if="nivel || semAcesso || soVoce" :to="alvo ?? 'body'" :disabled="!alvo">
     <div class="acesso-tag-linha">
       <n-tag
         class="acesso-tag"
-        :class="{ 'acesso-tag--sem': !nivel && semAcesso }"
-        :type="nivel ? 'success' : 'error'"
+        :class="{ 'acesso-tag--sem': !soVoce && !nivel && semAcesso }"
+        :type="soVoce ? 'info' : nivel ? 'success' : 'error'"
         size="small"
       >
         {{ rotulo }}
@@ -48,21 +53,28 @@ const props = withDefaults(defineProps<{
   rotuloVisualizar?: string
   /** Under a lens with NO grant on this surface: show "Você não tem acesso" — always this wording. */
   semAcesso?: boolean
+  /** Face pessoal dentro do grupo: "Só você pode acessar" (vence nivel/semAcesso). */
+  soVoce?: boolean
 }>(), {
   rotuloGerenciar: 'Você pode gerenciar',
   rotuloVisualizar: 'Você pode visualizar',
   semAcesso: false,
+  soVoce: false,
 })
 
 const rotulo = computed(() =>
-  props.nivel === 'gerenciar' ? props.rotuloGerenciar
+  props.soVoce ? 'Só você pode acessar'
+    : props.nivel === 'gerenciar' ? props.rotuloGerenciar
     : props.nivel === 'visualizar' ? props.rotuloVisualizar
+    // D79: prestação de contas do grupo da plataforma — quem não é membro consulta.
+    : props.nivel === 'consultar' ? 'Prestação de contas: você pode consultar'
     : 'Você não tem acesso',
 )
 
 const ACESSO_SLOT_ID = 'app-acesso-slot'
 // Resolvido uma vez: o slot é parte da casca (App.vue), logo abaixo do slot do
-// título — por isso a etiqueta sempre fica SOB a faixa, sem medir nada. Sem o
+// título (antes do filtro de período de Finanças, desde 2026-11-28) — por isso
+// a etiqueta sempre fica logo SOB a faixa do título, sem medir nada. Sem o
 // slot (testes, casca de visitante), fica no lugar.
 const alvo = typeof document !== 'undefined' && document.getElementById(ACESSO_SLOT_ID) ? `#${ACESSO_SLOT_ID}` : null
 </script>
@@ -72,13 +84,14 @@ const alvo = typeof document !== 'undefined' && document.getElementById(ACESSO_S
 // `.container`, TituloSticky and the lens banner cap themselves to.
 $content: 45rem
 
-// Linha própria, alinhada à direita da coluna de conteúdo, com respiro.
+// Linha própria, centralizada sob o título (2026-11-28; antes ficava à
+// direita), com respiro.
 .acesso-tag-linha
   width: 100%
   max-width: $content
   margin: 0 auto
   display: flex
-  justify-content: flex-end
+  justify-content: center
   padding: 8px 12px
 
 .acesso-tag

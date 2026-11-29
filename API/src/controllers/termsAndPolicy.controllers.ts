@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { TermsService, DOC_MIN_CHARS } from '../services/user/termsService';
 import { ActivityLogService } from '../services/security/activityLogService';
-import { getClientIP } from '../utils/getClientIP';
+import { getClientIP, getClientPort } from '../utils/getClientIP';
 
 // ── Public / authenticated reads ──────────────────────────────────────────────
 
@@ -88,8 +88,10 @@ export async function signDocumentos(req: Request, res: Response): Promise<void>
 
     await ActivityLogService.logActivity({
       usuarioId: req.user!.id,
+      sessaoId: req.sessionId ?? null,
       deviceDetailId: req.deviceDetailId,
       ipAddress: getClientIP(req),
+      portaOrigem: getClientPort(req),
       httpMethod: req.method,
       endpoint: req.originalUrl,
       statusCode: 200,
@@ -143,8 +145,10 @@ export async function publishTermos(req: Request, res: Response): Promise<void> 
 
     await ActivityLogService.logActivity({
       usuarioId: req.user!.id,
+      sessaoId: req.sessionId ?? null,
       deviceDetailId: req.deviceDetailId,
       ipAddress: getClientIP(req),
+      portaOrigem: getClientPort(req),
       httpMethod: req.method,
       endpoint: req.originalUrl,
       statusCode: 201,
@@ -174,8 +178,10 @@ export async function publishPolitica(req: Request, res: Response): Promise<void
 
     await ActivityLogService.logActivity({
       usuarioId: req.user!.id,
+      sessaoId: req.sessionId ?? null,
       deviceDetailId: req.deviceDetailId,
       ipAddress: getClientIP(req),
+      portaOrigem: getClientPort(req),
       httpMethod: req.method,
       endpoint: req.originalUrl,
       statusCode: 201,

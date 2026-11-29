@@ -48,6 +48,48 @@ export async function resolveGrupoContexto(
     return grupoId;
 }
 
+/**
+ * Resultado do resolver do resumo de Finanças (D79, 2026-11-01; de volta em 2026-11-27, D107): o grupo da
+ * lente e se a pessoa está em CONSULTA — sem grant, só porque o grupo é o da
+ * plataforma e as contas dele são públicas para quem está logado.
+ */
+export interface ContextoConsulta {
+    grupoId: string | null;
+    consulta: boolean;
+}
+
+/**
+ * Lens resolver do resumo de Finanças com a porta da prestação de contas
+ * (D79). Regra:
+ *
+ *   - sem header → lente pessoal;
+ *   - com o grant `financeiro / visualizar` → gestora, como
+ *     resolveGrupoContexto (identidade aprovada exigida, como em toda lente);
+ *   - sem o grant, no grupo da PLATAFORMA → `consulta: true`: a pessoa só
+ *     lê o resumo mascarado. Não exige identidade: consultar as contas não é
+ *     agir em nome do grupo;
+ *   - sem o grant, em qualquer outro grupo → Forbidden.
+ *
+ * Só o resumo passa por aqui. As demais rotas de `financeiro / visualizar`
+ * (excluídos, alvos, comissão, horas, repasses, pessoas) seguem em
+ * resolveGrupoContexto e continuam fechadas para quem consulta.
+ */
+export async function resolveGrupoContextoConsulta(req: Request, usuarioId: string): Promise<ContextoConsulta> {
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' ? raw.trim() : '';
+    if (!grupoId) return { grupoId: null, consulta: false };
+    if (!UUID_RE.test(grupoId)) throw new ForbiddenError('Contexto de grupo inválido');
+
+    const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+    if (!grupo) throw new NotFoundError('Grupo');
+    if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'financeiro', 'visualizar')) {
+        await IdentidadeService.exigirAprovada(usuarioId);
+        return { grupoId, consulta: false };
+    }
+    if (GrupoAuthService.ehConsultaPublica(grupoId)) return { grupoId, consulta: true };
+    throw new ForbiddenError('Você não tem acesso a esses dados do grupo');
+}
+
 /** One funcionalidade per delivery method of a compra (frete_metodo). */
 export const ENTREGA_FUNCIONALIDADES = ['entrega_local', 'entrega_correios', 'entrega_retirada'] as const;
 

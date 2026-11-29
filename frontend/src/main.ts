@@ -7,6 +7,7 @@ import { router } from './router'
 import { initPostHog, capturePageview } from './posthog'
 import { setupDevConsole } from './utils/devConsole'
 import { installDropdownBackClose } from './utils/dropdownBackClose'
+import { instalarEnterDaEtiqueta } from './utils/etiquetaEnter'
 const pinia = createPinia()
 const app = createApp(App);
 
@@ -46,6 +47,7 @@ window.addEventListener('app:exclusao-pendente', () => {
 // para que este tratador de popstate rode antes dos dos modais.
 installDropdownBackClose()
 
+instalarEnterDaEtiqueta()
 app.mount("#app");
 
 // PWA: register the (pass-through) service worker on https origins only —

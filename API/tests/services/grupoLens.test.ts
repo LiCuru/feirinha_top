@@ -1,3 +1,4 @@
+import { comFoto } from '../helpers/testHelpers';
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { Request } from 'express';
@@ -424,7 +425,7 @@ describe('lens produção — compartilhar produto com o grupo (2026-09-01)', ()
 
     it('anúncio do Mercado apontando proveniência para a produção bloqueia mover', async () => {
         const planta = await ProdutoArtesanalService.create(criadorId, { nome: 'Pé anunciado' });
-        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: planta.id });
+        const colheita: any = await comFoto(await AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: planta.id }), criadorId);
         await ProdutoVendaService.create(criadorId, {
             titulo: 'Cesta do pé anunciado',
             unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 1 }],
@@ -946,7 +947,7 @@ describe('lens produção/finanças — responsável (D42: "de quem é", pessoa 
         const planta: any = await ProdutoArtesanalService.create(criadorId, {
             grupo_id: grupoId, nome: 'Mandioca herdada', responsavel_pessoa_id: cidaId,
         } as any);
-        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: planta.id }, grupoId);
+        const colheita: any = await comFoto(await AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: planta.id }, grupoId), criadorId);
         const herdado: any = await ProdutoVendaService.create(criadorId, {
             titulo: 'Farinha herdada',
             unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 14, quantidade_inicial: 3 }],

@@ -7,6 +7,9 @@
     envio do comprovante. Quem confere e libera é a operadora; enquanto o
     comprovante aguarda, nada é suspenso.
     O grupo da plataforma é isento: a caixa não aparece.
+    Fase de teste (2026-11-27): com o teste fechado ligado no servidor a
+    situação é `fase_teste` — ninguém é cobrado, e a caixa só diz isso (sem
+    valor, Pix nem histórico).
   -->
   <div v-if="dto && dto.situacao !== 'isenta'" ref="caixa" class="mens-caixa" :class="'mens-' + dto.situacao" data-test="mensalidade-caixa">
     <div class="mens-cabeca">
@@ -15,8 +18,12 @@
     </div>
 
     <p class="mens-linha" data-test="mensalidade-texto">
-      <template v-if="dto.situacao === 'sem_uso'">
-        O primeiro mês é de teste, sem custo. Ele começa quando {{ grupoId ? 'o grupo publicar' : 'você publicar' }} o primeiro anúncio.
+      <template v-if="dto.situacao === 'fase_teste'">
+        Durante a fase de teste da Feirinha Top não há mensalidade: {{ grupoId ? 'o grupo vende' : 'você vende' }} sem pagar nada.
+        Quando a mensalidade passar a valer, avisamos antes, e o primeiro mês ainda será de teste, sem custo.
+      </template>
+      <template v-else-if="dto.situacao === 'sem_uso'">
+        <template v-if="!grupoId">Caso você queira vender pela Feirinha Top, tem que pagar uma mensalidade. </template>O primeiro mês é de teste, sem custo. Ele começa quando {{ grupoId ? 'o grupo publicar' : 'você publicar' }} o primeiro anúncio.
       </template>
       <template v-else-if="dto.situacao === 'teste'">
         Mês de teste até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}). Depois dele a mensalidade passa a valer.
@@ -139,7 +146,7 @@ import { confirmarArquivo } from '../utils/confirmarArquivo'
 import ComprovantesPix from './ComprovantesPix.vue'
 import { comprovantesDoPeriodo as doPeriodo, comprovantesSemPeriodo as semPeriodo, periodoNaoPago } from '../utils/mensalidade'
 
-type Situacao = 'isenta' | 'sem_uso' | 'teste' | 'ativa' | 'cortesia' | 'vencida' | 'suspensa'
+type Situacao = 'isenta' | 'fase_teste' | 'sem_uso' | 'teste' | 'ativa' | 'cortesia' | 'vencida' | 'suspensa'
 interface Comprovante {
   id: string; status: 'pendente' | 'confirmado' | 'recusado'; valor_centavos: number
   enviado_em: string; motivo_recusa: string | null; arquivo_url: string; is_pdf?: boolean
@@ -192,7 +199,7 @@ watch(() => props.grupoId, carregar)
 watch(() => route.query.mensalidade, rolarAteAqui)
 
 const ROTULO: Record<Situacao, string> = {
-  isenta: 'isenta', sem_uso: 'teste ainda não começou', teste: 'mês de teste', ativa: 'em dia',
+  isenta: 'isenta', fase_teste: 'sem cobrança na fase de teste', sem_uso: 'teste ainda não começou', teste: 'mês de teste', ativa: 'em dia',
   cortesia: 'cortesia', vencida: 'vencida', suspensa: 'suspensa',
 }
 const tagTexto = computed(() => (dto.value ? ROTULO[dto.value.situacao] : ''))

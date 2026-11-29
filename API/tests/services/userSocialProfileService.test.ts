@@ -32,6 +32,15 @@ describe('UserSocialProfileService', () => {
       await expect(UserSocialProfileService.add(testUserId, '   ')).rejects.toThrow('vazio');
     });
 
+    it('accepts only URLs: adds https:// when missing, rejects handles and unsafe schemes', async () => {
+      const semEsquema = await UserSocialProfileService.add(testUserId, 'instagram.com/maria');
+      expect(semEsquema.social_profile).toBe('https://instagram.com/maria');
+
+      for (const ruim of ['@maria', 'maria', 'javascript:alert(1)', 'https://banco.com@golpe.com/x', 'ftp://site.com/a', 'meu perfil.com']) {
+        await expect(UserSocialProfileService.add(testUserId, ruim)).rejects.toThrow('endereço (URL)');
+      }
+    });
+
     it('rejects a value longer than 255 characters', async () => {
       await expect(UserSocialProfileService.add(testUserId, 'a'.repeat(256))).rejects.toThrow('muito longo');
     });
@@ -39,17 +48,17 @@ describe('UserSocialProfileService', () => {
 
   describe('list', () => {
     it('returns active profiles ordered by added_at desc', async () => {
-      await UserSocialProfileService.add(testUserId, 'first');
+      await UserSocialProfileService.add(testUserId, 'https://exemplo.com/first');
       await new Promise((r) => setTimeout(r, 5));
-      await UserSocialProfileService.add(testUserId, 'second');
+      await UserSocialProfileService.add(testUserId, 'https://exemplo.com/second');
 
       const list = await UserSocialProfileService.list(testUserId);
-      expect(list.map((s) => s.social_profile)).toEqual(['second', 'first']);
+      expect(list.map((s) => s.social_profile)).toEqual(['https://exemplo.com/second', 'https://exemplo.com/first']);
     });
 
     it('excludes soft-deleted rows', async () => {
-      const a = await UserSocialProfileService.add(testUserId, 'kept');
-      const b = await UserSocialProfileService.add(testUserId, 'removed');
+      const a = await UserSocialProfileService.add(testUserId, 'https://exemplo.com/kept');
+      const b = await UserSocialProfileService.add(testUserId, 'https://exemplo.com/removed');
       await UserSocialProfileService.remove(testUserId, b.id);
 
       const list = await UserSocialProfileService.list(testUserId);
@@ -61,11 +70,11 @@ describe('UserSocialProfileService', () => {
         data: { email: `test-social-other-${Date.now()}@example.com` },
       });
       try {
-        await UserSocialProfileService.add(other.id, 'other-user');
-        await UserSocialProfileService.add(testUserId, 'mine');
+        await UserSocialProfileService.add(other.id, 'https://exemplo.com/other-user');
+        await UserSocialProfileService.add(testUserId, 'https://exemplo.com/mine');
 
         const list = await UserSocialProfileService.list(testUserId);
-        expect(list.map((s) => s.social_profile)).toEqual(['mine']);
+        expect(list.map((s) => s.social_profile)).toEqual(['https://exemplo.com/mine']);
       } finally {
         await prisma.usuarioSocialProfile.deleteMany({ where: { usuario_id: other.id } });
         await prisma.usuario.delete({ where: { id: other.id } }).catch(() => {});
@@ -75,7 +84,7 @@ describe('UserSocialProfileService', () => {
 
   describe('remove', () => {
     it('soft-deletes by setting deleted_at and deleted_by', async () => {
-      const created = await UserSocialProfileService.add(testUserId, 'gone');
+      const created = await UserSocialProfileService.add(testUserId, 'https://exemplo.com/gone');
       await UserSocialProfileService.remove(testUserId, created.id);
 
       const row = await prisma.usuarioSocialProfile.findUnique({ where: { id: created.id } });
@@ -88,7 +97,7 @@ describe('UserSocialProfileService', () => {
       const other = await prisma.usuario.create({
         data: { email: `test-social-other-${Date.now()}@example.com` },
       });
-      const otherSocial = await UserSocialProfileService.add(other.id, 'theirs');
+      const otherSocial = await UserSocialProfileService.add(other.id, 'https://exemplo.com/theirs');
       try {
         await expect(UserSocialProfileService.remove(testUserId, otherSocial.id)).rejects.toThrow();
 
@@ -101,7 +110,7 @@ describe('UserSocialProfileService', () => {
     });
 
     it('refuses a double-delete', async () => {
-      const s = await UserSocialProfileService.add(testUserId, 'x');
+      const s = await UserSocialProfileService.add(testUserId, 'https://exemplo.com/x');
       await UserSocialProfileService.remove(testUserId, s.id);
       await expect(UserSocialProfileService.remove(testUserId, s.id)).rejects.toThrow();
     });

@@ -16,6 +16,8 @@ export interface ActivityLogInput {
   usuarioId: string;
   deviceDetailId?: string | null;
   ipAddress?: string | null;
+  /** Porta de origem do IPv4 (getClientPort). Só registro; nenhuma regra a usa. */
+  portaOrigem?: number | null;
   httpMethod?: string | null;
   endpoint?: string | null;
   statusCode?: number | null;
@@ -91,6 +93,7 @@ export class ActivityLogService {
         usuarioId:      data.usuarioId,
         deviceDetailId: data.deviceDetailId ?? null,
         ipAddress:      data.ipAddress ?? null,
+        portaOrigem:    data.portaOrigem ?? null,
         httpMethod:     data.httpMethod ?? null,
         endpoint:       data.endpoint ?? null,
         statusCode:     data.statusCode ?? null,
@@ -104,6 +107,7 @@ export class ActivityLogService {
             usuario_id:           baseValues.usuarioId,
             device_detail_id:     baseValues.deviceDetailId,
             ip_address:           baseValues.ipAddress,
+            porta_origem:         baseValues.portaOrigem,
             http_method:          baseValues.httpMethod,
             endpoint:             baseValues.endpoint,
             status_code:          baseValues.statusCode,

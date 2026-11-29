@@ -160,3 +160,14 @@ export default {
   createUserWithPassword,
   updateUserPassword
 };
+
+/**
+ * 2026-11-29: produção só se vincula a anúncio com foto. Pendura uma foto
+ * (direto no banco) na produção recém-criada e a devolve, para os testes que
+ * vinculam produção a anúncio.
+ */
+export async function comFoto<T extends { id: string }>(atividade: T, userId: string): Promise<T> {
+    const img = await prisma.imagem.create({ data: { uploaded_by: userId, imagem_url: 'https://cdn.test/producao.jpg' }, select: { id: true } });
+    await prisma.atividadeImagem.create({ data: { atividade_id: atividade.id, imagem_id: img.id, principal: true, created_by: userId } });
+    return atividade;
+}

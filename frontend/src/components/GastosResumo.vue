@@ -10,6 +10,8 @@
             :nivel="acessoDe('financeiro')"
             :sem-acesso="!!grupoContexto && permissoesProntas && !podeVer('financeiro')"
         />
+        <!-- "Minhas finanças" dentro do grupo: a parte de quem olha (2026-11-28). -->
+        <AcessoTag v-else-if="grupoContexto" :nivel="null" so-voce />
         <TituloSticky
             :texto="grupoContexto && modo === 'grupo' ? 'Finanças do grupo' : 'Minhas finanças'"
             :icone="grupoContexto && modo === 'grupo' ? 'financas-grupo' : 'financas-minhas'"
@@ -62,7 +64,7 @@
              do grupo: a face "Minhas finanças" já é o filtro "eu". Fica na
              página (não na faixa fixa), para a faixa não crescer demais. -->
         <n-select
-            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro"
+            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro && !somenteConsulta"
             v-model:value="donoFiltro"
             :options="donoOptions"
             :loading="pessoasLoading"
@@ -74,6 +76,17 @@
             data-test="filtro-dono"
             @update:value="onDonoChange"
         />
+
+        <!-- D107 (2026-11-27): a prestação de contas voltou. Quem consulta as
+             contas do grupo da plataforma (sem ser de lá, ou sem acesso a
+             finanças) lê aqui o que está vendo. No lugar do convite de
+             doação da D82: o site agora se mantém pela mensalidade. -->
+        <div v-if="somenteConsulta" class="prestacao-aviso" data-test="prestacao-aviso">
+            <p class="prestacao-texto">
+                <strong>Prestação de contas.</strong> Estas são as contas da Feirinha Top: o que entrou e o que foi gasto.
+                O site se mantém pela mensalidade de quem vende. Aqui aparecem valores e datas, sem o nome de quem pagou.
+            </p>
+        </div>
 
         <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
              preenchida nos horários trabalhados. Segue o filtro de período;
@@ -315,10 +328,10 @@
                 v-if="!(mostrarVisoes && visao === 'frete') && (!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0))"
                 :description="modoProprio
                     ? (minhaPessoaId
-                        ? 'Nada é seu ainda neste grupo. Peça a quem gerencia o grupo para marcar uma produção como sua (“de quem é”), ou cadastre uma produção sua no botão “+ produção” abaixo.'
+                        ? 'Nada é seu ainda neste grupo. Peça a quem gerencia o grupo para marcar uma produção como sua (“de quem é”), ou cadastre uma produção sua no botão “+ adicionar produção” abaixo.'
                         : 'Sua conta ainda não está no quadro de pessoas deste grupo — peça a quem gerencia o grupo para vincular.')
                     : preset === 'all'
-                        ? 'Você ainda não registrou nenhum gasto. Cadastre uma produção com o botão “+ produção” abaixo e use o “+ gasto” no card dela.'
+                        ? 'Você ainda não registrou nenhum gasto. Cadastre uma produção com o botão “+ adicionar produção” abaixo e use o “+ gasto” no card dela.'
                         : 'Nenhum gasto neste período.'"
                 style="margin-top: 30px;"
             />
@@ -580,7 +593,8 @@
                                  producao/gerenciar) e, no produto, a lixeira. -->
                             <div class="card-topo-acoes">
                                 <!-- 2026-10-24: o "i" — histórico do card (o que mudou, quem e quando). -->
-                                <CardHistoricoBotao v-if="cardHistDe(e)" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || 'Card'" />
+                                <!-- 2026-11-29: o "i" do histórico do card não aparece para quem só consulta a prestação de contas. -->
+                                <CardHistoricoBotao v-if="cardHistDe(e) && !somenteConsulta" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || 'Card'" />
                                 <n-button v-if="podeTrocarDonoLinha(e)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDono(e)">
                                     <template #icon>
                                         <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
@@ -635,20 +649,23 @@
                                  PUT /auth/produtos/:id/tags. -->
                             <div v-if="e.produto_row_id || e.produto_artesanal_id" class="linha-tags" data-test="linha-tags">
                                 <template v-if="editarTags.id === (e.produto_row_id ?? e.produto_artesanal_id)">
-                                    <n-dynamic-tags v-model:value="editarTags.nomes" :max="10" :input-props="{ maxlength: 40 }" size="small" />
-                                    <n-space justify="center" size="small" class="edicao-inline-acoes">
-                                        <n-button size="small" :disabled="editarTags.salvando" @click="editarTags.id = null">Cancelar</n-button>
-                                        <n-button size="small" type="primary" :loading="editarTags.salvando" data-test="linha-tags-salvar" @click="salvarTags(e)">Salvar</n-button>
-                                    </n-space>
+                                    <!-- 2026-11-29: sem "Salvar"/"Cancelar" — cada etiqueta posta ou
+                                         tirada já é gravada; tocar fora fecha a edição. -->
+                                    <n-dynamic-tags :value="editarTags.nomes" :max="e.produto_row_id ? 4 : 10" :input-props="{ maxlength: 40 }" size="small" class="etiquetas-campo" :disabled="editarTags.salvando" data-tags-editando @update:value="(v: string[]) => salvarTags(e, v)"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="editarTags.nomes" /></template></n-dynamic-tags>
                                 </template>
                                 <template v-else>
-                                    <n-tag v-for="t in (e.tags ?? [])" :key="t.id" size="small" round :bordered="false" class="tag-chip" :class="{ ativa: tagFiltro === t.id }" data-test="linha-tag" @click="alternarTagFiltro(t.id)">{{ t.nome }}</n-tag>
-                                    <span v-if="!(e.tags ?? []).length" class="linha-tags-vazio">sem etiqueta</span>
-                                    <n-button v-if="podeEditarTags(e)" text size="tiny" class="inline-edit-pencil" title="Adicionar ou tirar etiquetas" data-test="linha-tags-editar" @click="abrirEditarTags(e)">
-                                        <template #icon>
-                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                        </template>
-                                    </n-button>
+                                    <!-- 2026-11-29: o ✕ fica à vista na própria etiqueta (antes só
+                                         aparecia depois de tocar em "+ adicionar etiqueta"). Só nas
+                                         etiquetas DO card; a que vem de um anúncio atrás dele sai pelo anúncio. -->
+                                    <n-tag v-for="t in (e.tags ?? [])" :key="t.id" size="small" round :bordered="false" class="etiqueta tag-chip" :class="{ 'etiqueta-ativa': tagFiltro === t.id }" data-test="linha-tag" :closable="podeTirarTag(e, t)" @close="tirarTag(e, t)" @click="alternarTagFiltro(t.id)">{{ t.nome }}</n-tag>
+                                    <span v-if="!(e.tags ?? []).length && !podeEditarTags(e)" class="linha-tags-vazio">sem etiqueta</span>
+                                    <!-- 2026-11-28: no lugar do lápis, um botão com a cara da etiqueta. -->
+                                    <n-tag
+                                        v-if="podeEditarTags(e)" size="small" round :bordered="false"
+                                        class="etiqueta etiqueta-adicionar" role="button" tabindex="0"
+                                        title="Adicionar ou tirar etiquetas" data-test="linha-tags-editar"
+                                        @click="abrirEditarTags(e)" @keydown.enter="abrirEditarTags(e)"
+                                    >+ adicionar etiqueta</n-tag>
                                 </template>
                             </div>
                             <!-- Descrição da entidade da linha (2026-10-23): anúncio ou produto
@@ -1031,13 +1048,15 @@
                                      lançado ainda — diz o que fazer em vez de
                                      abrir um drawer vazio. -->
                                 <div v-else class="especie-sem-lancamento">
-                                    Nada registrado ainda para {{ e.especie_nome_popular || 'este produto' }} — use “+ Gasto” ou “+ Venda” abaixo.
+                                    Nada registrado ainda para {{ e.especie_nome_popular || 'este produto' }}<template v-if="!somenteConsulta"> — use “+ Gasto” ou “+ Venda” abaixo</template>.
                                 </div>
 
                                 <!-- Add a manual gasto (red), ganho (green) or hours
                                      (neutral) to this produto artesanal or anúncio -->
                                 <!-- D67: a linha do anúncio (produto_row_id) também recebe gasto/ganho. -->
-                <div v-if="e.produto_artesanal_id || e.produto_row_id" class="atv-add-row">
+                <!-- 2026-11-29: quem só CONSULTA a prestação de contas (de fora do
+                     grupo) não vê botão de lançar. -->
+                <div v-if="!somenteConsulta && (e.produto_artesanal_id || e.produto_row_id)" class="atv-add-row" data-test="atv-add-row">
                                     <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'gasto')">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
@@ -1076,7 +1095,7 @@
                             </div>
                             <!-- Canto superior direito: trocar dono da atividade (financeiro/gerenciar). -->
                             <div v-if="podeTrocarDonoCategoria(c) || c.avulsaId" class="card-topo-acoes">
-                                <CardHistoricoBotao v-if="c.avulsaId" tipo="atividade_avulsa" :id="c.avulsaId" :titulo="c.nome" />
+                                <CardHistoricoBotao v-if="c.avulsaId && !somenteConsulta" tipo="atividade_avulsa" :id="c.avulsaId" :titulo="c.nome" />
                                 <n-button v-if="podeTrocarDonoCategoria(c)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDonoCategoria(c)">
                                     <template #icon>
                                         <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
@@ -1242,7 +1261,7 @@
                                 </n-collapse>
 
                                 <!-- Add a manual gasto (red) or ganho (green) to this category -->
-                                <div class="atv-add-row">
+                                <div v-if="!somenteConsulta" class="atv-add-row" data-test="atv-add-row">
                                     <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'gasto')">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
@@ -1285,7 +1304,7 @@
             <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
                 <button class="bottom-action-btn" data-test="nova-producao" @click="abrirNovaAtividade">
                     <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
-                    <span>+ produção</span>
+                    <span>+ adicionar produção</span>
                 </button>
             </div>
         </Teleport>
@@ -2018,7 +2037,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import EtiquetaInput from './EtiquetaInput.vue'
+import { abrirCampoDeEtiqueta } from '../utils/etiquetaEnter'
 import { useRouter, useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
@@ -2559,8 +2580,10 @@ function pct(v: number): number {
     return Math.max(2, Math.round((v / maxValor.value) * 100))
 }
 
-async function load() {
-    loading.value = true
+/** `silencioso`: troca os números no lugar, sem desmontar a lista para mostrar
+ *  o "carregando" — a tela não pisca nem perde a rolagem (2026-11-29). */
+async function load(opts?: { silencioso?: boolean }) {
+    if (opts?.silencioso !== true) loading.value = true
     try {
         const params = new URLSearchParams()
         if (fromDate.value) params.set('from', localISO(fromDate.value))
@@ -2644,25 +2667,88 @@ function abrirEditarTags(e: PorEspecie) {
     const id = e.produto_row_id ?? e.produto_artesanal_id
     if (!id) return
     editarTags.value = { id, nomes: (e.tags_proprias ?? e.tags ?? []).map((t) => t.nome), salvando: false }
+    // 2026-11-29: já cai no campo de escrever, sem o segundo toque no "+".
+    void nextTick(() => abrirCampoDeEtiqueta('[data-tags-editando]'))
 }
-async function salvarTags(e: PorEspecie) {
+/** A etiqueta é do próprio card (não herdada de um anúncio atrás dele) e eu posso editar. */
+function podeTirarTag(e: PorEspecie, t: { id: string }): boolean {
+    return podeEditarTags(e) && (e.tags_proprias ?? e.tags ?? []).some((x) => x.id === t.id)
+}
+/** ✕ da etiqueta no card (fora da edição): grava a lista sem ela. */
+function tirarTag(e: PorEspecie, t: { id: string }) {
     const id = e.produto_row_id ?? e.produto_artesanal_id
-    if (!id || editarTags.value.salvando) return
+    if (!id) return
+    const proprias = (e.tags_proprias ?? e.tags ?? [])
+    // `salvarTags` compara com `editarTags.nomes` para dizer "removida": parte da lista atual.
+    editarTags.value = { id: null, nomes: proprias.map((x) => x.nome), salvando: false }
+    // A etiqueta some do card NA HORA, antes de o servidor responder. Sem isto
+    // ela ficava na tela, apagada e sem o ✕, até o resumo recarregar (segundos
+    // pelo celular) — parecia que o toque não tinha valido e a pessoa tocava de
+    // novo. Se o servidor recusar, as duas listas voltam ao que eram.
+    const antes = { tags: e.tags, proprias: e.tags_proprias }
+    e.tags = (e.tags ?? []).filter((x) => x.id !== t.id)
+    e.tags_proprias = proprias.filter((x) => x.id !== t.id)
+    void salvarTags(e, proprias.filter((x) => x.id !== t.id).map((x) => x.nome)).then((ok) => {
+        if (!ok) { e.tags = antes.tags; e.tags_proprias = antes.proprias }
+    })
+}
+/** Grava as etiquetas a cada mudança (pôr ou tirar uma) — não há botão de
+ *  salvar (2026-11-29). Se o servidor recusar, a lista volta ao que era. A
+ *  edição continua aberta para a próxima etiqueta; tocar fora fecha. */
+async function salvarTags(e: PorEspecie, nomes: string[]): Promise<boolean> {
+    const id = e.produto_row_id ?? e.produto_artesanal_id
+    if (!id || editarTags.value.salvando) return false
+    const antes = editarTags.value.nomes
+    editarTags.value.nomes = nomes
     editarTags.value.salvando = true
     try {
         const rota = e.produto_row_id ? `/auth/produtos/${id}/tags` : `/auth/produtos-artesanais/${id}/tags`
-        const res = await api.put(rota, { tags: editarTags.value.nomes })
+        const res = await api.put(rota, { tags: nomes })
         const body = await res.json().catch(() => ({}))
-        if (!res.ok) { message.error(body?.error ?? 'Não foi possível salvar as etiquetas'); return }
+        if (!res.ok) {
+            editarTags.value.nomes = antes
+            message.error(body?.error ?? 'Não foi possível salvar as etiquetas')
+            return false
+        }
         // A linha mostra a união (produto + anúncios): o que saiu do produto pode
         // continuar por um anúncio; só o servidor sabe — recarrega o resumo.
         e.tags_proprias = body.tags ?? []
-        editarTags.value.id = null
-        message.success('Etiquetas salvas')
-        await load()
-    } catch { message.error('Erro de conexão') }
-    finally { editarTags.value.salvando = false }
+        // 2026-11-29: diz o que aconteceu — tirar uma etiqueta não é "salvar".
+        message.success(nomes.length < antes.length ? 'Etiqueta removida' : 'Etiquetas salvas')
+        // Não espera o resumo recarregar para liberar a tela, e recarrega sem
+        // desmontar a lista: a pessoa fica no card em que estava.
+        void load({ silencioso: true })
+        return true
+    } catch {
+        editarTags.value.nomes = antes
+        message.error('Erro de conexão')
+        return false
+    }
+    finally {
+        editarTags.value.salvando = false
+        // Tocou fora enquanto gravava (o caso de digitar e tocar fora): fecha agora.
+        if (fecharTagsDepois) { fecharTagsDepois = false; editarTags.value.id = null }
+    }
 }
+let fecharTagsDepois = false
+// Tocar fora do campo fecha a edição das etiquetas (não há "Cancelar"). O
+// toque no campo de digitar ainda aberto primeiro o confirma (perde o foco),
+// e a etiqueta entra antes de a edição fechar.
+function fecharTagsAoTocarFora(ev: Event) {
+    if (!editarTags.value.id) return
+    const alvo = ev.target as HTMLElement | null
+    // A lista de sugestões abre fora do campo (teleportada): tocar nela não é "tocar fora".
+    if (alvo?.closest?.('[data-tags-editando], .n-auto-complete-menu')) return
+    if (editarTags.value.salvando) { fecharTagsDepois = true; return }
+    editarTags.value.id = null
+}
+watch(() => editarTags.value.id, (id) => {
+    // `click`, não `pointerdown`: o blur do campo (que grava a etiqueta
+    // digitada) acontece antes do click, então nada digitado se perde.
+    if (id) document.addEventListener('click', fecharTagsAoTocarFora, true)
+    else document.removeEventListener('click', fecharTagsAoTocarFora, true)
+})
+onBeforeUnmount(() => document.removeEventListener('click', fecharTagsAoTocarFora, true))
 const DONO_GRUPO = 'grupo'
 const donoOptions = computed(() => [...pessoasOptions.value, { label: 'Do grupo (sem responsável)', value: DONO_GRUPO }])
 function onDonoChange() { void load() }
@@ -2772,8 +2858,11 @@ async function salvarTrocarDono() {
     finally { t.salvando = false }
 }
 // Pessoas do grupo: o filtro e os seletores "de quem é" leem do store.
-// Espera as permissões da lente chegarem.
-watch(() => [grupoContexto.value?.id ?? null, permissoesProntas.value] as const, ([gid, prontas]) => { donoFiltro.value = null; if (gid && prontas) void carregarPessoas() }, { immediate: true })
+// D79: em consulta (nível "consultar" em financeiro — quem não é do grupo da
+// plataforma OU membro dele sem acesso a finanças) não há "de quem é", e
+// /pessoas está fechado para quem consulta. Espera as permissões chegarem.
+const somenteConsulta = computed(() => !!grupoContexto.value && acessoDe('financeiro') === 'consultar')
+watch(() => [grupoContexto.value?.id ?? null, permissoesProntas.value, somenteConsulta.value] as const, ([gid, prontas, consulta]) => { donoFiltro.value = null; if (gid && prontas && !consulta) void carregarPessoas() }, { immediate: true })
 /** "De quem é" do "+ produção" — só sob a lente. */
 const novaProducaoResponsavelId = ref<string | null>(null)
 
@@ -2784,7 +2873,8 @@ const novaProducaoResponsavelId = ref<string | null>(null)
 // sempre, com o frete dentro do ledger.
 type Visao = 'producao' | 'comissao' | 'frete'
 const visao = ref<Visao>('producao')
-const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value)
+// D79: em consulta não há visões de comissão/frete (rotas fechadas para quem consulta).
+const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value && !somenteConsulta.value)
 interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; quinhao: number | null; status?: string }
 interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
 interface ComissaoPessoa { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
@@ -3271,7 +3361,8 @@ watch(horarioIntervalo, (iv) => {
 })
 const horasPermitidas = computed(() => !grupoContexto.value || modoProprio.value)
 /** D89 (2026-11-09): hora só existe onde é de quem olha — lente pessoal e face
- *  "Minhas finanças" do grupo. Na face do grupo não aparece hora de ninguém. */
+ *  "Minhas finanças" do grupo. Na face do grupo e na prestação de contas (a
+ *  consulta às contas do grupo da plataforma) não aparece hora de ninguém. */
 const horasVisiveis = horasPermitidas
 /** R$/h da linha: fora da lente, o do servidor (saldo ÷ horas); na face "minhas",
  *  (meu quinhão nos anúncios da linha) ÷ minhas horas. D75: sem gastos de
@@ -4060,6 +4151,17 @@ onMounted(load)
     border-radius: 10px;
     margin-bottom: 24px;
 }
+/* D107: aviso da prestação de contas — informa, não é ação (sem azul). */
+.prestacao-aviso {
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 10px;
+}
+.prestacao-texto {
+    margin: 0;
+    font-size: 0.9em;
+}
 /* Frete — card próprio, deliberadamente NEUTRO (borda cinza, não verde):
    ele não participa dos totais e não deve competir visualmente com eles. */
 .frete-card {
@@ -4569,13 +4671,17 @@ onMounted(load)
 .especie-processos-wrap :deep(.n-collapse-item .n-collapse-item) {
     margin-left: 0;
 }
-/* Divisória fechando a lista de detalhes — o último drawer ganha a mesma
-   linha horizontal que separa os irmãos acima dele, antes dos botões de
-   adicionar. */
-.especie-processos :deep(.n-collapse-item:last-child) {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    /* Respiro entre o fim do último drawer e a linha que fecha a lista. */
-    padding-bottom: 25px;
+/* Divisória no TOPO de cada item da lista de detalhes (2026-11-29; antes a
+   lista fechava com uma linha embaixo do último). O Naive já põe a linha em
+   cima do segundo item em diante; aqui o primeiro ganha a mesma, com o mesmo
+   respiro, e nenhum item tem linha embaixo. */
+.especie-processos > :deep(.n-collapse-item:first-child) {
+    border-top: 1px solid var(--n-divider-color);
+}
+/* O Naive zera o respiro do cabeçalho do primeiro item; com a linha em cima
+   ele volta a ser o dos outros. */
+.especie-processos > :deep(.n-collapse-item:first-child > .n-collapse-item__header) {
+    padding-top: 16px;
 }
 .especie-bars {
     display: flex;
@@ -4675,7 +4781,6 @@ onMounted(load)
 .especie-nome .linha-tags .n-dynamic-tags { width: 100%; justify-content: center !important; }
 .linha-tags-vazio { font-size: 0.78rem; color: #888; }
 .tag-chip { cursor: pointer; }
-.tag-chip.ativa { outline: 2px solid #2080f0; }
 .visao-lista-linha { margin-bottom: 0; }
 .tags-filtro-aviso { margin: 0 0 10px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .especie-sci {

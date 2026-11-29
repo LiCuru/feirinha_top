@@ -5,6 +5,7 @@ import { ProdutoArtesanalDescricaoService } from '../services/produtoArtesanal/p
 import { ProdutoArtesanalImagemService } from '../services/produtoArtesanal/produtoArtesanalImagemService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { resolveGrupoContexto } from '../middleware/grupoContexto';
+import { TagProdutoService } from '../services/marketplace/tagProdutoService';
 import { GrupoPessoaService } from '../services/grupo/grupoPessoaService';
 import { ProducaoGrupoService } from '../services/producao/producaoGrupoService';
 import '../middleware/sessionAuth';
@@ -27,6 +28,9 @@ export const createProdutoArtesanal = async (req: Request, res: Response): Promi
         // Lente: sob o grupo o produto nasce do grupo (grant producao/gerenciar);
         // o pertencimento vem SÓ do header autorizado, nunca do body.
         const contextoGrupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        // Etiquetas (2026-11-27): conferidas ANTES de criar, para um nome
+        // inválido não deixar um produto criado pela metade.
+        const tags = req.body?.tags === undefined ? null : TagProdutoService.normalizar(req.body.tags);
         const produto = await ProdutoArtesanalService.create(userId, {
             grupo_id: contextoGrupoId,
             responsavel_pessoa_id: await GrupoPessoaService.resolverResponsavel(contextoGrupoId, req.body?.responsavel_pessoa_id),
@@ -35,7 +39,8 @@ export const createProdutoArtesanal = async (req: Request, res: Response): Promi
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : undefined,
         });
-        res.status(201).json({ message: 'Produto artesanal criado com sucesso', produto });
+        const tagsSalvas = tags?.length ? await TagProdutoService.definirDoProduto(produto.id, tags, userId) : [];
+        res.status(201).json({ message: 'Produto artesanal criado com sucesso', produto: { ...produto, tags: tagsSalvas.map((t) => t.nome) } });
     } catch (e) { handleServiceError(e, res); }
 };
 

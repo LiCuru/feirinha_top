@@ -129,4 +129,16 @@ export class GrupoEnderecoService {
             },
         });
     }
+
+    /** Torna um endereço já cadastrado público ou privado (2026-11-27). */
+    static async setPublico(usuarioId: string, grupoId: string, enderecoId: string, publico: boolean) {
+        await GrupoAuthService.assertCanManage(usuarioId, grupoId);
+        const alvo = await prisma.grupoEndereco.findFirst({
+            where: { grupo_id: grupoId, endereco_id: enderecoId, deleted: false },
+            orderBy: { created_at: 'desc' },
+            select: { id: true },
+        });
+        if (!alvo) throw new NotFoundError('Endereço');
+        await prisma.grupoEndereco.update({ where: { id: alvo.id }, data: { publico } });
+    }
 }

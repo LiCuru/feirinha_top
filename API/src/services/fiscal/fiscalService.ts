@@ -117,7 +117,7 @@ export class FiscalService {
         // (snapshot trocado, dado antigo), a baixa trava até a NF-e, nunca
         // "entrega sem nota" a uma empresa.
         if (args.compradorCnpj) return 'comprador_cnpj';
-        if (perfil === 'nao_contribuinte') return null; // não tem como emitir; Correios já é barrado no cadastro
+        if (perfil === 'nao_contribuinte') return null; // não tem como emitir; no despacho vai com declaração de conteúdo (D112)
         if (args.freteMetodo === 'correios') return 'correios';
         if (perfil === 'obrigado_sempre') return 'perfil';
         if (perfil === 'produtor_ie' && !this.produtorIeDispensadoPf()) return 'perfil';
@@ -285,16 +285,15 @@ export class FiscalService {
         );
     }
 
-    /** Correios exige emitir nota: além do cadastro respondido, perfil ≠ nao_contribuinte. */
+    /**
+     * Ligar o despacho exige só o cadastro fiscal RESPONDIDO. Até 2026-11-29
+     * (D112) também recusava o perfil `nao_contribuinte`; a operadora abriu o
+     * despacho a quem vende só com CPF: o pacote vai com declaração de
+     * conteúdo, e a responsabilidade por poder usá-la é de quem vende (a tela
+     * avisa; Termos 5.6 e 7.1).
+     */
     static async exigirPerfilParaCorreios(alvo: { usuarioId?: string | null; grupoId?: string | null }): Promise<void> {
         await this.exigirCadastro(alvo);
-        if (!this.cadastroExigido()) return;
-        const row = alvo.usuarioId
-            ? await prisma.usuario.findUnique({ where: { id: alvo.usuarioId }, select: { perfil_fiscal: true } })
-            : await prisma.grupo.findUnique({ where: { id: alvo.grupoId! }, select: { perfil_fiscal: true } });
-        if (row?.perfil_fiscal === 'nao_contribuinte') {
-            throw new ForbiddenError('Envio pelos Correios exige emitir nota fiscal — cadastre um CNPJ ou Inscrição Estadual de produtor');
-        }
     }
 
     /**

@@ -227,11 +227,13 @@ describe('Os 4 gates (ligados localmente)', () => {
         });
     });
 
-    it('(4) Correios exige cadastro E perfil ≠ nao_contribuinte (informal → 403)', async () => {
+    it('(4) despacho exige o cadastro respondido; quem vende só com CPF também liga (D112)', async () => {
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
             await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
             await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
-            await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toMatchObject({ statusCode: 403 });
+            // informal (só CPF), com o cadastro respondido: liga
+            const inf = await UserProfileService.updateEntrega(u.id, { envio_correios: true });
+            expect(inf.envio_correios).toBe(true);
             await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
             const r = await UserProfileService.updateEntrega(u.id, { envio_correios: true });
             expect(r.envio_correios).toBe(true);
@@ -241,7 +243,8 @@ describe('Os 4 gates (ligados localmente)', () => {
             // grupo
             await expect(GrupoService.update(grupoId, u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
             await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
-            await expect(GrupoService.update(grupoId, u.id, { envio_correios: true })).rejects.toMatchObject({ statusCode: 403 });
+            const g = await GrupoService.update(grupoId, u.id, { envio_correios: true });
+            expect((g as any).envio_correios).toBe(true);
         });
     });
 });

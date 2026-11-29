@@ -6,6 +6,7 @@ import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { CardHistoricoService } from '../historico/cardHistoricoService';
+import { TagProdutoService } from '../marketplace/tagProdutoService';
 
 interface CreateProdutoArtesanalInput {
     /** Lens: grupo the produto belongs to (from the authorized x-grupo-contexto header only). */
@@ -135,8 +136,9 @@ export class ProdutoArtesanalService {
 
     private static async comFotosDosAnuncios(produtos: any[]) {
         const ids = produtos.map((p) => p.id);
-        const [fotos, anuncios] = await Promise.all([this.anuncioImagensPorProduto(ids), this.anunciosPorProduto(ids)]);
-        return produtos.map((p) => ({ ...this.toSummary(p, true), anuncio_imagens: fotos.get(p.id) ?? [], anuncio_ids: anuncios.get(p.id) ?? [] }));
+        // Etiquetas próprias do produto (2026-11-27): o card de Produção as mostra.
+        const [fotos, anuncios, tags] = await Promise.all([this.anuncioImagensPorProduto(ids), this.anunciosPorProduto(ids), TagProdutoService.porProdutoArtesanal(ids)]);
+        return produtos.map((p) => ({ ...this.toSummary(p, true), anuncio_imagens: fotos.get(p.id) ?? [], anuncio_ids: anuncios.get(p.id) ?? [], tags: (tags.get(p.id) ?? []).map((t) => t.nome) }));
     }
 
     /** D67: anúncios do Mercado ligados ao produto pela proveniência. Produto

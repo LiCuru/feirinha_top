@@ -15,7 +15,33 @@ jest.mock('../../src/prismaClient', () => ({
   },
 }));
 
+// 2026-11-28: os detectores por aparelho perguntam se o identificador é usado
+// por mais de uma conta (aí não contam). Aqui o banco é de mentira: responde
+// "não compartilhado", e um caso abaixo cobre o "compartilhado".
+jest.mock('../../src/services/security/deviceSecurityService', () => ({
+  DeviceSecurityService: { identificadorCompartilhado: jest.fn().mockResolvedValue(false) },
+}));
+import { DeviceSecurityService } from '../../src/services/security/deviceSecurityService';
+
 describe('AttackPatternDetector', () => {
+  it('identificador usado por várias contas: sondagem, stuffing e spray só contam o que veio da mesma rede', async () => {
+    (DeviceSecurityService.identificadorCompartilhado as jest.Mock).mockResolvedValue(true);
+    (prisma.loginAttempt.count as jest.Mock).mockResolvedValue(50);
+    (prisma.loginAttempt.findMany as jest.Mock).mockResolvedValue(
+      Array.from({ length: 20 }, (_, i) => ({ email: `e${i}@example.com`, usuario_id: `u${i}` })),
+    );
+    const result = await AttackPatternDetector.detect({ deviceDetailId: 'aparelho-compartilhado' });
+    expect(result.threatDetected).toBe(false);
+
+    // Com o IP de quem pede, conta — mas só as tentativas da mesma faixa de rede.
+    const comIp = await AttackPatternDetector.detect({ deviceDetailId: 'aparelho-compartilhado', ipAddress: '198.51.100.9' });
+    expect(comIp.threatDetected).toBe(true);
+    for (const [args] of (prisma.loginAttempt.findMany as jest.Mock).mock.calls.slice(-2)) {
+      expect(args.where).toMatchObject({ device_detail_id: 'aparelho-compartilhado', ip_faixa: '198.51.100' });
+    }
+    (DeviceSecurityService.identificadorCompartilhado as jest.Mock).mockResolvedValue(false);
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     // Default mocks (can be overridden by individual tests)
@@ -29,6 +55,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 
@@ -46,6 +73,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 
@@ -62,6 +90,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 
@@ -70,7 +99,7 @@ describe('AttackPatternDetector', () => {
       expect(result.threatDetected).toBe(true);
       expect(result.reason).toBe('brute_force_pattern_detected');
       expect(result.riskScore).toBe(6);
-      expect(result.recommendedAction).toBe('rate_limited');
+      expect(result.recommendedAction).toBe('additional_verification_required');
     });
 
     it('should not flag <5 failed attempts', async () => {
@@ -78,6 +107,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 
@@ -282,6 +312,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 
@@ -296,6 +327,7 @@ describe('AttackPatternDetector', () => {
     it('should handle no device ID or IP', async () => {
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
       };
 
       const result = await AttackPatternDetector.detect(context);
@@ -309,6 +341,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 
@@ -321,6 +354,7 @@ describe('AttackPatternDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        loginAttemptId: 'tentativa-de-login',
         deviceDetailId: 'test-device',
       };
 

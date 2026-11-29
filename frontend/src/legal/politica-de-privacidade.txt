@@ -1,5 +1,5 @@
 POLÍTICA DE PRIVACIDADE — FEIRINHA TOP
-Versão de 25 de novembro de 2026.
+Versão de 29 de novembro de 2026.
 
 Esta política explica, em linguagem simples, quais dados pessoais a Feirinha Top coleta, por quê, com quem eles são compartilhados, por quanto tempo ficam guardados e quais são os seus direitos. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018) e faz parte dos Termos de Uso.
 
@@ -28,7 +28,8 @@ Base legal: execução dos Termos; seu consentimento ao tornar público.
 
 3.3. DADOS DE SEGURANÇA E DO SEU DISPOSITIVO (coletados automaticamente)
 - Endereço IP e histórico de IPs de cada sessão; navegador, sistema, tipo de dispositivo e características técnicas (resolução e cor de tela, proporção de pixels), usados para montar uma "impressão digital" que prende a sessão ao aparelho.
-- Registro de cada requisição autenticada: endereço chamado, método, resultado, data, hora e dispositivo; tentativas de login, de código de verificação e de redefinição de senha; sinais usados para detectar acessos suspeitos (rede de anonimização, viagem impossível, força bruta, sessões simultâneas de redes diferentes) e as ações automáticas tomadas (bloqueio temporário de IP, limitação de aparelho, encerramento de sessão).
+- Registro de cada requisição autenticada: endereço chamado, método, resultado, data, hora, dispositivo, endereço IP e, quando o endereço é IPv4, a porta de origem da conexão; tentativas de login (com o endereço IP de onde vieram e, quando o endereço é IPv4, a porta de origem da conexão, que é o que distingue você de outras pessoas quando a operadora faz vários clientes saírem pelo mesmo endereço), de código de verificação e de redefinição de senha; sinais usados para detectar acessos suspeitos (rede de anonimização, viagem impossível, força bruta, sessões simultâneas de redes diferentes) e as ações automáticas tomadas (bloqueio temporário de IP, limitação de aparelho, encerramento de sessão). Cada bloqueio de conta ou de aparelho guarda o motivo: a regra que o disparou, o que foi contado, se a decisão foi do sistema ou de uma pessoa, e os registros que serviram de base.
+- Uso do aplicativo instalado: quando você, com a conta aberta, abre o Feirinha Top pelo ícone instalado no aparelho, ou quando o navegador avisa que a instalação terminou, isso fica anotado como mais uma linha desse mesmo registro de requisições (no máximo uma por dia para a abertura). Serve só para sabermos quantas pessoas usam o aplicativo instalado; não registramos nada de quem não está com a conta aberta.
 - As decisões da moderação sobre a sua conta e os seus anúncios (denúncia julgada, anúncio retirado, aviso, suspensão, inclusive a suspensão para verificar a identidade de quem usa a conta, documento aprovado ou rejeitado), com data, quem decidiu e o motivo, numa trilha que não se apaga. O mesmo vale para a suspensão de um grupo: fica registrado quem decidiu, quando e por quê, e o motivo é mostrado a quem criou o grupo e a quem pediu a autorização de venda. Quem denunciou ou reclamou não aparece para a pessoa dona da conta.
 - Na tela de login, um captcha da Cloudflare (Turnstile) verifica que você não é um robô; ele recebe dados técnicos da sua conexão.
 - Para avaliar um alerta de segurança, a operadora pode consultar a localidade aproximada (cidade/região) de um IP num serviço externo (ip-api.com); esse dado é visto só pela operadora.
@@ -45,6 +46,7 @@ Base legal: execução dos Termos; seu consentimento para o que tornar público 
 
 3.5. DADOS FISCAIS E DOCUMENTOS (só se você vende ou age por um grupo)
 - Cadastro fiscal: CPF ou CNPJ, razão social, inscrição estadual, condição de MEI e o perfil fiscal derivado; chave Pix para receber. O histórico fiscal e a chave Pix ficam em histórico.
+- Correção de CPF de quem vende: depois que você pede para vender, o CPF da conta só muda com a conferência da moderação. O pedido de correção guarda o CPF que estava, o CPF pedido, o que você escreveu e a decisão; a moderação vê os dois números para conferir com o seu documento. A troca aprovada entra no histórico fiscal. Os pedidos de correção são apagados junto com a conta.
 - Documentos que você envia para ser autorizada como vendedora e o documento de identidade exigido para agir em nome de um grupo. Ficam num cofre privado, fora do acesso público; a moderação aprova ou rejeita, e cada leitura é registrada.
 - CONVERSA E VISITA ANTES DE APROVAR. Antes de autorizar uma pessoa ou um grupo a vender, a moderação pode conversar com você por WhatsApp ou chamada de vídeo e, se você concordar, fazer uma visita. O que fica registrado: o tipo de contato (conversa, chamada de vídeo ou visita), o dia em que aconteceu, quem da moderação registrou e uma anotação curta sobre o que foi visto e com quem se falou. NÃO guardamos fotos, gravações nem o conteúdo das conversas. Esse registro não aparece para outros usuários; só a moderação o vê no aplicativo, e você pode pedir para ver ou corrigir o que foi anotado sobre você pelo contato do item 1.2.
 - Se o produto anunciado é de origem animal, o número do registro da inspeção sanitária (SIM, SIE, SIF ou ARTE) que você declara no anúncio. Ele é PÚBLICO: aparece no anúncio para quem compra conferir.
@@ -53,9 +55,10 @@ Base legal: execução dos Termos; cumprimento de obrigações legais e fiscais;
 
 3.6. DADOS DE COMPRA, VENDA E ENTREGA (só se houver pedidos)
 - O CPF de quem compra. Ele é pedido antes da primeira compra e é obrigatório para comprar em nome próprio (na compra em nome de um grupo vale o CNPJ do grupo). Fica guardado no cadastro e é copiado para dentro de cada pedido, como estava no momento da compra.
-- Itens, valores, endereço de entrega, o número de WhatsApp informado no fechamento do pedido (a conversa sobre o pedido acontece pelo WhatsApp, fora do aplicativo), método e valor do frete, código de rastreio e recibo de postagem, comprovantes de Pix enviados e recusados (com o motivo), identificador do Pix (E2E) quando informado, foto de conferência, comprovantes de reembolso e contestações, chave ou arquivo de nota fiscal e a linha do tempo do pedido (quem fez o quê e quando).
+- Itens, valores, endereço de entrega, o número de WhatsApp informado no fechamento do pedido (a conversa sobre o pedido acontece pelo WhatsApp, fora do aplicativo), método e valor do frete, a transportadora, a existência de uma etiqueta de envio e a situação dela, código de rastreio e recibo de postagem, comprovantes de Pix enviados e recusados (com o motivo), identificador do Pix (E2E) quando informado, foto de conferência, comprovantes de reembolso e contestações, chave ou arquivo de nota fiscal e a linha do tempo do pedido (quem fez o quê e quando).
 - Comprovantes e notas ficam num cofre privado: só as pessoas daquele pedido (e a moderação, com registro, ao avaliar uma denúncia) os veem.
 - Um retrato do cadastro fiscal de quem vende é guardado em cada pedido, como ele estava no momento da compra.
+- Se quem vende conectar a própria conta do Melhor Envio: a autorização dessa conta (uma chave de acesso, guardada cifrada; nunca a senha) e a data da conexão. Ela é apagada quando a conta é desconectada.
 Para quê: organizar o pedido, a entrega, o registro do combinado e os avisos de nota fiscal; servir de registro em caso de disputa.
 Base legal: execução dos Termos; cumprimento de obrigação legal.
 
@@ -71,6 +74,7 @@ Base legal: execução dos Termos; legítimo interesse do grupo e das pessoas pr
 - De quem vende (pessoa ou grupo): os períodos da mensalidade (mês de teste, pagamentos e cortesias, com datas e valores), a situação (em dia, vencida, suspensa) e os comprovantes de Pix enviados, com quem enviou, quando, e se foram confirmados ou recusados (e o motivo).
 - O comprovante de Pix é um documento bancário (pode trazer nome, parte do CPF e dados da conta de quem pagou). Fica em armazenamento privado e é visto só por quem enviou, por quem administra o grupo e pela responsável, que o confere contra o extrato.
 - A responsável vê a lista de quem vende com a situação da mensalidade de cada um. Essa lista não é pública e não aparece para outros usuários. Quem só compra não tem nenhum dado tratado aqui.
+- PRESTAÇÃO DE CONTAS: as finanças do grupo da própria Feirinha Top no aplicativo (lançamentos de entrada e de gasto e totais) ficam visíveis, em consulta, a qualquer pessoa com conta. Cada mensalidade paga aparece ali como um lançamento com valor e data, SEM o nome de quem pagou. A consulta também não mostra chave Pix, comprovantes, quem comprou o quê, quem lançou cada gasto nem horas trabalhadas. Enquanto houver poucas pessoas pagando, o valor e a data de um lançamento podem permitir a quem conhece o grupo deduzir de quem ele é.
 Para quê: cobrar a mensalidade, conferir os pagamentos e liberar o uso.
 Base legal: execução dos Termos; cumprimento de obrigação legal (registros fiscais e contábeis).
 
@@ -83,6 +87,7 @@ Base legal: legítimo interesse, com os dados reduzidos ao mínimo.
 
 3.10. COOKIES E ARMAZENAMENTO NO SEU NAVEGADOR
 - A sessão fica num cookie "httpOnly" (que o JavaScript da página não lê) e, no ambiente de desenvolvimento, também no armazenamento local do navegador. Guardamos ainda, no seu navegador, preferências de tela (última aba, cidade escolhida, rascunhos de formulário) e, se você ativar, a assinatura de notificações. Ao sair, isso é limpo.
+- APARELHO CONHECIDO. Depois que você entra com a senha certa, guardamos no seu navegador um código sorteado, num cookie "httpOnly" (no ambiente de desenvolvimento, no armazenamento local). Ele serve para uma coisa só: se alguém errar a sua senha várias vezes, a conta fica bloqueada para navegadores desconhecidos, mas o navegador em que você já entrou continua conseguindo entrar. Esse código não dispensa a senha nem a verificação em duas etapas, não é usado para publicidade nem para acompanhar o que você faz, e NÃO é apagado quando você sai da conta (é justamente o que permite reconhecer o navegador na volta). No servidor fica só um resumo (hash) dele, com as datas de criação e de último uso. Ele deixa de valer depois de 180 dias sem uso, quando a senha é trocada ou redefinida, e quando a conta é apagada; você também pode apagá-lo limpando os dados do site no navegador.
 - Não usamos cookies de publicidade nem pixels de anúncios.
 
 3.11. LISTA DE CONVIDADOS DA FASE DE TESTE
@@ -117,14 +122,17 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 
 4.2. SÓ QUANDO VOCÊ USA A FUNÇÃO CORRESPONDENTE
 - Consulta de CEP (ViaCEP, BrasilAPI): recebe o CEP para completar o endereço.
+- Consulta de CNPJ (BrasilAPI, que lê a base pública da Receita Federal): recebe só o número do CNPJ que você digitou no cadastro fiscal, para trazer a razão social e a situação cadastral. A moderação usa a mesma consulta para conferir o CNPJ de quem pede para vender.
 - Correios: recebe os CEPs de origem e destino e as dimensões do pacote para calcular o frete.
+- Melhor Envio (empresa brasileira de intermediação de fretes), só nas vendas de quem conectou a própria conta de lá. Para calcular o frete, recebe os CEPs de origem e destino, o peso e as dimensões do pacote. Quando quem vende gera a etiqueta do pedido, recebe de quem vende e de quem comprou: nome, CPF ou CNPJ, telefone e endereço completo; e também a lista dos itens com quantidade e valor (para a declaração de conteúdo) e a chave da nota fiscal, se houver. O Melhor Envio repassa esses dados à transportadora que leva o pacote e os trata conforme a política de privacidade dele. Sem conta conectada, nada disso é enviado.
 - Localização e clima (LocationIQ, Embrapa PronaSolos e ClimAPI): recebem coordenadas ou município para informar solo, clima e janela de plantio. Só acionados quando configurados no ambiente.
 - ip-api.com: só a operadora, ao avaliar um alerta de segurança (item 3.3).
 
 4.3. OUTRAS PESSOAS QUE USAM O APLICATIVO
 - Quem compra vê de quem vende: nome, vitrine, contatos marcados como públicos, área de entrega e, dentro de um pedido, o cadastro fiscal necessário à nota e os comprovantes trocados. Na vitrine, de quem vende como empresa aparece o CNPJ. O CPF de quem vende como pessoa física e o CNPJ de quem é MEI NUNCA aparecem na vitrine, nem em parte: o CNPJ do MEI, consultado na Receita, revela o nome, o endereço (muitas vezes a casa da pessoa) e, em cadastros antigos, o CPF. Esses documentos só são mostrados a quem comprou, dentro do pedido — o CPF mascarado (por exemplo, ***.456.789-**) e o CNPJ do MEI inteiro, necessário para conferir a nota —, para a pessoa saber com quem negociou.
-- Quem vende vê de quem compra: nome, CPF, endereço de entrega, o WhatsApp informado no pedido e os comprovantes daquele pedido. O CPF aparece no pedido e na planilha de vendas que quem vende pode baixar, porque é com ele que se emite a nota fiscal e se declara a venda. Quem vende não pode usar o seu CPF para outra finalidade.
+- Quem vende vê de quem compra: nome, CPF, endereço de entrega, o WhatsApp informado no pedido e os comprovantes daquele pedido. Se quem vende usa etiqueta pelo Melhor Envio, esses dados também ficam no cadastro da etiqueta, na conta dele de lá (item 4.2). O CPF aparece no pedido e na planilha de vendas que quem vende pode baixar, porque é com ele que se emite a nota fiscal e se declara a venda. Quem vende não pode usar o seu CPF para outra finalidade.
 - Num grupo, membros com permissão veem o que é do grupo, inclusive o que você registrou pela lente do grupo, o histórico dos cards e os seus lotes de repasse.
+- Qualquer pessoa com conta vê a prestação de contas do grupo da Feirinha Top (item 3.8). Ela não mostra dados de pessoas nem horas trabalhadas.
 
 4.4. AUTORIDADES
 - Fornecemos dados mediante ordem judicial ou requisição legal. Entre as partes de um pedido, mediante pedido fundamentado, respeitando a privacidade da outra pessoa.
@@ -137,7 +145,7 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 5.4. Muitas informações ficam em histórico (mudanças de nome, de @, de preço de anúncio, de chave Pix, de estoque, e o histórico de cada card de Produção e de Finanças) para manter a integridade dos registros, pelo tempo em que o registro principal existir.
 5.5. Você pode PEDIR O APAGAMENTO DA SUA CONTA a qualquer momento, pela tela de perfil ("Apagar minha conta") ou pelo contato do item 1.2. O pedido tem uma CARÊNCIA DE 30 DIAS: na hora, você é desconectada de todos os aparelhos e seus anúncios saem da vitrine; se entrar de novo dentro dos
 30 dias e escolher "Manter minha conta", o pedido é cancelado e nada é apagado. Enviamos um e-mail com a data marcada.
-5.6. Passados os 30 dias, apagamos: nome, e-mail, nome de usuário, bio, foto, contatos, endereços, senha e verificação em duas etapas, documentos enviados (inclusive o arquivo do documento de identidade), a anotação das conversas e visitas da moderação (item 3.5), o convite da fase de teste (item 3.11), chave Pix e preferências; seus lançamentos pessoais de finanças são retirados; a conta deixa de identificar você e passa a aparecer como "Conta removida" onde outras pessoas a veem.
+5.6. Passados os 30 dias, apagamos: nome, e-mail, nome de usuário, bio, foto, contatos, endereços, senha e verificação em duas etapas, documentos enviados (inclusive o arquivo do documento de identidade), a anotação das conversas e visitas da moderação (item 3.5), o convite da fase de teste (item 3.11), a autorização da conta do Melhor Envio (item 3.6), chave Pix e preferências; seus lançamentos pessoais de finanças são retirados; a conta deixa de identificar você e passa a aparecer como "Conta removida" onde outras pessoas a veem.
 5.7. O que permanece depois do apagamento, e por quê:
 (a) registros de acesso e de segurança, até completarem os 2 anos do item 5.2;
 (b) dados fiscais e registros de pedido, até completarem os 6 anos do item 5.3, contados do apagamento no caso do cadastro fiscal;

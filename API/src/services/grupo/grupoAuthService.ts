@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
+import { ehGrupoPlataforma } from './plataforma';
 
 /**
  * Authorization helper for grupo operations.
@@ -96,6 +97,20 @@ export class GrupoAuthService {
             select: { id: true },
         });
         return anyGrant !== null;
+    }
+
+    /**
+     * Prestação de contas (D79, 2026-11-01): as finanças do grupo da
+     * PLATAFORMA (`GRUPO_PLATAFORMA_ID`) são abertas a qualquer pessoa
+     * logada — sem ser membro, sem linha de acesso, sem identidade aprovada.
+     * É um nível próprio, "consultar", mais estreito que `financeiro /
+     * visualizar`: só o resumo de Finanças, mascarado
+     * (GastoService.mascararParaConsulta). Pix, repasses, pessoas, horas,
+     * comprovantes e "de quem é" continuam atrás do grant de verdade. Nenhum
+     * outro grupo tem essa porta.
+     */
+    static ehConsultaPublica(grupoId: string): boolean {
+        return ehGrupoPlataforma(grupoId);
     }
 
     static async canView(usuarioId: string, grupoId: string): Promise<boolean> {

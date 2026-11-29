@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { mascaraDeAutor } from './atividadeAutor';
+import { ProdutoVendaService } from '../marketplace/produtoVendaService';
 
 /**
  * Imagens de uma atividade (produção). Soft-delete via
@@ -84,6 +85,11 @@ export class AtividadeImagemService {
         ]);
     }
 
+    /**
+     * Remove a foto. Se era a última e a produção estava em algum anúncio, o
+     * vínculo é desfeito (produção sem foto não aparece na vitrine) e os
+     * anúncios afetados voltam em `anuncios_desvinculados`.
+     */
     static async remove(userId: string, atividadeId: string, atividadeImagemId: string) {
         await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
         const result = await prisma.atividadeImagem.updateMany({
@@ -91,5 +97,7 @@ export class AtividadeImagemService {
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
         });
         if (result.count === 0) throw new NotFoundError('Imagem da atividade');
+        // 2026-11-29: sem foto, a produção sai dos anúncios da vitrine.
+        return { anuncios_desvinculados: await ProdutoVendaService.desvincularProducaoSemFoto(atividadeId, userId) };
     }
 }

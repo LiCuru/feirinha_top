@@ -1,5 +1,7 @@
 # Nota Fiscal — who issues, what the platform does, what it never does
 
+> Revisado em 2026-11-29 (D112): o despacho (Correios ou transportadora) **não é mais recusado** a quem vende só com CPF (`nao_contribuinte`). Basta o cadastro fiscal respondido; a tela avisa que o pacote vai com declaração de conteúdo e que a responsabilidade por poder usá-la é de quem vende. Onde este documento diz "informal não usa Correios" ou "gate Correios on the flag", vale o registro histórico: a regra foi revista por decisão da operadora. O risco que motivava a trava (pacote retido, responsabilidade solidária da plataforma) continua descrito abaixo e não foi resolvido, só assumido.
+
 > Revisado em 2026-09-26 (D51): a nota **não trava mais** entregue/postado — o pedido mostra o aviso "a lei exige nota fiscal nesta venda", a baixa segue e o servidor registra o evento `entregue_sem_nota` (evidência de que avisou). Postura de intermediária: informa, não fiscaliza. Revisado em 2026-09-11: a "versão enxuta" (cadastro fiscal por documento, nota anexada ao pedido, gate dos Correios, "quero nota", CSV) está CONSTRUÍDA desde 2026-08-22 — a linha do tempo e o "how to wire it" abaixo descreviam o plano; o gate fica atrás de `FISCAL_EXIGIR_CADASTRO` (default ligado) e `FISCAL_GRACE_ATE`.
 
 *Written 2026-08-15, ahead of the design-partner meetings. Decision recorded as

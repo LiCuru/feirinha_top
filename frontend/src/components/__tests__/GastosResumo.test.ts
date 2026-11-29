@@ -179,6 +179,63 @@ describe('GastosResumo — lens (contexto de grupo)', () => {
     })
 })
 
+// D107 (2026-11-27): a prestação de contas voltou, agora com o site mantido
+// pela mensalidade. Quem consulta vê o aviso; a gestora e os outros grupos, não.
+describe('GastosResumo — aviso da prestação de contas', () => {
+    const PERMISSOES_CONSULTA = { can_manage: false, is_creator: false, consulta: true, permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }] }
+    function comPermissoes(permissoes: unknown) {
+        apiMock.get.mockImplementation(async (u: string) => {
+            if (u.includes('/minhas-permissoes')) return ok(permissoes)
+            if (u.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (u.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
+            if (u.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            return fail({})
+        })
+    }
+
+    it('em consulta: mostra o aviso, sem botão de doação, sem horas e sem pedir as pessoas do grupo', async () => {
+        try {
+            comPermissoes(PERMISSOES_CONSULTA)
+            setGrupoContexto({ id: 'plat', nome: 'Feirinha Top', consulta: true })
+            const { wrapper } = await mountResumo()
+            const aviso = wrapper.find('[data-test="prestacao-aviso"]')
+            expect(aviso.exists()).toBe(true)
+            expect(aviso.text()).toContain('Prestação de contas')
+            expect(aviso.text()).toContain('mensalidade de quem vende')
+            expect(wrapper.find('[data-test="doacao-link"]').exists()).toBe(false)
+            // D89 (2026-11-09): na prestação de contas não há horas — nem gráfico, nem pedido ao servidor.
+            expect(wrapper.find('[data-test="horas-barras"]').exists()).toBe(false)
+            expect(apiMock.get.mock.calls.some((c: unknown[]) => String(c[0]).includes('/gastos/horas'))).toBe(false)
+            expect(apiMock.get.mock.calls.some((c: unknown[]) => String(c[0]).includes('/pessoas'))).toBe(false)
+            // 2026-11-29: quem consulta de fora não vê "+ gasto" / "+ venda" em card nenhum.
+            expect(wrapper.find('[data-test="atv-add-row"]').exists()).toBe(false)
+            expect(wrapper.text()).not.toContain('+ gasto')
+            expect(wrapper.text()).not.toContain('+ venda')
+            // … nem o "i" do histórico do card.
+            expect(wrapper.findComponent({ name: 'CardHistoricoBotao' }).exists()).toBe(false)
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
+    it('quem tem acesso a finanças no grupo não vê o aviso', async () => {
+        try {
+            comPermissoes({ can_manage: true, is_creator: true, permissoes: [{ funcionalidade: 'financeiro', acesso: 'gerenciar' }] })
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const { wrapper } = await mountResumo()
+            expect(wrapper.find('[data-test="prestacao-aviso"]').exists()).toBe(false)
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
+    it('na lente pessoal nunca aparece', async () => {
+        comPermissoes(PERMISSOES_CONSULTA)
+        const { wrapper } = await mountResumo()
+        expect(wrapper.find('[data-test="prestacao-aviso"]').exists()).toBe(false)
+    })
+})
+
 describe('GastosResumo — rankear pelo valor da hora', () => {
     it('ordena por R$/h (desc, depois asc no re-clique) com as linhas sem horas por último', async () => {
         const base = RESUMO.por_especie[0]!
@@ -378,7 +435,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         expect(bar).not.toBeNull()
         expect(bar.classList.contains('lens-grupo')).toBe(false)
         const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
-        expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ produção'])
+        expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ adicionar produção'])
         expect(document.querySelector('.escolha-producao')).toBeNull()
         ;(botoes[0] as HTMLElement).click()
         await nextTick()
@@ -397,7 +454,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             // Nada de alternância: Finanças do grupo / Minhas finanças são abas
             // do top menu (MinhasPlantas) desde 2026-10-13. Gestor (can_manage):
             // a produção nasce do grupo (producao/gerenciar).
-            expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ produção'])
+            expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ adicionar produção'])
             ;(botoes[0] as HTMLElement).click()
             await nextTick()
             expect(state.showNovaAtividade).toBe(true)
@@ -577,7 +634,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             await router.push({ name: 'minhas-financas' })
             await flushPromises()
             expect(barra()).not.toBeNull()
-            expect(barra()!.textContent).toContain('+ produção')
+            expect(barra()!.textContent).toContain('+ adicionar produção')
         } finally {
             setGrupoContexto(null)
         }
@@ -1920,4 +1977,44 @@ describe('GastosResumo — etiquetas', () => {
         expect(wrapper.findAll('[data-test="card-produto"]').length).toBe(3)
         wrapper.unmount()
     })
+})
+
+// 2026-11-29: a etiqueta do card tem o seu ✕ à vista — tirar uma etiqueta não
+// pode depender de entrar em "+ adicionar etiqueta".
+describe('GastosResumo — tirar etiqueta direto do card', () => {
+    it('etiqueta própria do card tem ✕; tocar nele grava sem ela e avisa "Etiqueta removida"; a que vem de um anúncio não tem ✕', async () => {
+        const base = RESUMO.por_especie[0]!
+        const d = { id: 'tag-d', nome: 'd' }
+        const curso = { id: 'tag-curso', nome: 'Curso' }
+        const doAnuncio = { id: 'tag-an', nome: 'Feira' }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, por_especie: [
+                { ...base, produto_artesanal_id: 'pa-x', especie_nome_popular: 'Dev', produto_row_id: null, total: 30, earned: 100, responsaveis: [], tags: [d, curso, doAnuncio], tags_proprias: [d, curso] },
+            ], atividades: [], atividades_avulsas: [] })
+            return ok([])
+        })
+        const { wrapper } = await mountResumo()
+        const chips = wrapper.findAll('[data-test="linha-tag"]')
+        expect(chips.map((c) => c.find('.n-tag__content').text())).toEqual(['d', 'Curso', 'Feira'])
+        expect(chips.map((c) => c.find('.n-tag__close').exists())).toEqual([true, true, false])
+
+        // O servidor demora: a etiqueta some do card na hora, sem esperar a resposta.
+        let responder: (v: unknown) => void = () => {}
+        apiMock.put.mockImplementation(() => new Promise((r) => { responder = r }))
+        await chips[0]!.find('.n-tag__close').trigger('click')
+        await nextTick()
+        expect(wrapper.findAll('[data-test="linha-tag"]').map((c) => c.find('.n-tag__content').text())).toEqual(['Curso', 'Feira'])
+        // A recarga depois de gravar também demora: o card continua montado
+        // (sem trocar a lista pelo "carregando"), então a rolagem não se perde.
+        apiMock.get.mockImplementation((url: string) => url.startsWith('/auth/gastos/resumo') ? new Promise(() => {}) : Promise.resolve(ok([])))
+        const cardAntes = wrapper.find('[data-test="card-produto"]').element
+        responder(ok({ tags: [curso] }))
+        await flushPromises()
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/produtos-artesanais/pa-x/tags', { tags: ['Curso'] })
+        expect(wrapper.find('[data-test="card-produto"]').element).toBe(cardAntes)
+        // O ✕ não liga o filtro por etiqueta (o toque na etiqueta em si liga).
+        expect(wrapper.find('[data-test="tags-filtro-aviso"]').exists()).toBe(false)
+        wrapper.unmount()
+    }, 20000)
 })

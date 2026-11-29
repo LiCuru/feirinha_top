@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { normalizarUrlSocial } from '../../utils/urlSocial';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 
 export class UserSocialProfileService {
@@ -32,10 +33,15 @@ export class UserSocialProfileService {
         if (trimmed.length > 255) {
             throw new ValidationError('Perfil social muito longo (máximo 255 caracteres)');
         }
+        // Só endereço (URL) http/https — vira link clicável no perfil público.
+        const url = normalizarUrlSocial(trimmed);
+        if (!url || url.length > 255) {
+            throw new ValidationError('Informe o endereço (URL) da rede social, por exemplo https://instagram.com/seuperfil');
+        }
         return prisma.usuarioSocialProfile.create({
             data: {
                 usuario_id: usuarioId,
-                social_profile: trimmed,
+                social_profile: url,
                 publico,
                 added_by: usuarioId,
             },
@@ -70,5 +76,14 @@ export class UserSocialProfileService {
                 deleted_by: usuarioId,
             },
         });
+    }
+
+    /** Torna uma rede social já cadastrada pública ou privada (2026-11-27). */
+    static async setPublico(usuarioId: string, socialProfileId: string, publico: boolean) {
+        const r = await prisma.usuarioSocialProfile.updateMany({
+            where: { id: socialProfileId, usuario_id: usuarioId, deleted_at: null },
+            data: { publico },
+        });
+        if (r.count === 0) throw new NotFoundError('Perfil social');
     }
 }

@@ -65,3 +65,35 @@ describe('PerfilHeader — remoção de contatos pede confirmação', () => {
         expect(w.emitted('remover-social')).toEqual([['s1']])
     })
 })
+
+// Rede social: só endereço (URL). Um @usuario solto não habilita "Adicionar";
+// um endereço sem https:// sai normalizado.
+describe('PerfilHeader — rede social só aceita URL', () => {
+    beforeEach(() => { document.body.innerHTML = '' })
+
+    const adicionar = () => document.body.querySelector<HTMLButtonElement>('[data-test="ph-social-adicionar"]')!
+    async function digitar(texto: string) {
+        const input = document.body.querySelector<HTMLInputElement>('[data-test="ph-social-input"] input')!
+        input.value = texto
+        input.dispatchEvent(new Event('input'))
+        await flushPromises()
+    }
+
+    it('@usuario fica bloqueado com aviso; URL sem https:// é emitida normalizada', async () => {
+        const w = montar()
+        await flushPromises()
+        const abrir = w.findAll('button.ph-add-btn').find((b) => b.text().includes('rede social'))!
+        await abrir.trigger('click')
+        await flushPromises()
+
+        await digitar('@maria')
+        expect(adicionar().disabled).toBe(true)
+        expect(document.body.querySelector('[data-test="ph-social-hint"]')?.textContent).toContain('Só o @ não serve')
+
+        await digitar('facebook.com/feiradamaria')
+        expect(adicionar().disabled).toBe(false)
+        adicionar().click()
+        await flushPromises()
+        expect(w.emitted('adicionar-social')).toEqual([[{ perfil: 'https://facebook.com/feiradamaria', publico: false }]])
+    })
+})

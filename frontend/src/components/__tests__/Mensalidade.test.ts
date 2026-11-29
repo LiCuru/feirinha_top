@@ -53,6 +53,32 @@ describe('MensalidadeCaixa — o que o cliente vê', () => {
         expect(w.find('[data-test="mensalidade-arquivo"]').exists()).toBe(false)
     })
 
+    it('fase de teste: diz que não há mensalidade, sem valor, Pix nem a frase de que vender é pago', async () => {
+        apiMock.get.mockResolvedValue(ok(resumo({ situacao: 'fase_teste', valido_ate: null, tolerancia_ate: null, dias_restantes: null, pagamento: null })))
+        const w = montar(MensalidadeCaixa, {})
+        await flushPromises()
+        expect(w.find('[data-test="mensalidade-situacao"]').text()).toContain('sem cobrança na fase de teste')
+        const texto = w.find('[data-test="mensalidade-texto"]').text()
+        expect(texto).toContain('Durante a fase de teste da Feirinha Top não há mensalidade')
+        expect(texto).toContain('avisamos antes')
+        expect(texto).not.toContain('tem que pagar uma mensalidade')
+        expect(w.find('[data-test="mensalidade-valor"]').exists()).toBe(false)
+        expect(w.find('[data-test="mensalidade-copiar"]').exists()).toBe(false)
+        expect(w.find('[data-test="mensalidade-anexar"]').exists()).toBe(false)
+    })
+
+    it('fora da fase de teste, antes do primeiro anúncio: começa dizendo que vender é pago (só na caixa da pessoa)', async () => {
+        const semUso = resumo({ situacao: 'sem_uso', valido_ate: null, tolerancia_ate: null, dias_restantes: null })
+        apiMock.get.mockResolvedValue(ok(semUso))
+        const pessoa = montar(MensalidadeCaixa, {})
+        await flushPromises()
+        expect(pessoa.find('[data-test="mensalidade-texto"]').text())
+            .toMatch(/^Caso você queira vender pela Feirinha Top, tem que pagar uma mensalidade\.\s*O primeiro mês é de teste/)
+        const grupo = montar(MensalidadeCaixa, { grupoId: 'g-1' })
+        await flushPromises()
+        expect(grupo.find('[data-test="mensalidade-texto"]').text()).not.toContain('Caso você queira vender')
+    })
+
     it('mês de teste na última semana: diz até quando vale, mostra o valor e o Pix', async () => {
         apiMock.get.mockResolvedValue(ok(resumo({})))
         const w = montar(MensalidadeCaixa, {})
@@ -249,6 +275,20 @@ describe('MensalidadesPlataforma — a aba da operadora', () => {
         await flushPromises()
         expect(w.find('[data-test="mensalidades-plataforma"]').exists()).toBe(true)
         expect(w.find('[data-test="mp-falhou"]').exists()).toBe(false)
+    })
+
+    it('fase de teste: avisa que a cobrança está desligada; fora dela o aviso não aparece', async () => {
+        comoOperadora()
+        const fora = montar(MensalidadesPlataforma, {})
+        await flushPromises()
+        expect(fora.find('[data-test="mp-cobranca-desligada"]').exists()).toBe(false)
+
+        comoOperadora((rota) => (rota === '/auth/plataforma/mensalidades' ? ok({ ...PAINEL, cobranca_desligada: true }) : null))
+        const w = montar(MensalidadesPlataforma, {})
+        await flushPromises()
+        const aviso = w.find('[data-test="mp-cobranca-desligada"]').text()
+        expect(aviso).toContain('Cobrança desligada: fase de teste')
+        expect(aviso).toContain('ninguém vence nem é suspenso')
     })
 
     it('mostra as contas, a fila e os clientes', async () => {

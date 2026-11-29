@@ -718,10 +718,24 @@ describe('Admin device blacklist endpoints', () => {
   // ── POST /admin/access/blacklist-device ───────────────────────────────────
 
   describe('POST /admin/access/blacklist-device', () => {
+    // D110 (2026-11-28): bloqueio feito à mão exige o motivo escrito.
+    it('recusa sem motivo (ou com motivo curto demais) e não grava nada', async () => {
+      const antes = await prisma.usuarioForbiddenDevice.count({ where: { usuario_id: targetUserId } });
+      for (const reason of [undefined, '', '   ', 'ab']) {
+        const res = await request(app)
+          .post('/admin/access/blacklist-device')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .set('x-device-info', TEST_DEVICE_INFO)
+          .send({ usuarioId: targetUserId, deviceDetailId, reason })
+          .expect(400);
+        expect(res.body.code).toBe('MOTIVO_OBRIGATORIO');
+      }
+      expect(await prisma.usuarioForbiddenDevice.count({ where: { usuario_id: targetUserId } })).toBe(antes);
+    });
     it('returns 401 without a token', async () => {
       await request(app)
         .post('/admin/access/blacklist-device')
-        .send({ usuarioId: targetUserId, deviceDetailId })
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId, deviceDetailId })
         .expect(401);
     });
 
@@ -730,7 +744,7 @@ describe('Admin device blacklist endpoints', () => {
         .post('/admin/access/blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: targetUserId }) // missing deviceDetailId
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId }) // missing deviceDetailId
         .expect(400);
     });
 
@@ -739,7 +753,7 @@ describe('Admin device blacklist endpoints', () => {
         .post('/admin/access/blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: targetUserId, deviceDetailId })
+        .send({ reason: '  a dona avisou que perdeu o celular  ', usuarioId: targetUserId, deviceDetailId })
         .expect(201);
 
       expect(res.body.id).toBeDefined();
@@ -750,6 +764,10 @@ describe('Admin device blacklist endpoints', () => {
         where: { usuario_id: targetUserId, device_detail_id: deviceDetailId, unforbidden: false },
       });
       expect(entry).not.toBeNull();
+      // D110: o motivo escrito fica gravado na própria linha, com quem decidiu.
+      expect(entry!.reason).toBe('Aparelho proibido nesta conta por uma pessoa da administração: a dona avisou que perdeu o celular');
+      expect(entry!.detalhes).toMatchObject({ regra: 'decisao_manual', decidido_por: 'pessoa' });
+      expect(entry!.forbidden_by).toBeTruthy();
     });
 
     it('returns 409 when the device is already blacklisted', async () => {
@@ -757,7 +775,7 @@ describe('Admin device blacklist endpoints', () => {
         .post('/admin/access/blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: targetUserId, deviceDetailId })
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId, deviceDetailId })
         .expect(409);
     });
 
@@ -809,7 +827,7 @@ describe('Admin device blacklist endpoints', () => {
         .post('/admin/access/blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: targetUserId, deviceDetailId })
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId, deviceDetailId })
         .expect(201);
 
       expect(res.body.wasTrusted).toBe(true);
@@ -1024,10 +1042,24 @@ describe('Global device blacklist endpoints', () => {
   // ── POST /admin/access/global-blacklist-device ────────────────────────────
 
   describe('POST /admin/access/global-blacklist-device', () => {
+    // D110 (2026-11-28): bloqueio feito à mão exige o motivo escrito.
+    it('recusa sem motivo (ou com motivo curto demais) e não grava nada', async () => {
+      const antes = await prisma.forbiddenDevice.count({ where: { device_detail_id: deviceDetailId } });
+      for (const reason of [undefined, '', '   ', 'ab']) {
+        const res = await request(app)
+          .post('/admin/access/global-blacklist-device')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .set('x-device-info', TEST_DEVICE_INFO)
+          .send({ deviceDetailId, reason })
+          .expect(400);
+        expect(res.body.code).toBe('MOTIVO_OBRIGATORIO');
+      }
+      expect(await prisma.forbiddenDevice.count({ where: { device_detail_id: deviceDetailId } })).toBe(antes);
+    });
     it('returns 401 without a token', async () => {
       await request(app)
         .post('/admin/access/global-blacklist-device')
-        .send({ deviceDetailId })
+        .send({ reason: 'motivo de teste', deviceDetailId })
         .expect(401);
     });
 
@@ -1036,7 +1068,7 @@ describe('Global device blacklist endpoints', () => {
         .post('/admin/access/global-blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({})
+        .send({reason: 'motivo de teste', })
         .expect(400);
     });
 
@@ -1045,7 +1077,7 @@ describe('Global device blacklist endpoints', () => {
         .post('/admin/access/global-blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ deviceDetailId: '00000000-0000-0000-0000-000000000000' })
+        .send({ reason: 'motivo de teste', deviceDetailId: '00000000-0000-0000-0000-000000000000' })
         .expect(404);
     });
 
@@ -1060,7 +1092,7 @@ describe('Global device blacklist endpoints', () => {
         .post('/admin/access/global-blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ deviceDetailId })
+        .send({ reason: 'motivo de teste', deviceDetailId })
         .expect(200);
 
       expect(res.body.blacklisted).toBe(true);
@@ -1085,7 +1117,7 @@ describe('Global device blacklist endpoints', () => {
         .post('/admin/access/global-blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ deviceDetailId })
+        .send({ reason: 'motivo de teste', deviceDetailId })
         .expect(409);
     });
 
@@ -1134,7 +1166,7 @@ describe('Global device blacklist endpoints', () => {
         .post('/admin/access/global-blacklist-device')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ deviceDetailId })
+        .send({ reason: 'motivo de teste', deviceDetailId })
         .expect(200);
 
       expect(res.body.trustsRevoked).toBeGreaterThanOrEqual(1);
@@ -1297,10 +1329,24 @@ describe('Admin lockout endpoints', () => {
   // ── POST /admin/access/lockouts ───────────────────────────────────────────
 
   describe('POST /admin/access/lockouts', () => {
+    // D110 (2026-11-28): bloqueio feito à mão exige o motivo escrito.
+    it('recusa sem motivo (ou com motivo curto demais) e não grava nada', async () => {
+      const antes = await prisma.usuarioLockout.count({ where: { usuario_id: targetUserId } });
+      for (const reason of [undefined, '', '   ', 'ab']) {
+        const res = await request(app)
+          .post('/admin/access/lockouts')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .set('x-device-info', TEST_DEVICE_INFO)
+          .send({ usuarioId: targetUserId, reason })
+          .expect(400);
+        expect(res.body.code).toBe('MOTIVO_OBRIGATORIO');
+      }
+      expect(await prisma.usuarioLockout.count({ where: { usuario_id: targetUserId } })).toBe(antes);
+    });
     it('returns 401 without a token', async () => {
       await request(app)
         .post('/admin/access/lockouts')
-        .send({ usuarioId: targetUserId })
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId })
         .expect(401);
     });
 
@@ -1309,7 +1355,7 @@ describe('Admin lockout endpoints', () => {
         .post('/admin/access/lockouts')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({})
+        .send({reason: 'motivo de teste', })
         .expect(400);
     });
 
@@ -1318,7 +1364,7 @@ describe('Admin lockout endpoints', () => {
         .post('/admin/access/lockouts')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: '00000000-0000-0000-0000-000000000000' })
+        .send({ reason: 'motivo de teste', usuarioId: '00000000-0000-0000-0000-000000000000' })
         .expect(404);
     });
 
@@ -1327,7 +1373,7 @@ describe('Admin lockout endpoints', () => {
         .post('/admin/access/lockouts')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: targetUserId, durationMinutes: 30 })
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId, durationMinutes: 30 })
         .expect(201);
 
       expect(res.body.id).toBeDefined();
@@ -1345,7 +1391,7 @@ describe('Admin lockout endpoints', () => {
         .post('/admin/access/lockouts')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ usuarioId: targetUserId })
+        .send({ reason: 'motivo de teste', usuarioId: targetUserId })
         .expect(409);
     });
 

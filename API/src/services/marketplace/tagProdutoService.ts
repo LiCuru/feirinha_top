@@ -8,14 +8,18 @@ import { ModeracaoEventoService } from '../security/moderacaoEventoService';
  * Finanças mostrar um card por etiqueta somando o que cada categoria vendeu
  * e gastou. São do DONO da venda: as do grupo valem só no grupo; as pessoais,
  * só fora. Nome livre, sem repetição (sem diferença de maiúsculas e espaços);
- * até 10 por anúncio. Editáveis no cadastro/edição do anúncio (Mercado) e no
+ * até 4 por anúncio (2026-11-28: o card mostra duas por linha; o
+ * produto da Produção segue com até 10). Editáveis no cadastro/edição do anúncio (Mercado) e no
  * card do anúncio em Finanças.
  */
 export interface TagRef { id: string; nome: string }
 export type DonoTag = { usuarioId: string; grupoId?: null } | { grupoId: string; usuarioId?: null };
 
 const NOME_MAX = 40;
-const MAX_POR_ANUNCIO = 10;
+/** Anúncio: até 4 (2026-11-28) — duas linhas de duas no card. */
+export const MAX_POR_ANUNCIO = 4;
+/** Produto da Produção/Finanças: segue com até 10. */
+export const MAX_POR_PRODUTO = 10;
 
 /** Chave de igualdade: espaços normalizados, minúsculas. */
 export function chaveDaTag(nome: string): string {
@@ -60,8 +64,8 @@ function whereDono(dono: DonoTag) {
 }
 
 export class TagProdutoService {
-    /** Lista de nomes vinda do body: só texto, aparada, sem repetidos, até 10, até 40 letras. */
-    static normalizar(valor: unknown): string[] {
+    /** Lista de nomes vinda do body: só texto, aparada, sem repetidos, até `max`, até 40 letras. */
+    static normalizar(valor: unknown, max: number = MAX_POR_PRODUTO): string[] {
         if (valor === undefined || valor === null) return [];
         if (!Array.isArray(valor)) throw new ValidationError('tags deve ser uma lista de nomes');
         const vistos = new Set<string>();
@@ -76,7 +80,7 @@ export class TagProdutoService {
             vistos.add(k);
             out.push(nome);
         }
-        if (out.length > MAX_POR_ANUNCIO) throw new ValidationError(`No máximo ${MAX_POR_ANUNCIO} etiquetas por anúncio`);
+        if (out.length > max) throw new ValidationError(`No máximo ${max} etiquetas por ${max === MAX_POR_ANUNCIO ? 'anúncio' : 'produto'}`);
         return out;
     }
 
@@ -121,7 +125,7 @@ export class TagProdutoService {
         if (!pv) throw new NotFoundError('Produto');
         const dono: DonoTag = pv.grupo_vendedor_id ? { grupoId: pv.grupo_vendedor_id } : { usuarioId: pv.usuario_vendedor_id! };
         const atuais = (await prisma.produtoVendaTag.findMany({ where: { produto_id: produtoId }, select: { tag_id: true } })).map((a) => a.tag_id);
-        return this.substituir(dono, atuais, nomesCrus, userId, {
+        return this.substituir(dono, atuais, nomesCrus, userId, MAX_POR_ANUNCIO, {
             tirar: (tx, ids) => tx.produtoVendaTag.deleteMany({ where: { produto_id: produtoId, tag_id: { in: ids } } }),
             por: (tx, ids) => tx.produtoVendaTag.createMany({ data: ids.map((tag_id) => ({ produto_id: produtoId, tag_id, created_by: userId })) }),
         });
@@ -181,7 +185,7 @@ export class TagProdutoService {
         if (!pa) throw new NotFoundError('Produto');
         const dono: DonoTag = pa.grupo_id ? { grupoId: pa.grupo_id } : { usuarioId: pa.created_by };
         const atuais = (await prisma.produtoArtesanalTag.findMany({ where: { produto_artesanal_id: produtoArtesanalId }, select: { tag_id: true } })).map((a) => a.tag_id);
-        return this.substituir(dono, atuais, nomesCrus, userId, {
+        return this.substituir(dono, atuais, nomesCrus, userId, MAX_POR_PRODUTO, {
             tirar: (tx, ids) => tx.produtoArtesanalTag.deleteMany({ where: { produto_artesanal_id: produtoArtesanalId, tag_id: { in: ids } } }),
             por: (tx, ids) => tx.produtoArtesanalTag.createMany({ data: ids.map((tag_id) => ({ produto_artesanal_id: produtoArtesanalId, tag_id, created_by: userId })) }),
         });
@@ -189,10 +193,10 @@ export class TagProdutoService {
 
     /** Substitui o conjunto de um alvo; etiqueta que ficou sem anúncio E sem produto é apagada. */
     private static async substituir(
-        dono: DonoTag, atuais: string[], nomesCrus: unknown, userId: string,
+        dono: DonoTag, atuais: string[], nomesCrus: unknown, userId: string, max: number,
         ops: { tirar: (tx: any, ids: string[]) => Promise<unknown>; por: (tx: any, ids: string[]) => Promise<unknown> },
     ): Promise<TagRef[]> {
-        const nomes = this.normalizar(nomesCrus);
+        const nomes = this.normalizar(nomesCrus, max);
         const tags = await this.garantir(dono, nomes, userId);
         const querIds = new Set(tags.map((t) => t.id));
         const temIds = new Set(atuais);

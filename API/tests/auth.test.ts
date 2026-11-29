@@ -278,12 +278,20 @@ describe('Authentication Endpoints', () => {
   });
 
   describe('POST /auth/login — per-account attempt throttling', () => {
-    // Each attempt uses a different User-Agent (→ different device fingerprint)
-    // to prove the throttle binds to the account, not the device.
+    // Each attempt comes from a different device, to prove the throttle binds
+    // to the account, not the device. Since 2026-11-28 (D108) the browser
+    // VERSION no longer makes a new device — a different screen does — and the
+    // per-device 15-minute wait actually works, so attempts that only rotated
+    // the User-Agent would all be the same (rate-limited) device.
+    const outroAparelho = (i: number) => JSON.stringify({
+      user_agent: `Rotating-Browser/${i}.0`, device_type: 'desktop',
+      screen_resolution: `${1000 + i}x${700 + i}`, screen_color_depth: 24,
+    });
     const wrongLogin = (email: string, i: number) =>
       request(app)
         .post('/auth/login')
         .set('User-Agent', `Rotating-Browser/${i}.0`)
+        .set('x-device-info', outroAparelho(i))
         .send({ email, senha: 'WrongPassword123@' });
 
     it('locks the account after 5 failed attempts even when the device changes', async () => {
@@ -302,9 +310,56 @@ describe('Authentication Endpoints', () => {
       const locked = await request(app)
         .post('/auth/login')
         .set('User-Agent', 'Rotating-Browser/6.0')
+        .set('x-device-info', outroAparelho(6))
         .send({ email: testUser.email, senha: 'TestPass123@' })
         .expect(429);
       expect(locked.body.code).toBe('TOO_MANY_ATTEMPTS');
+    });
+
+    // D109 (2026-11-28): o bloqueio por senhas erradas vale só para quem não
+    // apresenta o código de aparelho conhecido da conta.
+    it('a dona, no navegador onde já entrou, entra mesmo com a conta bloqueada pelas senhas erradas de outra pessoa', async () => {
+      const testUser = testData.users[0];
+
+      // Login certo: o navegador recebe o código num cookie httpOnly.
+      const primeiro = await request(app)
+        .post('/auth/login')
+        .set('User-Agent', 'Rotating-Browser/20.0')
+        .set('x-device-info', outroAparelho(20))
+        .send({ email: testUser.email, senha: 'TestPass123@' })
+        .expect(200);
+      const cookies = ([] as string[]).concat(primeiro.headers['set-cookie'] ?? []);
+      const cookieAparelho = cookies.find((c) => c.startsWith('aparelho='));
+      expect(cookieAparelho).toBeDefined();
+      expect(cookieAparelho).toMatch(/HttpOnly/i);
+      expect(cookieAparelho).toMatch(/SameSite=Strict/i);
+      const codigo = cookieAparelho!.split(';')[0].slice('aparelho='.length);
+      expect(codigo).toHaveLength(43);
+      // O código nunca vai no corpo da resposta.
+      expect(JSON.stringify(primeiro.body)).not.toContain(codigo);
+
+      // Outra pessoa erra a senha 5 vezes, de aparelhos diferentes.
+      for (let i = 21; i <= 24; i++) await wrongLogin(testUser.email, i).expect(401);
+      await wrongLogin(testUser.email, 25).expect(429);
+
+      // Navegador desconhecido: bloqueado, mesmo com a senha certa.
+      const desconhecido = await request(app)
+        .post('/auth/login')
+        .set('User-Agent', 'Rotating-Browser/26.0')
+        .set('x-device-info', outroAparelho(26))
+        .send({ email: testUser.email, senha: 'TestPass123@' })
+        .expect(429);
+      expect(desconhecido.body.code).toBe('TOO_MANY_ATTEMPTS');
+
+      // O navegador da dona, com o cookie: entra.
+      const dona = await request(app)
+        .post('/auth/login')
+        .set('User-Agent', 'Rotating-Browser/20.0')
+        .set('x-device-info', outroAparelho(20))
+        .set('Cookie', `aparelho=${codigo}`)
+        .send({ email: testUser.email, senha: 'TestPass123@' })
+        .expect(200);
+      expect(dona.body).toHaveProperty('sessionToken');
     });
 
     it('allows login again after the lockout expires', async () => {

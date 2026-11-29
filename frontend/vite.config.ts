@@ -106,6 +106,38 @@ function previaDeLinkParaRobos(): Plugin {
   }
 }
 
+// Versão do código (2026-11-28). Par de src/utils/paginaVelha.ts.
+// O celular perde avisos do servidor de desenvolvimento quando a tela apaga
+// (o websocket cai) — e o plugin acima, de propósito, não recarrega a página
+// na volta. Resultado: a página segue com o código antigo e, ao abrir uma aba
+// ainda não baixada, recebe o pedaço NOVO; as duas metades não se entendem e a
+// tela abre vazia. Aqui o servidor conta cada mudança que manda às páginas
+// (atualização a quente ou recarga, inclusive a de dependências refeitas) e
+// publica o número em /__feirinha/versao; a página compara com o que aplicou
+// e, se ficou para trás, recarrega na próxima troca de tela.
+function versaoDoCodigo(): Plugin {
+  return {
+    name: 'feirinha:versao-do-codigo',
+    apply: 'serve',
+    configureServer(server) {
+      const inicio = Date.now().toString(36) // muda a cada reinício do servidor
+      let contador = 0
+      const hot = server.environments.client.hot as unknown as { send: (...args: unknown[]) => void }
+      const enviar = hot.send.bind(hot)
+      hot.send = (...args: unknown[]) => {
+        const tipo = (args[0] as { type?: string } | undefined)?.type
+        if (tipo === 'update' || tipo === 'full-reload') contador++
+        return enviar(...args)
+      }
+      server.middlewares.use('/__feirinha/versao', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(JSON.stringify({ v: `${inicio}:${contador}` }))
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // Debug: Show what environment variables are available during build
@@ -114,7 +146,7 @@ export default defineConfig(({ mode }) => {
   console.log('🔍 [Vite Config] VITE_API_URL:', process.env.VITE_API_URL || 'NOT SET');
   
   return {
-  plugins: [vue(), tailwindcss(), semReloadAoVoltarDoSegundoPlano(), previaDeLinkParaRobos()],
+  plugins: [vue(), tailwindcss(), semReloadAoVoltarDoSegundoPlano(), versaoDoCodigo(), previaDeLinkParaRobos()],
   build: {
     // esbuild 0.28.0 trips on lowering native destructuring in the lazily-split
     // Mercado chunk under Vite's default 'modules' target; es2022 has native

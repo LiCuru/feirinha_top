@@ -234,3 +234,48 @@ export function detectIPSpoofing(req: Request, socketIPOverride?: string): IPSpo
       : undefined,
   };
 }
+
+/**
+ * Porta de ORIGEM da conexão de quem pede (2026-11-28). Só para IPv4.
+ *
+ * Por que guardar: muitas operadoras põem centenas de clientes atrás do MESMO
+ * IPv4 público (CGNAT). Nesse caso o IP sozinho não aponta para ninguém; o
+ * que distingue um cliente do outro, naquele instante, é a porta de origem.
+ * Sem ela, um registro de acesso por IPv4 de operadora móvel serve de pouco
+ * a uma investigação.
+ *
+ * De onde vem:
+ *  • conexão direta com a API: a porta do próprio socket;
+ *  • atrás de um proxy confiável (Cloudflare, nginx): o proxy é quem conhece
+ *    a porta do cliente, e precisa ENTREGÁ-LA num cabeçalho — por padrão
+ *    `x-client-port`, ou o nome em CLIENT_PORT_HEADER. Sem essa configuração
+ *    no proxy, a porta fica vazia (a porta do socket seria a do proxy, que
+ *    não diz nada, e por isso não é gravada).
+ *
+ * O cabeçalho só é lido quando o pedido chegou por um proxy confiável (o
+ * Express aceitou um salto de X-Forwarded-For, o que só acontece para os
+ * endereços de `trust proxy`). O proxy precisa SOBRESCREVER o cabeçalho,
+ * não só acrescentar: um valor enviado pelo cliente não pode passar.
+ *
+ * A porta é um dado de registro: nenhuma regra de bloqueio ou limite a usa.
+ */
+function semPrefixoV4(ip: string): string {
+  return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+}
+
+export function getClientPort(req: Request): number | null {
+  const ip = semPrefixoV4((getClientIP(req) ?? '').trim());
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
+
+  const valida = (v: unknown): number | null => {
+    const n = typeof v === 'number' ? v : Number.parseInt(String(v ?? ''), 10);
+    return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null;
+  };
+
+  const doSocket = semPrefixoV4((req.socket?.remoteAddress ?? '').trim());
+  if (doSocket && doSocket === ip) return valida(req.socket?.remotePort);
+
+  const nome = (process.env.CLIENT_PORT_HEADER || 'x-client-port').toLowerCase();
+  const bruto = req.headers?.[nome];
+  return valida(Array.isArray(bruto) ? bruto[0] : bruto);
+}

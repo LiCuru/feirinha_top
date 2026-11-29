@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { decToNum, areaCobreDestino, CidadeCobertura } from './marketplaceUtils';
 import { CorreiosFreteService, CotacaoFrete, PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './correiosFreteService';
+import { MelhorEnvioService } from './melhorEnvioService';
 
 /**
  * Avaliação de entrega do carrinho — decide, por grupo de venda (vendedor ×
@@ -16,7 +17,14 @@ import { CorreiosFreteService, CotacaoFrete, PESO_DEFAULT_GRAMAS, DIM_MINIMA } f
  *   correios : despacho pelos Correios — exige opt-in do vendedor
  *              (envio_correios) e vale só para os itens com
  *              produto_venda.enviavel_correios = TRUE (não perecíveis).
- *              Cotação via CorreiosFreteService (real ou estimada).
+ *              Cotação via CorreiosFreteService (real ou estimada). Quando
+ *              o vendedor/grupo conectou a conta do Melhor Envio
+ *              (2026-11-29), a cotação vem de lá — preço da conta dele, que
+ *              é o que ele paga ao comprar a etiqueta pelo pedido — e a
+ *              opção diz a transportadora e se há coleta. O método continua
+ *              'correios' (= despacho por transportadora): permissões,
+ *              baixa e histórico são os mesmos. Falha na API deles cai para
+ *              a estimativa; cotação nunca derruba o checkout.
  *   retirada : o COMPRADOR busca no endereço do vendedor (opt-in
  *              retirada_local). Frete 0, e vale para a MESMA área da entrega
  *              local (município do vendedor + cidades declaradas) — é a
@@ -276,14 +284,15 @@ export class FreteService {
             // Peso = Σ qty × peso; dimensões = máximo por eixo (aproximação de
             // um volume só — bom o bastante para o MVP).
             const peso = enviaveis.reduce((s, i) => s + i.peso_gramas * i.quantidade, 0);
-            const cot = await CorreiosFreteService.cotar({
-                cepOrigem: cfg.origem!.cep!,
-                cepDestino: destino.cep!,
+            const pacote = {
                 pesoGramas: peso,
                 alturaCm: Math.max(...enviaveis.map((i) => i.altura_cm)),
                 larguraCm: Math.max(...enviaveis.map((i) => i.largura_cm)),
                 comprimentoCm: Math.max(...enviaveis.map((i) => i.comprimento_cm)),
-            });
+            };
+            const cot =
+                (await this.cotarMelhorEnvio(sellerId, grupoId, cfg.origem!.cep!, destino.cep!, pacote)) ??
+                (await CorreiosFreteService.cotar({ cepOrigem: cfg.origem!.cep!, cepDestino: destino.cep!, ...pacote }));
             opcoes.push({ metodo: 'correios', ...cot });
         }
 
@@ -317,6 +326,39 @@ export class FreteService {
     }
 
     /**
+     * Cotação pela conta do Melhor Envio de quem vende, ou null quando não há
+     * conta conectada, nenhum serviço atende o trecho ou a API falhou (quem
+     * chama usa a estimativa). A cotação vem do mesmo canal que vai receber o
+     * pagamento da etiqueta — a invariante do FRETE_E_POSTAGEM.md.
+     */
+    private static async cotarMelhorEnvio(
+        sellerId: string | null,
+        grupoId: string | null,
+        cepOrigem: string,
+        cepDestino: string,
+        pacote: { pesoGramas: number; alturaCm: number; larguraCm: number; comprimentoCm: number },
+    ): Promise<CotacaoFrete | null> {
+        const dono = grupoId ? { grupoId } : sellerId ? { usuarioId: sellerId } : null;
+        if (!dono) return null;
+        try {
+            if (!(await MelhorEnvioService.conectada(dono))) return null;
+            const s = MelhorEnvioService.escolher(await MelhorEnvioService.cotar(dono, cepOrigem, cepDestino, pacote));
+            if (!s) return null;
+            return {
+                valor: s.valor,
+                prazo_dias: s.prazo_dias,
+                servico: `${s.transportadora} ${s.nome}`.trim().slice(0, 30),
+                estimado: false,
+                coleta: s.coleta,
+                me_servico_id: s.id,
+            };
+        } catch (e) {
+            console.error('FreteService: cotação do Melhor Envio falhou; usando estimativa', (e as Error)?.message);
+            return null;
+        }
+    }
+
+    /**
      * Resolve e valida a escolha de frete de UM grupo de venda no checkout —
      * recalcula o valor no servidor (nunca confia no cliente). Devolve o que
      * o CompraService grava na compra.
@@ -327,7 +369,7 @@ export class FreteService {
         itens: ItemAvaliado[],
         destino: EnderecoResumo,
         metodo: FreteMetodo,
-    ): Promise<{ metodo: string; valor: number; servico: string; prazo_dias: number | null }> {
+    ): Promise<{ metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null }> {
         const aval = await this.avaliarGrupo(sellerId, grupoId, itens, destino);
         if (aval.itens_sem_entrega.length > 0) {
             const nomes = aval.itens_sem_entrega.map((i) => i.titulo ?? i.produto_unidade_tipo_id).join(', ');
@@ -342,7 +384,10 @@ export class FreteService {
         if (opcao.metodo === 'retirada') {
             return { metodo: 'retirada', valor: 0, servico: 'retirada', prazo_dias: null };
         }
-        return { metodo: 'correios', valor: opcao.valor, servico: opcao.servico, prazo_dias: opcao.prazo_dias };
+        return {
+            metodo: 'correios', valor: opcao.valor, servico: opcao.servico, prazo_dias: opcao.prazo_dias,
+            me_servico_id: opcao.me_servico_id ?? null, coleta: opcao.coleta ?? null,
+        };
     }
 
     /** Monta os ItemAvaliado a partir dos tipos já carregados pelo checkout. */

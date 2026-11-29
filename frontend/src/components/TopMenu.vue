@@ -53,7 +53,10 @@
             type="line"
             @update:value="handleTabChange"
           >
-            <n-tab-pane name="perfil">
+            <!-- D79: na lente de CONSULTA (prestação de contas do grupo da
+                 plataforma) só a aba de Finanças existe — Perfil e Mercado
+                 abririam telas do grupo que a pessoa não pode ver. -->
+            <n-tab-pane v-if="!emConsultaLente" name="perfil">
               <template #tab>
                 <!--
                   Lens: in grupo context the leftmost tab IS the grupo — the
@@ -85,7 +88,7 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane name="mercado">
+            <n-tab-pane v-if="!emConsultaLente" name="mercado">
               <template #tab>
                 <!-- Numa vitrine (/u/:slug, /g/:slug) ou na página do anúncio
                      a aba Mercado já está ativa, e o n-tabs não emite nada ao
@@ -245,6 +248,23 @@
             <div v-if="meusGrupos.length === 0" class="contexto-vazio">
               Você ainda não participa de nenhum grupo.
             </div>
+            <!-- D79 (2026-11-01): prestação de contas — o grupo da plataforma
+                 para quem NÃO é membro. Só a aba de Finanças, só leitura. -->
+            <template v-if="grupoConsulta && !grupoConsulta.membro">
+              <div class="contexto-secao" data-test="contexto-consulta-titulo">Prestação de contas</div>
+              <button
+                class="contexto-opcao"
+                :class="{ ativa: grupoContexto?.id === grupoConsulta.id }"
+                data-test="contexto-consulta"
+                @click="trocarContexto({ ...grupoConsulta, consulta: true })"
+              >
+                <n-avatar round :size="34" :src="grupoConsulta.logo_url ?? undefined" object-fit="cover" class="contexto-avatar-grupo">
+                  <template v-if="!grupoConsulta.logo_url">{{ inicialDe(grupoConsulta.nome) }}</template>
+                </n-avatar>
+                <span class="contexto-opcao-nome">{{ grupoConsulta.nome || 'Grupo sem nome' }}<small class="contexto-opcao-sub">as contas do site, para consulta</small></span>
+                <span v-if="grupoContexto?.id === grupoConsulta.id" class="contexto-check">✓</span>
+              </button>
+            </template>
           </template>
         </div>
       </n-drawer-content>
@@ -260,6 +280,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { pousoDaAba } from '../utils/subabas'
+import { ROTA_DA_CONSULTA } from '../utils/lente'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
@@ -276,10 +297,14 @@ const showLogoutConfirm = ref(false)
 // Current acting-as context + the drawer that switches it. Groups are loaded
 // lazily on first open; switching persists to localStorage (GrupoContexto)
 // and reloads so every view refetches through the new lens.
-interface GrupoResumo { id: string; nome: string | null; logo_url?: string | null }
+interface GrupoResumo { id: string; nome: string | null; logo_url?: string | null; consulta?: boolean }
 const showContextoDrawer = ref(false)
 useBackButtonClose(showContextoDrawer)
 const meusGrupos = ref<GrupoResumo[]>([])
+/** D79: o grupo da plataforma, se existe, e se a pessoa já é membro dele. */
+const grupoConsulta = ref<(GrupoResumo & { membro: boolean }) | null>(null)
+/** A lente atual é a de consulta (marca guardada no contexto). */
+const emConsultaLente = computed(() => grupoContexto.value?.consulta === true)
 const carregandoGrupos = ref(false)
 let gruposCarregados = false
 
@@ -313,6 +338,11 @@ async function abrirContextoDrawer() {
       meusGrupos.value = await res.json()
       gruposCarregados = true
     }
+    // D79: a entrada de prestação de contas (grupo da plataforma).
+    try {
+      const rc = await api.get('/auth/grupos/consulta')
+      grupoConsulta.value = rc.ok ? ((await rc.json())?.grupo ?? null) : null
+    } catch { grupoConsulta.value = null }
   } catch {
     /* silent — the drawer just shows no groups */
   } finally {
@@ -326,14 +356,17 @@ function trocarContexto(g: GrupoResumo | null) {
     showContextoDrawer.value = false
     return
   }
-  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo', logo_url: g.logo_url ?? null } : null)
+  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo', logo_url: g.logo_url ?? null, ...(g.consulta ? { consulta: true } : {}) } : null)
   // A rota atual pertence a UM grupo específico (grupoScoped: a página do
   // grupo). Recarregar NELA faz o onMounted daquela página forçar a lente de
   // volta para o grupo dela — anulando a troca (era o bug de "clico no meu
   // nome e volto pro grupo"). Nesses casos, navega para o espaço pessoal.
   // Em qualquer outra rota, o reload no lugar basta: cada view refaz o fetch
   // pela nova lente e o tema troca de forma atômica.
-  if (route.meta.grupoScoped) {
+  if (g?.consulta) {
+    // D79: na lente de consulta só Finanças existe — entra por ela, de onde estiver.
+    window.location.assign(router.resolve({ name: ROTA_DA_CONSULTA }).href)
+  } else if (route.meta.grupoScoped) {
     window.location.assign(router.resolve({ name: 'mercado', query: { aba: 'produtos' } }).href)
   } else {
     window.location.reload()
@@ -393,6 +426,8 @@ const activeTab = computed(() => {
 const administracaoVisivel = computed(() => !grupoContexto.value)
 
 const visibleTabs = computed(() => {
+  // D79: lente de consulta — só Finanças (dentro de "plantas").
+  if (emConsultaLente.value) return ['plantas']
   const tabs = ['perfil', 'plantas', 'mercado']
   if (!administracaoVisivel.value) return tabs
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
@@ -539,7 +574,14 @@ onMounted(async () => {
       const res = await api.get('/auth/grupos')
       if (res.ok) {
         const grupos: { id: string }[] = await res.json()
-        const valida = grupos.some((g) => g.id === grupoContexto.value?.id)
+        let valida = grupos.some((g) => g.id === grupoContexto.value?.id)
+        // D79: a lente de consulta não está em /auth/grupos — vale enquanto o
+        // grupo da plataforma for esse.
+        if (!valida && grupoContexto.value?.consulta) {
+          const rc = await api.get('/auth/grupos/consulta')
+          const c = rc.ok ? (await rc.json())?.grupo : null
+          valida = !!c && c.id === grupoContexto.value?.id
+        }
         if (!valida) {
           setGrupoContexto(null)
           message.warning('O grupo do contexto não está mais disponível — voltando ao seu perfil.')
@@ -625,6 +667,29 @@ $desktop: 900px
 .contexto-check
   opacity: 0.8
 
+// D79: título da seção "Prestação de contas" e a legenda da entrada.
+
+.contexto-secao
+
+  margin: 14px 0 4px
+
+  font-size: 0.78rem
+
+  text-transform: uppercase
+
+  letter-spacing: 0.04em
+
+  opacity: 0.7
+
+.contexto-opcao-sub
+
+  display: block
+
+  font-size: 0.75rem
+
+  opacity: 0.7
+
+
 .contexto-vazio
   padding: 10px
   font-size: 0.85rem
@@ -641,15 +706,16 @@ $desktop: 900px
   -webkit-mask: url('/clipboard.svg') no-repeat center / contain
   mask: url('/clipboard.svg') no-repeat center / contain
 
-// Plain plant icon for the "Minhas plantas" tab — same mask technique so the
-// stroke colour follows the active/inactive tab state.
+// Ícone da aba Produção — desde 2026-11-29 o mesmo glifo do botão
+// "+ adicionar produção" do rodapé (handmade.png), no lugar da planta no solo.
+// Mesma técnica de máscara: a cor acompanha a aba ativa/inativa.
 .planta-solo-icon
   display: inline-block
   width: 100%
   height: 100%
   background-color: currentColor
-  -webkit-mask: url('/planta_solo.svg') no-repeat center / contain
-  mask: url('/planta_solo.svg') no-repeat center / contain
+  -webkit-mask: url('/handmade.png') no-repeat center / contain
+  mask: url('/handmade.png') no-repeat center / contain
 
 .containerDoContainer
   // A normal in-flow block at the top of the App.vue flex shell (NOT fixed) —

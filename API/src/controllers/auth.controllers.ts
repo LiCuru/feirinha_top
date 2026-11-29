@@ -7,6 +7,7 @@ import { PasswordService } from '../services/auth/passwordService';
 import { SecureSessionService, computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
 import { DeviceDetailService, DeviceInfo } from '../services/security/deviceDetailService';
 import { LoginAttemptService } from '../services/auth/loginAttemptService';
+import { AparelhoConhecidoService, APARELHO_COOKIE, APARELHO_HEADER, APARELHO_VALIDADE_DIAS } from '../services/auth/aparelhoConhecidoService';
 import { handleServiceError, ValidationError } from '../middleware/errorHandler';
 import { createEmailVerifyToken, verifyEmailVerifyToken, marcaDoCadastro, marcaDoCadastroConfere } from '../services/auth/emailVerificationService';
 import { verifyPasswordResetToken, consumeToken, revokeAllUserPasswordResetTokens } from '../services/auth/passwordResetService';
@@ -16,7 +17,7 @@ import { TwoFactorService } from '../services/auth/twoFactorService';
 import { ActivityLogService } from '../services/security/activityLogService';
 import { TermsService } from '../services/user/termsService';
 import { ContaExclusaoService } from '../services/user/contaExclusaoService';
-import { getClientIP } from '../utils/getClientIP';
+import { getClientIP, getClientPort } from '../utils/getClientIP';
 import {
     getTwoFactorEnabled,
     getTwoFactorStatus as get2FAHistoryStatus,
@@ -84,8 +85,49 @@ async function resolveAccessFlags(userId: string): Promise<{
  * Parse raw device info out of a request without touching the database.
  * Returns a DeviceInfo object (plus ip) or null when no device data is present.
  */
-function getDeviceInfoFromRequest(req: Request): (DeviceInfo & { ip?: string }) | null {
+/**
+ * O código de aparelho conhecido que o navegador apresenta (D109). Em
+ * produção só vale o cookie httpOnly, que as páginas não leem. Fora dela
+ * (desenvolvimento por túnel, onde o cookie não atravessa) vale também o
+ * cabeçalho `x-aparelho`.
+ */
+const EM_PRODUCAO = () => process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+function lerAparelhoToken(req: Request): string | null {
+    const doCookie = (req as any).cookies?.[APARELHO_COOKIE];
+    if (AparelhoConhecidoService.formatoValido(doCookie)) return doCookie;
+    if (!EM_PRODUCAO()) {
+        const doCabecalho = req.headers[APARELHO_HEADER];
+        if (AparelhoConhecidoService.formatoValido(doCabecalho)) return doCabecalho;
+    }
+    return null;
+}
+
+/**
+ * Login certo (ou senha trocada pela própria pessoa): liga este navegador à
+ * conta e grava o cookie. Fora de produção o código vai também no cabeçalho
+ * de resposta `x-aparelho`, para o frontend de desenvolvimento guardá-lo (o
+ * cookie não atravessa o túnel); em produção ele só existe no cookie.
+ * Falha aqui não derruba o login: o navegador só segue "desconhecido".
+ */
+async function entregarAparelhoConhecido(req: Request, res: Response, usuarioId: string, deviceDetailId?: string | null): Promise<void> {
+    try {
+        const token = await AparelhoConhecidoService.registrar(usuarioId, lerAparelhoToken(req), deviceDetailId ?? null);
+        res.cookie(APARELHO_COOKIE, token, {
+            httpOnly: true,
+            secure: EM_PRODUCAO(),
+            sameSite: 'strict',
+            maxAge: APARELHO_VALIDADE_DIAS * 24 * 60 * 60 * 1000,
+            path: '/',
+        });
+        if (!EM_PRODUCAO()) res.setHeader(APARELHO_HEADER, token);
+    } catch (e: any) {
+        console.error('[AparelhoConhecido] não foi possível registrar o navegador:', e?.message);
+    }
+}
+
+function getDeviceInfoFromRequest(req: Request): (DeviceInfo & { ip?: string; aparelhoToken?: string | null; porta?: number | null }) | null {
     const ip = getClientIP(req);
+    const aparelhoToken = lerAparelhoToken(req);
     const rawUA = req.headers['user-agent'];
     const headerRaw = req.headers['x-device-info'];
 
@@ -100,6 +142,8 @@ function getDeviceInfoFromRequest(req: Request): (DeviceInfo & { ip?: string }) 
     if (parsed) {
         return {
             ip,
+            aparelhoToken,
+            porta: getClientPort(req),
             userAgent:        (parsed.user_agent         as string) || rawUA || null,
             deviceType:       (parsed.device_type        as string) || null,
             screenResolution: (parsed.screen_resolution  as string) || null,
@@ -109,7 +153,7 @@ function getDeviceInfoFromRequest(req: Request): (DeviceInfo & { ip?: string }) 
         };
     }
 
-    if (rawUA) return { ip, userAgent: rawUA };
+    if (rawUA) return { ip, aparelhoToken, porta: getClientPort(req), userAgent: rawUA };
     return null;
 }
 
@@ -326,6 +370,9 @@ function deviceInfoDoLogin(req: Request) {
     const uaCliente = typeof clientDeviceInfo.user_agent === 'string' ? clientDeviceInfo.user_agent.slice(0, 512) : undefined;
     const deviceInfo = {
         ip: getClientIP(req),
+        // Aparelho conhecido (D109): o código que este navegador apresenta, se apresenta.
+        aparelhoToken: lerAparelhoToken(req),
+        porta: getClientPort(req),
         userAgent:        uaCliente || req.headers['user-agent'],
         deviceType:       clientDeviceInfo.device_type        as string | undefined,
         screenResolution: clientDeviceInfo.screen_resolution  as string | undefined,
@@ -382,7 +429,7 @@ async function responderLogin(
             ({ isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess } = await resolveAccessFlags(String(result.user.id)));
         }
 
-        logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
+        logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null, sessaoId: (result as any).sessionId ?? null }).catch(() => { /* non-fatal */ });
 
         sendLoginAlertEmail(email, {
             ip: getClientIP(req) ?? null,
@@ -393,6 +440,7 @@ async function responderLogin(
         const consentStatus = await TermsService.getUserConsentStatus(String(result.user!.id));
         const exclusaoPendente = await ContaExclusaoService.status(String(result.user!.id));
 
+        await entregarAparelhoConhecido(req, res, String(result.user!.id), (result as any).deviceDetailId ?? null);
         res.status(200).json({
             message: 'Login realizado com sucesso',
             requiresTwoFactor: false,
@@ -647,6 +695,8 @@ export const forceChangePassword = async (req: Request, res: Response): Promise<
         await PasswordService.createPassword(String(req.user!.id), novaSenha);
         await encerrarOutrasSessoes(String(req.user!.id), req.sessionId);
         avisarSenhaAlterada(req, req.user.email, 'temporaria');
+        // A troca revogou os aparelhos conhecidos da conta; quem trocou segue conhecida, com código novo.
+        await entregarAparelhoConhecido(req, res, String(req.user!.id));
         res.status(200).json({ message: 'Senha alterada com sucesso' });
     } catch (error) {
         handleServiceError(error, res);
@@ -679,6 +729,8 @@ export const changePassword = async (req: Request, res: Response): Promise<void>
         // caia: as outras sessões morrem; a que fez a troca continua.
         await encerrarOutrasSessoes(String(req.user!.id), req.sessionId);
         avisarSenhaAlterada(req, req.user.email, 'perfil');
+        // A troca revogou os aparelhos conhecidos da conta; quem trocou segue conhecida, com código novo.
+        await entregarAparelhoConhecido(req, res, String(req.user!.id));
 
         res.status(200).json(result);
     } catch (error) {
@@ -825,6 +877,8 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
                     },
                 });
                 await LoginAttemptService.recordLoginAttempt({
+                    ip_address: getClientIP(req) ?? null,
+                    porta_origem: getClientPort(req),
                     usuario_id: userId,
                     email: conta?.email ?? '',
                     success: false,
@@ -1280,7 +1334,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         }
 
         // Per-account throttling: a locked account cannot complete 2FA login.
-        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id);
+        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id, lerAparelhoToken(req));
         if (lockoutStatus.isLocked) {
             res.status(429).json({
                 error: 'Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.',
@@ -1396,16 +1450,19 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             // A failed 2FA challenge is a failed login attempt: it feeds the same
             // per-account throttle so a 6-digit OTP cannot be brute-forced.
             await LoginAttemptService.recordLoginAttempt({
+                ip_address: getClientIP(req) ?? null,
+                porta_origem: getClientPort(req),
                 usuario_id: user.id,
                 email: normalizedEmail,
                 success: false,
                 failure_reason: 'invalid_2fa_token',
                 device_detail_id: deviceDetailId || undefined,
+                aparelho_token: lerAparelhoToken(req),
             });
             const lock = await LoginAttemptService.lockIfThresholdReached(user.id, deviceDetailId, {
                 ipAddress: getClientIP(req) || null,
                 endpoint: req.path,
-            });
+            }, lerAparelhoToken(req));
             if (lock.locked) {
                 res.status(429).json({
                     error: `Muitas tentativas. Conta temporariamente bloqueada por ${LoginAttemptService.LOCKOUT_DURATION_MINUTES} minutos.`,
@@ -1421,10 +1478,13 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
 
         // Record successful login attempt (2FA completion counts as login success)
         const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+            ip_address: getClientIP(req) ?? null,
+            porta_origem: getClientPort(req),
             usuario_id: user.id,
             email: normalizedEmail,
             success: true,
-            device_detail_id: deviceDetailId || undefined
+            device_detail_id: deviceDetailId || undefined,
+            aparelho_token: lerAparelhoToken(req),
         });
 
         // Record successful 2FA attempt with method
@@ -1486,6 +1546,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             timestamp: new Date(),
         }).catch(() => { /* non-fatal */ });
 
+        await entregarAparelhoConhecido(req, res, String(user.id), deviceDetailId);
         res.status(200).json({
             message: '2FA verificado com sucesso',
             requiresPasswordChange,
@@ -1546,6 +1607,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
             });
             ActivityLogService.logActivity({
                 usuarioId,
+                sessaoId:      req.sessionId ?? null,
                 ipAddress:     getClientIP(req) || null,
                 httpMethod:    req.method,
                 endpoint:      req.path,
@@ -1581,6 +1643,7 @@ export const disable2FA = async (req: Request, res: Response): Promise<void> => 
 
         ActivityLogService.logActivity({
             usuarioId,
+            sessaoId:      req.sessionId ?? null,
             ipAddress:     getClientIP(req) || null,
             httpMethod:    req.method,
             endpoint:      req.path,
@@ -1673,6 +1736,7 @@ export const regenerateBackupCodes = async (req: Request, res: Response): Promis
 
         ActivityLogService.logActivity({
             usuarioId:     String(req.user!.id),
+            sessaoId:      req.sessionId ?? null,
             ipAddress:     getClientIP(req) || null,
             httpMethod:    req.method,
             endpoint:      req.path,

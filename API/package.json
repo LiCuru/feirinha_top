@@ -107,7 +107,7 @@
     "prisma",
     "typescript"
   ],
-  "license": "AGPL-3.0-or-later",
+  "license": "UNLICENSED",
   "overrides": {
     "are-we-there-yet": "^4.0.2",
     "rimraf": "^5.0.0",

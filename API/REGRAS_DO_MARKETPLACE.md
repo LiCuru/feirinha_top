@@ -22,6 +22,12 @@ pedido e para o rateio interno do grupo — nunca executada pela plataforma.
   `moderacao/gerenciar` aprova na aba **Vendedores** de `/moderacao`).
   Após decidir, o moderador pode **apagar os documentos** (LGPD) — o veredito
   fica.
+- **CPF de quem vende (D106, 2026-11-27)**: com pedido de venda em análise ou
+  aprovado (da pessoa, ou de um grupo que ela pediu), o CPF não muda nem sai
+  direto: `PUT /auth/profile/recebimento` responde 409 `CPF_TRAVADO`. A pessoa
+  pede a correção (`/auth/profile/cpf-correcao`) e a moderação aprova ou
+  recusa (`/auth/moderacao/cpf-correcoes`). Pedido recusado ou revogado solta
+  a trava (`services/user/cpfCorrecaoService.ts`).
 - **Tier 1 — receber**: chave Pix no perfil; sem ela o comprador não fecha
   pedido (`MARKETPLACE_EXIGIR_PIX_VENDEDOR`). Numa venda **do grupo** a chave
   exigida é a do grupo — a do produtor não bloqueia (o repasse a ele é interno).
@@ -65,14 +71,22 @@ funcionalidade **de grupo** (caixa, Pix e repasses do grupo).
 - **Entrega e retirada** só aparecem quando o comprador está no município do
   vendedor (ibge_code do endereço; fallback localidade+UF) **ou** numa das
   cidades que ele declarou atender (`entrega_local_cidade`).
-- **Correios** exige que o vendedor emita nota (perfil fiscal ≠ informal —
-  `FiscalService.exigirPerfilParaCorreios`) e a baixa ("postado") só fecha com
+- **Correios/despacho** exige o cadastro fiscal respondido
+  (`FiscalService.exigirPerfilParaCorreios`); desde a D112 (2026-11-29) quem
+  vende só com CPF também liga, com aviso na tela (declaração de conteúdo por
+  conta dela). A baixa ("postado") só fecha com
   código de rastreio + valor pago no balcão + recibo anexado. Detalhes em
   `docs/FRETE_E_POSTAGEM.md`.
 - **Cotação Correios**: com `CORREIOS_USUARIO`/`CORREIOS_CODIGO_ACESSO`/
   `CORREIOS_CONTRATO` cota PAC real (a API atual dos Correios exige contrato);
   sem credenciais o app usa uma estimativa por faixa de CEP × peso, exibida
   como "estimado".
+- **Melhor Envio (D111, 2026-11-29, opcional)**: com as variáveis
+  `MELHOR_ENVIO_*` no servidor, o vendedor/grupo pode conectar a própria
+  conta. O despacho passa a ser cotado lá (preço da conta dele, com
+  transportadora e coleta) e a etiqueta é comprada pelo pedido, com o saldo
+  dele; a baixa deixa de pedir rastreio, valor e recibo. O método continua
+  `correios`. Ver `docs/FRETE_E_POSTAGEM.md` §7.
 - No checkout, `POST /auth/compras/frete` avalia o carrinho; itens perecíveis
   sem entrega local viram `itens_sem_entrega` → o front avisa num modal e os
   remove. A escolha (local × retirada × correios) vai no checkout e o servidor recalcula
@@ -209,3 +223,26 @@ Só a **mensalidade** segue por API, na conta da plataforma
   `+55DDDNÚMERO`, CPF/CNPJ só dígitos, e-mail minúsculo (`utils/chavePix.ts`,
   2026-10-26 — antes um telefone sem +55 fazia o banco do comprador responder
   "chave não encontrada").
+
+## Produção vinculada precisa de foto (acrescentado 2026-11-29)
+
+A produção vinculada a um anúncio vira um slide no card da vitrine ("Clique
+para ver a produção"), com a foto dela. Por isso:
+
+- Só se vincula produção que tenha ao menos uma foto (vídeo do YouTube
+  conta: tem miniatura). A trava é do servidor
+  (`ProdutoVendaService.linkProvenance`) e vale para cada vínculo **novo**;
+  as que o anúncio já tinha não travam a edição.
+- Remover a última foto de uma produção desfaz o vínculo com todos os
+  anúncios (`ProdutoVendaService.desvincularProducaoSemFoto`), grava
+  `producao_desvinculada` no histórico de cada um e devolve os anúncios em
+  `anuncios_desvinculados` (`DELETE /auth/atividades/:id/imagens/:imagemId`
+  passou a responder 200 com esse corpo). A tela avisa com um modal. O
+  anúncio de grupo não volta à fila de aprovação por isso.
+- "+ produção" pelo card do anúncio (`produto_venda_id`) exige foto; sem
+  foto, nada é criado. O mesmo caminho usado por Finanças (produção nova
+  digitada num ganho do card do anúncio) é recusado pela mesma regra.
+- "Criar a produção de uma etiqueta" cria o card, mas só vincula o registro
+  mais recente **com foto**; sem nenhum, responde `vinculada: false` e não
+  cria mais o registro em branco.
+- O card da vitrine ignora produção sem foto (cobre vínculos antigos).

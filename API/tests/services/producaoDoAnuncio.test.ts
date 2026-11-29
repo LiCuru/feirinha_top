@@ -6,6 +6,7 @@ import { ProdutoVendaService } from '../../src/services/marketplace/produtoVenda
 import { ProducaoDoAnuncioService } from '../../src/services/atividade/producaoDoAnuncioService';
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
 import { GastoService } from '../../src/services/gasto/gastoService';
+import { AtividadeImagemService } from '../../src/services/atividade/atividadeImagemService';
 
 // D65 (2026-10-16): "+ produção" direto no anúncio sem produção. A produção
 // nasce pendurada num produto artesanal com o nome do anúncio (criado na hora),
@@ -52,6 +53,9 @@ afterAll(async () => {
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
 });
 
+// 2026-11-29: produção de anúncio só se vincula com foto.
+const foto = async () => (await prisma.imagem.create({ data: { uploaded_by: vendedor.id, imagem_url: 'https://cdn/producao.jpg' }, select: { id: true } })).id;
+
 describe('ProducaoDoAnuncioService', () => {
     it('lista o anúncio sem produção; "+ produção" cria o produto, a produção pública e o vínculo; o anúncio sai da lista', async () => {
         const anuncio = await novoAnuncio();
@@ -62,7 +66,7 @@ describe('ProducaoDoAnuncioService', () => {
         expect(linha!.titulo).toBe('Mel silvestre');
         expect(linha!.atividades).toEqual([]);
 
-        const r = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao', descricao: 'Lote de outubro' } as any, null);
+        const r = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao', descricao: 'Lote de outubro', imagem_ids: [await foto()] } as any, null);
         expect(r.produto_artesanal_criado).toBe(true);
         expect(r.atividade.visibility).toBe('public');
 
@@ -83,7 +87,7 @@ describe('ProducaoDoAnuncioService', () => {
         expect(card?.atividades.map((a: any) => a.id)).toEqual([r.atividade.id]);
 
         // Segunda produção pelo mesmo anúncio: reaproveita o produto, não cria outro.
-        const r2 = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao' } as any, null);
+        const r2 = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao', imagem_ids: [await foto()] } as any, null);
         expect(r2.produto_artesanal_criado).toBe(false);
         expect(r2.produto_artesanal_id).toBe(r.produto_artesanal_id);
         const vinculos = await prisma.produtoVendaAtividade.count({ where: { produto_id: anuncio.id } });
@@ -97,7 +101,7 @@ describe('ProducaoDoAnuncioService', () => {
         const img = await prisma.imagem.create({ data: { uploaded_by: vendedor.id, imagem_url: 'https://cdn/doce.jpg' }, select: { id: true } });
         await prisma.produtoImagem.create({ data: { produto_id: anuncio.id, imagem_id: img.id, principal: true, created_by: vendedor.id } });
 
-        const r = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao' } as any, null);
+        const r = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao', imagem_ids: [await foto()] } as any, null);
         const lista: any[] = await ProdutoArtesanalService.listMine(vendedor.id);
         const pa = lista.find((p) => p.id === r.produto_artesanal_id);
         expect(pa.imagens).toEqual([]);
@@ -122,6 +126,36 @@ describe('ProducaoDoAnuncioService', () => {
         // Alvos do "+ gasto" do card do anúncio: a produção vinculada.
         const alvos = await GastoService.listAlvos(vendedor.id, { produtoVendaId: anuncio.id }, null);
         expect(alvos.map((a) => a.id)).toEqual([r.atividade.id]);
+    });
+
+    it('sem foto, "+ produção" do anúncio é recusada antes de criar qualquer coisa (2026-11-29)', async () => {
+        const anuncio = await novoAnuncio('Rapadura');
+        await expect(ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao' } as any, null))
+            .rejects.toThrow('precisa de ao menos uma foto');
+        expect(await prisma.produtoVendaAtividade.count({ where: { produto_id: anuncio.id } })).toBe(0);
+        expect(await prisma.produtoArtesanal.count({ where: { created_by: vendedor.id, produto_nomes: { some: { nome: 'Rapadura' } } } })).toBe(0);
+    });
+
+    it('remover a última foto desvincula a produção do anúncio e devolve o anúncio afetado (2026-11-29)', async () => {
+        const anuncio = await novoAnuncio('Melado de cana');
+        const r = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao', imagem_ids: [await foto(), await foto()] } as any, null);
+        const fotos = await prisma.atividadeImagem.findMany({ where: { atividade_id: r.atividade.id }, select: { id: true } });
+        expect(fotos).toHaveLength(2);
+
+        // Ainda sobra uma: o vínculo fica.
+        expect(await AtividadeImagemService.remove(vendedor.id, r.atividade.id, fotos[0].id)).toEqual({ anuncios_desvinculados: [] });
+        expect(await prisma.produtoVendaAtividade.count({ where: { produto_id: anuncio.id } })).toBe(1);
+
+        // A última: desvincula, avisa qual anúncio e grava o evento.
+        const fim = await AtividadeImagemService.remove(vendedor.id, r.atividade.id, fotos[1].id);
+        expect(fim.anuncios_desvinculados).toEqual([{ id: anuncio.id, titulo: 'Melado de cana' }]);
+        expect(await prisma.produtoVendaAtividade.count({ where: { produto_id: anuncio.id } })).toBe(0);
+        const eventos = await prisma.produtoEvento.findMany({ where: { produto_id: anuncio.id, tipo: 'producao_desvinculada' }, select: { detalhe: true } });
+        expect(eventos.map((e) => e.detalhe)).toEqual(['producao — ficou sem foto']);
+
+        // Sem foto, não volta: o "Vincular produção" recusa.
+        await expect(ProdutoVendaService.update(anuncio.id, vendedor.id, { atividade_ids: [r.atividade.id] } as any))
+            .rejects.toThrow('está sem foto');
     });
 
     it('quem não gerencia o anúncio não cria produção nele; lente errada é recusada', async () => {

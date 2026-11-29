@@ -7,6 +7,7 @@ import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService
 import { ActivityLogService } from '../security/activityLogService';
 import crypto from 'crypto';
 import { setTwoFactorEnabled } from './twoFactorHistoryService';
+import { AparelhoConhecidoService } from './aparelhoConhecidoService';
 
 export interface UpdatePasswordData {
     senhaAtual: string;
@@ -148,7 +149,12 @@ export class PasswordService {
             }
         }
 
-        return prisma.usuarioPassword.create({ data });
+        const criada = await prisma.usuarioPassword.create({ data });
+        // Senha nova (troca, redefinição): todo navegador volta a ser
+        // "desconhecido" para esta conta (D109). Quem trocou a própria senha,
+        // logada, recebe um código novo logo em seguida, no controller.
+        await AparelhoConhecidoService.revogarTodos(userId, 'senha_alterada').catch(() => undefined);
+        return criada;
     }
 
     /**
@@ -442,6 +448,8 @@ export class PasswordService {
                 data: { usuario_id: targetUserId, enabled: false, cancelled_by: adminId, cancelled_at: nowPwd },
             });
         });
+        // Senha entregue por administradora: os aparelhos conhecidos da conta deixam de valer (D109).
+        await AparelhoConhecidoService.revogarTodos(targetUserId, 'senha_temporaria').catch(() => undefined);
 
         return { temporaryPassword };
     }

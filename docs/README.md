@@ -1,10 +1,10 @@
 # Feirinha Top — guia do repositório
 
-> Revisado em 2026-11-02, quando o repositório passou a ser preparado para ficar público. Substitui o índice de julho de 2026.
+> Revisado em 2026-11-02, quando o repositório passou a ser preparado para ficar público, e em 2026-11-28, quando a operadora decidiu mantê-lo privado (D108). Substitui o índice de julho de 2026.
 
 A Feirinha Top é um aplicativo para **pequenas produtoras rurais e artesãs venderem o que produzem sem atravessador**: um caderno de produção e finanças (plantas, produtos, atividades, horas, gastos, receitas) e uma vitrine regional onde quem produz anuncia e quem mora perto compra. O dinheiro nunca passa pela plataforma: quem compra paga por Pix direto a quem vende e anexa o comprovante. Grupos (associações, coletivos, cooperativas) vendem em nome próprio e dividem o resultado entre as produtoras dentro do sistema.
 
-O serviço é mantido por uma **mensalidade de quem vende** (D93: Pix + comprovante, conferido à mão; quem compra não paga), operado por uma pessoa física, e o código é **software livre** (licença AGPL-3.0, arquivo `LICENSE`). Qualquer pessoa pode rodar a própria instância; este guia mostra como.
+O serviço é mantido por uma **mensalidade de quem vende** (D93: Pix + comprovante, conferido à mão; quem compra não paga), operado por uma pessoa física. O código **não é público** (D108, 2026-11-28): o repositório é privado e não há licença de uso para terceiros. Este guia mostra como rodar o sistema para quem trabalha nele.
 
 ## Comece por aqui
 

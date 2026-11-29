@@ -173,6 +173,8 @@ export interface ActivityLog {
   /** Sessão que fez a requisição; null no histórico anterior a 2026-11-03. */
   sessaoId: string | null
   ipAddress: string | null
+  /** Porta de origem do IPv4; null em IPv6 ou quando o proxy não informa. */
+  portaOrigem?: number | null
   httpMethod: string | null
   endpoint: string | null
   statusCode: number | null
@@ -929,11 +931,17 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
-  async function globalBlacklistDevice(deviceDetailId: string): Promise<{ ok: boolean; error?: string; sessionsRevoked?: number }> {
+  /**
+   * `confirmarCompartilhado`: o identificador descreve o tipo de aparelho, não
+   * o exemplar; se várias contas usam o mesmo, o servidor recusa com
+   * `contas` e só proíbe depois de a pessoa confirmar que quer barrar todas.
+   */
+  async function globalBlacklistDevice(deviceDetailId: string, reason: string, confirmarCompartilhado = false): Promise<{ ok: boolean; error?: string; sessionsRevoked?: number; contasCompartilhadas?: number }> {
     try {
-      const res = await api.post('/admin/access/global-blacklist-device', { deviceDetailId })
+      const res = await api.post('/admin/access/global-blacklist-device', { deviceDetailId, reason, ...(confirmarCompartilhado ? { confirmarCompartilhado: true } : {}) })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
+        if (body?.code === 'IDENTIFICADOR_COMPARTILHADO') return { ok: false, error: body.error, contasCompartilhadas: Number(body.contas) || 0 }
         return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à lista de proibidos global' }
       }
       const body = await res.json()
@@ -960,9 +968,9 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
-  async function adminBlacklistDevice(usuarioId: string, deviceDetailId: string): Promise<{ ok: boolean; error?: string }> {
+  async function adminBlacklistDevice(usuarioId: string, deviceDetailId: string, reason: string): Promise<{ ok: boolean; error?: string }> {
     try {
-      const res = await api.post('/admin/access/blacklist-device', { usuarioId, deviceDetailId })
+      const res = await api.post('/admin/access/blacklist-device', { usuarioId, deviceDetailId, reason })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         return { ok: false, error: body.error ?? 'Erro ao adicionar dispositivo à lista de proibidos' }
@@ -1017,11 +1025,11 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     finally { historyLoading.value = false }
   }
 
-  async function adminLockUser(usuarioId: string, durationMinutes = 60): Promise<{ ok: boolean; error?: string }> {
+  async function adminLockUser(usuarioId: string, durationMinutes = 60, reason = ''): Promise<{ ok: boolean; error?: string }> {
     lockoutLoading.value = usuarioId
     lockoutError.value = null
     try {
-      const res = await api.post('/admin/access/lockouts', { usuarioId, durationMinutes })
+      const res = await api.post('/admin/access/lockouts', { usuarioId, durationMinutes, reason })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         return { ok: false, error: body.error ?? 'Erro ao bloquear usuário' }

@@ -29,6 +29,12 @@
  *     finanças do grupo — hoje ela vive na aba de administração Mensalidades.
  *     O grupo da plataforma segue sendo só o RECEBEDOR (chave Pix e o card
  *     "Mensalidades" das Finanças dele).
+ *   • Fase de teste (2026-11-27): com o teste fechado ligado
+ *     (MODO_TESTE_FECHADO=true, D100) ninguém é cobrado. Nenhum mês de teste
+ *     começa, ninguém vence nem é suspenso, os avisos não saem e não se
+ *     aceita comprovante; a situação de todo cliente é `fase_teste`. No dia
+ *     em que o modo é desligado, a varredura diária começa o mês de teste de
+ *     quem já vende, e os períodos gravados antes voltam a valer como estão.
  */
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
@@ -39,6 +45,7 @@ import { ImageService } from '../content/imageService';
 import { PixManualService } from './pixManualService';
 import { grupoPlataformaId, ehGrupoPlataforma } from '../grupo/plataforma';
 import { GastoService } from '../gasto/gastoService';
+import { TesteFechadoService } from './testeFechadoService';
 
 /** Funcionalidade de PLATAFORMA que faz de alguém operadora das mensalidades (com o acesso `gerenciar`). */
 export const FUNCIONALIDADE_MENSALIDADES = 'mensalidades';
@@ -48,12 +55,13 @@ export const CARD_MENSALIDADES = 'Mensalidades';
 export type TipoMensalidade = 'teste' | 'paga' | 'cortesia';
 /**
  * isenta   — o grupo da plataforma;
+ * fase_teste — teste fechado ligado: ninguém é cobrado;
  * sem_uso  — ainda não publicou nada (o mês de teste nem começou);
  * teste / ativa / cortesia — em dia;
  * vencida  — passou do vencimento, dentro da tolerância (nada muda);
  * suspensa — passou da tolerância.
  */
-export type Situacao = 'isenta' | 'sem_uso' | 'teste' | 'ativa' | 'cortesia' | 'vencida' | 'suspensa';
+export type Situacao = 'isenta' | 'fase_teste' | 'sem_uso' | 'teste' | 'ativa' | 'cortesia' | 'vencida' | 'suspensa';
 export type StatusComprovante = 'pendente' | 'confirmado' | 'recusado';
 export interface Alvo { usuarioId?: string | null; grupoId?: string | null }
 type Where = { usuario_id: string | null; grupo_id: string | null };
@@ -71,6 +79,15 @@ const maisMeses = (de: Date, meses: number): Date => {
 };
 
 export class MensalidadeService {
+    /**
+     * A cobrança está desligada? Sim enquanto o teste fechado estiver ligado:
+     * na fase de teste ninguém paga mensalidade. Uma pergunta só, feita por
+     * tudo o que cobra, vence, suspende ou avisa.
+     */
+    static semCobranca(): boolean {
+        return TesteFechadoService.ativo();
+    }
+
     // ── Alvo e permissão ─────────────────────────────────────────────────────
 
     private static where(alvo: Alvo): Where {
@@ -186,6 +203,9 @@ export class MensalidadeService {
         if (ehGrupoPlataforma(w.grupo_id)) {
             return { situacao: 'isenta' as Situacao, tipo: null, valido_ate: null, tolerancia_ate: null, dias_restantes: null, comprovante_pendente: false };
         }
+        if (this.semCobranca()) {
+            return { situacao: 'fase_teste' as Situacao, tipo: null, valido_ate: null, tolerancia_ate: null, dias_restantes: null, comprovante_pendente: false };
+        }
         const [u, pendente] = await Promise.all([this.ultima(w), this.temPendente(w)]);
         const d = this.derivar(u, pendente, new Date());
         return {
@@ -206,6 +226,7 @@ export class MensalidadeService {
     private static esquecer() { this.memoria = null; }
 
     static async suspensos(): Promise<{ usuarios: string[]; grupos: string[] }> {
+        if (this.semCobranca()) return { usuarios: [], grupos: [] };
         if (this.memoria && Date.now() - this.memoria.em < this.MEMORIA_MS) return this.memoria.valor;
         const agora = new Date();
         const limite = new Date(agora.getTime() - TOLERANCIA_DIAS * DIA);
@@ -244,6 +265,8 @@ export class MensalidadeService {
     static async exigirLiberada(alvo: Alvo): Promise<void> {
         const w = this.where(alvo);
         if (ehGrupoPlataforma(w.grupo_id)) return;
+        // Fase de teste: publica sem que o mês de teste comece a contar.
+        if (this.semCobranca()) return;
         const s = await this.statusDe(alvo);
         if (s.situacao === 'sem_uso') { await this.iniciarTeste(w); return; }
         if (s.situacao !== 'suspensa') return;
@@ -281,6 +304,7 @@ export class MensalidadeService {
      * agora. Roda na varredura diária.
      */
     static async iniciarTestesDeQuemJaVende(): Promise<number> {
+        if (this.semCobranca()) return 0;
         const [anuncios, linhas] = await Promise.all([
             prisma.produtoVenda.findMany({ where: { ativo: true }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true }, distinct: ['usuario_vendedor_id', 'grupo_vendedor_id'] }),
             prisma.mensalidade.groupBy({ by: ['usuario_id', 'grupo_id'] }),
@@ -383,7 +407,7 @@ export class MensalidadeService {
         await this.assertPodeAgir(alvo, userId);
         const w = this.where(alvo);
         const status = await this.statusDe(alvo);
-        if (status.situacao === 'isenta') {
+        if (status.situacao === 'isenta' || status.situacao === 'fase_teste') {
             return { ...status, tolerancia_dias: TOLERANCIA_DIAS, pagamento: null, comprovantes: [], periodos: [] };
         }
         const [pagamento, comprovantes, periodos] = await Promise.all([
@@ -421,6 +445,7 @@ export class MensalidadeService {
         await this.assertPodeAgir(input.alvo, input.atorId);
         const w = this.where(input.alvo);
         if (ehGrupoPlataforma(w.grupo_id)) throw new ValidationError('O grupo da plataforma é isento de mensalidade');
+        if (this.semCobranca()) throw new ValidationError('Durante a fase de teste da Feirinha Top não há mensalidade: não é preciso pagar nem enviar comprovante.');
         const pagamento = await this.pagamento(w, await this.statusDe(input.alvo));
         if (!pagamento.disponivel) throw new ValidationError(pagamento.motivo ?? 'O pagamento da mensalidade não está disponível');
         if (await this.temPendente(w)) throw new ValidationError('Já existe um comprovante aguardando conferência. Assim que ele for conferido você recebe um aviso.');
@@ -606,6 +631,8 @@ export class MensalidadeService {
         const conta = (s: Situacao) => clientes.filter((c) => c.situacao === s).length;
         return {
             precos, tolerancia_dias: TOLERANCIA_DIAS, aviso_dias: AVISO_DIAS,
+            /** Teste fechado ligado: ninguém é cobrado, vence ou é suspenso (as situações abaixo ficam paradas). */
+            cobranca_desligada: this.semCobranca(),
             resumo: {
                 clientes: clientes.length,
                 pessoas: deHoje.filter((c) => c.alvo.tipo === 'usuario').length,
@@ -683,6 +710,7 @@ export class MensalidadeService {
      * Só a ÚLTIMA linha do cliente conta: quem renovou não é avisado.
      */
     static async avisarVencimentos(): Promise<number> {
+        if (this.semCobranca()) return 0;
         const agora = new Date();
         const linhas = await prisma.mensalidade.findMany({
             where: { valido_ate: { gte: new Date(agora.getTime() - (TOLERANCIA_DIAS + 2) * DIA), lte: new Date(agora.getTime() + (AVISO_DIAS + 1) * DIA) } },

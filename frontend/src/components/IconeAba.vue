@@ -7,7 +7,7 @@
     glifo lá, mude aqui. Tamanho segue o font-size (1em) e a cor, currentColor.
   -->
   <span class="icone-aba" :class="`icone-aba-${nome}`" aria-hidden="true">
-    <span v-if="nome === 'plantas'" class="icone-aba-mascara" style="--icone-aba-svg: url('/planta_solo.svg')" />
+    <span v-if="nome === 'plantas'" class="icone-aba-mascara" style="--icone-aba-svg: url('/handmade.png')" />
     <!-- Finanças do grupo / Minhas finanças: o glifo de pessoas (ou de uma
          pessoa) em cima à esquerda e um cifrão menor embaixo à direita, no
          mesmo viewBox. Reaparecem nas sub-abas de MinhasPlantas e no

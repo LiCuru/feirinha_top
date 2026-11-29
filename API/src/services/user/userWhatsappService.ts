@@ -73,4 +73,13 @@ export class UserWhatsappService {
             },
         });
     }
+
+    /** Torna um número já cadastrado público ou privado (2026-11-27). */
+    static async setPublico(usuarioId: string, whatsappId: string, publico: boolean) {
+        const r = await prisma.usuarioWhatsapp.updateMany({
+            where: { id: whatsappId, usuario_id: usuarioId, deleted_at: null },
+            data: { publico },
+        });
+        if (r.count === 0) throw new NotFoundError('WhatsApp');
+    }
 }

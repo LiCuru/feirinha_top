@@ -1,6 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { AppError, NotFoundError, ValidationError } from '../../middleware/errorHandler';
-import { somenteDigitos, formatarCnpj } from './documentos';
+import { somenteDigitos, formatarCnpj, isValidCnpj } from './documentos';
 
 /**
  * Consulta PÚBLICA do CNPJ para a moderação (2026-10-26). O cadastro fiscal
@@ -79,6 +79,26 @@ function cpfEmbutido(razaoSocial: string | null): string | null {
     return m ? m[0] : null;
 }
 
+/**
+ * Razão social SEM o CPF embutido: a do MEI costuma ser "NOME + CPF"
+ * ("MARIA DA SILVA 12345678901"). Quem preenche o cadastro fiscal recebe só
+ * o nome — a razão social aparece em telas públicas e o CPF cru não pode ir
+ * junto.
+ */
+export function razaoSocialSemCpf(razaoSocial: string | null | undefined): string | null {
+    const limpo = (razaoSocial ?? '').replace(/(^|\D)\d{11}(?!\d)/g, '$1').replace(/\s+/g, ' ').trim();
+    return limpo || null;
+}
+
+/** O que o formulário do cadastro fiscal recebe: o mínimo para preencher e avisar. */
+export interface PreenchimentoCnpj {
+    razao_social: string | null;
+    mei: boolean | null;
+    situacao: string | null;
+    situacao_ativa: boolean | null;
+    fonte: string;
+}
+
 function urlBase(): string {
     return process.env.CNPJ_CONSULTA_URL ?? 'https://brasilapi.com.br/api/cnpj/v1';
 }
@@ -129,6 +149,25 @@ export class CnpjConsultaService {
         };
         cache.set(cnpj, { dados, ate: Date.now() + CACHE_TTL_MS });
         return dados;
+    }
+
+    /**
+     * Para quem está preenchendo o próprio cadastro fiscal (2026-11-27): o
+     * nome que a Receita tem (sem CPF), se é MEI e a situação. Nada de quadro
+     * de sócios, endereço ou atividade — isso fica só com a moderação. Exige
+     * dígitos verificadores certos, para não gastar consulta com erro de
+     * digitação.
+     */
+    static async paraPreenchimento(cnpjRaw: string | null | undefined): Promise<PreenchimentoCnpj> {
+        if (!isValidCnpj(cnpjRaw)) throw new ValidationError('CNPJ inválido para consulta');
+        const c = await this.consultar(cnpjRaw);
+        return {
+            razao_social: razaoSocialSemCpf(c.razao_social),
+            mei: c.mei,
+            situacao: c.situacao,
+            situacao_ativa: c.situacao ? c.situacao.toUpperCase() === 'ATIVA' : null,
+            fonte: c.fonte,
+        };
     }
 
     /**

@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { motivoBloqueio, motivoManual, resumoDoMotivo, REGRAS, type MotivoBloqueio } from './motivoBloqueio';
 
 // ─── Forbidden devices ────────────────────────────────────────────────────────
 
@@ -6,11 +7,15 @@ export interface ForbidDeviceInput {
   usuarioId: string;
   deviceDetailId: string;
   forbiddenBy?: string | null;
+  /** D110: por que o aparelho foi proibido — o motivo pronto, ou o texto de quem proibiu. */
+  motivo?: MotivoBloqueio | string | null;
 }
 
 export interface GlobalForbidDeviceInput {
   deviceDetailId: string;
   forbiddenBy?: string | null;
+  /** D110: por que o aparelho foi proibido — o motivo pronto, ou o texto de quem proibiu. */
+  motivo?: MotivoBloqueio | string | null;
 }
 
 export interface GlobalUnforbidDeviceInput {
@@ -46,6 +51,20 @@ export interface SuspiciousActivityInput {
   reviewedAt?: Date | null;
 }
 
+/**
+ * D110: toda proibição grava o porquê. Quem chama passa o motivo pronto
+ * (MotivoBloqueio) ou um texto; sem nada, fica registrado que foi uma decisão
+ * manual sem motivo escrito — nunca em branco.
+ */
+function motivoParaGravar(motivo: MotivoBloqueio | string | null | undefined, por: string | null | undefined, oQue: string) {
+  const m = motivo && typeof motivo === 'object'
+    ? motivo
+    : por
+      ? motivoManual(motivo, oQue)
+      : motivoBloqueio({ regra: REGRAS.deteccao_de_ameaca, descricao: `${oQue} pelo sistema${typeof motivo === 'string' && motivo ? `: ${motivo}` : ', sem detalhe registrado por quem chamou'}`, decididoPor: 'sistema' });
+  return { reason: resumoDoMotivo(m), detalhes: m as any };
+}
+
 export class DeviceSecurityService {
   // ─── Forbidden devices ──────────────────────────────────────────────────────
 
@@ -60,6 +79,7 @@ export class DeviceSecurityService {
         usuario_id:       input.usuarioId,
         device_detail_id: input.deviceDetailId,
         forbidden_by:     input.forbiddenBy ?? null,
+        ...motivoParaGravar(input.motivo, input.forbiddenBy, 'Aparelho proibido nesta conta'),
       },
     });
   }
@@ -73,6 +93,7 @@ export class DeviceSecurityService {
       data: {
         device_detail_id: input.deviceDetailId,
         forbidden_by:     input.forbiddenBy ?? null,
+        ...motivoParaGravar(input.motivo, input.forbiddenBy, 'Aparelho proibido para todas as contas'),
       },
     });
   }
@@ -91,6 +112,51 @@ export class DeviceSecurityService {
       },
     });
     return result.count;
+  }
+
+  /**
+   * Quantas CONTAS usaram este identificador de aparelho (sessões dos últimos
+   * 90 dias), sem contar `excetoUsuarioId`.
+   *
+   * O identificador descreve o tipo de aparelho (navegador, sistema, tela),
+   * não o exemplar: duas pessoas com o mesmo modelo de celular e o mesmo
+   * navegador caem no mesmo. Proibir o identificador para todo mundo barra
+   * todas elas — quem proíbe precisa saber quantas são antes.
+   */
+  static async contasQueUsam(deviceDetailId: string, excetoUsuarioId?: string | null): Promise<number> {
+    const desde = new Date(Date.now() - 90 * 24 * 3600_000);
+    const contas = await prisma.sessao.findMany({
+      where: {
+        device_detail_id: deviceDetailId,
+        created_at: { gte: desde },
+        ...(excetoUsuarioId ? { usuario_id: { not: excetoUsuarioId } } : {}),
+      },
+      select: { usuario_id: true },
+      distinct: ['usuario_id'],
+    });
+    return contas.length;
+  }
+
+  /**
+   * O identificador é usado por MAIS de uma conta? Então ele não aponta para
+   * um aparelho, e sim para um tipo de aparelho que várias pessoas têm: o que
+   * for contado ou punido "por aparelho" cairia sobre todas elas. As regras
+   * por aparelho (limite de tentativas, detecção de ataque por aparelho)
+   * perguntam isto antes de agir. Guardado por um minuto, porque é
+   * perguntado a cada requisição; nos testes, sem memória.
+   */
+  private static compartilhadoMemoria = new Map<string, { em: number; valor: boolean }>();
+  static async identificadorCompartilhado(deviceDetailId: string | null | undefined): Promise<boolean> {
+    if (!deviceDetailId) return false;
+    const ttl = process.env.NODE_ENV === 'test' ? 0 : 60_000;
+    const m = this.compartilhadoMemoria.get(deviceDetailId);
+    if (m && Date.now() - m.em < ttl) return m.valor;
+    const valor = (await this.contasQueUsam(deviceDetailId)) > 1;
+    if (ttl > 0) {
+      if (this.compartilhadoMemoria.size > 5000) this.compartilhadoMemoria.clear();
+      this.compartilhadoMemoria.set(deviceDetailId, { em: Date.now(), valor });
+    }
+    return valor;
   }
 
   /**

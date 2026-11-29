@@ -19,6 +19,1139 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-29 — Despacho sem nota e Política de Privacidade com o Melhor Envio (D112)
+
+- **Quem vende só com CPF pode ligar o despacho.** Antes o site recusava
+  ("exige emitir nota fiscal"). Agora basta ter respondido o cadastro
+  fiscal. Quem está nesse caso vê um aviso em Configurações: o pacote vai
+  com declaração de conteúdo, a responsabilidade por ela é de quem vende,
+  e o MEI é o caminho sem risco. Vale para pessoa e para grupo.
+- **Política de Privacidade (versão de 29/11, não publicada).** Diz o que
+  o Melhor Envio recebe (CEPs e pacote na cotação; nome, CPF, telefone,
+  endereço e itens na etiqueta), só nas vendas de quem conectou a conta;
+  que a autorização da conta fica cifrada; e que ela é apagada ao
+  desconectar ou apagar a conta.
+- **Termos de Uso (mesma versão).** 5.6 e 7.1 acompanham o despacho sem
+  nota; 7.3-A, novo, diz que o contrato de transporte é entre quem vende,
+  o Melhor Envio e a transportadora, e que a plataforma não toca no
+  dinheiro do frete.
+- **Apagar a conta** agora apaga também a autorização do Melhor Envio
+  (o texto prometia; o código não fazia).
+
+A operadora perguntou se podia. Resposta registrada na D112: o Melhor
+Envio aceita envio sem nota; pela lei, a declaração de conteúdo é para
+quem não é contribuinte, e venda frequente em geral torna a pessoa
+contribuinte, então a responsabilidade é de quem assina. Não é parecer
+jurídico; fica para conferir com contadora ou advogada.
+
+Pendências da operadora: publicar os dois textos em `/admin/termos`;
+conferir a D112 com contadora ou advogada. Um trecho novo na lista de
+`docs/JORNADAS_A_PERCORRER.md`.
+
+---
+
+## 2026-11-29 — Melhor Envio: frete de verdade e etiqueta pelo pedido (D111)
+
+A operadora perguntou se o site podia se ligar a um serviço que busca o
+pacote em casa e pediu a integração completa. Entrou, **opcional e por
+vendedora**: quem não conectar conta nenhuma continua exatamente como
+estava (frete estimado, endereço à mão, balcão).
+
+- **Conectar a conta.** Em Configurações (da pessoa e do grupo), com o
+  despacho ligado, aparece "Etiqueta pelo Melhor Envio". O botão leva ao
+  site do Melhor Envio, a pessoa autoriza e volta. A conta do grupo só é
+  conectada por quem gerencia o grupo. Dá para desconectar.
+- **Frete no checkout.** Com a conta conectada, o preço do despacho vem
+  do Melhor Envio (o preço que a vendedora paga de fato), com o nome da
+  transportadora, o prazo e a marca "com coleta" quando o serviço busca
+  no endereço dela. Se o Melhor Envio estiver fora do ar, o site usa a
+  estimativa de sempre.
+- **Etiqueta na fila de Entregas.** Botão "Gerar etiqueta" no card do
+  pedido: pede confirmação, paga com o saldo da carteira do Melhor Envio
+  e devolve o link para imprimir. Dá para cancelar enquanto o pedido não
+  saiu. Dois toques não compram duas etiquetas.
+- **Baixa mais curta.** Pedido com etiqueta não pede rastreio, valor nem
+  recibo: o rastreio e o valor vêm da etiqueta e o valor entra em Gastos.
+- **Dinheiro e segredo.** O dinheiro do frete continua sem passar pela
+  plataforma. A autorização de cada conta fica cifrada no banco com uma
+  chave que só existe no servidor.
+
+O que **não** foi feito, e por quê:
+
+- **O site não pede a coleta.** A documentação pública do Melhor Envio
+  não tem chamada para agendar coleta. O site escolhe o serviço que tem
+  coleta e avisa; o agendamento a vendedora acompanha no painel de lá.
+- **Não foi testado contra o Melhor Envio de verdade.** Os testes
+  automáticos novos (do servidor e das telas) passam, mas usam respostas
+  simuladas a partir da documentação. Para testar de fato falta
+  cadastrar um aplicativo no ambiente de teste deles e preencher cinco
+  variáveis (`API/exemplo.env.docker`, seção 13). Sem elas, nenhuma tela
+  nova aparece.
+- **Sem avisos automáticos** do Melhor Envio para o site, e sem etiqueta
+  para compra feita em nome de grupo.
+
+Pendências da operadora: confirmar as escolhas listadas na D111. A
+Política de Privacidade e a regra da nota foram resolvidas no mesmo dia
+(entrada acima, D112). Regras completas em
+`docs/FRETE_E_POSTAGEM.md` §7; três trechos novos na lista de
+`docs/JORNADAS_A_PERCORRER.md`.
+
+---
+
+## 2026-11-29 — Produção sem foto não aparece na vitrine
+
+Um anúncio com produção vinculada ganha, depois das fotos, o slide "Clique
+para ver a produção". Quando a produção não tinha foto, esse slide ficava
+vazio. Agora a regra é uma só, conferida no servidor: **produção sem foto
+não se vincula a anúncio**.
+
+- **Tirar a última foto** de uma produção que está num anúncio desfaz o
+  vínculo na hora (em todos os anúncios em que ela estava), grava "Produção
+  desvinculada" no histórico de cada anúncio e abre um aviso dizendo de
+  quais produtos da vitrine ela saiu e como voltar (pôr foto e vincular de
+  novo). A produção em si continua na aba Produção.
+- **"Vincular produção"** (no cadastro do anúncio e no card de Meus
+  anúncios): a produção sem foto aparece apagada, com "Sem foto — adicione
+  uma foto na aba Produção para vincular". Se alguém tentar por fora da
+  tela, o servidor recusa dizendo qual produção está sem foto.
+- **"+ produção" no card de um anúncio** (aba Produção) passou a exigir ao
+  menos uma foto, porque essa produção nasce na vitrine.
+- **"Criar a produção de uma etiqueta"**: o card continua sendo criado com
+  o nome da etiqueta, mas o anúncio só nasce vinculado se o card já tiver um
+  registro com foto. Antes era criado um registro em branco só para ter o
+  que vincular; isso acabou. Sem foto, a tela avisa em amarelo.
+- **Finanças**: digitar uma produção nova num ganho lançado no card de um
+  anúncio agora é recusado com a explicação (essa produção nasceria na
+  vitrine sem foto); escolher uma produção que já existe continua igual.
+- Vínculos antigos sem foto (há 1 no banco de desenvolvimento) não foram
+  apagados, mas a vitrine deixou de mostrar o slide vazio.
+
+Escolhas minhas, para a operadora confirmar: o anúncio de grupo **não**
+volta para a fila de aprovação quando perde a produção por falta de foto
+(só saiu conteúdo, nada novo entrou); e vídeo do YouTube conta como foto
+(ele tem miniatura). Passa nos testes automáticos (servidor e telas); não
+foi visto no celular — os quatro trechos estão na lista de
+`docs/JORNADAS_A_PERCORRER.md`.
+
+---
+
+## 2026-11-29 — Finanças: ✕ para tirar a etiqueta direto no card
+
+A operadora ficou com uma etiqueta "d" no card "Desenvolvimento do
+aplicativo" (Finanças do grupo) sem botão para apagar. No banco estava
+tudo certo: a etiqueta é do próprio card. O que faltava era da tela: o ✕
+só aparecia depois de tocar em "+ adicionar etiqueta", que desde hoje leva
+direto ao campo de escrever — nada indicava que era ali que se apagava.
+Não consegui ver a tela dela (o navegador daqui não está logado), então
+esta causa é a leitura mais provável, não uma reprodução.
+
+Agora cada etiqueta do card tem o seu ✕ à vista, para quem pode editar.
+Tocar nele grava sem a etiqueta e avisa "Etiqueta removida"; tocar no nome
+continua filtrando por ela. A etiqueta que aparece no card mas vem de um
+anúncio atrás dele não tem ✕ (ela se tira pelo anúncio). A etiqueta "d"
+não foi apagada por mim: fica para a operadora tirar e, assim, conferir o
+conserto. Coberto por teste automático; não foi visto no celular.
+
+A operadora testou: o ✕ apareceu, mas no primeiro toque o ✕ e a letra
+sumiram, a etiqueta ficou fora do lugar, e só o segundo toque pareceu
+apagar. O primeiro toque já tinha apagado no servidor; a tela é que
+continuava mostrando a etiqueta, apagada e sem ✕, até a lista de Finanças
+recarregar (alguns segundos pelo celular). Agora a etiqueta some do card
+no instante do toque, sem esperar o servidor, e volta só se o servidor
+recusar. A tela também deixou de esperar a recarga para aceitar o próximo
+toque. Coberto por teste com servidor lento; falta confirmar no celular.
+
+Segundo teste dela, com foto da tela: a etiqueta "Curso" ficou preenchida
+de azul e sem ✕, e não foi apagada. A foto mostrou a causa de verdade: o
+dedo não acertava o ✕ (o desenho tem uns 14px), o toque caía no nome da
+etiqueta e ligava o **filtro por etiqueta** — por isso a lista "saía do
+lugar". E o ✕ continuava lá, só que azul sobre o fundo azul. Agora a área
+de toque do ✕ cobre a ponta direita inteira da etiqueta, e o ✕ fica preto
+quando a etiqueta está filtrando. É ajuste de estilo, sem teste automático
+possível; falta confirmar no celular.
+
+Terceiro pedido dela: tirar a etiqueta recarregava a tela inteira e
+rolava de volta até o card. Era a lista de Finanças sendo trocada pelo
+"carregando" a cada etiqueta gravada. Agora, ao pôr ou tirar etiqueta, os
+dados são atualizados por trás com a lista no lugar: a tela não pisca e
+continua no mesmo card. Coberto por teste; falta confirmar no celular.
+
+## 2026-11-29 — Ícone da Produção e botão "+ adicionar produção"
+
+O ícone da Produção no menu de cima, nos dois níveis (a aba principal e a
+sub-aba Produção), deixou de ser a planta no solo e passou a ser o mesmo
+desenho do botão de adicionar produção do rodapé. O mesmo ícone acompanha
+o título fixo da tela e o slide "Clique para ver a produção" do card do
+produto, que usam o glifo da aba.
+
+O botão do rodapé (em Produção e em Finanças) passou de "+ produção" para
+"+ adicionar produção", e os avisos de tela vazia que citam o botão
+acompanham. Os botões "+ produção" de dentro dos cards (que registram um
+lote) continuam com o nome antigo. Não foi visto no celular.
+
+## 2026-11-29 — Faixa "Atuando como X" e etiqueta de acesso somem com o menu
+
+Ao rolar a tela, o menu de cima já se recolhia para dar espaço ao
+conteúdo. A pedido da operadora, a faixa "Atuando como X" e a etiqueta de
+acesso ("Você pode gerenciar" etc.) agora recolhem junto, com a mesma
+animação, e voltam junto com o menu: ao rolar de volta e a cada troca de
+tela. O título da tela continua fixo.
+
+Até aqui a faixa ficava sempre à vista de propósito, como aviso de que a
+pessoa está agindo pelo grupo; com esta mudança, no meio de uma tela
+comprida o aviso some até a pessoa rolar de volta. Não foi visto no
+celular.
+
+## 2026-11-29 — Etiqueta: sugestão das que já existem, e "Etiqueta removida"
+
+Ao começar a escrever uma etiqueta, abre embaixo do campo a lista das que
+já existem e combinam com o que foi digitado: primeiro as de quem está
+vendendo (pessoa ou grupo), depois as mais usadas na feira. Tocar numa
+adiciona; Enter ou tocar fora continua adicionando o que foi digitado. A
+busca ignora acento e maiúscula ("hort" acha "Hortaliças"), não repete a
+mesma etiqueta escrita de dois jeitos e não sugere a que já está posta.
+Serve para "horta", "Hortaliça" e "hortaliças" não virarem três etiquetas.
+Vale em todos os campos de etiqueta: Finanças, Produção e os três do
+Mercado (na correção pela moderação, só as da feira). As pílulas "+ nome"
+que o Mercado e a Produção já mostravam embaixo do campo continuam.
+
+No card de Finanças, tirar uma etiqueta agora avisa "Etiqueta removida" em
+vez de "Etiquetas salvas" (adicionar continua "Etiquetas salvas").
+
+Passa nos testes automáticos; não foi visto no celular. Conferir lá: a
+lista de sugestões abrindo por cima do teclado, e o toque numa sugestão.
+
+A operadora testou e a sugestão demorava a aparecer. Duas causas, as duas
+consertadas: (1) no teclado do celular a palavra fica sublinhada enquanto é
+escrita, e o componente só entregava o texto quando a palavra terminava —
+a sugestão só vinha depois da palavra inteira; agora o texto é lido a cada
+tecla; (2) cada abertura do campo buscava as etiquetas no servidor antes de
+poder sugerir; agora elas ficam guardadas e são renovadas por trás, então
+só a primeira abertura depois de carregar a página espera o servidor.
+Coberto por teste que imita o teclado do celular; falta confirmar no
+aparelho.
+
+Esse conserto trouxe um defeito, que a operadora pegou em seguida: no
+celular, o campo de etiqueta não preenchia nada ao digitar. O texto lido a
+cada tecla ficava num valor à parte, e o campo, ainda "vazio" para o
+componente, era redesenhado a cada tecla e apagava a letra. Agora o texto
+lido vai para o mesmo valor que o campo mostra. O teste que imita o teclado
+do celular passou a conferir também que o digitado continua no campo (ele
+falhava antes do conserto). Falta confirmar no aparelho.
+
+## 2026-11-29 — "+ adicionar etiqueta" já abre o campo de escrever
+
+Tocar em "+ adicionar etiqueta" agora leva direto ao campo de digitar, com
+o cursor nele, sem o segundo toque no "+". Vale no card de Finanças e no
+modal de etiquetas do Mercado (Nossos anúncios e a correção pela
+moderação). Com o limite de etiquetas atingido não há campo para abrir, e
+aparecem só as etiquetas com o ✕. Não foi visto no celular: conferir se o
+teclado sobe sozinho, principalmente no modal do Mercado.
+
+## 2026-11-29 — Etiquetas em Finanças: sem "Salvar" e "Cancelar"
+
+A pedido da operadora, a edição de etiquetas no card de Finanças perdeu os
+botões "Salvar" e "Cancelar". Cada etiqueta posta (Enter, ou tocar fora do
+campo) ou tirada (o ✕) já é gravada na hora, com o aviso "Etiquetas
+salvas"; se o servidor recusar, a lista volta ao que era. A edição
+continua aberta para a próxima etiqueta e fecha ao tocar fora dela.
+
+Isto é uma exceção combinada à regra de 25/10 ("campo digitado tem botão
+Salvar"): aqui o Enter e o aviso fazem esse papel. O modal de etiquetas do
+Mercado (Nossos anúncios) continua com "Cancelar" e "Salvar". Sem teste
+automático próprio (os 84 testes de Finanças passam); não foi visto no
+celular.
+
+## 2026-11-29 — Enter no teclado do celular já adiciona a etiqueta
+
+No campo de digitar etiqueta, a tecla Enter ("Ir") do teclado do celular
+não fazia nada: a pessoa tinha de tocar fora do campo para a etiqueta
+entrar. Causa provável: enquanto a palavra está sublinhada no teclado
+virtual, o Android manda a tecla sem dizer que é Enter, e o componente só
+olhava esse primeiro aviso. Agora qualquer sinal de Enter que o teclado dê
+confirma a etiqueta. Vale em todos os campos de etiqueta (Finanças, Mercado
+e Produção). No teclado físico já funcionava e não mudou. Passa no teste
+automático que imita o teclado do celular; falta a operadora confirmar no
+aparelho, que é onde o defeito aparecia.
+
+## 2026-11-29 — Botões de adicionar etiqueta com a cara da etiqueta
+
+Os dois botões de adicionar etiqueta ficaram iguais à etiqueta: pílula de
+contorno azul contínuo, letra azul, fundo transparente, mesma altura e mesma
+letra. O "+ adicionar etiqueta" dos cards (Nossos anúncios e Finanças)
+perdeu o contorno tracejado; o "+" do campo de digitar etiqueta (cadastro e
+edição do anúncio, produto em Produção, edição em Finanças) deixou de ser
+o botão cinza tracejado do Naive.
+
+Depois de a operadora ver no celular: "Cancelar" e "Salvar" da edição de
+etiquetas (no card de Finanças e no modal de etiquetas do Mercado) também
+viraram pílulas azuis. "Cancelar" é igual ao "+"; "Salvar" é a pílula
+preenchida de azul, para a ação principal continuar se distinguindo. Essa
+segunda parte não foi vista no celular.
+
+Por último, o campo de digitar a etiqueta nova (o que abre no "+"): o
+contorno e o brilho do foco eram laranja, a cor do tema; passaram para o
+mesmo azul dos botões, e o campo virou pílula como eles. Não foi visto no
+celular.
+
+## 2026-11-29 — Card do produto: forma de envio e etiquetas separadas e com a mesma letra
+
+No card do produto, a pílula verde da forma de envio ficava colada nas
+etiquetas azuis logo abaixo. Agora há 15px entre uma e outras, e a forma de
+envio usa a mesma letra das etiquetas (15,75px; antes era menor). Não foi
+visto no celular: com a letra maior, um texto de envio comprido ("entrega
+local · retirada no local · a confirmar pela sua cidade · perecível") pode
+quebrar em duas linhas.
+
+## 2026-11-29 — Etiquetas e filtros do feed com letra mais 25% maior
+
+A operadora olhou e as letras ainda estavam pequenas. Subiram mais 25%:
+
+- **Etiquetas** (as pílulas azuis de categoria), em todo o sistema: de
+  12,6px para 15,75px — card do produto, cadastro e edição do anúncio, cards
+  de Finanças e de Produção, e o campo de digitar etiqueta com o botão "+".
+- **Filtros do topo do feed da Feirinha Top** (preço mín/máx, ordem e o
+  filtro "Etiquetas"): de 10,5px para 13,125px.
+
+A altura das pílulas e dos botões não mudou (28px). Os filtros de período
+(7 dias / 30 dias / Tudo) e os de Finanças continuam em 10,5px: o pedido
+foi sobre o feed e as etiquetas. Não foi visto no celular; olhar se a linha
+de filtros do feed ainda cabe sem apertar.
+
+## 2026-11-29 — Etiquetas com letra 20% maior
+
+As etiquetas (as pílulas azuis de categoria) passaram de 10,5px para 12,6px
+em todo lugar onde aparecem: card do produto, cadastro e edição do anúncio,
+cards de Finanças e de Produção, e o campo de digitar etiqueta com o seu
+botão "+". A altura da pílula não mudou. Os botões de filtro do topo do
+feed (incluindo o filtro "Etiquetas") continuam em 10,5px, porque são
+filtros e ficam na mesma linha de preço e ordem. Falta olhar no celular.
+
+## 2026-11-29 — Fonte mista adotada e letra 15% maior
+
+A operadora perguntou como a fonte mono (experimento de 28/11) muda a
+percepção de quem usa. Resposta curta: dá cara de "caderno de contas
+honesto", mas lê mais devagar em texto corrido, ocupa mais largura no
+celular e pode soar "coisa de programador". Foi montada uma versão mista
+para comparar (ligada por `?fonte=mista` no endereço), a operadora comparou
+e ficou com ela.
+
+Agora o app inteiro usa texto em IBM Plex Sans, e só preços, totais,
+saldos, quantidades e códigos continuam em IBM Plex Mono, com os algarismos
+alinhados em coluna. O liga-desliga da comparação foi removido: não existe
+mais `?fonte=`. Como o app não tem uma classe única para "número", a mono
+entra pelos nomes que as telas já usam (preco, total, valor, saldo, qtd,
+codigo, chave); pode sobrar um número em letra de texto ou um rótulo em
+letra de número, a conferir nas jornadas.
+
+No mesmo pedido, a letra cresceu 15% sobre o tamanho de 28/11: de 90% para
+103,5% do padrão, no texto do app e nos componentes. Os filtros, pequenos
+de propósito, ficaram como estavam. Conferido no navegador (letra, fonte do
+texto, fonte de um preço); falta olhar no celular — as duas linhas estão em
+`docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-11-29 — Prestação de contas: quem consulta de fora não vê botão de lançar
+
+Na prestação de contas do grupo da plataforma, quem só consulta (não é do
+grupo) via os botões "+ gasto" e "+ venda" em cada card. O servidor já
+recusava o lançamento; agora os botões nem aparecem, e a frase do card
+vazio deixa de mandar usar "+ Gasto ou + Venda". O botão "i" do histórico
+de cada card também sumiu para quem consulta (o servidor já negava o
+histórico a quem não é do grupo).
+
+## 2026-11-29 — Página da produção: foto de perfil gigante por cima da foto
+
+Na página de uma produção, quando a foto tinha sido enviada por um grupo
+com foto de perfil, a miniatura do grupo (ao lado da data) esticava até a
+largura da tela, redonda, por cima da foto da produção, e a etiqueta escura
+da data crescia junto. Causa: a regra de tamanho da foto do slide valia
+para qualquer imagem dentro dele. Agora vale só para a foto; a miniatura
+volta aos 16px.
+
+## 2026-11-29 — Prestação de contas sem pedir documento
+
+A operadora estranhou o app pedir identidade só para alguém ler a
+prestação de contas. Era erro da tela: a regra (D79) e o servidor nunca
+exigiram documento de quem só consulta, mas o portão de identidade do app
+aparecia em qualquer grupo, inclusive na consulta. Agora ele não aparece
+para quem só consulta; continua valendo para quem age em nome de um grupo.
+
+## 2026-11-29 — Card do Pix: endereço depois de "Produtos e frete"
+
+No card de pagamento que aparece ao fechar o carrinho, o endereço de
+entrega desceu para depois do bloco "Produtos e frete" (e do total a
+pagar); antes abria o card.
+
+## 2026-11-29 — Finanças: divisória no topo de cada item dos detalhes
+
+Na lista de detalhes de um card (vendas, gastos, horas), a linha divisória
+fica agora no topo de cada item, inclusive do primeiro; a linha que fechava
+a lista embaixo do último item saiu. O mesmo nas gavetas de pedidos das
+telas de Entregas (pendentes e histórico): saiu a linha embaixo da última.
+
+## 2026-11-28 — Decisão: o código não abre no começo do projeto (D108)
+
+A operadora decidiu manter o repositório privado. Abrir exporia como o
+sistema avalia e filtra tentativas de invasão, e abrir com responsabilidade
+pediria um pentest de caixa branca. A abertura de 11/04/2027 (D98) sai do
+plano, sem data nova; o teste fechado e o deploy depois do scan continuam.
+Registrado na `docs/DECISION_LOG.md`. Os textos que diziam "software livre / código aberto / AGPL" foram
+reescritos: Termos de Uso 2.1 e 11.1 (texto redigido, agora com data de
+28/11/2026), os dois READMEs, o CONTRIBUTING e o Termo de Participação.
+Falta a operadora publicar os Termos novos em `/admin/termos` e decidir o
+que fazer com os arquivos `LICENSE`.
+
+## 2026-11-28 — Etiqueta de acesso logo abaixo do título e "Só você pode acessar"
+
+- **Posição:** a etiqueta que diz o nível de acesso ("Você pode gerenciar",
+  "Você pode visualizar", "Você não tem acesso") fica agora imediatamente
+  abaixo do título da tela, centralizada (antes ficava à direita). Em
+  Finanças ela vinha depois do filtro de período; passou para antes dele.
+- **"Só você pode acessar":** dentro de um grupo, as telas que são só de quem
+  olha — "Minhas finanças" e "Meus repasses" — não tinham etiqueta nenhuma.
+  Agora levam esta, em azul.
+
+## 2026-11-28 — Finanças: o filtro de período some ao rolar para baixo
+
+O filtro de tempo de Finanças (7 dias / 30 dias / Tudo e as datas) ficava
+fixo no topo. Agora recolhe junto com o menu quando a pessoa rola o conteúdo
+para baixo e volta ao rolar para cima, com a mesma animação. O título da
+tela continua fixo.
+
+## 2026-11-28 — Compra em nome do grupo desligada para o lançamento
+
+Decisão da operadora: a compra pelo grupo (pedido no CNPJ do grupo, de
+agosto) fica no código, mas fora do ar. A primeira onda é pessoa comprando e
+vendendo; ninguém pediu compra por grupo, e ela dobra cada caminho de compra a
+conferir nas jornadas e no scan.
+
+- **Uma chave só:** `COMPRA_POR_GRUPO=true` liga; sem valor, desligada (é o
+  padrão, inclusive no ambiente de desenvolvimento a partir de hoje).
+- **Servidor:** pedido novo em nome de grupo e cotação de frete para grupo
+  são recusados (403), mesmo para quem tem a permissão. A permissão "Compras
+  do grupo" some do seletor de permissões.
+- **App:** atuando como grupo, nada entra no carrinho — o toque no "+"
+  abre o modal "Só a pessoa física pode comprar", com o botão "Sair do
+  grupo" (tirar item continua valendo). O carrinho e a aba de compras
+  mostram o mesmo aviso e um botão para sair do grupo; o que já estava no
+  carrinho fica intacto.
+- **O que não muda:** pedidos de grupo que já existem seguem até o fim
+  (comprovante, entrega, devolução); a compra pessoal é a mesma de sempre.
+- **Para religar:** pôr `COMPRA_POR_GRUPO=true` no `.env.docker` e recriar o
+  container da API. Os testes automáticos rodam com a função ligada, para ela
+  não apodrecer.
+
+## 2026-11-28 — Aba que abria vazia no celular (página velha)
+
+A operadora mandou a foto: menu no lugar, faixa de sub-abas sumida, tela
+vazia e o convite de instalar "cru" no rodapé (sem título, sem botões).
+O convite cru é a pista: os componentes da tela não foram reconhecidos, o
+que acontece quando metade do app é de uma versão do código e metade de
+outra. O servidor de desenvolvimento tinha refeito as dependências em
+27/11 e mandado recarregar; a página aberta no celular, com a tela apagada,
+não recebe esse aviso — e, desde o ajuste de "não recarregar ao voltar do
+segundo plano" (feito para não perder a foto do comprovante), também não
+recarrega na volta. Ao abrir uma aba ainda não baixada, vinha o pedaço novo.
+**É diagnóstico por evidência, não reprodução**: não consegui provocar a
+tela no computador.
+
+- **Servidor de desenvolvimento:** conta cada mudança que manda às páginas e
+  publica o número (`/__feirinha/versao`).
+- **Página:** compara o número ao voltar do segundo plano, ao reconectar e a
+  cada 20 s. Ficou para trás: a próxima troca de tela carrega a página
+  inteira de novo, já no destino. Não recarrega na hora, para não derrubar
+  quem está voltando da câmera com a foto na mão.
+- **Produção:** se o pedaço de uma aba não baixar (depois de uma atualização
+  do site, o pedaço antigo deixa de existir), o app recarrega no destino em
+  vez de ficar em branco — no máximo uma vez a cada 15 s.
+
+## 2026-11-28 — Etiquetas do card: até 4, duas por linha à direita, e o toque filtra
+
+- **Card do anúncio:** as etiquetas ficam duas por linha, em até duas
+  linhas, encostadas à direita (antes ficavam soltas, à esquerda). Nome
+  comprido encolhe com reticências.
+- **Limite:** cada anúncio leva no máximo 4 etiquetas — a API recusa a
+  quinta e os três lugares de edição (cadastro, edição e o lápis do card)
+  param em 4. O produto da aba Produção segue com até 10. Nenhum anúncio do
+  banco de desenvolvimento tinha mais de 4.
+- **Toque na etiqueta:** nos dois feeds da Feirinha Top (deslogado e logado)
+  a etiqueta do card é azul e, ao tocar, pergunta se a pessoa quer ver só os
+  anúncios daquela etiqueta; "Filtrar" liga o mesmo filtro dos botões do topo
+  e sobe a tela. Nas outras telas (perfil, página do grupo, Nossos anúncios)
+  a etiqueta continua só informativa, porque ali não há filtro.
+- **Tipo de envio:** o selo verde ("Envio pelos Correios", "Entrega",
+  "Retirada no local") e as etiquetas ficam agora abaixo da
+  descrição do card (depois do preço), o selo primeiro, tudo encostado à
+  direita; antes o selo ficava acima do título e as etiquetas logo abaixo
+  dele.
+- **Um visual só:** toda etiqueta do sistema tem agora a cara dos filtros
+  do feed (pílula de contorno azul, letra azul pequena): card do produto,
+  cadastro e edição do anúncio (as digitadas e as sugeridas), cards de
+  Finanças e de Produção. Em Finanças, a etiqueta que está filtrando fica
+  preenchida de azul, como o botão marcado do filtro. A regra mora num lugar
+  só (`.etiqueta` / `.etiquetas-campo` em `style.css`).
+- **"+ adicionar etiqueta":** o lápis que abria a edição das etiquetas (card
+  de Nossos anúncios, feed para a moderação e cards de Finanças) virou um
+  botão com a cara da etiqueta, de contorno tracejado.
+- **Filtro recolhido:** no topo do feed a lista de etiquetas fica escondida
+  atrás do botão "Etiquetas"; tocar mostra, tocar de novo esconde. Com a
+  lista fechada, a etiqueta que está filtrando aparece ao lado do botão, com
+  um ✕ para tirar.
+- **Furo fechado:** o feed só devolvia os botões das 20 etiquetas mais
+  usadas, e a tela desfazia o filtro de qualquer outra; agora a etiqueta
+  escolhida sempre vem na lista.
+
+## 2026-11-28 — A coluna "Sessão" do User Activity Log volta a mostrar a sessão
+
+A operadora avisou que o User Activity Log, no painel de Segurança, não
+mostrava a sessão. O servidor gravava (cerca de 98% das linhas dos últimos
+dias tinham `sessao_id`) e devolvia o campo; quem perdia era a tela: ao
+juntar as linhas de uma mesma requisição, o agrupamento não copiava a
+sessão, e a coluna mostrava "—" em toda linha.
+
+- **Tela:** o agrupamento saiu de `SecurityDashboard.vue` para
+  `frontend/src/utils/activityLogGrupos.ts`, agora levando a sessão. A
+  sessão também entra na chave do grupo: a mesma pessoa em dois aparelhos,
+  no mesmo minuto, são duas linhas.
+- **Servidor:** as linhas que ficavam de fato sem sessão passam a gravá-la:
+  login por senha e por Google (o login cria a sessão e não passava o id
+  dela ao registro), aceite dos termos, publicação de termos e política,
+  CSV de vendas e as ações de 2FA feitas com a conta aberta. O id da
+  sessão não é enviado ao navegador.
+- **O que não muda:** linhas antigas sem sessão continuam com "—"; login
+  que falha não tem sessão.
+- **Testes:** `activityLogGrupos.test.ts` (4, novo); `activityLog.test.ts`
+  (1 novo) e `revisaoSeguranca.test.ts` passam, 67 no total; `tsc` e
+  `vue-tsc` limpos. As suítes inteiras não foram rodadas. Não foi visto
+  no painel.
+
+### O identificador do aparelho para de mudar a cada atualização (D108)
+
+A operadora perguntou com que frequência o IP da própria conta muda (quase
+todo dia de uso; estável dentro de um uso contínuo) e notou que a conta
+aparecia com 20 aparelhos. A causa era a versão do navegador dentro do
+cálculo do identificador. Construído a pedido dela:
+
+- **Regra nova:** tipo do navegador e sistema, tipo de aparelho, tela sem
+  orientação e cor. Fora: versões, orientação, zoom, IP
+  (`generateDeviceFingerprint`, agora igual à amarra da sessão). A linha do
+  aparelho guarda o navegador visto por último.
+- **Proibição para todo mundo:** como o identificador é do tipo de aparelho,
+  o sistema não proíbe sozinho um identificador que outra conta usa, e o
+  painel mostra quantas contas seriam barradas antes de confirmar.
+- **Histórico:** `DeviceUnificacaoService` e
+  `API/scripts/unificar-aparelhos.js`. **Aplicada na dev** a pedido da
+  operadora, depois do backup cifrado (`backup-db.sh`): 86 aparelhos viraram
+  31; a conta da operadora passou de 20 para 10. Rodar de novo não muda
+  nada.
+- **Documento de estudo:** `docs/COMO_OS_APARELHOS_SAO_GUARDADOS.md`.
+- **Achado no caminho e corrigido a pedido da operadora:** o limite de
+  tentativas por aparelho nunca era aplicado. Dois motivos: os middlewares
+  liam os dados do aparelho com nomes de campo que o cálculo não lê
+  (resultado sempre nulo) e aplicavam um segundo resumo antes da busca.
+  Agora `fingerprintDoPedido` chega ao mesmo identificador do login. O
+  limite de 15 minutos e os três detectores por aparelho só valem para
+  identificador usado por no máximo uma conta
+  (`DeviceSecurityService.identificadorCompartilhado`). Registro completo
+  em `privado/seguranca_abertos/ACHADOS_DE_SEGURANCA.md`.
+- **Contar por aparelho e por rede (pedido seguinte da operadora):**
+  `login_attempt` ganhou `ip_address` e `ip_faixa`
+  (`migracao_2026-11-28_login_attempt_ip.sql`, `criacao_das_tabelas.sql`,
+  schema Prisma; `check-schema-sql.sh` passa; API reiniciada). Identificador
+  de uma conta só: conta e espera por aparelho. De várias contas: só o que
+  veio da mesma faixa de rede. `faixaDeRede` foi para
+  `utils/faixaDeRede.ts`. Política 3.3 ajustada (rascunho). A exportação
+  dos dados da conta passou a trazer o IP das tentativas de login.
+- **Ajuste pedido em seguida:** senha errada numa conta só não segura mais
+  o aparelho (o bloqueio da conta cobre); a faixa da contagem por rede
+  ficou estreita (`faixaEstreita`: /24 do IPv4, /48 do IPv6), escolhida
+  olhando o quanto o endereço da própria operadora muda de um dia para o
+  outro.
+
+### O aparelho conhecido (D109)
+
+A operadora propôs bloquear a combinação conta e aparelho em vez do
+aparelho, e perguntou se a versão do navegador deveria entrar na conta. A
+resposta foi um segredo no navegador, e não mais dados do aparelho.
+
+- **Regra:** depois de um login certo o navegador recebe um código sorteado
+  (cookie httpOnly `aparelho`, 180 dias). O bloqueio por 5 senhas erradas
+  passa a valer só para navegadores desconhecidos; os erros vindos de um
+  código contam à parte e travam só ele. Trocar a senha revoga os códigos.
+- **Banco:** tabela `usuario_aparelho_conhecido` e coluna
+  `login_attempt.aparelho_conhecido_id`
+  (`migracao_2026-11-28_aparelho_conhecido.sql`).
+- **Servidor:** `aparelhoConhecidoService.ts`; `LoginAttemptService` com os
+  dois contadores; login por senha, por Google e a etapa de 2FA repassam o
+  código; a exclusão de conta apaga os códigos e a exportação lista as
+  datas.
+- **Navegador:** em produção nada muda no frontend (cookie). No
+  desenvolvimento por túnel o código vai e volta pelo cabeçalho
+  `x-aparelho` (`utils/api.ts`).
+- **Corrigido junto:** a dona de uma conta sob ataque podia ter o próprio
+  IP bloqueado, porque as senhas erradas da conta eram somadas contra
+  qualquer pedido de quem estivesse logada. Agora só são julgadas no pedido
+  de login. Registro em `privado/seguranca_abertos/ACHADOS_DE_SEGURANCA.md`.
+- **Erro meu que o teste de ponta a ponta pegou:** o login não repassava o
+  código do navegador (a função que monta os dados do aparelho no login é
+  outra). Corrigido antes de entregar.
+
+### Todo bloqueio guarda o porquê (D110)
+
+A operadora perguntou se não era certo registrar exatamente por que um IP,
+um aparelho ou uma conta foi bloqueado. O levantamento mostrou o sistema
+desigual: IP e ação automática guardavam bem; conta, aparelho proibido e o
+navegador conhecido travado (feito no mesmo dia, sem registro: falha do
+agente), não.
+
+- **Formato único:** `API/src/services/security/motivoBloqueio.ts` (regra,
+  frase com os números, quem decidiu, provas).
+- **Banco:** `migracao_2026-11-28_motivo_dos_bloqueios.sql` (quarta
+  migração do dia): `detalhes` em `usuario_lockout`; `reason` e `detalhes`
+  em `usuario_forbidden_device` e `forbidden_device`; três colunas no
+  aparelho conhecido. `check-schema-sql.sh` passa.
+- **Código:** os dez pontos que criam bloqueio gravam o motivo, automáticos
+  e manuais.
+- **Painel:** coluna "Motivo" nas tabelas de contas bloqueadas e de
+  aparelhos proibidos, com janela de detalhe
+  (`frontend/src/utils/motivoBloqueio.ts`).
+- **Exportação de dados da conta:** bloqueios e aparelhos proibidos, só
+  com a frase do motivo.
+- **Motivo obrigatório no bloqueio à mão** (pedido seguinte da operadora):
+  os três bloqueios manuais do painel (conta, aparelho na conta, aparelho
+  para todos) abrem uma janela pedindo o motivo, e o servidor recusa sem
+  ele (`exigirMotivo`, em `accessGrant.controllers.ts`). 16 chamadas
+  antigas em `accessGrant.test.ts` ganharam motivo e entraram 3 testes da
+  exigência; o arquivo passa (86). Desbloquear e liberar não pedem motivo.
+- **Testes:** `motivoDosBloqueios.test.ts` (6, novo) e, no frontend,
+  `motivoBloqueio.test.ts` (3, novo). 34 arquivos de segurança e de login
+  passam (777 testes).
+
+### Porta de origem do IPv4 nos registros
+
+Pedido da operadora no meio do trabalho. `user_activity_log` e
+`login_attempt` ganharam `porta_origem`
+(`migracao_2026-11-28_porta_origem.sql`); `getClientPort` em
+`utils/getClientIP.ts`. Conexão direta: porta do socket. Atrás de proxy: só
+o cabeçalho `x-client-port` (ou `CLIENT_PORT_HEADER`), nunca a porta do
+socket. O painel mostra `endereço:porta`. **Pelo túnel de desenvolvimento a
+porta fica vazia**; a configuração do proxy para o deploy está anotada em
+`privado/seguranca_abertos/PENDENCIAS_DEPLOY_VPS_2026-09-18.md`. A regra da
+Cloudflare não foi testada numa zona real.
+- **Testes:** `identificadorAparelho.test.ts` (10, novo);
+  `AutoActionIntegration.test.ts`, `ipSpoofingDetection.test.ts`,
+  `AttackPatternDetector.test.ts`, `AutoActionStrategy.test.ts`,
+  `ThreatDetectionService.test.ts` e `auth.test.ts` ajustados;
+  `aparelhoConhecido.test.ts` (7, novo). No fim do dia, 36 arquivos de
+  segurança e de login passam (cerca de 850 testes); no frontend,
+  `activityLogGrupos.test.ts` (5). `check-schema-sql.sh` passa depois das
+  três migrações do dia.
+  `tsc` e `vue-tsc` limpos. As suítes inteiras não foram rodadas. Nada foi
+  visto no painel.
+
+### Experimento: o app inteiro em fonte mono (IBM Plex Mono)
+
+Ideia da operadora: uma fonte mono de cara retrô, igual em qualquer aparelho,
+para combinar com o esquema de cores. Ao olhar a fonte atual apareceu um
+achado: a pilha antiga (`Gill Sans`, `Calibri`, `Trebuchet MS`) não existe em
+Android nem em Linux, então o celular já mostrava a fonte padrão do aparelho,
+diferente do desktop.
+
+- **O que mudou:** a IBM Plex Mono (licença OFL, três pesos, cerca de 45 KB)
+  passou a ser servida pelo próprio app, de `frontend/src/assets/fonts`, sem
+  CDN externa; a CSP de produção (`font-src 'self'`) já permite. A troca está
+  toda em `frontend/src/style.css`: a fonte do `body` e o registro da mesma
+  fonte com os nomes `v-sans`/`v-mono`, que é o que os componentes do Naive UI
+  pedem primeiro, e por isso alcança os dez `n-config-provider` sem mexer em
+  nenhum.
+- **É experimento:** o comentário no `style.css` diz como desfazer. Plano B se
+  o texto corrido cansar: mono só em títulos, menu, botões e preços.
+- **Verificação:** só uma captura da tela inicial deslogada a 390 px, onde a
+  fonte carregou. Nenhuma outra tela foi olhada; falta a operadora ver no
+  celular (linha nova em JORNADAS, "Trechos novos ainda não vistos").
+
+### Filtros com letra 25% menor
+
+Pedido da operadora, depois de ver a fonte mono: a letra dos filtros caiu de
+14px para 10,5px em três lugares — os filtros do feed da Feirinha Top (preço,
+ordem, etiquetas), os botões do cabeçalho de período (7 dias / 30 dias / Tudo)
+em todas as telas que o usam, e os filtros de Finanças (Produção / Comissão /
+Frete, ordenação e modo de lista). Um bloco só em `frontend/src/style.css`.
+Ficaram de fora, por não terem sido pedidos: os campos de data do cabeçalho de
+período, o seletor pendentes/entregues de Vendas feitas e o "De quem é".
+Nada foi visto em tela.
+
+### Letra 10% menor no app inteiro e 20px entre parágrafos
+
+Mesmo pedido da operadora, ainda por conta da fonte mono. A letra encolheu
+10% em tudo: o texto do próprio app (em rem) pela raiz, em
+`frontend/src/style.css`, e os componentes do Naive (botões, campos, abas,
+avisos) pelo tema, em `App.vue` (`FONTE_TEMA`); os dois mudam juntos. Os
+filtros que já tinham ido a 10,5px ficaram como estavam. Parágrafos vizinhos
+passaram a ter 20px entre si em qualquer tela (regra global `p + p`).
+Verificação: `vue-tsc` limpo e uma captura da tela inicial deslogada a
+390 px, onde a aba "Usuários" voltou a caber. O espaçamento de 20px não foi
+visto em nenhuma tela; pode ter aberto demais onde parágrafos serviam de
+linhas compactas.
+
+### Experimento: toda foto de card numa moldura quadrada
+
+A operadora reparou nos espaços vazios desiguais nas fotos dos cards de
+produto, Finanças e Produção. Vinham da regra anterior, em que cada foto
+aparecia na própria proporção: carrossel com fotos de formatos diferentes
+ficava com sobras, foto em pé ganhava barras dos lados e cards vizinhos
+tinham alturas diferentes.
+
+- **O que mudou:** toda foto de carrossel de card (produto, Produção,
+  Finanças e a prévia nos formulários de envio) aparece numa moldura 1:1,
+  preenchida, com o excesso cortado pelas bordas, centralizado. O card de
+  produto sem foto e o slide de procedência sem foto ganharam a mesma moldura.
+  Um bloco só em `frontend/src/style.css`.
+- **O que não mudou:** o arquivo da foto; a tela cheia e as telas de detalhe
+  mostram a foto inteira. Comprovantes, notas fiscais e avatares ficaram como
+  estavam.
+- **Em aberto:** o corte é automático, pelo centro, e pode pegar mal em foto
+  em pé. Se incomodar, o passo seguinte é a pessoa escolher o enquadramento
+  ao enviar. Em tela larga a moldura para em 480px de altura e deixa de ser
+  quadrada (continua preenchida).
+- **Verificação:** só uma página de teste com a regra e duas fotos, uma em pé
+  e uma deitada, a 390 px: as duas saíram quadradas. Nenhuma tela real do app
+  foi olhada.
+
+## 2026-11-27 — A caixa da mensalidade diz primeiro que vender é pago
+
+A operadora pediu que a caixa "Sua mensalidade", nas Configurações da
+pessoa, começasse por "Caso você queira vender pela Feirinha Top, tem que
+pagar uma mensalidade.", antes da frase do mês de teste. A frase entra só
+para quem ainda não publicou anúncio (situação "teste ainda não começou")
+e só na caixa da pessoa; a do grupo ficou como estava
+(`frontend/src/components/MensalidadeCaixa.vue`). Os 17 testes de
+`Mensalidade.test.ts` passam. Não foi visto no celular.
+
+### Rede social só aceita endereço, e ganha a logo da rede
+
+A operadora pediu que o "+ rede social" do cabeçalho das Configurações
+aceitasse só URL e mostrasse a logo da rede. Agora:
+
+- **Só endereço.** `@usuario` solto não habilita "Adicionar" e a tela diz
+  por quê; "instagram.com/maria" ganha o `https://` sozinho. A API confere
+  de novo (pessoa e grupo): só http/https, sem usuário/senha embutidos,
+  host com cara de domínio — é o que impede um `javascript:` de virar link
+  no perfil público (`API/src/utils/urlSocial.ts`, espelhado em
+  `frontend/src/utils/redeSocial.ts`).
+- **Logo.** Facebook, Instagram, YouTube, TikTok, X, LinkedIn, Pinterest e
+  WhatsApp são reconhecidos pelo domínio (o domínio inteiro, nunca "contém":
+  `facebook.com.golpe.net` não ganha a logo). Qualquer outro site fica com
+  o elo de link. Vale no cabeçalho das Configurações (pessoa e grupo), no
+  perfil público do grupo e no da pessoa (`RedeSocialIcone.vue`).
+- O texto mostrado perdeu o `https://` e o `www.`.
+
+Os cadastros antigos não foram mexidos: no banco de desenvolvimento há 2
+redes de grupo sem `https://`, que continuam aparecendo como antes.
+Testes: 11 da API e 44 do frontend passam; `vue-tsc` limpo. Não foi visto
+no celular.
+
+### A etiqueta vira categoria de produção, dos dois lados
+
+A operadora pediu que, assim como o anúncio vincula produção no cadastro
+dele, fosse possível criar uma categoria de produção que seja a categoria
+da etiqueta. No código não existia "categoria de produção": a etiqueta já
+é a categoria (a mesma tabela serve anúncio e produção) e a produção é um
+card da aba Produção. Perguntei qual leitura valia e ela escolheu as duas:
+
+- **A produção escolhe etiqueta no cadastro.** O "cadastrar produção" da
+  aba Produção ganhou o campo "Etiquetas (categorias)", com as que já
+  existem para tocar. As etiquetas aparecem no card. Antes só dava para
+  pôr etiqueta numa produção pelo lápis de Finanças.
+- **O anúncio cria a produção da etiqueta.** Em "+ Anunciar produto", na
+  seção "Vincular produção", "Ou criar a produção de uma etiqueta": a
+  pessoa escolhe uma das etiquetas do anúncio e, ao publicar, a produção
+  com esse nome passa a existir, carregando a etiqueta, com o anúncio
+  vinculado. Se já existe uma produção com esse nome e essa etiqueta na
+  mesma lente, é ela que é usada — dois anúncios "hortaliças" caem no
+  mesmo card (`ProducaoDoAnuncioService.criarDaEtiqueta`).
+- **Escolha minha, a conferir com ela:** o vínculo do anúncio é com um
+  *registro* de produção, não com o card. Quando o card é novo, nasce
+  junto um registro de produção em branco (sem data nem quantidade), que
+  fica público como todo registro vinculado.
+- No grupo, criar a produção pela etiqueta pede `producao / gerenciar`;
+  sem ele o campo não aparece e a API recusa antes de criar o anúncio.
+
+**Defeito achado no caminho e corrigido:** o seletor "Vincular produção"
+tinha voltado ao cadastro do anúncio em 26/10, mas a escolha só era
+enviada quando o modal vinha do card da produção. Num "+ Anunciar
+produto" em branco, a produção escolhida era descartada em silêncio.
+
+Testes: 3 novos da API (`producaoDaEtiqueta.test.ts`) e os 11 de produção
+do anúncio e etiquetas passam; 30 das telas passam; `tsc` e `vue-tsc`
+limpos. Não há teste de tela para os dois campos novos. Não foi visto no
+celular.
+
+### Quantas pessoas instalaram o app (PWA)
+
+A operadora perguntou se dava para saber quantas pessoas instalaram o app
+e pediu que o registro ficasse nos logs de atividade do usuário. Dá, como
+estimativa:
+
+- **Sem tabela nova.** O app chama `POST /auth/pwa/aberto` quando é aberto
+  pelo ícone (no máximo uma vez por dia por conta no aparelho) e
+  `POST /auth/pwa/instalado` quando o navegador avisa que a instalação
+  terminou. As rotas não gravam nada: a linha que toda requisição
+  autenticada já ganha em `user_activity_log` é o registro
+  (`frontend/src/utils/pwaUso.ts`, `PwaUsoService`).
+- **Onde ver.** Painel de segurança → "Logs de Atividade": caixa "App
+  instalado" com pessoas nos últimos 30 dias, pessoas em todo o registro
+  guardado e instalações avisadas pelo navegador. As linhas aparecem
+  filtrando o endpoint por `/auth/pwa`.
+- **Limites, escritos na própria caixa.** Conta pessoas logadas que abriram
+  pelo ícone; não enxerga quem desinstalou nem quem instalou e nunca
+  abriu; iPhone e Firefox não avisam a instalação (mas a abertura pelo
+  ícone conta neles também). O log é podado em 2 anos, então "total" é o
+  total do que ainda está guardado.
+- **Política de Privacidade, item 3.3:** nova linha "Uso do aplicativo
+  instalado" no texto redigido. Falta a operadora publicar.
+
+Testes: 1 da API (pessoas distintas, período × total, recusada não conta)
+e 4 do frontend passam. Não foi visto no celular — e só dá para ver de
+verdade com o app instalado.
+
+### Na fase de teste ninguém paga mensalidade (D104)
+
+A operadora perguntou como o sistema cuidava de não cobrar mensalidade na
+fase de teste. Não cuidava: a mensalidade corria igual com o teste fechado
+ligado, e uma convidada seria suspensa cerca de cinco semanas depois do
+primeiro anúncio. Construído a pedido dela:
+
+- **Regra:** `MensalidadeService.semCobranca()` vale enquanto
+  `MODO_TESTE_FECHADO=true`. Nenhum mês de teste começa, ninguém vence nem
+  é suspenso, os avisos de vencimento não saem e comprovante é recusado.
+  Sem mudança no banco.
+- **Telas:** a caixa das Configurações mostra "sem cobrança na fase de
+  teste", sem valor nem Pix; "Quanto custa vender" diz o mesmo; a aba
+  Mensalidades avisa "Cobrança desligada: fase de teste".
+- **Ao desligar o modo:** a varredura das 8h começa o mês de teste de quem
+  já vende e avisa cada uma.
+- **Termos:** item 10.7 novo (rascunho, para o advogado), na versão de
+  25/11 ainda não publicada.
+- **Consequência no desenvolvimento:** o servidor local está com o modo
+  ligado, então C7 e F4 (pagar e conferir a mensalidade) não têm como ser
+  percorridas até o modo ser desligado. Anotado nas duas jornadas.
+- **Testes:** `mensalidadeFaseTeste.test.ts` (5, novo) e
+  `mensalidade.test.ts` (17) passam; no frontend, `Mensalidade.test.ts`
+  (20, 3 novos), `TesteFechado.test.ts` e `VendedorDocumentoPedido.test.ts`
+  passam; `tsc` e `vue-tsc` limpos. As suítes inteiras não foram rodadas.
+  Nada foi visto no celular.
+- **Escolhas do agente, a confirmar:** cobrança presa ao teste fechado, sem
+  interruptor próprio; períodos antigos não são apagados nem esticados.
+
+### Taxa do Delivery com vírgula e teclado numérico
+
+A operadora pediu que a taxa do Delivery, nas Configurações do perfil,
+aceitasse vírgula, abrisse o teclado numérico no celular e perdesse os
+botões + e −. O campo passou a ser o mesmo de preço usado nos gastos e na
+mensalidade (`InputDecimalMascara`): os dígitos entram pela direita e a
+vírgula já vem no lugar ("500" vira 5,00).
+
+- **Escolha do agente, a confirmar:** a taxa deixou de gravar sozinha 0,7 s
+  depois da última tecla. Com a máscara, "5,00" passa por 0,05 e 0,50, e uma
+  pausa gravaria o valor pela metade. Agora grava ao sair do campo, no Enter
+  ou no "Salvar".
+- **Não mexido:** a taxa de entrega do grupo (Configurações do grupo)
+  continua com o campo antigo, com + e −.
+- **Testes:** os de `AtualizarPerfil` e `mascaraDecimal` passam (6);
+  `vue-tsc` sem erro neste arquivo. Não há teste automático do campo da
+  taxa. Não foi visto no celular.
+
+### CNPJ com a máscara enquanto se digita
+
+A operadora pediu que o CNPJ do cadastro fiscal mostrasse a máscara
+conforme a pessoa digita. Antes, os pontos, a barra e o traço só apareciam
+ao sair do campo. Agora `00.000.000/0000-00` vai se montando a cada dígito;
+letra e 15º dígito não entram, e corrigir um dígito no meio não joga o
+cursor para o fim.
+
+- **Por que estava no "sair do campo":** em 10/10 a máscara a cada tecla
+  embaralhava dígitos no teclado do Android. Desta vez ela é aplicada direto
+  no campo nativo, do mesmo jeito que o campo de preço já faz desde então.
+  É o ponto a conferir no aparelho: digitar um CNPJ inteiro no celular
+  Android e ver se os dígitos ficam na ordem.
+- **Onde vale:** o formulário é o mesmo nas Configurações do perfil, nas do
+  grupo e no passo a passo de quem vai vender; os três ganharam a máscara.
+- **Testes:** `CadastroFiscalForm.test.ts` ganhou um teste da máscara e do
+  cursor; com `documentosFiscais`, `AtualizarPerfil` e `AtualizarGrupo`, 22
+  passam. `vue-tsc` e `eslint` sem erro nestes arquivos. Não foi visto no
+  celular.
+
+### O cadastro fiscal busca a razão social na Receita (D105)
+
+A operadora perguntou se, ao preencher o MEI, o sistema não deveria
+preencher a razão social sozinho. Passou a fazer isso, para MEI e para
+CNPJ de empresa ou cooperativa:
+
+- **Como funciona:** ao terminar de digitar um CNPJ válido, aparece
+  "Buscando o nome na Receita…", a razão social é preenchida e o cadastro
+  grava. Embaixo fica "Preenchido com o nome que está na Receita. Confira e
+  corrija se precisar." O que a pessoa digitou nunca é trocado; abrir um
+  cadastro já salvo não consulta nada.
+- **CPF do MEI:** o nome oficial de muitos MEI é "NOME + CPF". O servidor
+  tira o CPF antes de responder; só o nome chega à tela.
+- **Avisos que não bloqueiam:** "Não encontramos este CNPJ na Receita",
+  "não aparece como MEI" (e o contrário) e a situação quando não é ATIVA.
+- **Limite:** 10 consultas por conta a cada 10 minutos. A consulta devolve
+  só nome, MEI e situação; o quadro de sócios continua só com a moderação.
+- **Serviço fora do ar:** nada aparece e a pessoa digita como antes.
+- **Política de Privacidade:** linha nova no item 4.2 (o CNPJ digitado vai
+  para a BrasilAPI), na versão de 25/11 ainda não publicada.
+- **Testes:** `cnpjConsultaService.test.ts` (10, 3 novos) passa e `tsc`
+  está limpo; no frontend, `CadastroFiscalForm.test.ts` ganhou 2 testes e,
+  com `AtualizarPerfil`, `AtualizarGrupo`, `VendedorOnboarding` e
+  `VendedorDocumentoPedido`, 25 passam. Uma consulta de verdade foi feita
+  no servidor local com o CNPJ público de um banco e voltou certa; com
+  CNPJ de MEI de verdade (o caso do CPF no nome) só há teste simulado.
+  Nada foi visto no celular.
+
+### Quem vende não troca o CPF sozinha (D106)
+
+A operadora perguntou se o sistema deveria deixar a pessoa corrigir o
+próprio CPF. Já deixava, e demais: qualquer conta trocava ou apagava o CPF
+a qualquer momento, inclusive depois de aprovada para vender. Construído a
+pedido dela:
+
+- **A trava:** com pedido de venda em análise ou aprovado (da pessoa, ou
+  de um grupo que ela pediu), o campo do CPF nas Configurações fica
+  desabilitado, sem "Salvar", e o servidor recusa a troca mesmo que alguém
+  tente por fora da tela. Quem só compra, ou teve o pedido recusado ou
+  revogado, continua editando como antes.
+- **O pedido de correção:** embaixo do campo aparece "Pedir correção do
+  CPF": a pessoa digita o CPF certo, explica se quiser e envia. Enquanto
+  espera, vê o que pediu e pode desistir. Se a moderação recusar, o motivo
+  aparece ali.
+- **Na moderação:** no topo da aba Vendedores aparece "Correções de CPF
+  pedidas", com quem pediu, o CPF que estava, o CPF pedido e a explicação.
+  Aprovar troca o CPF na hora; recusar exige motivo. As decididas ficam no
+  histórico da mesma aba. A pessoa recebe aviso nos dois casos, e a
+  moderação recebe aviso quando chega um pedido.
+- **Histórico:** tabela nova `usuario_cpf_correcao`
+  (`migracao_2026-11-27_cpf_correcao.sql`, aplicada no banco de
+  desenvolvimento; `criacao_das_tabelas.sql` atualizado e conferido pelo
+  `check-schema-sql.sh`). A troca aprovada também entra no histórico
+  fiscal. Os pedidos entram na cópia dos dados pessoais e saem ao apagar a
+  conta.
+- **Política de Privacidade:** linha nova no item 3 (cadastro fiscal), na
+  versão de 25/11 ainda não publicada.
+- **Testes:** `cpfCorrecao.test.ts` (13, novo) passa, com
+  `vendedorContato` e `fiscalCadastro`; `tsc` limpo. No frontend,
+  `CpfCorrecao.test.ts` (6, novo) passa com `Moderacao`, `AtualizarPerfil`
+  e `VendedorOnboarding`. As suítes inteiras não foram rodadas. Nada foi
+  visto no celular nem clicado no navegador.
+- **Escolhas do agente, a confirmar:** aprovar a correção não devolve a
+  conta para "em análise"; quem só compra troca o CPF sem deixar
+  histórico; limite de 5 pedidos de correção por hora.
+
+### CPF com a máscara enquanto se digita
+
+A operadora pediu a máscara também no CPF. Campo novo `InputCpf`
+(`000.000.000-00` se montando a cada dígito, teclado numérico, cursor no
+lugar ao corrigir no meio), com a mesma técnica do CNPJ. Passou a ser usado
+em quatro lugares: Configurações do perfil, pedido de correção do CPF,
+passo a passo de quem vai vender e Configurações do grupo (CPF de quem
+pede a venda). O CPF do modal da compra já tinha máscara e não foi mexido.
+
+- **Testes:** `InputCpf.test.ts` (2, novo) passa com `CpfCorrecao`,
+  `AtualizarPerfil`, `AtualizarGrupo`, `VendedorOnboarding`,
+  `VendedorDocumentoPedido` e `TesteFechado` (23). Não foi visto no
+  celular; o ponto a conferir é o mesmo do CNPJ, os dígitos ficarem na
+  ordem no teclado do Android.
+
+### Chave Pix com teclado e máscara conforme o tipo
+
+A operadora pediu que, sendo a chave Pix um CPF, CNPJ ou telefone, o campo
+abrisse o teclado numérico e já viesse com a máscara. Campo novo
+`InputChavePix`, que acompanha o "Tipo de chave PIX" escolhido:
+
+- **CPF, CNPJ e telefone:** teclado numérico, exemplo do formato no campo
+  vazio e máscara enquanto se digita (`000.000.000-00`,
+  `00.000.000/0000-00`, `(00) 00000-0000`).
+- **E-mail:** teclado de e-mail, sem máscara. **Aleatória ou sem tipo:**
+  texto livre, como antes.
+- **Telefone já salvo:** o servidor guarda `+55DDDNÚMERO` (é o que o Pix
+  espera); a tela mostra só `(DD) NNNNN-NNNN` e a pessoa digita sem o 55.
+  O que vai gravado não mudou.
+- **Onde vale:** Configurações do perfil, Configurações do grupo e o passo
+  a passo de quem vai vender. A chave Pix das pessoas do grupo (repasse)
+  não tem tipo e ficou como estava.
+- **Testes:** `InputChavePix.test.ts` (5, novo) passa com `InputCpf`,
+  `AtualizarPerfil`, `AtualizarGrupo`, `VendedorOnboarding`,
+  `VendedorDocumentoPedido` e `TesteFechado` (22). Não foi visto no
+  celular.
+
+### Primeira troca de aba demorada: diagnóstico e pré-carga
+
+A operadora notou que a primeira vez em cada aba demora. Medido no
+servidor de desenvolvimento:
+
+- **Causa:** cada aba do menu é um pedaço de código baixado só na primeira
+  visita. No modo de desenvolvimento esse pedaço vai como dezenas de
+  arquivos soltos, sem compressão: Mercado, 77 arquivos e 3,2 MB; Perfil,
+  35 e 3,8 MB; Plantas, 20 e 2 MB. Pelo túnel até o celular isso pesa. O
+  servidor em si responde rápido (0,1 s); o tempo é de download.
+- **No ar será outra coisa:** na versão de produção cada aba é um arquivo
+  só (Mercado tem 253 KB antes da compressão, na última build, de 19/11).
+- **O que mudou:** com a pessoa logada e a primeira tela aberta, o app
+  baixa em segundo plano o código de Mercado, Perfil, Plantas e Grupo, um
+  por vez (`frontend/src/utils/preCarregarAbas.ts`, ligado no fim de
+  `router.ts`). Não roda com economia de dados ligada nem em rede 2G.
+- **Não medido:** o tempo das consultas de dados de cada aba (precisa de
+  sessão logada) e o ganho real no celular.
+- **Testes:** `preCarregarAbas.test.ts` (2, novo) passa.
+
+### Dados financeiros antes do Cadastro fiscal
+
+A pedido da operadora, nas Configurações do perfil o bloco "Dados
+financeiros" (CPF e chave Pix) subiu para antes de "Cadastro fiscal". A
+ordem ficou: Forma de entrega, Dados financeiros, Cadastro fiscal,
+Mensalidade. Só mudou a posição; nenhum campo mudou. **A observar:** o
+servidor continua recusando gravar a chave Pix enquanto o cadastro fiscal
+não foi respondido, e agora o Pix aparece antes dele na tela. Não foi visto
+no celular.
+
+### Chave público/privado em cada contato do cabeçalho
+
+A operadora pediu que, no cabeçalho das Configurações do perfil, cada
+WhatsApp, rede social e endereço tivesse uma chave para tornar público ou
+privado, no lugar da etiqueta que só informava. Antes a escolha só existia
+ao cadastrar; para mudar era preciso apagar e cadastrar de novo.
+
+- **Na tela:** a etiqueta virou uma chave "Público / Privado". Tornar
+  privado vale na hora; tornar público pede a mesma confirmação do
+  cadastro ("ficará visível para qualquer pessoa").
+- **Onde vale:** Configurações do perfil e Configurações do grupo (o
+  cabeçalho é o mesmo). No grupo, só quem administra.
+- **Servidor:** seis rotas novas `PUT …/publico` (pessoa e grupo, para
+  WhatsApp, rede social e endereço). No endereço da pessoa a troca entra
+  como evento novo na trilha, sem apagar o anterior. Sem mudança de banco.
+- **Testes:** `contatoPublico.test.ts` (3, novo) passa e `tsc` está limpo;
+  no frontend, `GrupoPerfil.test.ts` (4 testes do cabeçalho trocados ou
+  novos) passa com `AtualizarPerfil`, `AtualizarGrupo` e `PerfilHeader`.
+  Não foi visto no celular.
+
+### "Nenhum — só CPF" mostra o CPF que já está cadastrado
+
+A operadora pediu que, ao responder no Cadastro fiscal que só tem CPF, a
+tela mostrasse o CPF e explicasse que ele já veio dos Dados financeiros.
+Ao marcar "Nenhum — só CPF" aparece "Seu CPF: 000.000.000-00. É o mesmo que
+você já informou em Dados financeiros, logo acima. Não precisa digitar de
+novo." Sem CPF gravado, o texto manda preencher lá. Vale só nas
+Configurações do perfil: no grupo e no passo a passo "Quero vender" o bloco
+não aparece. `CadastroFiscalForm.test.ts` ganhou um teste e passa. Não foi
+visto no celular.
+
+### A prestação de contas pública da plataforma voltou (D107)
+
+A operadora pediu para recuperar a prestação de contas, tirada em 18/11
+(D94) quando o serviço deixou de viver de doação. Voltou como estava antes
+de sair, com dois ajustes:
+
+- **O que voltou:** qualquer pessoa logada abre o seletor de perfil/grupo,
+  vê a seção "Prestação de contas" com o grupo Feirinha Top e entra numa
+  lente que só tem a aba de Finanças, só para leitura: lançamentos, totais
+  e fotos dos cards. Sem "de quem é", sem quem comprou, sem quem lançou,
+  sem pedidos do frete e sem horas.
+- **O que não voltou:** o convite de doação e o botão do Apoia.se. No lugar
+  há um aviso: "Prestação de contas. Estas são as contas da Feirinha Top…
+  O site se mantém pela mensalidade de quem vende."
+- **Cuidado novo:** cada mensalidade paga entra no livro como "Mensalidade
+  de <quem pagou>". Para quem consulta, o lançamento aparece só como
+  "Mensalidade", com valor e data.
+- **Como foi feito:** os trechos vieram do histórico do git (o commit de
+  19/11 que os removeu), reaplicados sobre o código de hoje. Sem mudança
+  de banco.
+- **Conferido no servidor local:** como uma conta de fora do grupo, o
+  seletor traz o card "Feirinha Top", as permissões vêm como consulta e o
+  resumo não tem nome de pagante nem campo de pessoa preenchido.
+- **Textos legais (rascunho, versão de 25/11 não publicada):** Termos
+  10.8, Política 3.8 e 4.3.
+- **Testes:** `consultaFinancas.test.ts` (19, restaurado e com 3 novos)
+  passa e `tsc` está limpo; no frontend, `GastosResumo`, `lente`,
+  `GrupoPermissoes`, `subabas`, `MinhasPlantas` e `TopMenu` passam (126).
+  As suítes inteiras não foram rodadas. Nada foi visto no celular nem
+  clicado no navegador.
+- **Pendências:** o Termo de Participação do grupo Feirinha Top ainda fala
+  em doação; na fase de teste não há mensalidade, então a consulta mostra
+  só os gastos.
+
+## 2026-11-26 (depois) — Carrinho antes de entrar: vários produtos e uma prévia
+
+A operadora pediu que a visitante pudesse pôr mais de um produto no
+carrinho, conferir, tirar e pôr mais antes de entrar, com uma prévia do
+carrinho na área deslogada, sem refazer o carrinho. Substitui a versão
+pequena desta manhã (um anúncio só, guardado ao tocar "Entrar para
+comprar"), descrita mais abaixo.
+
+- **Nas vitrines deslogadas** (Feirinha Top, perfil de pessoa, vitrine de
+  grupo e página do anúncio) o botão "Entrar para comprar" saiu. No lugar
+  dele está o mesmo controle de quem já entrou: "Remover − 1 / Comprar + 1",
+  o seletor de embalagem quando o anúncio tem mais de uma, e "Ir para o
+  carrinho · N item(ns)".
+- **"Ir para o carrinho", deslogada, abre a prévia:** a lista do que foi
+  escolhido, com embalagem, preço, quem vende, quantidade (dá para mudar),
+  "Tirar", o total dos produtos e dois botões: "Continuar escolhendo" e
+  "Entrar para concluir a compra". A prévia não fecha pedido: endereço,
+  frete e Pix continuam só no carrinho de verdade.
+- **Onde fica guardado:** neste aparelho, por 24 horas desde a última
+  mexida. Nada é reservado e o servidor não fica sabendo.
+- **Tela de entrada:** o aviso passou a dizer "Seu carrinho tem N itens
+  guardados", com "Conferir o carrinho".
+- **Depois de entrar** (ou de criar a conta e aceitar os Termos), todas as
+  linhas vão para o carrinho de verdade, que abre sozinho. O que ele recusa
+  (sem estoque, anúncio fora do ar, anúncio próprio) vira um aviso com o
+  motivo, e o resto entra.
+
+Por dentro não há um segundo carrinho: é o mesmo dos logados, que sem
+sessão lê e grava no aparelho em vez de no servidor.
+
+Testes: 11 novos (9 da passagem para o carrinho de verdade, 2 do carrinho
+sem sessão); a suíte do frontend passa inteira (67 arquivos). **Não foi
+visto no navegador nem no celular**: as telas compilam e os testes passam,
+mas ninguém tocou nos botões ainda. Anotado nas jornadas A1, A2 e B1. Sem
+commit.
+
+**Aviso de vários vendedores no carrinho (mesmo dia):** quando o carrinho
+de quem entrou tem produtos de 2 ou mais vendedores, aparece acima dos
+blocos o título "X Vendedores" (no tamanho dos títulos dos cards de venda e
+de compra) e o texto "Você comprou de X vendedores, cada vendedor é uma
+compra e uma entrega diferente". Não visto no celular.
+
+**Carrinho, acertos de leitura (mesmo dia):** títulos do carrinho no
+tamanho dos cards de compra e venda; 50 px abaixo do aviso de vários
+vendedores e entre os blocos de cada vendedor; o botão passou a dizer
+"Pagar com PIX · R$ XX,XX + entrega".
+
+**Aba "Meu perfil" (mesmo dia):** o perfil não é só de quem vende. A
+mensagem de quem ainda não tem perfil diz isso ("Não precisa vender para
+ter um") e que ele aparece para os outros "caso ele esteja público". A aba
+ganhou o interruptor Público/Privado (o mesmo das Configurações) e, quando
+não há foto, nome nem descrição, o aviso "Seu perfil está vazio" com o
+botão "Atualizar meu perfil", que leva às Configurações. Perfil sem
+produtos passou a dizer "Nenhum produto à venda neste perfil". Não visto
+no celular.
+
+**Termos e Política em tela inteira (mesmo dia):** nas Configurações do
+perfil e na tela de aceite depois do primeiro login, os dois documentos
+deixaram de vir numa caixa rolável dentro da página (um scroll dentro do
+outro). Cada um virou um botão ("Ler: Termos de Uso", "Ler: Política de
+Privacidade") que abre o texto num modal do tamanho da tela, com "Fechar"
+e o Voltar do celular. A etiqueta "Versão atual aceita / Aceite pendente"
+fica embaixo de cada botão. O botão de aceitar não mudou e não exige ter
+aberto os textos. Não visto no celular.
+
+**Escolhas do agente:** a quantidade que vai para a conta é a da prévia,
+limitada ao estoque da hora; se a conta já tinha o mesmo item em quantidade
+maior, fica a maior (não soma); depois do login a pessoa termina sempre no
+carrinho, e não mais na vitrine do anúncio tocado; continua valendo que, se
+outra pessoa entrar no mesmo aparelho dentro das 24 horas, os produtos vão
+para o carrinho dela.
+
 ## 2026-11-26 — A lista de convidados deixa de ser apagada inteira
 
 A operadora perguntou se era mesmo preciso apagar a lista de convidados ao
@@ -92,6 +1225,9 @@ escolhas do agente listadas na D103; as integrantes não veem um aviso de
 suspensão dentro do grupo. Sem commit.
 
 ### O anúncio tocado antes de entrar vai para o carrinho
+
+*(Substituído no mesmo dia pelo carrinho de visitante com prévia: ver a
+entrada "Carrinho antes de entrar", acima.)*
 
 A operadora perguntou sobre deixar a pessoa pôr produtos no carrinho antes
 de entrar. Ficou a versão pequena, combinada com ela: não há carrinho de

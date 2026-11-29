@@ -1,4 +1,5 @@
 import { ContaAnteriorService } from './contaAnteriorService';
+import { motivoParaTela } from '../security/motivoBloqueio';
 import { GrupoMemberService } from '../grupo/grupoMemberService';
 import { ContaExclusaoHistoricoService } from './contaExclusaoHistoricoService';
 import { ContaExclusaoService } from './contaExclusaoService';
@@ -529,7 +530,7 @@ export class UserService {
         return { id: u.id, email: u.email };
     }
 
-    static async login(email: string, senha: string, deviceInfo?: DeviceInfo & { ip?: string }) {
+    static async login(email: string, senha: string, deviceInfo?: DeviceInfo & { ip?: string; aparelhoToken?: string | null; porta?: number | null }) {
         // Get or create device detail using the canonical fingerprint function so
         // the hash matches what createSession will store on the resulting session.
         let deviceDetailId: string | null = null;
@@ -570,6 +571,9 @@ export class UserService {
             // Record the attempt even for unknown emails — essential for detecting
             // credential stuffing and email enumeration attacks.
             const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: null,
                 email,
                 success: false,
@@ -602,9 +606,12 @@ export class UserService {
 
         // Per-account throttling: refuse a locked account before verifying the
         // password, so the lockout cannot be used as a password oracle.
-        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id);
+        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id, deviceInfo?.aparelhoToken);
         if (lockoutStatus.isLocked) {
             await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -623,6 +630,9 @@ export class UserService {
 
         if (!password) {
             await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -636,6 +646,9 @@ export class UserService {
         // Check if user is deleted (soft delete)
         if (user.deleted_at) {
             await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -650,6 +663,9 @@ export class UserService {
 
         if (!valid) {
             const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -683,7 +699,7 @@ export class UserService {
             // devices or IPs between attempts does not reset it.
             const lock = await LoginAttemptService.lockIfThresholdReached(user.id, deviceDetailId, {
                 ipAddress: deviceInfo?.ip,
-            });
+            }, deviceInfo?.aparelhoToken);
             if (lock.locked) {
                 throw new TooManyRequestsError(
                     `Muitas tentativas de login. Conta temporariamente bloqueada por ${LoginAttemptService.LOCKOUT_DURATION_MINUTES} minutos.`,
@@ -697,6 +713,9 @@ export class UserService {
         // Senha temporária (entregue por administradora) vencida não entra.
         if (PasswordService.senhaTemporariaExpirada(password)) {
             await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -717,6 +736,9 @@ export class UserService {
         }
         if (!user.email_validado) {
             await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: false,
@@ -738,7 +760,7 @@ export class UserService {
     private static async concluirLogin(
         user: { id: string; email: string; username_slug: string | null; email_validado: boolean },
         email: string,
-        deviceInfo: (DeviceInfo & { ip?: string }) | undefined,
+        deviceInfo: (DeviceInfo & { ip?: string; aparelhoToken?: string | null; porta?: number | null }) | undefined,
         deviceDetailId: string | null,
         requiresPasswordChange: boolean,
     ) {
@@ -755,6 +777,9 @@ export class UserService {
             // Record the login as successful (password was correct), then signal the
             // frontend to force the user through mobile 2FA setup before granting access.
             const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+                ip_address: deviceInfo?.ip ?? null,
+                aparelho_token: deviceInfo?.aparelhoToken ?? null,
+                porta_origem: deviceInfo?.porta ?? null,
                 usuario_id: user.id,
                 email,
                 success: true,
@@ -765,7 +790,7 @@ export class UserService {
                 throw new Error('Device info with userAgent is required to create a session');
             }
 
-            const { sessionToken } = await SecureSessionService.createSession(
+            const { sessionToken, sessionId } = await SecureSessionService.createSession(
                 user.id,
                 deviceInfo,
                 { loginAttemptId: loginAttempt.id }
@@ -776,6 +801,8 @@ export class UserService {
                 requiresPasswordChange,
                 requiresTwoFactorSetup: true,
                 sessionToken,
+                /** Sessão recém-criada: só para o registro de atividade do login; não vai para o cliente. */
+                sessionId,
                 deviceDetailId,
                 user: {
                     id: user.id,
@@ -806,6 +833,9 @@ export class UserService {
 
         // Record successful login attempt
         const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+            ip_address: deviceInfo?.ip ?? null,
+            aparelho_token: deviceInfo?.aparelhoToken ?? null,
+            porta_origem: deviceInfo?.porta ?? null,
             usuario_id: user.id,
             email,
             success: true,
@@ -851,6 +881,8 @@ export class UserService {
             requiresTwoFactor: false,
             requiresPasswordChange,
             sessionToken,
+            /** Sessão recém-criada: só para o registro de atividade do login; não vai para o cliente. */
+            sessionId,
             deviceDetailId,
             user: {
                 id: user.id,
@@ -866,7 +898,7 @@ export class UserService {
      * já provou a posse do e-mail. Mesmos bloqueios, mesma trilha, mesmo 2FA
      * e mesma sessão do login por senha — só a senha não é conferida.
      */
-    static async loginComProvedor(usuarioId: string, deviceInfo?: DeviceInfo & { ip?: string }) {
+    static async loginComProvedor(usuarioId: string, deviceInfo?: DeviceInfo & { ip?: string; aparelhoToken?: string | null; porta?: number | null }) {
         let deviceDetailId: string | null = null;
         if (deviceInfo?.userAgent) {
             const fingerprintHash =
@@ -891,7 +923,7 @@ export class UserService {
         if (blockCheck.blocked) {
             throw new UnauthorizedError(blockCheck.reason || 'Acesso bloqueado temporariamente.');
         }
-        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id);
+        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id, deviceInfo?.aparelhoToken);
         if (lockoutStatus.isLocked) {
             throw new TooManyRequestsError(
                 'Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.',
@@ -908,7 +940,7 @@ export class UserService {
      */
     static async completeTwoFactorLogin(
         email: string,
-        deviceInfo?: (DeviceInfo & { ip?: string }) | null,
+        deviceInfo?: (DeviceInfo & { ip?: string; aparelhoToken?: string | null; porta?: number | null }) | null,
     ): Promise<{
         sessionToken: string;
         userId: string;
@@ -924,6 +956,9 @@ export class UserService {
         if (!user) throw new NotFoundError('Usuário não encontrado');
 
         const loginAttempt = await LoginAttemptService.recordLoginAttempt({
+            ip_address: deviceInfo?.ip ?? null,
+            aparelho_token: deviceInfo?.aparelhoToken ?? null,
+            porta_origem: deviceInfo?.porta ?? null,
             usuario_id: user.id,
             email,
             success: true,
@@ -1114,6 +1149,8 @@ export class UserService {
             await tx.usuarioEndereco.deleteMany({ where: { usuario_id: userId } });
             await tx.usuarioPassword.deleteMany({ where: { usuario_id: userId } });
             await tx.pushSubscription.deleteMany({ where: { usuario_id: userId } });
+            // Autorização da conta do Melhor Envio (tokens cifrados) — Política 5.6.
+            await tx.melhorEnvioConta.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorAttempt.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorEmailOtp.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorRecovery.deleteMany({ where: { usuario_id: userId } });
@@ -1136,6 +1173,10 @@ export class UserService {
             //     prova de que houve o cuidado (Política, item 5.7 c).
             await tx.vendedorContato.updateMany({ where: { usuario_id: userId, nota: { not: null } }, data: { nota: null } });
 
+            // 3b'. Pedidos de correção de CPF (D106): guardam CPFs em claro e
+            //     saem inteiros; a troca aprovada já está no histórico fiscal.
+            await tx.usuarioCpfCorrecao.deleteMany({ where: { usuario_id: userId } });
+
             // 3c. Convite da fase de teste (D100): a linha guarda o E-MAIL da
             //     pessoa, que não pode sobrar depois do apagamento (Política,
             //     itens 3.11 e 5.6). Lido aqui, antes de o e-mail ser trocado.
@@ -1143,6 +1184,10 @@ export class UserService {
             if (conta?.email) {
                 await tx.conviteTeste.deleteMany({ where: { tipo: 'pessoa', email: conta.email.trim().toLowerCase() } });
             }
+
+            // 3d. Aparelhos conhecidos (D109): a conta acabou, os códigos
+            //     guardados nos navegadores deixam de significar qualquer coisa.
+            await tx.usuarioAparelhoConhecido.deleteMany({ where: { usuario_id: userId } });
 
             // 4. Aceites: remove IP e navegador (PII), preserva a prova do
             //    consentimento em si (o hash do texto e a data continuam).
@@ -1331,11 +1376,11 @@ export class UserService {
             prisma.usuarioBlock.findMany({ where: { blocker_id: userId }, select: { blocked_id: true, reason: true, created_at: true } }),
             prisma.denuncia.findMany({ where: { denunciante_id: userId }, select: { motivo: true, detalhe: true, status: true, action_taken: true, created_at: true, reviewed_at: true } }),
             prisma.sessao.findMany({ where: own, orderBy: { created_at: 'desc' }, take: LOG_LIMIT, select: { created_at: true, last_used_at: true, expires_at: true, ip_address: true, device_type: true, trusted_device: true, revoked: true, revoked_at: true, revoked_reason: true } }),
-            prisma.loginAttempt.findMany({ where: own, orderBy: { attempt_time: 'desc' }, take: LOG_LIMIT, select: { attempt_time: true, success: true, failure_reason: true } }),
+            prisma.loginAttempt.findMany({ where: own, orderBy: { attempt_time: 'desc' }, take: LOG_LIMIT, select: { attempt_time: true, success: true, failure_reason: true, ip_address: true, porta_origem: true } }),
             prisma.usuarioTrustedDevice.findMany({ where: own, select: { timestamp: true, trusted: true, untrusted_at: true } }),
             prisma.pushSubscription.findMany({ where: own, select: { endpoint: true, user_agent: true, created_at: true } }),
             prisma.userActivityLog.count({ where: own }),
-            prisma.userActivityLog.findMany({ where: own, orderBy: { timestamp: 'desc' }, take: LOG_LIMIT, select: { timestamp: true, ip_address: true, http_method: true, endpoint: true, status_code: true } }),
+            prisma.userActivityLog.findMany({ where: own, orderBy: { timestamp: 'desc' }, take: LOG_LIMIT, select: { timestamp: true, ip_address: true, porta_origem: true, http_method: true, endpoint: true, status_code: true } }),
         ]);
 
         return {
@@ -1355,6 +1400,8 @@ export class UserService {
             },
             aceites: { termos_de_uso: aceitesTermos, politica_de_privacidade: aceitesPolitica },
             cadastro_fiscal_historico: cadastroFiscalHistorico,
+            // D106: pedidos de correção de CPF feitos à moderação.
+            cpf_correcoes: await prisma.usuarioCpfCorrecao.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { cpf_anterior: true, cpf_novo: true, motivo: true, status: true, created_at: true, decidido_em: true, motivo_recusa: true } }),
             // Histórico recuperado de uma conta apagada (D57), só se a moderação vinculou.
             conta_anterior: await ContaAnteriorService.dadosRecuperados(userId),
             grupos: grupos.map((g) => ({
@@ -1373,6 +1420,14 @@ export class UserService {
             relacoes: { seguindo, bloqueios, denuncias_feitas: denunciasFeitas },
             seguranca: {
                 sessoes, tentativas_de_login: tentativasLogin, dispositivos_confiaveis: dispositivosConfiaveis,
+                // D110: bloqueios da conta e aparelhos proibidos nela, com a frase do motivo. Só a frase:
+                // os números e as provas trazem endereços de terceiros (quem tentou entrar) e ficam com a administração.
+                bloqueios_da_conta: (await prisma.usuarioLockout.findMany({ where: own, orderBy: { locked_at: 'desc' }, take: LOG_LIMIT, select: { locked_at: true, locked_until: true, unlocked_at: true, reason: true, detalhes: true } }))
+                    .map((b) => ({ bloqueada_em: b.locked_at, ate: b.locked_until, desbloqueada_em: b.unlocked_at, motivo: motivoParaTela(b).reason })),
+                aparelhos_proibidos: (await prisma.usuarioForbiddenDevice.findMany({ where: own, orderBy: { timestamp: 'desc' }, take: LOG_LIMIT, select: { timestamp: true, unforbidden: true, unforbidden_at: true, reason: true, detalhes: true } }))
+                    .map((p) => ({ proibido_em: p.timestamp, liberado: p.unforbidden, liberado_em: p.unforbidden_at, motivo: motivoParaTela(p).reason })),
+                // D109: navegadores que já entraram certo nesta conta (só as datas; o código em si não é guardado, só um resumo).
+                aparelhos_conhecidos: await prisma.usuarioAparelhoConhecido.findMany({ where: own, orderBy: { created_at: 'desc' }, take: LOG_LIMIT, select: { created_at: true, last_used_at: true, expires_at: true, revoked_at: true, revoked_reason: true } }),
                 notificacoes_push: pushSubscriptions,
                 total_acessos: totalAcessos, acessos,
             },

@@ -1,0 +1,329 @@
+import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@jest/globals';
+import { randomUUID } from 'crypto';
+import axios from 'axios';
+import { prisma } from '../../src/prismaClient';
+import { createUserWithPassword } from '../helpers/testHelpers';
+import { MelhorEnvioService, cifrar, decifrar } from '../../src/services/marketplace/melhorEnvioService';
+import { FreteService } from '../../src/services/marketplace/freteService';
+import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
+import { CompraService } from '../../src/services/marketplace/compraService';
+
+// ── Sobre esta suíte ─────────────────────────────────────────────────────────
+// Integração com o Melhor Envio, com a API DELES simulada (axios mockado):
+// nada aqui prova que o Melhor Envio de verdade aceita estes pedidos — prova
+// que o nosso lado faz as chamadas certas, na ordem certa, e trata as falhas.
+//   - tokens cifrados no banco; `state` do OAuth assinado e amarrado à pessoa;
+//   - cotação: conta conectada → preço do Melhor Envio; falha → estimativa;
+//   - etiqueta: carrinho → pagamento → geração; uma por pedido; pagamento
+//     recusado desfaz a trava; baixa sem recibo de balcão; cancelamento.
+
+jest.mock('axios');
+const ax = axios as any;
+
+const CEP_BH = '30110001';
+const CEP_SP = '01001000';
+const ORDEM = '9b2f0a3e-1c44-4a0e-8a50-3f5f6f6b7c11';
+
+let vendedor: any;
+let comprador: any;
+let destinoId: string;
+/** Chamadas feitas à API simulada: "POST /caminho". */
+let chamadas: string[] = [];
+let corpoDoCarrinho: any = null;
+/** Liga uma falha no pagamento da etiqueta. */
+let pagamentoFalha = false;
+let cotacaoFalha = false;
+
+const SERVICOS = [
+    { id: 1, name: 'PAC', price: '25.10', custom_price: '21.37', delivery_time: 7, custom_delivery_time: 8, company: { name: 'Correios' }, additional_services: { collect: false } },
+    { id: 3, name: '.Package', price: '30.00', custom_price: '28.90', delivery_time: 5, company: { name: 'Jadlog' }, additional_services: { collect: true } },
+    { id: 4, name: '.Com', error: 'Serviço indisponível para o trecho' },
+];
+
+async function criarEndereco(userId: string, cep: string, localidade: string, uf: string, ibge: string) {
+    const e = await prisma.endereco.create({
+        data: { cep, localidade, uf, ibge_code: ibge, logradouro: 'Rua das Flores', complemento: 'nº 10, casa 2', bairro: 'Centro', created_by: userId },
+        select: { id: true },
+    });
+    await prisma.usuarioEndereco.create({ data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' } });
+    return e.id;
+}
+
+async function limpar(ids: string[]) {
+    await prisma.compra.deleteMany({ where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] } });
+    await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
+    await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
+    await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
+    await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.melhorEnvioConta.deleteMany({ where: { usuario_id: { in: ids } } });
+}
+
+async function conectar(usuarioId: string) {
+    await prisma.melhorEnvioConta.create({
+        data: {
+            usuario_id: usuarioId,
+            access_token_cifrado: cifrar('access-de-teste'),
+            refresh_token_cifrado: cifrar('refresh-de-teste'),
+            access_expira_em: new Date(Date.now() + 20 * 24 * 3600_000),
+            refresh_expira_em: new Date(Date.now() + 40 * 24 * 3600_000),
+            conectado_por: usuarioId,
+        },
+    });
+}
+
+async function novoProduto() {
+    const created = await ProdutoVendaService.create(vendedor.id, {
+        titulo: 'Colar de Sementes',
+        unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 40, quantidade_inicial: 5 }],
+        enviavel_correios: true, perecivel: false, peso_gramas: 300,
+    } as any);
+    return (created as any).variantes[0].id as string;
+}
+
+/** Pedido pelo método correios, já pago. */
+async function pedidoPago(): Promise<any> {
+    const tipoId = await novoProduto();
+    const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: destinoId, frete_metodo: 'correios' });
+    await (CompraService as any).markPaidByTxid(compra.pix.txid, 'E2E-TEST', {});
+    return compra;
+}
+
+beforeAll(async () => {
+    process.env.MELHOR_ENVIO_CLIENT_ID = '123';
+    process.env.MELHOR_ENVIO_CLIENT_SECRET = 'segredo-de-teste';
+    process.env.MELHOR_ENVIO_REDIRECT_URI = 'https://exemplo.test/melhor-envio/retorno';
+    process.env.MELHOR_ENVIO_USER_AGENT = 'Teste (teste@exemplo.test)';
+    process.env.MELHOR_ENVIO_TOKEN_KEY = 'ab'.repeat(32);
+    process.env.MELHOR_ENVIO_SANDBOX = 'true';
+    vendedor = await createUserWithPassword({ email: `me-vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    comprador = await createUserWithPassword({ email: `me-comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: 'me@pix.test', pix_key_type: 'email' } });
+});
+
+afterAll(async () => {
+    await limpar([vendedor.id, comprador.id]);
+    await prisma.usuario.deleteMany({ where: { id: { in: [vendedor.id, comprador.id] } } });
+    for (const k of Object.keys(process.env)) if (k.startsWith('MELHOR_ENVIO_')) delete process.env[k];
+});
+
+beforeEach(async () => {
+    await limpar([vendedor.id, comprador.id]);
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { entrega_local_valor: null, envio_correios: true, retirada_local: false } });
+    await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+    destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+    chamadas = [];
+    corpoDoCarrinho = null;
+    pagamentoFalha = false;
+    cotacaoFalha = false;
+    process.env.MELHOR_ENVIO_PREFERIR_COLETA = 'true';
+    ax.request.mockReset();
+    ax.request.mockImplementation(async (cfg: any): Promise<any> => {
+        const caminho = String(cfg.url).replace('https://sandbox.melhorenvio.com.br', '');
+        chamadas.push(`${String(cfg.method).toUpperCase()} ${caminho}`);
+        // Toda chamada vai com o token da conta e o User-Agent exigido.
+        expect(cfg.headers.Authorization).toBe('Bearer access-de-teste');
+        expect(cfg.headers['User-Agent']).toBe('Teste (teste@exemplo.test)');
+        const falha = (status: number, data: unknown) => Object.assign(new Error('falha'), { response: { status, data } });
+        if (caminho === '/api/v2/me/shipment/calculate') {
+            if (cotacaoFalha) throw falha(500, { message: 'fora do ar' });
+            return { data: SERVICOS };
+        }
+        if (caminho === '/api/v2/me/cart') { corpoDoCarrinho = cfg.data; return { data: { id: ORDEM, protocol: 'ORD-20261129', price: 28.9, collect: true } }; }
+        if (caminho === '/api/v2/me/shipment/checkout') {
+            if (pagamentoFalha) throw falha(422, { message: 'Saldo insuficiente' });
+            return { data: { purchase: { status: 'paid' } } };
+        }
+        if (caminho === '/api/v2/me/shipment/generate') return { data: { [ORDEM]: { status: true } } };
+        if (caminho === '/api/v2/me/shipment/print') return { data: { url: 'https://sandbox.melhorenvio.com.br/imprimir/abc' } };
+        if (caminho === '/api/v2/me/shipment/tracking') return { data: { [ORDEM]: { status: 'posted', tracking: 'aa123456789br' } } };
+        if (caminho === '/api/v2/me/shipment/cancellable') return { data: { [ORDEM]: { cancellable: true } } };
+        if (caminho === '/api/v2/me/shipment/cancel') return { data: { [ORDEM]: { canceled: true } } };
+        if (caminho === `/api/v2/me/cart/${ORDEM}`) return { data: {} };
+        throw falha(404, { message: `rota não simulada: ${caminho}` });
+    });
+});
+
+describe('Melhor Envio — guarda dos tokens e do state', () => {
+    it('o token vai cifrado para o banco e volta igual', () => {
+        const c = cifrar('token-secreto');
+        expect(c).not.toContain('token-secreto');
+        expect(decifrar(c)).toBe('token-secreto');
+        // Mesma entrada, saídas diferentes (IV aleatório).
+        expect(cifrar('token-secreto')).not.toBe(c);
+    });
+
+    it('o state só vale para quem pediu, sem adulteração', () => {
+        const state = MelhorEnvioService.criarState({ usuarioId: vendedor.id }, vendedor.id);
+        expect(MelhorEnvioService.lerState(state, vendedor.id)).toEqual({ usuarioId: vendedor.id });
+        // Outra pessoa logada não aproveita o retorno.
+        expect(() => MelhorEnvioService.lerState(state, comprador.id)).toThrow();
+        // Trocar o alvo (ex.: para um grupo alheio) quebra a assinatura.
+        const [, sig] = state.split('.');
+        const forjado = Buffer.from(JSON.stringify({ a: `g:${randomUUID()}`, u: vendedor.id, e: Date.now() + 60_000 })).toString('base64url');
+        expect(() => MelhorEnvioService.lerState(`${forjado}.${sig}`, vendedor.id)).toThrow();
+        expect(() => MelhorEnvioService.lerState('lixo', vendedor.id)).toThrow();
+    });
+
+    it('a URL de autorização aponta para o sandbox e leva o state', () => {
+        const url = new URL(MelhorEnvioService.urlDeAutorizacao({ usuarioId: vendedor.id }, vendedor.id));
+        expect(url.origin).toBe('https://sandbox.melhorenvio.com.br');
+        expect(url.searchParams.get('redirect_uri')).toBe('https://exemplo.test/melhor-envio/retorno');
+        expect(url.searchParams.get('scope')).toContain('shipping-checkout');
+        expect(MelhorEnvioService.lerState(url.searchParams.get('state') as string, vendedor.id)).toEqual({ usuarioId: vendedor.id });
+    });
+
+    it('concluir a conexão troca o code pelos tokens e guarda cifrado', async () => {
+        ax.post.mockResolvedValueOnce({ data: { token_type: 'Bearer', expires_in: 2592000, access_token: 'novo-access', refresh_token: 'novo-refresh' } } as any);
+        await MelhorEnvioService.concluirConexao({ usuarioId: vendedor.id }, 'codigo-do-retorno', vendedor.id);
+        const [url, corpo] = ax.post.mock.calls[ax.post.mock.calls.length - 1] as any[];
+        expect(url).toBe('https://sandbox.melhorenvio.com.br/oauth/token');
+        expect(corpo).toMatchObject({ grant_type: 'authorization_code', code: 'codigo-do-retorno', client_id: '123' });
+        const conta = await prisma.melhorEnvioConta.findFirstOrThrow({ where: { usuario_id: vendedor.id } });
+        expect(conta.access_token_cifrado).not.toContain('novo-access');
+        expect(decifrar(conta.access_token_cifrado)).toBe('novo-access');
+        expect(await MelhorEnvioService.conectada({ usuarioId: vendedor.id })).not.toBeNull();
+        await MelhorEnvioService.desconectar({ usuarioId: vendedor.id });
+        expect(await MelhorEnvioService.conectada({ usuarioId: vendedor.id })).toBeNull();
+    });
+});
+
+describe('Melhor Envio — cotação', () => {
+    it('sem conta conectada o frete segue na estimativa e nada sai do servidor', async () => {
+        const tipoId = await novoProduto();
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        const op = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
+        expect(op.estimado).toBe(true);
+        expect(chamadas).toHaveLength(0);
+    });
+
+    it('com conta conectada cota no Melhor Envio: prefere o serviço com coleta, usa o preço da conta e ignora serviço com erro', async () => {
+        await conectar(vendedor.id);
+        const tipoId = await novoProduto();
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 2 }], destinoId);
+        const op = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
+        expect(op).toMatchObject({ estimado: false, valor: 28.9, servico: 'Jadlog .Package', coleta: true, me_servico_id: 3, prazo_dias: 5 });
+        expect(chamadas).toEqual(['POST /api/v2/me/shipment/calculate']);
+        const cfg = (ax.request.mock.calls[0] as any[])[0];
+        // 2 × 300 g = 0,6 kg; CEPs só com dígitos.
+        expect(cfg.data).toMatchObject({ from: { postal_code: CEP_BH }, to: { postal_code: CEP_SP }, package: { weight: 0.6 } });
+    });
+
+    it('MELHOR_ENVIO_PREFERIR_COLETA=false → o mais barato, com ou sem coleta', async () => {
+        process.env.MELHOR_ENVIO_PREFERIR_COLETA = 'false';
+        await conectar(vendedor.id);
+        const tipoId = await novoProduto();
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        const op = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
+        expect(op).toMatchObject({ valor: 21.37, servico: 'Correios PAC', coleta: false, me_servico_id: 1, prazo_dias: 8 });
+    });
+
+    it('API deles fora do ar → cai para a estimativa, sem derrubar o checkout', async () => {
+        await conectar(vendedor.id);
+        cotacaoFalha = true;
+        const tipoId = await novoProduto();
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
+        const op = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
+        expect(op.estimado).toBe(true);
+        expect(op.me_servico_id).toBeUndefined();
+    });
+});
+
+describe('Melhor Envio — etiqueta do pedido', () => {
+    it('compra a etiqueta (carrinho → pagamento → geração), grava no pedido e não compra duas vezes', async () => {
+        await conectar(vendedor.id);
+        const compra = await pedidoPago();
+        expect(compra.frete).toMatchObject({ metodo: 'correios', valor: 28.9, servico: 'Jadlog .Package', coleta: true, etiqueta: null });
+        expect(compra.total).toBeCloseTo(68.9, 2);
+        chamadas = [];
+
+        const depois: any = await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        expect(chamadas).toEqual(['POST /api/v2/me/cart', 'POST /api/v2/me/shipment/checkout', 'POST /api/v2/me/shipment/generate']);
+        expect(depois.frete.etiqueta).toMatchObject({ status: 'generated' });
+        expect(depois.frete.custo_real).toBe(28.9);
+        // O que foi para o Melhor Envio: serviço do checkout, documentos, declaração de conteúdo.
+        expect(corpoDoCarrinho.service).toBe(3);
+        expect(corpoDoCarrinho.from).toMatchObject({ postal_code: CEP_BH, city: 'Belo Horizonte', state_abbr: 'MG', number: 'S/N', complement: 'nº 10, casa 2' });
+        expect(corpoDoCarrinho.from.document).toMatch(/^\d{11}$/);
+        expect(corpoDoCarrinho.to.document).toMatch(/^\d{11}$/);
+        expect(corpoDoCarrinho.to.postal_code).toBe(CEP_SP);
+        expect(corpoDoCarrinho.products).toEqual([{ name: 'Colar de Sementes', quantity: '1', unitary_value: '40.00' }]);
+        expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: true });
+        expect(corpoDoCarrinho.options.invoice).toBeUndefined();
+        const linha = await prisma.compra.findUniqueOrThrow({ where: { id: compra.id }, select: { frete_me_ordem_id: true, frete_me_protocolo: true } });
+        expect(linha).toEqual({ frete_me_ordem_id: ORDEM, frete_me_protocolo: 'ORD-20261129' });
+        const evento = await prisma.compraStatusEvento.findFirst({ where: { compra_id: compra.id, acao: 'gerar_etiqueta' } });
+        expect(evento).not.toBeNull();
+
+        // Segundo toque: devolve o pedido, sem gastar de novo.
+        chamadas = [];
+        await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        expect(chamadas).toEqual([]);
+    });
+
+    it('só quem pode dar a baixa gera a etiqueta', async () => {
+        await conectar(vendedor.id);
+        const compra = await pedidoPago();
+        chamadas = [];
+        await expect(CompraService.gerarEtiqueta(compra.id, comprador.id)).rejects.toThrow();
+        expect(chamadas).toEqual([]);
+    });
+
+    it('pagamento recusado: tira do carrinho, solta a trava e explica', async () => {
+        await conectar(vendedor.id);
+        const compra = await pedidoPago();
+        pagamentoFalha = true;
+        chamadas = [];
+        await expect(CompraService.gerarEtiqueta(compra.id, vendedor.id)).rejects.toThrow(/Saldo insuficiente/);
+        expect(chamadas).toEqual(['POST /api/v2/me/cart', 'POST /api/v2/me/shipment/checkout', `DELETE /api/v2/me/cart/${ORDEM}`]);
+        const linha = await prisma.compra.findUniqueOrThrow({ where: { id: compra.id }, select: { frete_me_ordem_id: true, frete_me_status: true, frete_custo_real: true } });
+        expect(linha).toEqual({ frete_me_ordem_id: null, frete_me_status: null, frete_custo_real: null });
+        // Com saldo, a segunda tentativa passa.
+        pagamentoFalha = false;
+        const depois: any = await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        expect(depois.frete.etiqueta).not.toBeNull();
+    });
+
+    it('imprimir devolve o link e traz o rastreio; a baixa não pede recibo de balcão', async () => {
+        await conectar(vendedor.id);
+        const compra = await pedidoPago();
+        await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        const imp = await CompraService.imprimirEtiqueta(compra.id, vendedor.id);
+        expect(imp).toEqual({ url: 'https://sandbox.melhorenvio.com.br/imprimir/abc', status: 'posted', rastreio: 'AA123456789BR' });
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        // Sem código digitado, sem valor, sem recibo: tudo veio da etiqueta.
+        const entregue: any = await CompraService.marcarEntregue(compra.id, vendedor.id);
+        expect(entregue.status).toBe('entregue');
+        expect(entregue.frete).toMatchObject({ rastreio: 'AA123456789BR', custo_real: 28.9 });
+        // Despachado: a etiqueta não se cancela mais por aqui.
+        await expect(CompraService.cancelarEtiqueta(compra.id, vendedor.id)).rejects.toThrow();
+    });
+
+    it('sem etiqueta a baixa pelo balcão continua exigindo rastreio, valor e recibo', async () => {
+        await conectar(vendedor.id);
+        const compra = await pedidoPago();
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/rastreio/);
+    });
+
+    it('cancelar devolve o pedido ao estado de antes da etiqueta', async () => {
+        await conectar(vendedor.id);
+        const compra = await pedidoPago();
+        await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        chamadas = [];
+        const depois: any = await CompraService.cancelarEtiqueta(compra.id, vendedor.id);
+        expect(chamadas).toEqual(['POST /api/v2/me/shipment/cancellable', 'POST /api/v2/me/shipment/cancel']);
+        expect(depois.frete.etiqueta).toBeNull();
+        expect(depois.frete.custo_real).toBeNull();
+    });
+
+    it('pedido cotado pela estimativa (conta conectada depois da compra): escolhe o serviço na hora', async () => {
+        const compra = await pedidoPago();
+        expect(compra.frete.servico).toBe('estimado');
+        await conectar(vendedor.id);
+        chamadas = [];
+        await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        expect(chamadas[0]).toBe('POST /api/v2/me/shipment/calculate');
+        expect(corpoDoCarrinho.service).toBe(3);
+    });
+});

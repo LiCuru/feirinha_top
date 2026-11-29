@@ -59,3 +59,14 @@ export const removeEndereco = async (req: Request, res: Response): Promise<void>
         handleServiceError(error, res);
     }
 };
+
+/** Torna o contato público ou privado (2026-11-27). */
+export const setEnderecoPublico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        await UserEnderecoService.setPublico(String(req.user.id), req.params.enderecoId, req.body?.publico === true);
+        res.status(200).json({ message: 'Visibilidade atualizada', publico: req.body?.publico === true });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};

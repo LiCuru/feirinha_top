@@ -15,7 +15,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
-import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 import { compartilharLink, precoBRL } from '../utils/compartilhar'
 import { useAuthStore } from '../stores/AuthStore'
@@ -60,9 +59,9 @@ const cartStore = useCartStore()
 // Localização pinada na vitrine — reaproveitada aqui para os selos de entrega
 // local / retirada refletirem a mesma área atendida.
 const localizacao = useLocalizacaoComprador()
-// A página é pública: deslogado mostra o card com "Entrar para comprar" (é
-// para cá que o link compartilhado de um anúncio manda); logado, o card
-// completo com stepper e carrinho.
+// A página é pública (é para cá que o link compartilhado de um anúncio
+// manda). Deslogado, o mesmo stepper mexe no carrinho de visitante e "Ir para
+// o carrinho" abre a prévia (CarrinhoVisitante.vue).
 const authStore = useAuthStore()
 
 // Cart stepper updates only via the +/- buttons. `readonly` on the native input
@@ -131,31 +130,18 @@ async function setCartQty(v: number | null) {
     { id: variante.id, unidade: variante.unidade, quantidade_por_unidade: variante.quantidade_por_unidade, rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel },
     v,
   )
-  if (!res.ok) { message.error(res.error ?? 'Não foi possível atualizar o carrinho'); return }
+  if (!res.ok) { if (!res.avisado) message.error(res.error ?? 'Não foi possível atualizar o carrinho'); return }
   if (typeof v === 'number' && Number.isFinite(v) && v > anterior) {
     message.success(`"${p.titulo ?? 'Item'}" adicionado ao carrinho`)
   }
-}
-
-// ── Deslogado: "Entrar para comprar" ────────────────────────────────────────
-// Mesmo destino pós-login dos cards deslogados: a vitrine de quem vende
-// (grupo antes da pessoa) rolada até este anúncio; sem vitrine, esta página.
-function entrarParaComprar() {
-  const p = produto.value
-  if (!p) return
-  const g = p.grupo_vendedor?.username_slug
-  const u = p.vendedor?.username_slug
-  const vitrine = g ? `/g/${encodeURIComponent(g)}` : u ? `/u/${encodeURIComponent(u)}` : null
-  const redirect = vitrine ? `${vitrine}?produto=${encodeURIComponent(p.id)}` : `/produto/${p.id}`
-  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
-  guardarIntencaoDeCompra(p.id, p.titulo, variantSel.value?.id ?? null)
-  router.push({ name: 'login', query: { tab: 'entrar', redirect } })
 }
 
 // ── Ir para o carrinho ──────────────────────────────────────────────────────
 // Mesmo gesto do CartIcon do top menu: marca a intenção ANTES de navegar (o
 // modal mora em Mercado.vue e abre assim que a view monta).
 function irParaCarrinho() {
+  // Deslogado: a prévia do carrinho de visitante.
+  if (!authStore.isAuthenticated) { cartStore.showPrevia = true; return }
   cartStore.showModal = true
   if (route.name !== 'mercado') void router.push({ name: 'mercado' })
 }
@@ -283,22 +269,9 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
         <BotaoCompartilhar titulo="Compartilhar este anúncio" @click="compartilhar" />
       </template>
 
-      <!-- Deslogado: só o convite para entrar, como nos cards das vitrines
-           públicas. Depois do login, cai na vitrine de quem vende, rolada
-           até este anúncio. -->
-      <template v-if="!authStore.isAuthenticated" #footer>
-        <!-- Sem estoque / pausado / fora do horário: o visitante vê o
-             anúncio e o motivo, sem o convite para entrar e comprar o que
-             não está à venda agora (2026-11-19). -->
-        <n-alert v-if="statusIndisponivel" type="warning" :show-icon="true" style="margin-top: 10px;" data-test="status-indisponivel">
-          {{ statusIndisponivel }}
-        </n-alert>
-        <n-button v-else size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar">
-          Entrar para comprar
-        </n-button>
-      </template>
-
-      <template v-else #footer>
+      <!-- Logado ou não, o mesmo rodapé: deslogado, o stepper mexe no
+           carrinho de visitante e "Ir para o carrinho" abre a prévia. -->
+      <template #footer>
         <!-- Status: anúncio pausado / aguardando aprovação / fora do horário /
              sem estoque — mostra o motivo e trava carrinho + compra. -->
         <n-alert
@@ -306,6 +279,7 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
           type="warning"
           :show-icon="true"
           style="margin-top: 10px;"
+          data-test="status-indisponivel"
         >
           {{ statusIndisponivel }}
         </n-alert>
@@ -420,7 +394,7 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
 // "Ir para o carrinho" (logado) e "Entrar para comprar" (deslogado) no mesmo
 // esquema dos cards das vitrines: fundo preto, letras e borda azuis, largura
 // do texto, centralizado.
-.cta-carrinho, .cta-entrar
+.cta-carrinho
   display: flex
   margin: 10px auto 0
   width: max-content

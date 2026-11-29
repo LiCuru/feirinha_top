@@ -15,6 +15,13 @@ export interface GrupoContexto {
   nome: string
   /** Logo do grupo (opcional) — para o avatar do topo e do seletor. */
   logo_url?: string | null
+  /**
+   * D79 (2026-11-01): lente de CONSULTA — o grupo da plataforma visto por quem
+   * não é membro (prestação de contas). Só a aba de Finanças existe; nada se
+   * gerencia. O servidor decide o mesmo pela regra dele; esta marca só diz ao
+   * TopMenu e ao MinhasPlantas o que desenhar.
+   */
+  consulta?: boolean
 }
 
 const STORAGE_KEY = 'grupoContexto'

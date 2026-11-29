@@ -56,4 +56,14 @@ export class GrupoWhatsappService {
             throw new NotFoundError('WhatsApp');
         }
     }
+
+    /** Torna um número já cadastrado público ou privado (2026-11-27). */
+    static async setPublico(usuarioId: string, grupoId: string, whatsappId: string, publico: boolean) {
+        await GrupoAuthService.assertCanManage(usuarioId, grupoId);
+        const r = await prisma.grupoWhatsapp.updateMany({
+            where: { id: whatsappId, grupo_id: grupoId, deleted_at: null },
+            data: { publico },
+        });
+        if (r.count === 0) throw new NotFoundError('WhatsApp');
+    }
 }

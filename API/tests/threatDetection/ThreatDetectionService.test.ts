@@ -393,10 +393,11 @@ describe('ThreatDetectionService', () => {
 
       await ThreatDetectionService.recordAndRespondToThreat(mediumThreat, context);
 
-      // Medium risk brute force pattern should be rate_limited
+      // 2026-11-28: senha errada numa conta só fica registrada, sem segurar o
+      // aparelho — o bloqueio da própria conta já cobre o caso.
       expect(recordSuspiciousActivitySpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          autoActionTaken: 'rate_limited',
+          autoActionTaken: 'additional_verification_required',
         }),
         expect.anything()
       );

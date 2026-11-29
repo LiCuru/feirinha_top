@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { UserProfileService } from '../services/user/userProfileService';
+import { CpfCorrecaoService } from '../services/user/cpfCorrecaoService';
+import { getClientIP } from '../utils/getClientIP';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
@@ -103,4 +105,49 @@ export const setAvatar = async (req: Request, res: Response): Promise<void> => {
     } catch (error) {
         handleServiceError(error, res);
     }
+};
+
+// D106 — correção de CPF de quem vende. A pessoa vê a situação, pede e pode
+// desistir; a moderação (grant moderacao/gerenciar) lista, aprova e recusa.
+export const getCpfCorrecao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        res.json(await CpfCorrecaoService.situacao(String(req.user.id)));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+export const pedirCpfCorrecao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        res.status(201).json(await CpfCorrecaoService.pedir(String(req.user.id), req.body?.cpf, req.body?.motivo ?? null));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+export const cancelarCpfCorrecao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        res.json(await CpfCorrecaoService.cancelar(String(req.user.id)));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+export const listarCpfCorrecoes = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        const status = typeof req.query.status === 'string' ? req.query.status : null;
+        res.json(await CpfCorrecaoService.listar({ status }));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+export const aprovarCpfCorrecao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        res.json(await CpfCorrecaoService.aprovar(req.params.correcaoId, String(req.user.id), getClientIP(req) ?? null));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+export const recusarCpfCorrecao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
+        res.json(await CpfCorrecaoService.recusar(req.params.correcaoId, String(req.user.id), req.body?.motivo ?? ''));
+    } catch (error) { handleServiceError(error, res); }
 };

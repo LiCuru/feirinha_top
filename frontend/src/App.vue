@@ -21,8 +21,9 @@
               O menu se recolhe ao rolar o conteúdo para baixo e volta ao rolar
               para cima (ver utils/menuRecolhivel.ts). Grid 1fr→0fr anima a
               altura sem medir nada; como é filho normal do flex, a área de
-              scroll ganha o espaço liberado. O banner da lente fica fora: é o
-              aviso de "você está agindo pelo grupo" e precisa continuar à vista.
+              scroll ganha o espaço liberado. Desde 2026-11-29 (pedido da
+              operadora) o banner da lente e a etiqueta de acesso recolhem
+              junto — voltam ao rolar para cima e a cada troca de tela.
             -->
             <div
               class="app-top-menu"
@@ -40,7 +41,14 @@
               ledger; this strip stays visible on every screen while the
               context is active.
             -->
-            <div v-if="grupoContexto && !lensBannerOculto" class="lens-banner">
+            <div
+              v-if="grupoContexto && !lensBannerOculto"
+              class="app-recolhivel"
+              :class="{ recolhido: menuRecolhido }"
+              :aria-hidden="menuRecolhido ? 'true' : undefined"
+            >
+            <div ref="lensBannerEl" class="app-recolhivel-inner">
+            <div class="lens-banner">
               <span class="lens-banner-texto">
                 Atuando como <strong>{{ grupoContexto.nome }}</strong>
               </span>
@@ -51,6 +59,8 @@
                 aria-label="Ocultar aviso"
                 @click="fecharLensBanner"
               >×</button>
+            </div>
+            </div>
             </div>
           </div>
           <!--
@@ -63,11 +73,28 @@
             Cada tela teleporta o seu para cá; vazios têm altura zero.
           -->
           <div id="app-titulo-slot" class="app-faixa-slot" />
+          <!-- Etiqueta de acesso logo abaixo do título (2026-11-28: antes vinha
+               depois do filtro de período de Finanças). -->
+          <div
+            class="app-faixa-slot app-recolhivel"
+            :class="{ recolhido: menuRecolhido }"
+            :aria-hidden="menuRecolhido ? 'true' : undefined"
+          >
+            <div id="app-acesso-slot" ref="acessoSlotEl" class="app-recolhivel-inner" />
+          </div>
           <!-- Filtro de período de Finanças (2026-10-27): logo abaixo do
                título, fixo como ele — a tela teleporta os botões e os
                seletores de data para cá. -->
-          <div id="app-filtro-slot" class="app-faixa-slot" />
-          <div id="app-acesso-slot" class="app-faixa-slot" />
+          <!-- 2026-11-28: o filtro some junto com o menu ao rolar para baixo
+               e volta ao rolar para cima — mesma animação de altura do menu.
+               O invólucro é o que encolhe; o alvo do teleporte fica dentro. -->
+          <div
+            class="app-faixa-slot app-filtro-recolhivel"
+            :class="{ recolhido: menuRecolhido }"
+            :aria-hidden="menuRecolhido ? 'true' : undefined"
+          >
+            <div id="app-filtro-slot" ref="filtroSlotEl" class="app-filtro-slot-inner" />
+          </div>
           <div id="app-scroll" ref="scrollEl" class="app-scroll" @scroll.passive="onScrollConteudo">
             <!-- O invólucro é o que desliza no arrastar entre abas/sub-abas
                  (utils/swipePager.ts): segue o dedo, encaixa ao soltar e
@@ -89,8 +116,12 @@
           <!-- Portão da lente: documento de identidade aprovado ou nada de
                agir pelo grupo (o servidor trava; este modal explica e coleta). -->
           <IdentidadeGate v-if="showShell" />
-          <!-- Anúncio tocado antes de entrar: vai para o carrinho depois do login. -->
-          <IntencaoDeCompra />
+          <!-- Carrinho de visitante: a prévia (deslogada) e a passagem para o
+               carrinho de verdade depois do login. -->
+          <CarrinhoVisitante />
+          <!-- "Só a pessoa física pode comprar": aberto pelo CartStore quando
+               alguém tenta pôr no carrinho atuando como grupo. -->
+          <SoPessoaFisicaModal v-if="showShell" />
         </div>
       </n-dialog-provider>
     </n-message-provider>
@@ -104,9 +135,11 @@ import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import FotoLightbox from './components/FotoLightbox.vue'
 import ConviteInstalarApp from './components/ConviteInstalarApp.vue'
+import { registrarAppAberto, registrarAppInstalado } from './utils/pwaUso'
 import ConfirmarArquivo from './components/ConfirmarArquivo.vue'
 import IdentidadeGate from './components/IdentidadeGate.vue'
-import IntencaoDeCompra from './components/IntencaoDeCompra.vue'
+import CarrinhoVisitante from './components/CarrinhoVisitante.vue'
+import SoPessoaFisicaModal from './components/SoPessoaFisicaModal.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'
@@ -116,17 +149,32 @@ import { instalarSwipePager } from './utils/swipePager'
 
 // Lens tint: in grupo context the whole app shifts from the brand green to a
 // warm amber — the color IS the context indicator, on every button and tab.
-const lensThemeOverrides = computed<GlobalThemeOverrides | undefined>(() =>
+// Tamanho da letra nos componentes do Naive: os tamanhos padrão do tema
+// (14/12/12/14/14/15/16px) vezes 1,035 — o mesmo fator do `html` em
+// style.css (90% de 2026-11-28, mais 15% em 2026-11-29). O texto do próprio
+// app é em rem e segue o `html`; os dois precisam mudar juntos. Os outros
+// n-config-provider do app não passam theme-overrides, então herdam estes.
+const FONTE_TEMA = {
+  fontSize: '14.5px',
+  fontSizeMini: '12.4px',
+  fontSizeTiny: '12.4px',
+  fontSizeSmall: '14.5px',
+  fontSizeMedium: '14.5px',
+  fontSizeLarge: '15.5px',
+  fontSizeHuge: '16.6px',
+}
+const lensThemeOverrides = computed<GlobalThemeOverrides>(() =>
   grupoContexto.value
     ? {
         common: {
+          ...FONTE_TEMA,
           primaryColor: '#e8a24a',
           primaryColorHover: '#f0b46a',
           primaryColorPressed: '#d18f35',
           primaryColorSuppl: '#e8a24a',
         },
       }
-    : undefined,
+    : { common: FONTE_TEMA },
 )
 
 // The lens banner can be dismissed for the current session. Deliberately NOT
@@ -161,6 +209,11 @@ const scrollEl = ref<HTMLElement | null>(null)
 const pagerEl = ref<HTMLElement | null>(null)
 let desligarSwipePager: (() => void) | null = null
 const menuWrapEl = ref<HTMLElement | null>(null)
+// Filtro de período de Finanças: recolhe junto com o menu (vazio nas outras telas).
+const filtroSlotEl = ref<HTMLElement | null>(null)
+// Banner "Atuando como X" e etiqueta de acesso: recolhem junto (2026-11-29).
+const lensBannerEl = ref<HTMLElement | null>(null)
+const acessoSlotEl = ref<HTMLElement | null>(null)
 let ultimoTop = 0
 let travadoAte = 0
 
@@ -176,7 +229,10 @@ function onScrollConteudo() {
     max: el.scrollHeight - el.clientHeight,
     ultimoTop,
     recolhido: menuRecolhido.value,
-    alturaMenu: menuWrapEl.value?.offsetHeight ?? 0,
+    // O espaço que recolher libera: o menu mais o banner da lente, a etiqueta
+    // de acesso e o filtro de período, quando há.
+    alturaMenu: (menuWrapEl.value?.offsetHeight ?? 0) + (filtroSlotEl.value?.scrollHeight ?? 0)
+      + (lensBannerEl.value?.scrollHeight ?? 0) + (acessoSlotEl.value?.scrollHeight ?? 0),
   })
   ultimoTop = referencia
   if (acao === null) return
@@ -227,9 +283,19 @@ onMounted(() => {
   // usuário logado (endpoints rotacionam; a conta pode ter trocado). Nunca
   // pede permissão — isso só acontece por gesto, no convite de Vendas feitas.
   if (authStore.sessionToken) void renovarPushSeAtivo()
+  window.addEventListener('appinstalled', onAppInstalado)
 })
 
+// App instalado (PWA): avisa a API para a operadora saber quantas pessoas
+// instalaram — só com sessão, e só o registro normal de requisição fica
+// guardado (utils/pwaUso.ts). Aberto pelo ícone: uma vez por dia por conta.
+watch(() => authStore.user?.id, (id) => { if (id) void registrarAppAberto(String(id)) }, { immediate: true })
+function onAppInstalado() {
+  if (authStore.isAuthenticated) void registrarAppInstalado()
+}
+
 onBeforeUnmount(() => {
+  window.removeEventListener('appinstalled', onAppInstalado)
   desligarSwipePager?.()
   desligarSwipePager = null
   vv?.removeEventListener('resize', syncViewportHeight)
@@ -328,6 +394,38 @@ onBeforeUnmount(() => {
     grid-template-rows: 0fr
 
 .app-top-menu-inner
+  min-height: 0
+  overflow: hidden
+
+// Filtro de período de Finanças (2026-11-28): recolhe com o menu, do mesmo
+// jeito. Os calendários abrem teleportados para o body, então não cortam.
+.app-filtro-recolhivel
+  display: grid
+  grid-template-rows: 1fr
+  transition: grid-template-rows 0.25s ease
+  @media (prefers-reduced-motion: reduce)
+    transition: none
+
+  &.recolhido
+    grid-template-rows: 0fr
+
+.app-filtro-slot-inner
+  min-height: 0
+  overflow: hidden
+
+// Banner da lente e etiqueta de acesso (2026-11-29): recolhem com o menu, do
+// mesmo jeito (altura animada por grid 1fr→0fr).
+.app-recolhivel
+  display: grid
+  grid-template-rows: 1fr
+  transition: grid-template-rows 0.25s ease
+  @media (prefers-reduced-motion: reduce)
+    transition: none
+
+  &.recolhido
+    grid-template-rows: 0fr
+
+.app-recolhivel-inner
   min-height: 0
   overflow: hidden
 

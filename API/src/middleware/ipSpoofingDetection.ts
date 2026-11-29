@@ -9,8 +9,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { detectIPSpoofing, captureSocketIP } from '../utils/getClientIP';
-import { DeviceDetailService } from '../services/security/deviceDetailService';
-import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
+import { fingerprintDoPedido } from '../services/auth/sessionServiceSecure';
 import { prisma } from '../prismaClient';
 
 /**
@@ -89,9 +88,11 @@ export const detectAndLogIPSpoofing = async (
       let deviceDetailId: string | undefined;
       
       if (deviceInfo) {
-        const fingerprint = computeDeviceFingerprint(deviceInfo);
+        const fingerprint = fingerprintDoPedido(deviceInfo);
         if (fingerprint) {
-          const fingerprintHash = DeviceDetailService.hashFingerprint(fingerprint);
+          // fingerprintDoPedido já devolve o resumo gravado em fingerprint_hash;
+          // aplicar outro resumo por cima fazia a busca nunca achar o aparelho (corrigido em 2026-11-28).
+          const fingerprintHash = fingerprint;
           const device = await prisma.deviceDetail.findFirst({
             where: { fingerprint_hash: fingerprintHash },
           });
@@ -146,9 +147,11 @@ export async function checkAndLogIPSpoofing(
       let deviceDetailId: string | undefined;
       
       if (deviceInfo) {
-        const fingerprint = computeDeviceFingerprint(deviceInfo);
+        const fingerprint = fingerprintDoPedido(deviceInfo);
         if (fingerprint) {
-          const fingerprintHash = DeviceDetailService.hashFingerprint(fingerprint);
+          // fingerprintDoPedido já devolve o resumo gravado em fingerprint_hash;
+          // aplicar outro resumo por cima fazia a busca nunca achar o aparelho (corrigido em 2026-11-28).
+          const fingerprintHash = fingerprint;
           const device = await prisma.deviceDetail.findFirst({
             where: { fingerprint_hash: fingerprintHash },
           });

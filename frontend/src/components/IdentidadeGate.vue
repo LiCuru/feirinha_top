@@ -111,7 +111,12 @@ const enviando = ref(false)
 const erro = ref<string | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 
-const mostrar = computed(() => !!grupoContexto.value && statusCarregado.value && estado.value.status !== 'aprovada')
+// Prestação de contas (lente de CONSULTA, D79/D107): quem só lê as contas do
+// grupo da plataforma não age em nome dele, então não se pede documento — o
+// servidor já não exige (resolveGrupoContextoConsulta). Até 2026-11-29 este
+// portão aparecia mesmo assim e barrava a leitura.
+const emConsulta = computed(() => grupoContexto.value?.consulta === true)
+const mostrar = computed(() => !!grupoContexto.value && !emConsulta.value && statusCarregado.value && estado.value.status !== 'aprovada')
 
 function formatData(s: string): string {
   const d = new Date(s)
@@ -152,8 +157,8 @@ function sairDaLente() {
 }
 
 // Lente ligou (ou trocou de grupo) → consulta o estado. Desligou → nada.
-watch(() => grupoContexto.value?.id ?? null, (id) => {
-  if (id) void carregarStatus()
+watch(() => [grupoContexto.value?.id ?? null, emConsulta.value] as const, ([id, consulta]) => {
+  if (id && !consulta) void carregarStatus()
 }, { immediate: true })
 
 // Aprovação/rejeição chega pelo sino em tempo real — reflete sem F5.

@@ -15,7 +15,7 @@ import {
 import { detectAndLogIPSpoofing, checkAndLogIPSpoofing } from '../src/middleware/ipSpoofingDetection';
 import { prisma } from '../src/prismaClient';
 import { DeviceDetailService } from '../src/services/security/deviceDetailService';
-import { computeDeviceFingerprint } from '../src/services/auth/sessionServiceSecure';
+import { fingerprintDoPedido } from '../src/services/auth/sessionServiceSecure';
 
 // Mock prisma
 jest.mock('../src/prismaClient', () => ({
@@ -231,8 +231,9 @@ describe('IP Spoofing Detection', () => {
         id: 'log-id-123',
       });
       (prisma.deviceDetail.findFirst as jest.Mock).mockResolvedValue(null);
-      (computeDeviceFingerprint as jest.Mock).mockReturnValue('fingerprint-hash');
-      (DeviceDetailService.hashFingerprint as jest.Mock).mockReturnValue('hashed-fingerprint');
+      // 2026-11-28: o middleware busca o aparelho pelo identificador do pedido,
+      // sem um segundo resumo por cima (era o que fazia a busca nunca achar).
+      (fingerprintDoPedido as jest.Mock).mockReturnValue('fingerprint-hash');
     });
 
     it('should not log when no spoofing detected', async () => {
@@ -276,6 +277,8 @@ describe('IP Spoofing Detection', () => {
       (prisma.deviceDetail.findFirst as jest.Mock).mockResolvedValue(mockDevice);
 
       await detectAndLogIPSpoofing(mockReq, mockRes, mockNext);
+
+      expect(prisma.deviceDetail.findFirst).toHaveBeenCalledWith({ where: { fingerprint_hash: 'fingerprint-hash' } });
 
       expect(prisma.suspiciousActivityLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({

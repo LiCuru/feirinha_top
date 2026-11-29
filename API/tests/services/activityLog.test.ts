@@ -154,6 +154,26 @@ describe('logActivity', () => {
 
 // ─── getActivitiesByUser ──────────────────────────────────────────────────────
 
+// 2026-11-28: a linha do login saía sem sessão (o login cria a sessão, e
+// ninguém passava o id dela para o registro).
+describe('logAuthenticatedAction — o login grava a sessão que acabou de criar', () => {
+  it('grava sessao_id quando quem chama informa a sessão; sem ela, fica nulo', async () => {
+    const { SecureSessionService } = await import('../../src/services/auth/sessionServiceSecure');
+    const { logAuthenticatedAction } = await import('../../src/middleware/activityLogger');
+    const { sessionId } = await SecureSessionService.createSession(testUserId2, { userAgent: 'jest-activity' } as any);
+    const req = { method: 'POST', path: '/auth/login', headers: {}, socket: {}, connection: {} } as any;
+
+    await logAuthenticatedAction(testUserId2, req, 200, { sessaoId: sessionId });
+    await logAuthenticatedAction(testUserId2, req, 200);
+
+    const linhas = await prisma.userActivityLog.findMany({
+      where: { usuario_id: testUserId2, endpoint: '/auth/login' }, orderBy: { timestamp: 'asc' }, select: { sessao_id: true },
+    });
+    expect(linhas.map((l) => l.sessao_id)).toEqual([sessionId, null]);
+    await prisma.sessao.deleteMany({ where: { id: sessionId } });
+  });
+});
+
 describe('getActivitiesByUser', () => {
   beforeEach(async () => {
     await ActivityLogService.logActivity({ usuarioId: testUserId, httpMethod: 'GET',    endpoint: '/api/posts',   statusCode: 200 });

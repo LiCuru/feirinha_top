@@ -168,6 +168,20 @@ export function useGrupoContatos(grupoId: Ref<string> | ComputedRef<string>) {
         } catch { message.error('Erro de conexão') }
     }
 
+    /** Contato já cadastrado passa a público ou privado (2026-11-27). */
+    async function handleAlterarPublico(p: { tipo: 'whatsapp' | 'social' | 'endereco'; id: string; publico: boolean }) {
+        const caminho = p.tipo === 'whatsapp' ? 'whatsapp' : p.tipo === 'social' ? 'social-profiles' : 'enderecos'
+        try {
+            const res = await api.put(`/auth/grupos/${grupoId.value}/${caminho}/${p.id}/publico`, { publico: p.publico })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) { message.error(data?.error ?? 'Erro ao mudar a visibilidade'); return }
+            if (p.tipo === 'whatsapp') await loadWhatsapps()
+            else if (p.tipo === 'social') await loadSocials()
+            else await loadEnderecos()
+            message.success(p.publico ? 'Agora é público' : 'Agora é privado')
+        } catch { message.error('Erro de conexão') }
+    }
+
     async function handleRemoveEndereco(enderecoId: string) {
         enderecoRemovingId.value = enderecoId
         try {
@@ -249,5 +263,6 @@ export function useGrupoContatos(grupoId: Ref<string> | ComputedRef<string>) {
         handleAddEndereco, handleSetEnderecoPrincipal, handleRemoveEndereco,
         handleAddSocial, handleRemoveSocial,
         handleAddWhatsapp, handleRemoveWhatsapp,
+        handleAlterarPublico,
     }
 }

@@ -9,8 +9,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { SuspiciousActivityAutoActionService } from '../services/security/suspiciousActivityAutoActionService';
-import { DeviceDetailService } from '../services/security/deviceDetailService';
-import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
+import { fingerprintDoPedido } from '../services/auth/sessionServiceSecure';
 import { getClientIP } from '../utils/getClientIP';
 
 export interface SecurityCheckResult {
@@ -45,16 +44,22 @@ export const checkSecurityRestrictions = async (
         // Check device rate limiting (requires device fingerprint)
         const deviceInfo = extractDeviceInfo(req);
         if (deviceInfo) {
-            const fingerprint = computeDeviceFingerprint(deviceInfo);
+            const fingerprint = fingerprintDoPedido(deviceInfo);
             if (fingerprint) {
-                const fingerprintHash = DeviceDetailService.hashFingerprint(fingerprint);
+                // fingerprintDoPedido já devolve o resumo gravado em fingerprint_hash;
+                // aplicar outro resumo por cima fazia a busca nunca achar o aparelho (corrigido em 2026-11-28).
+                const fingerprintHash = fingerprint;
                 // Find device in database by fingerprint hash
                 const { prisma } = await import('../prismaClient');
                 const device = await prisma.deviceDetail.findFirst({
                     where: { fingerprint_hash: fingerprintHash }
                 });
                 if (device) {
-                    const rateLimited = await SuspiciousActivityAutoActionService.isDeviceRateLimited(device.id);
+                    // Identificador de uma conta só: a espera vale para ele. Usado
+                    // por várias contas (mesmo modelo de celular e navegador): vale
+                    // só para a faixa de rede de onde partiu o ataque — a regra
+                    // mora em isDeviceRateLimited.
+                    const rateLimited = await SuspiciousActivityAutoActionService.isDeviceRateLimited(device.id, ip);
                     if (rateLimited) {
                         console.warn(`[Security] Device rate-limited: ${device.id}`);
                         res.status(429).json({

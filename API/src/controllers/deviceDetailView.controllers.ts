@@ -7,6 +7,13 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { prisma } from '../prismaClient';
+import { motivoParaTela } from '../services/security/motivoBloqueio';
+
+/** D110: a frase do motivo e o detalhe (regra, quem decidiu, números, provas), sem o JSON cru. */
+const comMotivo = <T extends { reason?: string | null; detalhes?: unknown }>(linha: T) => {
+  const { detalhes: _detalhes, ...resto } = linha;
+  return { ...resto, ...motivoParaTela(linha) };
+};
 
 /**
  * Get all data related to a specific device_detail_id
@@ -196,6 +203,7 @@ export const getDeviceDetailView = async (
           locked_at: { gte: dateThreshold }
         },
         select: {
+          detalhes: true,
           id: true,
           usuario_id: true,
           locked_at: true,
@@ -214,6 +222,8 @@ export const getDeviceDetailView = async (
           timestamp: { gte: dateThreshold }
         },
         select: {
+          detalhes: true,
+          reason: true,
           id: true,
           timestamp: true,
           forbidden_by: true,
@@ -249,6 +259,8 @@ export const getDeviceDetailView = async (
           timestamp: { gte: dateThreshold }
         },
         select: {
+          detalhes: true,
+          reason: true,
           id: true,
           usuario_id: true,
           timestamp: true,
@@ -360,10 +372,10 @@ export const getDeviceDetailView = async (
         autoActions,
         userActivities,
         loginAttempts,
-        lockouts,
-        forbiddenDevices,
+        lockouts: lockouts.map(comMotivo),
+        forbiddenDevices: forbiddenDevices.map(comMotivo),
         trustedDevices,
-        userForbiddenDevices,
+        userForbiddenDevices: userForbiddenDevices.map(comMotivo),
         twoFactorAttempts,
         passwordResetAsking,
         passwordResetConfirmation,

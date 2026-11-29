@@ -108,9 +108,14 @@
         >
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24" fill="currentColor"><path :d="WHATSAPP_PATH" /></svg></span>
           <span class="ph-contato-texto">{{ formatarTelefone(w.numero) }}</span>
-          <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="w.publico ? 'success' : 'default'">
-            {{ w.publico ? 'público' : 'privado' }}
-          </n-tag>
+          <!-- Chave público/privado do contato já cadastrado (2026-11-27).
+               O span segura o clique: dentro de um link ele abriria o link. -->
+          <span v-if="editavel && contatosPublicaveis" class="ph-publico" @click.prevent.stop>
+            <n-switch size="small" :value="w.publico" :disabled="salvando" data-test="ph-publico-whatsapp" @update:value="(v: boolean) => onAlterarPublico('whatsapp', w.id, v)">
+              <template #checked>Público</template>
+              <template #unchecked>Privado</template>
+            </n-switch>
+          </span>
           <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('whatsapp', w.id, formatarTelefone(w.numero))">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
@@ -127,12 +132,17 @@
           :target="linkSocial(s.perfil) ? '_blank' : undefined"
           rel="noopener"
         >
-          <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z" /></svg></span>
-          <span class="ph-contato-texto">{{ s.perfil }}</span>
-          <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="s.publico ? 'success' : 'default'">
-            {{ s.publico ? 'público' : 'privado' }}
-          </n-tag>
-          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('social', s.id, s.perfil)">
+          <span class="ph-contato-icone"><RedeSocialIcone :perfil="s.perfil" /></span>
+          <span class="ph-contato-texto">{{ rotuloSocial(s.perfil) }}</span>
+          <!-- Chave público/privado do contato já cadastrado (2026-11-27).
+               O span segura o clique: dentro de um link ele abriria o link. -->
+          <span v-if="editavel && contatosPublicaveis" class="ph-publico" @click.prevent.stop>
+            <n-switch size="small" :value="s.publico" :disabled="salvando" data-test="ph-publico-social" @update:value="(v: boolean) => onAlterarPublico('social', s.id, v)">
+              <template #checked>Público</template>
+              <template #unchecked>Privado</template>
+            </n-switch>
+          </span>
+          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('social', s.id, rotuloSocial(s.perfil))">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
         </component>
@@ -144,9 +154,14 @@
         <div v-for="e in enderecosVisiveis" :key="'e-' + e.id" class="ph-contato">
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z" /></svg></span>
           <span class="ph-contato-texto">{{ e.texto }}</span>
-          <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="e.publico ? 'success' : 'default'">
-            {{ e.publico ? 'público' : 'privado' }}
-          </n-tag>
+          <!-- Chave público/privado do contato já cadastrado (2026-11-27).
+               O span segura o clique: dentro de um link ele abriria o link. -->
+          <span v-if="editavel && contatosPublicaveis" class="ph-publico" @click.prevent.stop>
+            <n-switch size="small" :value="e.publico" :disabled="salvando" data-test="ph-publico-endereco" @update:value="(v: boolean) => onAlterarPublico('endereco', e.id, v)">
+              <template #checked>Público</template>
+              <template #unchecked>Privado</template>
+            </n-switch>
+          </span>
           <button
             v-if="editavel && comEnderecoPrincipal"
             class="ph-editar ph-estrela"
@@ -291,7 +306,15 @@
 
     <n-modal :mask-closable="false" v-model:show="showModalSocial" preset="card" title="Adicionar rede social" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
-        <n-input v-model:value="sForm.perfil" placeholder="URL ou @usuario" maxlength="255" :disabled="salvando" @keyup.enter="submeterSocial" />
+        <!-- Só endereço (URL): é ele que vira link e ganha a logo da rede. -->
+        <n-input v-model:value="sForm.perfil" placeholder="https://instagram.com/seuperfil" maxlength="255" :disabled="salvando" :status="sForm.perfil.trim() && !socialUrl ? 'error' : undefined" :input-props="{ type: 'url', inputmode: 'url', autocapitalize: 'off', autocomplete: 'off', spellcheck: false }" data-test="ph-social-input" @keyup.enter="submeterSocial">
+          <template v-if="socialUrl" #prefix><span class="ph-contato-icone"><RedeSocialIcone :perfil="socialUrl" /></span></template>
+        </n-input>
+        <span class="ph-hint" data-test="ph-social-hint">
+          {{ sForm.perfil.trim() && !socialUrl
+            ? 'Cole o endereço completo do perfil — por exemplo https://instagram.com/seuperfil. Só o @ não serve.'
+            : 'Cole o endereço (link) do seu perfil ou página.' }}
+        </span>
         <div v-if="contatosPublicaveis" class="ph-toggle-linha">
           <n-switch :value="sForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('social', v)">
             <template #checked>Público</template>
@@ -301,7 +324,7 @@
         </div>
         <div class="ph-editor-acoes">
           <n-button size="small" secondary :disabled="salvando" @click="showModalSocial = false">Cancelar</n-button>
-          <n-button size="small" type="primary" :disabled="salvando || !sForm.perfil.trim()" @click="submeterSocial">Adicionar</n-button>
+          <n-button size="small" type="primary" :disabled="salvando || !socialUrl" data-test="ph-social-adicionar" @click="submeterSocial">Adicionar</n-button>
         </div>
       </div>
     </n-modal>
@@ -454,6 +477,8 @@
 import { ref, computed } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { mascaraTelefone, formatarTelefone, linkWhatsapp, linkSocial, mascaraCep } from '../utils/contatoFormat'
+import { normalizarUrlSocial, rotuloSocial } from '../utils/redeSocial'
+import RedeSocialIcone from './RedeSocialIcone.vue'
 
 type Campo = 'nome' | 'slug' | 'bio'
 type TipoContato = 'whatsapp' | 'social' | 'endereco'
@@ -547,6 +572,8 @@ const emit = defineEmits<{
   (e: 'adicionar-endereco', payload: { cep: string; complemento: string; nome: string; publico: boolean }): void
   (e: 'remover-endereco', id: string): void
   (e: 'endereco-principal', id: string): void
+  /** Contato já cadastrado passa a público ou privado. */
+  (e: 'alterar-publico', payload: { tipo: TipoContato; id: string; publico: boolean }): void
   /** All-null payload clears the window; dias null = every day. */
   (e: 'salvar-horario', payload: { tipo: TipoHorario; inicio: string | null; fim: string | null; dias: number[] | null }): void
 }>()
@@ -658,9 +685,12 @@ function abrirModal(tipo: TipoContato) {
 
 // Público confirmation — the switch flips only on positive-click.
 const confirmandoPublico = ref<TipoContato | null>(null)
+// Contato JÁ cadastrado que a pessoa pediu para tornar público — mesma
+// confirmação; o emit só sai no "Tornar público".
+const publicandoContato = ref<{ tipo: TipoContato; id: string } | null>(null)
 const confirmPublicoOpen = computed<boolean>({
-  get: () => confirmandoPublico.value !== null,
-  set: (v) => { if (!v) confirmandoPublico.value = null },
+  get: () => confirmandoPublico.value !== null || publicandoContato.value !== null,
+  set: (v) => { if (!v) { confirmandoPublico.value = null; publicandoContato.value = null } },
 })
 useBackButtonClose(confirmPublicoOpen)
 
@@ -698,7 +728,18 @@ function onTogglePublico(tipo: TipoContato, valor: boolean) {
   }
   confirmandoPublico.value = tipo
 }
+/** Chave de um contato da lista: privado sai na hora; público pede confirmação. */
+function onAlterarPublico(tipo: TipoContato, id: string, valor: boolean) {
+  if (!valor) { emit('alterar-publico', { tipo, id, publico: false }); return }
+  publicandoContato.value = { tipo, id }
+}
 function confirmarPublico() {
+  const alvo = publicandoContato.value
+  if (alvo) {
+    publicandoContato.value = null
+    emit('alterar-publico', { ...alvo, publico: true })
+    return
+  }
   const tipo = confirmandoPublico.value
   confirmandoPublico.value = null
   if (tipo === 'whatsapp') wForm.value.publico = true
@@ -836,8 +877,10 @@ function submeterWhatsapp() {
   emit('adicionar-whatsapp', { numero: wForm.value.numero.trim(), publico: wForm.value.publico })
   showModalWhatsapp.value = false
 }
+// Só endereço (URL) entra: null enquanto o digitado não for um.
+const socialUrl = computed(() => normalizarUrlSocial(sForm.value.perfil))
 function submeterSocial() {
-  const perfil = sForm.value.perfil.trim()
+  const perfil = socialUrl.value
   if (!perfil) return
   emit('adicionar-social', { perfil, publico: sForm.value.publico })
   showModalSocial.value = false
@@ -1055,6 +1098,11 @@ function submeterEndereco() {
 // "+ whatsapp / + rede social / + Endereço" — same chrome as the
 // bottom-action-bar buttons (AtualizarGrupo): dark band, hairline border,
 // muted-white text that lights up on hover.
+.ph-publico
+  display: inline-flex
+  align-items: center
+  flex-shrink: 0
+
 .ph-contato-botoes
   display: flex
   flex-wrap: wrap

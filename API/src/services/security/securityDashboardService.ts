@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { motivoParaTela } from './motivoBloqueio';
 import { Prisma } from '@prisma/client';
 import { getTwoFactorEnabled } from '../auth/twoFactorHistoryService';
 import { SecurityAlertService } from './securityAlertService';
@@ -689,6 +690,8 @@ export class SecurityDashboardService {
       email: r.usuario.email,
       lockedAt: r.locked_at,
       lockedUntil: r.locked_until,
+      // D110: por que a conta foi bloqueada.
+      ...motivoParaTela(r),
     }));
   }
 
@@ -1382,6 +1385,8 @@ export class SecurityDashboardService {
     deviceDetailId: string | null;
     sessaoId: string | null;
     ipAddress: string | null;
+    /** Porta de origem do IPv4; null em IPv6 ou quando o proxy não informa. */
+    portaOrigem: number | null;
     httpMethod: string | null;
     endpoint: string | null;
     statusCode: number | null;
@@ -1426,6 +1431,7 @@ export class SecurityDashboardService {
         deviceDetailId: r.device_detail_id,
         sessaoId:       r.sessao_id,
         ipAddress:      r.ip_address,
+        portaOrigem:    r.porta_origem,
         httpMethod:     r.http_method,
         endpoint:       r.endpoint,
         statusCode:     r.status_code,

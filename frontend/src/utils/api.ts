@@ -20,6 +20,20 @@ export function getDeviceInfo(): DeviceInfo {
   return cachedDeviceInfo;
 }
 
+/**
+ * Código do aparelho conhecido, só no desenvolvimento (ver apiRequest). Fica
+ * no navegador mesmo depois de sair da conta: é ele que diz ao servidor "este
+ * navegador já entrou certo nesta conta". O armazenamento pode falhar (aba
+ * anônima, dados bloqueados); aí o navegador só segue "desconhecido".
+ */
+const CHAVE_APARELHO = 'feirinha.aparelho';
+function lerAparelhoLocal(): string | null {
+  try { return localStorage.getItem(CHAVE_APARELHO); } catch { return null; }
+}
+function guardarAparelhoLocal(token: string) {
+  try { localStorage.setItem(CHAVE_APARELHO, token); } catch { /* segue desconhecido */ }
+}
+
 /** Call this at login time to bust the cache so the next collection is fresh. */
 export function clearDeviceInfoCache() {
   cachedDeviceInfo = null;
@@ -60,6 +74,14 @@ export async function apiRequest(
     headers['x-grupo-contexto'] = grupoCtx;
   }
 
+  // Aparelho conhecido (D109). Em produção o código viaja num cookie httpOnly
+  // e este trecho não faz nada. No desenvolvimento por túnel o cookie não
+  // atravessa: o código fica no armazenamento local e vai neste cabeçalho.
+  if (!AUTENTICA_POR_COOKIE && !headers['x-aparelho']) {
+    const aparelho = lerAparelhoLocal();
+    if (aparelho) headers['x-aparelho'] = aparelho;
+  }
+
   // Send the cached device fingerprint as the x-device-info JSON header that
   // sessionAuth uses for fingerprint verification.
   if (options.includeDeviceInfo !== false) {
@@ -84,6 +106,13 @@ export async function apiRequest(
     // Em dev fica no default ('same-origin') — a auth é o Bearer, não o cookie.
     credentials: AUTENTICA_POR_COOKIE ? 'include' : (options.credentials ?? 'same-origin'),
   });
+
+  // Depois de um login certo (ou da troca da própria senha) o servidor de
+  // desenvolvimento devolve o código do aparelho conhecido neste cabeçalho.
+  if (!AUTENTICA_POR_COOKIE) {
+    const novo = response.headers?.get?.('x-aparelho');
+    if (novo) guardarAparelhoLocal(novo);
+  }
 
   // When the server signals that the user must accept the latest Termos /
   // Política, dispatch a global event so the app can route to the consent gate.

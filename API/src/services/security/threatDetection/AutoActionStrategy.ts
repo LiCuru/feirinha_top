@@ -129,8 +129,10 @@ export class AutoActionStrategy {
     context: { hasSession?: boolean; hasUser?: boolean }
   ): AutoActionType {
     switch (threatType) {
+      // Senha errada numa conta só: o bloqueio da conta já cobre; o aparelho
+      // não espera (2026-11-28). Fica o registro, sem punir a origem.
       case 'brute_force_pattern_detected':
-        return 'rate_limited';
+        return 'additional_verification_required';
 
       case 'geolocation_anomaly':
       case 'unusual_access_time':

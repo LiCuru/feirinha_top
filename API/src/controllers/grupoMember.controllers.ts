@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../prismaClient';
 import { handleServiceError } from '../middleware/errorHandler';
 import { GrupoMemberService } from '../services/grupo/grupoMemberService';
+import { compraPorGrupoAtiva } from '../services/marketplace/recursos';
 import '../middleware/sessionAuth';
 
 function authed(req: Request, res: Response): boolean {
@@ -17,7 +18,9 @@ export const listFuncionalidadesAuth = async (req: Request, res: Response): Prom
     try {
         if (!authed(req, res)) return;
         const rows = await prisma.funcionalidade.findMany({ orderBy: { funcionalidade: 'asc' } });
-        res.json(rows);
+        // Compra em nome do grupo desligada (2026-11-28): o grant `compras`
+        // não é oferecido no seletor de permissões do grupo.
+        res.json(compraPorGrupoAtiva() ? rows : rows.filter((f) => f.funcionalidade !== 'compras'));
     } catch (error) {
         handleServiceError(error, res);
     }

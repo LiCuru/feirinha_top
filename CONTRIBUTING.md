@@ -41,6 +41,11 @@ ritmo de quem faz com cuidado. Contribuição é bem-vinda; pressa, não.
 
 ## Licença
 
-Ao contribuir, você concorda que o seu código entra sob a mesma licença do
-projeto, AGPL-3.0. O git registra a autoria de cada linha; nada mais é
-pedido.
+O código do projeto não é público (decisão D108, 2026-11-28) e só
+contribui quem a responsável convidou. Ao contribuir, você autoriza a
+responsável a usar, modificar e licenciar a sua contribuição junto com o
+resto do projeto, inclusive se um dia o código for aberto. O git registra
+a autoria de cada linha.
+
+> Redação provisória, a conferir com advogada antes de alguém de fora
+> contribuir.

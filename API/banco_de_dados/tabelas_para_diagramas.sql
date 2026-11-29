@@ -1,7 +1,7 @@
 // Database Schema for dbdiagram.io
 // Gerado do banco vivo (ecde_db) por scripts/gerar-tabelas-para-diagramas.py — o banco é conferido
 // contra criacao_das_tabelas.sql por scripts/check-schema-sql.sh, então isto é o canônico em DBML.
-// Full UUID Schema - Auto-generated — 2026-11-18
+// Full UUID Schema - Auto-generated — 2026-11-29
 
 Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((username_slug ~ \'^[a-z0-9-]+$\') AND (length(username_slug) >= 2)); perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)'] {
   id uuid [pk]
@@ -154,7 +154,11 @@ Table grupo [headercolor: #9B59B6, note: 'CHECK: perfil_fiscal IN (\'nao_contrib
   horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
   repasse_ciclo varchar(10)
   repasse_dia smallint
+  suspenso_em timestamp(3)
+  suspenso_por uuid [ref: > usuario.id]
+  suspenso_motivo text
   indexes {
+    suspenso_em [name: 'idx_grupo_suspenso', note: 'Parcial: WHERE suspenso_em IS NOT NULL']
     cnpj [unique, name: 'uq_grupo_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
     (inscricao_estadual_uf, inscricao_estadual) [unique, name: 'uq_grupo_ie', note: 'Parcial: WHERE inscricao_estadual IS NOT NULL']
   }
@@ -1037,6 +1041,13 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. Current state is `st
   comprador_documento varchar(18) [note: 'Compra em nome do GRUPO: CNPJ do grupo comprador (snapshot). NULL = compra pessoal.']
   comprador_razao_social varchar(120) [note: 'Snapshot da razão social do grupo comprador — destinatário da nota.']
   liberacao_prevista timestamp(3) [note: 'Quando o repasse é liberado. Estampada na entrega: perecíveis → imediato; item não perecível → +7 dias (CDC art. 49). NULL = não entregue.']
+  devolvido_valor decimal(14,2) [note: 'Soma reembolsada em devoluções parciais (pedido segue entregue). NULL = nenhuma.']
+  frete_me_servico_id int
+  frete_coleta boolean
+  frete_me_ordem_id uuid
+  frete_me_protocolo varchar(40)
+  frete_me_status varchar(20)
+  frete_me_etiqueta_em timestamp(3)
   indexes {
     (grupo_comprador_id, timestamp) [name: 'idx_compra_grupo_comprador', note: 'Parcial: WHERE grupo_comprador_id IS NOT NULL — ordem: "timestamp" DESC']
     grupo_vendedor_id [name: 'idx_compra_grupo_vendedor_id_fk']
@@ -1262,6 +1273,8 @@ Table forbidden_device [headercolor: #126E7A] {
   unforbidden boolean [not null, default: false]
   unforbidden_at timestamp(3)
   unforbidden_by uuid [ref: > usuario.id]
+  reason varchar(255)
+  detalhes jsonb
   indexes {
     unforbidden [name: 'idx_forbidden_device_unforbidden']
   }
@@ -1464,6 +1477,7 @@ Table user_activity_log [headercolor: #16a085] {
   tabela_modificada_id uuid [ref: > tabela_modificada.id]
   usuario_termos_de_uso_id uuid [ref: > usuario_termos_de_uso.id]
   usuario_politica_de_privacidade_id uuid [ref: > usuario_politica_de_privacidade.id]
+  porta_origem int
   indexes {
     (device_detail_id, timestamp) [name: 'idx_user_activity_log_device_timestamp', note: 'Parcial: WHERE device_detail_id IS NOT NULL — ordem: "timestamp" DESC']
     (sessao_id, timestamp) [name: 'idx_user_activity_log_sessao_timestamp', note: 'Parcial: WHERE sessao_id IS NOT NULL — ordem: "timestamp" DESC']
@@ -1504,7 +1518,13 @@ Table login_attempt [headercolor: #126E7A] {
   success boolean [not null]
   attempt_time timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   failure_reason varchar(255)
+  ip_address varchar(45)
+  ip_faixa varchar(45)
+  aparelho_conhecido_id uuid [ref: > usuario_aparelho_conhecido.id]
+  porta_origem int
   indexes {
+    (aparelho_conhecido_id, attempt_time) [name: 'idx_login_attempt_aparelho_conhecido_time', note: 'Parcial: WHERE aparelho_conhecido_id IS NOT NULL — ordem: attempt_time DESC']
+    (device_detail_id, ip_faixa, attempt_time) [name: 'idx_login_attempt_device_faixa_time', note: 'Parcial: WHERE device_detail_id IS NOT NULL — ordem: attempt_time DESC']
     (success, attempt_time) [name: 'idx_login_attempt_success_time', note: 'ordem: attempt_time DESC']
     attempt_time [name: 'idx_login_attempt_time', note: 'ordem: attempt_time DESC']
     (usuario_id, attempt_time) [name: 'idx_login_attempt_usuario_time', note: 'Parcial: WHERE usuario_id IS NOT NULL — ordem: attempt_time DESC']
@@ -1521,6 +1541,7 @@ Table usuario_lockout [headercolor: #126E7A] {
   locked_by uuid [ref: > usuario.id]
   unlocked_at timestamp(3)
   unlocked_by uuid [ref: > usuario.id]
+  detalhes jsonb
   indexes {
     locked_until [name: 'idx_usuario_lockout_locked_until', note: 'ordem: locked_until DESC']
     (usuario_id, locked_until) [name: 'idx_usuario_lockout_usuario_locked_until', note: 'ordem: locked_until DESC']
@@ -1551,6 +1572,8 @@ Table usuario_forbidden_device [headercolor: #126E7A] {
   unforbidden boolean [not null, default: false]
   unforbidden_at timestamp(3)
   unforbidden_by uuid [ref: > usuario.id]
+  reason varchar(255)
+  detalhes jsonb
   indexes {
     (usuario_id, unforbidden) [name: 'idx_usuario_forbidden_device_usuario_unforbidden']
     device_detail_id [name: 'usuario_forbidden_device_device_idx']
@@ -2161,5 +2184,105 @@ Table pix_e2e_usado [headercolor: #7F8C8D, note: 'Registro único de identificad
   criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   indexes {
     compra_id [name: 'idx_pix_e2e_usado_compra']
+  }
+}
+
+Table compra_devolucao_item [headercolor: #c0392b, note: 'Itens (e quantidades) escolhidos por quem compra em cada pedido de devolução. reembolsada_em NULL = pendente. — CHECK: quantidade > 0'] {
+  id uuid [pk]
+  compra_id uuid [not null, ref: > compra.id]
+  compra_produto_id uuid [not null, ref: > compra_produto.id]
+  quantidade int [not null]
+  valor decimal(14,2) [not null]
+  solicitada_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  reembolsada_em timestamp(3)
+  indexes {
+    compra_id [name: 'idx_compra_devolucao_item_compra']
+    compra_produto_id [name: 'idx_compra_devolucao_item_compra_produto']
+  }
+}
+
+Table convite_teste [headercolor: #7F8C8D, note: 'Teste fechado (MODO_TESTE_FECHADO): quem a moderação convidou a pedir autorização de venda — pessoa por e-mail, grupo por id. removido_em NULL = convite valendo. — CHECK: tipo IN (\'pessoa\', \'grupo\'); ((tipo = \'pessoa\') AND (email IS NOT NULL) AND (grupo_id IS NULL)) OR ((tipo = \'grupo\') AND (grupo_id IS NOT NULL) AND (email IS NULL))'] {
+  id uuid [pk]
+  tipo varchar(10) [not null]
+  email varchar(100)
+  grupo_id uuid [ref: > grupo.id]
+  convidado_por uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  removido_em timestamp(3)
+  removido_por uuid [ref: > usuario.id]
+  indexes {
+    email [unique, name: 'uq_convite_teste_email_ativo', note: 'Parcial: WHERE (removido_em IS NULL) AND (email IS NOT NULL)']
+    grupo_id [unique, name: 'uq_convite_teste_grupo_ativo', note: 'Parcial: WHERE (removido_em IS NULL) AND (grupo_id IS NOT NULL)']
+  }
+}
+
+Table vendedor_contato [headercolor: #2ECC71, note: 'Conhecer quem vende antes de aprovar (D102): conversa por WhatsApp, chamada de vídeo ou visita que a moderação fez com a pessoa ou o grupo. Só a moderação vê. removido_em NULL = registro valendo. — CHECK: tipo IN (\'conversa\', \'video\', \'visita\'); ((usuario_id IS NOT NULL) AND (grupo_id IS NULL)) OR ((usuario_id IS NULL) AND (grupo_id IS NOT NULL))'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id]
+  grupo_id uuid [ref: > grupo.id]
+  tipo varchar(10) [not null]
+  feito_em date [not null]
+  nota text
+  registrado_por uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  removido_em timestamp(3)
+  removido_por uuid [ref: > usuario.id]
+  indexes {
+    grupo_id [name: 'idx_vendedor_contato_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL']
+    usuario_id [name: 'idx_vendedor_contato_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL']
+  }
+}
+
+Table usuario_cpf_correcao [headercolor: #4B82B0, note: 'Correção de CPF de quem vende (D106): com pedido de venda em análise ou aprovado, o CPF não muda direto; a pessoa pede e a moderação aprova ou recusa. Um pedido pendente por conta. Apagada junto com a conta. — CHECK: status IN (\'pendente\', \'aprovada\', \'recusada\', \'cancelada\')'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  cpf_anterior varchar(11)
+  cpf_novo varchar(11) [not null]
+  motivo text
+  status varchar(12) [not null, default: 'pendente']
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  decidido_por uuid [ref: > usuario.id]
+  decidido_em timestamp(3)
+  motivo_recusa text
+  indexes {
+    (status, created_at) [name: 'idx_usuario_cpf_correcao_status']
+    usuario_id [unique, name: 'uq_usuario_cpf_correcao_pendente', note: 'Parcial: WHERE status = \'pendente\'']
+  }
+}
+
+Table usuario_aparelho_conhecido [headercolor: #4B82B0] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  token_hash varchar(64) [not null]
+  device_detail_id uuid [ref: > device_detail.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  last_used_at timestamp(3)
+  expires_at timestamp(3) [not null]
+  bloqueado_ate timestamp(3)
+  revoked_at timestamp(3)
+  revoked_reason varchar(60)
+  bloqueado_em timestamp(3)
+  bloqueado_motivo varchar(255)
+  bloqueado_detalhes jsonb
+  indexes {
+    token_hash [name: 'idx_usuario_aparelho_conhecido_token']
+    (usuario_id, token_hash) [unique, name: 'uq_usuario_aparelho_conhecido']
+  }
+}
+
+Table melhor_envio_conta [headercolor: #7F8C8D, note: 'Conta do Melhor Envio conectada por um vendedor (pessoa) ou grupo, via OAuth. Tokens cifrados com MELHOR_ENVIO_TOKEN_KEY. — CHECK: ((usuario_id IS NOT NULL) AND (grupo_id IS NULL)) OR ((usuario_id IS NULL) AND (grupo_id IS NOT NULL))'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id]
+  grupo_id uuid [ref: > grupo.id]
+  access_token_cifrado text [not null]
+  refresh_token_cifrado text [not null]
+  access_expira_em timestamp(3) [not null]
+  refresh_expira_em timestamp(3) [not null]
+  conectado_por uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  indexes {
+    grupo_id [unique, name: 'uq_melhor_envio_conta_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL']
+    usuario_id [unique, name: 'uq_melhor_envio_conta_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL']
   }
 }

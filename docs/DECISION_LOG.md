@@ -2168,3 +2168,280 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   do grupo, um aviso de que ele está suspenso (só as duas responsáveis
   são avisadas); os Termos não citam a suspensão de grupo (advogado).
   Entrou durante o congelamento, a pedido da operadora.
+- **D104 — Na fase de teste ninguém paga mensalidade (2026-11-27).**
+  Pergunta da operadora: na fase de teste as mensalidades não são
+  cobradas; como o sistema cuida disso? **O buraco:** não cuidava. A
+  mensalidade (D93) corria igual com o teste fechado (D100) ligado ou
+  desligado: a convidada publicava, o mês de teste começava, vencia e,
+  sete dias depois, os anúncios saíam da vitrine. O contorno era dar
+  cortesia a cada uma, à mão; preço em R$ 0,00 não servia, porque o
+  período vencia do mesmo jeito e não havia o que pagar. **No sistema:**
+  uma regra só, `MensalidadeService.semCobranca()`, verdadeira enquanto
+  `MODO_TESTE_FECHADO=true`. Com ela ligada: publicar não começa o mês de
+  teste; ninguém vence nem é suspenso (vitrine, compra e publicação
+  liberadas, inclusive para quem tinha período vencido); os avisos de
+  vencimento não saem; o site recusa comprovante; a caixa das
+  Configurações mostra a situação "sem cobrança na fase de teste", sem
+  valor nem Pix; o texto "Quanto custa vender" diz o mesmo; a aba
+  Mensalidades avisa a operadora que a cobrança está desligada. Sem
+  coluna nova no banco. **Ao desligar o teste fechado:** a varredura das
+  8h começa o mês de teste de quem já vende e avisa cada uma ("Seu mês
+  de teste começou"), então ninguém é cobrado antes de um mês inteiro de
+  aviso. **Escolhas minhas, a confirmar:** a cobrança anda junto com o
+  teste fechado, sem interruptor separado; os períodos gravados antes de
+  ligar o modo não são apagados nem esticados, então quem tinha um
+  período vencido volta a ficar vencida no dia em que o modo for
+  desligado (no ar isso não acontece, porque o teste começa com o modo
+  ligado); cortesia e conferência continuam possíveis pela aba, mas não
+  fazem falta. **Em aberto:** Termos 10.7, rascunho novo, para o
+  advogado. Entrou durante o congelamento, a pedido da operadora.
+
+- **D105 — O cadastro fiscal busca a razão social na Receita (2026-11-27).**
+  Ao digitar um CNPJ completo e válido (MEI ou empresa), o formulário
+  consulta a base pública da Receita pela BrasilAPI, a mesma consulta que
+  a moderação já usava (2026-10-26), e preenche a razão social. Três
+  cuidados combinados com a operadora: (1) o CPF que vem embutido no nome
+  do MEI ("NOME + CPF") é tirado no servidor antes de responder, porque a
+  razão social aparece em telas públicas; (2) quem preenche recebe só nome,
+  MEI e situação, nunca o quadro de sócios; (3) limite de 10 consultas por
+  conta a cada 10 minutos. O campo continua editável e o que a pessoa
+  digitou não é trocado; com o serviço fora do ar, ela digita como antes.
+  Avisos que não bloqueiam: CNPJ não encontrado, marcado MEI sem ser (e o
+  contrário), situação diferente de ATIVA. **Perda aceita:** a conferência
+  "razão social digitada x oficial" da moderação passa a bater quase
+  sempre; valem as outras (CPF embutido do MEI, quadro de sócios).
+  **Em aberto:** linha nova no item 4.2 da Política de Privacidade de
+  25/11, ainda não publicada. Entrou durante o congelamento, a pedido da
+  operadora.
+
+- **D106 — Quem vende não troca o CPF sozinha; a correção passa pela
+  moderação (2026-11-27).** Até aqui qualquer conta trocava ou apagava o
+  CPF nas Configurações a qualquer momento. A moderação aprova quem vende
+  conferindo aquele CPF, e é ele que vai no pedido para a nota e a
+  declaração; trocado depois, a aprovação valia para um número que ninguém
+  conferiu. **Regra:** com pedido de venda em análise (pendente ou
+  aguardando documento) ou aprovado, da pessoa ou de um grupo que ela
+  pediu, o CPF não muda nem sai direto. A pessoa pede a correção no próprio
+  campo (CPF certo e uma explicação opcional), a moderação vê o CPF que
+  estava e o pedido, e aprova (troca na hora, com aviso) ou recusa (com
+  motivo, que a pessoa lê). Um pedido em aberto por conta; a pessoa pode
+  desistir. Quem só compra, ou teve o pedido de venda recusado ou
+  revogado, continua editando livremente. **Histórico:** tabela
+  `usuario_cpf_correcao` (pedido e decisão) e, na aprovação, uma linha no
+  histórico fiscal com o CPF que saiu. Ao apagar a conta os pedidos de
+  correção saem; o histórico fiscal segue a retenção de 6 anos.
+  **Escolhas do agente, a confirmar:** aprovar não devolve a conta para
+  "em análise" nem tira anúncios do ar; a troca livre de CPF por quem só
+  compra continua sem histórico; limite de 5 pedidos por hora.
+  **Em aberto:** linha nova no item 3 da Política de Privacidade de 25/11,
+  ainda não publicada. Entrou durante o congelamento, a pedido da
+  operadora.
+
+- **D107 — A prestação de contas pública da plataforma volta, agora com o
+  serviço pago (2026-11-27).** Pedido da operadora, ao pensar numa rede de
+  instalações: quem cobra mensalidade de produtoras e se alinha à economia
+  solidária mostra para onde o dinheiro vai. Revoga a parte da D94 que
+  tirou a consulta; restaura a D79 como a D89 a deixou (só dinheiro, sem
+  horas). **Voltou:** o nível implícito `financeiro / consultar` no grupo
+  da plataforma, a lente de consulta ("Prestação de contas" no seletor,
+  só a aba de Finanças), `GET /auth/grupos/consulta`, o resolver de
+  consulta e a máscara do resumo. **Não voltou:** a D82 (link de doação e
+  botão do Apoia.se); no lugar, quem consulta lê um aviso dizendo que são
+  as contas da Feirinha e que o site se mantém pela mensalidade.
+  **Novo:** cada mensalidade paga é lançada no livro como "Mensalidade de
+  <quem pagou>" (D93); em consulta o lançamento aparece só como
+  "Mensalidade", com valor e data. **Limites conhecidos, aceitos pela
+  operadora ao pedir:** (1) com poucas pagantes, valor e data permitem
+  deduzir de quem é o lançamento; (2) a operadora é pessoa física, então a
+  receita publicada é parte da renda dela; (3) as entradas nascem no
+  sistema, mas os gastos são lançados à mão, então é declaração e não
+  auditoria. **Em aberto:** Termos 10.8 e Política 3.8/4.3 (rascunhos
+  novos na versão de 25/11, não publicada, para o advogado);
+  `docs/TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md` volta a combinar com
+  as contas abertas, mas ainda fala em doação e precisa de revisão. Na
+  fase de teste não há mensalidade (D104), então a consulta mostra só os
+  gastos. Entrou durante o congelamento, a pedido da operadora.
+- **D108 — O identificador do aparelho deixa de mudar a cada atualização
+  do navegador (2026-11-28).** Pergunta da operadora, ao ver que uma
+  conta usada em poucos aparelhos aparecia com 20 em três meses: dá para
+  o identificador encontrar de fato o celular ou o computador? **A
+  causa:** o identificador era calculado com o texto inteiro de
+  identificação do navegador, que traz o número da versão; cada
+  atualização criava um aparelho novo, e virar o celular também. Quem
+  era proibida num aparelho escapava atualizando o navegador. **A
+  regra nova:** entram o tipo do navegador e o sistema (por exemplo
+  "Chrome/Android"), o tipo de aparelho, o tamanho da tela sem
+  orientação e a profundidade de cor; ficam de fora as versões, a
+  orientação, o zoom e o IP. É a mesma regra que a sessão já usava para
+  não deslogar a cada atualização. A operadora pediu que o tipo do
+  navegador continuasse no cálculo, porque separa melhor um celular de
+  outro. **O limite, aceito:** o identificador descreve o tipo de
+  aparelho, não o exemplar; dois celulares iguais com o mesmo navegador
+  têm o mesmo, e tudo é informado pelo navegador, podendo ser forjado.
+  **Por causa desse limite:** o sistema não proíbe mais sozinho, para
+  todo mundo, um identificador que outra conta usou nos últimos 90 dias
+  (encerra só as sessões da conta envolvida); e a proibição geral pelo
+  painel mostra quantas contas seriam barradas e pede confirmação.
+  **Histórico:** as linhas antigas podem ser unificadas pelo script
+  `API/scripts/unificar-aparelhos.js` (simulação por padrão); na dev, 86
+  linhas viram 31. Sem coluna nova no banco e sem dado novo coletado,
+  então a Política de Privacidade (3.3) não muda. A explicação para
+  estudo está em `docs/COMO_OS_APARELHOS_SAO_GUARDADOS.md`. **Escolhas
+  minhas, a confirmar:** a janela de 90 dias; a linha do aparelho passa
+  a guardar o navegador visto por último; publicar o documento de estudo
+  em `docs/`. **Em aberto:** um identificador gravado
+  no navegador, mais preciso, ficou para depois (exige item novo na
+  Política). **Corrigido no mesmo dia, a pedido da operadora:** o limite
+  de tentativas por aparelho nunca era aplicado, por um erro anterior na
+  busca do aparelho; agora funciona. Ele e os detectores de ataque por
+  aparelho contam só pelo aparelho quando o identificador é de no máximo
+  uma conta, e por aparelho mais faixa de rede quando é de várias. Para
+  isso a tentativa de login passou a guardar o IP e a faixa de rede
+  (`login_attempt.ip_address` e `ip_faixa`), e a Política 3.3 diz isso
+  (rascunho, para o advogado). **Unificação aplicada na dev** em
+  2026-11-28, depois de backup: 86 aparelhos viraram 31. Detalhe das
+  correções em `privado/`. Entrou durante o congelamento, a pedido da
+  operadora.
+- **D108, complemento (2026-11-28, à noite).** Três ajustes pedidos pela
+  operadora depois de ler a regra. (1) Senha errada numa conta só não
+  segura mais o aparelho: o bloqueio da própria conta já cobre o caso, e
+  a espera do aparelho só fazia uma pessoa atrapalhar outra com um
+  aparelho igual. (2) A "faixa de rede" da contagem por aparelho e rede
+  ficou estreita: /24 do IPv4 e /48 do IPv6, perto de "a mesma conexão",
+  em vez do bloco inteiro da operadora. (3) A porta de origem do IPv4
+  passa a ser guardada no registro de atividade e nas tentativas de
+  login (`porta_origem`): em CGNAT vários clientes saem pelo mesmo IP, e
+  a porta é o que os distingue. A porta só é conhecida em conexão direta
+  ou quando o proxy a repassa no cabeçalho `x-client-port`
+  (`CLIENT_PORT_HEADER`); é dado de registro, nenhuma regra a usa.
+  **Pendência de deploy:** configurar o proxy para repassar a porta,
+  sobrescrevendo o cabeçalho; sem isso a coluna fica vazia.
+- **D109 — O bloqueio por senhas erradas não tranca mais a dona da conta:
+  o aparelho conhecido (2026-11-28).** Proposta da operadora: em vez de
+  bloquear o aparelho, bloquear a combinação conta e aparelho, deixando
+  entrar o aparelho que a dona já usa. **O buraco:** o bloqueio (5 erros
+  em 15 minutos) é da conta; quem sabe o e-mail de alguém a mantinha sem
+  conseguir entrar errando a senha de propósito. **Por que não o
+  identificador do aparelho, nem com a versão do navegador:** ele é
+  feito de dados comuns e forjáveis, e aqui o erro de identificação abre
+  a porta. **No sistema:** depois de um login certo, o navegador recebe
+  um código sorteado num cookie httpOnly (`aparelho`, 180 dias). No
+  banco fica só o resumo dele, por conta (`usuario_aparelho_conhecido`).
+  Passam a existir dois contadores de erros: o dos navegadores
+  desconhecidos, que bloqueia a conta só para desconhecidos, e o de cada
+  código, que trava só aquele código. Um não enche o outro. O código não
+  dispensa senha nem 2FA e não vale contra bloqueio de administradora ou
+  da detecção de ameaças. Trocar ou redefinir a senha revoga os códigos;
+  cada conta guarda no máximo 20; apagar a conta apaga todos; a
+  exportação de dados da conta lista as datas. **Corrigido junto:** as
+  senhas erradas de uma conta eram somadas contra qualquer pedido de
+  quem estivesse logada nela, e a dona podia ter o próprio IP bloqueado
+  durante o ataque; agora só são julgadas no pedido de login, e as
+  recusas por conta já bloqueada não somam. **Política 3.10** ganhou o
+  item do aparelho conhecido (rascunho; advogado). **Escolhas minhas, a
+  confirmar:** 180 dias; 20 por conta; o mesmo código serve a duas contas
+  no mesmo navegador; o cookie não é apagado ao sair; o caminho de
+  redefinição de senha com 2FA continua valendo o bloqueio para todos;
+  nenhuma tela mostra ou revoga os aparelhos conhecidos (só a troca de
+  senha). **Em aberto:** uma tela para a pessoa ver e revogar os
+  aparelhos conhecidos; avisar por e-mail quando a conta é bloqueada por
+  tentativas. Entrou durante o congelamento, a pedido da operadora.
+- **D110 — Todo bloqueio guarda exatamente por que aconteceu
+  (2026-11-28).** Pergunta da operadora: não é certo registrar o porquê
+  de um IP, um aparelho ou uma conta ter sido bloqueado? **O que havia:**
+  o IP bloqueado e as ações automáticas já guardavam bem o motivo; a
+  conta bloqueada guardava só um código curto; o aparelho proibido (numa
+  conta ou para todos) guardava apenas quem e quando; e o navegador
+  conhecido travado (D109, do mesmo dia) guardava só a hora do fim.
+  **No sistema:** um formato único (`motivoBloqueio.ts`) com a regra, a
+  frase com os números do momento, quem decidiu (sistema ou pessoa) e os
+  registros que serviram de base. Gravado nos dez pontos do código que
+  criam bloqueio: `usuario_lockout.detalhes`, `reason` e `detalhes` em
+  `usuario_forbidden_device` e `forbidden_device`, e `bloqueado_em`,
+  `bloqueado_motivo` e `bloqueado_detalhes` no aparelho conhecido. Decisão
+  de pessoa sem texto fica registrada como "sem motivo escrito", nunca em
+  branco. O painel de Segurança ganhou a coluna "Motivo" nas tabelas de
+  contas bloqueadas e de aparelhos proibidos, com janela de detalhe. A
+  mensagem mostrada a quem foi bloqueado continua genérica. A exportação
+  de dados da conta traz os bloqueios e os aparelhos proibidos com a frase
+  do motivo, sem os endereços de quem tentou entrar. **Escolhas minhas, a
+  confirmar:** os ids das provas vão dentro do JSON, sem chave estrangeira;
+  o código curto `too_many_failed_attempts` foi mantido em `reason`, porque
+  o resto do sistema reconhece o bloqueio por ele. **Motivo obrigatório
+  nos bloqueios manuais** (pedido da operadora, no mesmo dia): bloquear
+  uma conta, proibir um aparelho numa conta e proibir um aparelho para
+  todos exigem o motivo escrito, com pelo menos 3 letras; o painel abre
+  uma janela pedindo o texto e o servidor recusa sem ele
+  (`MOTIVO_OBRIGATORIO`). **Em aberto:** bloqueios antigos ficam sem
+  detalhe; desbloquear e liberar um aparelho ainda não pedem motivo.
+  Entrou durante o congelamento, a pedido da operadora.
+
+- **D108 — O código não abre no começo do projeto (2026-11-28).** Decisão
+  da operadora. Revoga a parte da D98 que marcava a abertura do
+  repositório para 11/04/2027; o teste fechado (D100) e o deploy depois do
+  curso e do scan (D98) continuam. **Motivo, nas palavras dela:** publicar
+  o código expõe como o sistema avalia e filtra tentativas de invasão;
+  abrir com responsabilidade pediria um pentest de caixa branca, que é
+  tanto trabalho quanto conferir automaticamente o Pix — fora do alcance
+  de uma pessoa só agora. **Fica:** o repositório privado; o alinhamento
+  com a economia solidária pela gestão (prestação de contas pública, D107;
+  regras e preço publicados). **Sem data para abrir:** a operadora gostaria
+  de abrir um dia, depois de um pentest de caixa branca; não é promessa.
+  **Textos reescritos no mesmo dia:** Termos 2.1 e 11.1 ("o código
+  pertence à responsável e não é público"), `README.md`, `docs/README.md`,
+  `CONTRIBUTING.md`, Termo de Participação 2.1 e 6.1, e `license` do
+  `API/package.json` (`UNLICENSED`). **Em aberto:** publicar os Termos
+  novos em `/admin/termos`; os três arquivos `LICENSE` (AGPL) continuam no
+  repositório até a operadora decidir a licença; a cláusula de
+  contribuição é provisória, a conferir com advogada.
+
+- **D111 — Etiqueta e cotação pelo Melhor Envio, com a conta de quem vende
+  (2026-11-29).** Pedido da operadora, que perguntou se o site podia se
+  ligar a um serviço que busca o pacote em casa. Revê a decisão "sem
+  Melhor Envio/agregadores" do `FRETE_E_POSTAGEM.md` §6. **O que entrou:**
+  quem vende (pessoa ou grupo) conecta a própria conta do Melhor Envio em
+  Configurações; o frete do despacho passa a ser cotado nessa conta e a
+  etiqueta é comprada pelo pedido, na fila de Entregas, com o saldo da
+  carteira dela. **O que não mudou:** quem não conecta segue na estimativa
+  e no balcão; o dinheiro do frete não passa pela plataforma (D73
+  continua); o servidor sem as variáveis `MELHOR_ENVIO_*` não mostra nada.
+  **Escolhas do agente, para a operadora confirmar:** o método continua
+  `correios` (sem quarto método de entrega); entre os serviços cotados o
+  site oferece o mais barato com coleta e, sem nenhum, o mais barato;
+  seguro, aviso de recebimento e mão própria desligados; o PDF da etiqueta
+  não é guardado (abre no Melhor Envio); tokens cifrados no banco com
+  chave que só existe no ambiente da API. **Em aberto:** (1) a coleta não
+  é pedida pelo site, porque a documentação pública deles não tem essa
+  chamada; o site escolhe serviço com coleta e avisa; (2) nada foi
+  testado contra o Melhor Envio real, só com respostas simuladas; falta
+  cadastrar o aplicativo no sandbox; (3) a Política de Privacidade precisa
+  declarar o envio de nome, CPF, telefone e endereço ao Melhor Envio antes
+  de ligar em servidor de verdade (redigido no mesmo dia, versão de 29/11;
+  falta publicar); (4) o despacho continua exigindo que
+  quem vende emita nota, então vendedora informal não chega a ver a
+  integração (resolvido no mesmo dia pela D112); (5) sem avisos
+  automáticos (webhook) e sem etiqueta para compra em nome de grupo.
+  Entrou durante o congelamento, a pedido da operadora. Detalhes em
+  `FRETE_E_POSTAGEM.md` §7.
+
+- **D112 — Quem vende só com CPF pode despachar (2026-11-29).** Decisão da
+  operadora, para a amiga artesã poder vender com envio. Revê a regra
+  "Correios só para quem emite nota" (D30, `NOTA_FISCAL.md`). **O que
+  mudou:** ligar o despacho pede só o cadastro fiscal respondido; o perfil
+  `nao_contribuinte` não é mais recusado, na pessoa e no grupo. A tela
+  mostra um aviso a quem está nesse perfil. **O que o agente respondeu à
+  pergunta "é contra as regras do Melhor Envio ou contra a lei?":** o
+  Melhor Envio aceita envio sem nota, com declaração de conteúdo, e avisa
+  que a transportadora pode recusar pacote com cara de venda comercial; a
+  declaração é para quem não é contribuinte do ICMS, e quem vende com
+  frequência em geral é contribuinte, então o uso por uma vendedora
+  habitual é uma zona cinzenta cuja responsabilidade é de quem assina a
+  declaração; o caminho sem risco é o MEI, que o sistema já aceitava.
+  Isso não é parecer jurídico. **Risco assumido:** o que motivou a trava
+  em agosto continua de pé (pacote retido; exposição da plataforma se a
+  regra de responsabilidade solidária da reforma tributária alcançar este
+  caso). **Textos:** Termos 5.6, 7.1 a 7.3 e 7.3-A; versão de 29/11, não
+  publicada. **Em aberto:** conferir com contadora ou advogada; a etiqueta
+  pelo Melhor Envio numa venda de GRUPO continua exigindo o CNPJ do grupo;
+  desde abril de 2026 a declaração de conteúdo é eletrônica (DC-e) e não
+  foi verificado se a API do Melhor Envio a emite sozinha.

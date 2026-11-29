@@ -2,7 +2,9 @@ import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecord
 import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
 import { grupoContexto, setGrupoContexto } from './stores/GrupoContexto'
-import { aplicarLente } from './utils/lente'
+import { aplicarLente, destinoNaConsulta } from './utils/lente'
+import { preCarregarAbas } from './utils/preCarregarAbas'
+import { instalarVigiaDeVersao } from './utils/paginaVelha'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
 // becomes its own chunk that Vite fetches only when the route is first visited,
@@ -50,6 +52,8 @@ const routes: RouteRecordRaw[] = [
   // Públicas (sem login): política e termos — LGPD + tela de consentimento do Google.
   { path: '/privacidade',     name: 'privacidade',     component: () => import('./views/Privacidade.vue') },
   { path: '/termos-de-uso',   name: 'termos-de-uso',   component: () => import('./views/Privacidade.vue') },
+  // Volta do OAuth do Melhor Envio (2026-11-29): entrega code+state ao servidor.
+  { path: '/melhor-envio/retorno', name: 'melhor-envio-retorno', component: () => import('./views/MelhorEnvioRetorno.vue'), meta: { requiresAuth: true } },
   { path: '/perfil',          name: 'perfil',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   // "Meu perfil" (2026-10-22): a vitrine da própria pessoa como o comprador a
   // vê, sub-aba da aba Perfil (hospedada por AtualizarPerfil, que embute
@@ -131,6 +135,11 @@ export const router = createRouter({
   routes,
 })
 
+// Página velha (2026-11-28): aba que abria vazia porque o pedaço dela era de
+// outra versão do código. Registrado ANTES do guarda de sessão, para a recarga
+// não esperar chamada de API nenhuma. Ver utils/paginaVelha.ts.
+instalarVigiaDeVersao(router)
+
 let authInitialized = false
 
 router.beforeEach(async (to) => {
@@ -178,6 +187,9 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresMensalidades && (sobLente || !authStore.hasMensalidadesAccess)) {
     return { name: 'perfil' }
   }
+  // D79: lente de consulta — só Finanças, nem por link (utils/lente.ts).
+  const naConsulta = destinoNaConsulta(grupoContexto.value, to)
+  if (naConsulta && authStore.isAuthenticated) return naConsulta
   // Link de grupo aberto por quem não participa de NENHUM grupo (ex.: link
   // colado no WhatsApp): em vez de uma tela de grupo vazia/quebrada, cai no
   // espaço pessoal equivalente. Também limpa um contexto de grupo órfão que
@@ -219,4 +231,18 @@ router.beforeEach(async (to) => {
     // Leva o destino junto: depois de aceitar, a tela de Termos volta a ele.
     return { name: 'termos', query: { redirect: to.fullPath } }
   }
+})
+
+// Pré-carga das abas do menu (2026-11-27): com a pessoa logada e a primeira
+// tela aberta, baixa em segundo plano o código das outras abas, para a
+// primeira troca de aba não esperar o download. Os import() são os mesmos das
+// rotas acima, então reaproveitam o mesmo pedaço (nada é baixado duas vezes).
+router.afterEach((to) => {
+  if (!to.meta.requiresAuth || !useAuthStore().isAuthenticated) return
+  preCarregarAbas([
+    () => import('./views/Mercado.vue'),
+    () => import('./views/AtualizarPerfil.vue'),
+    () => import('./views/MinhasPlantas.vue'),
+    () => import('./views/AtualizarGrupo.vue'),
+  ])
 })

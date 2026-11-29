@@ -150,6 +150,127 @@ describe('CadastroFiscalForm', () => {
         expect(w.find('[data-test="fiscal-ie"] input').attributes('inputmode')).toBe('numeric')
     })
 
+    it('CNPJ ganha a máscara enquanto digita e o cursor fica onde estava', async () => {
+        const w = mount(Host, { props: { inicial: VAZIO }, attachTo: document.body, global: { plugins: [naive], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+        await flushPromises()
+        await escolher(w, 'cnpj')
+        await nextTick()
+        const input = w.find('[data-test="fiscal-cnpj"] input')
+        const el = input.element as HTMLInputElement
+        el.focus()
+        for (const [digitado, esperado] of [['112', '11.2'], ['11.2223', '11.222.3'], ['11.222.3330', '11.222.333/0'], ['11.222.333/00018', '11.222.333/0001-8'], ['11.222.333/0001-81', '11.222.333/0001-81']] as const) {
+            await input.setValue(digitado)
+            await nextTick()
+            expect(el.value).toBe(esperado)
+        }
+        // letra e 15º dígito não entram
+        await input.setValue('11.222.333/0001-81a9')
+        await nextTick()
+        expect(el.value).toBe('11.222.333/0001-81')
+        // corrigir um dígito no meio: o cursor não pula para o fim
+        el.value = '11.922.333/0001-81'.replace('11.9', '11.92')
+        el.setSelectionRange(5, 5)
+        await input.trigger('input')
+        await nextTick()
+        expect(el.value).toBe('11.922.233/3000-18')
+        expect(el.selectionStart).toBe(5)
+        w.unmount()
+    })
+
+    it('CNPJ completo: busca o nome na Receita, preenche a razão social e grava; não troca o que a pessoa digitou', async () => {
+        apiMock.get.mockImplementation(async (url: string) => url.includes('/consulta-cnpj/11222333000181')
+            ? ok({ razao_social: 'MARIA DA SILVA', mei: true, situacao: 'ATIVA', situacao_ativa: true })
+            : url.includes('/consulta-cnpj/11444777000161')
+                ? ok({ razao_social: 'COOPERATIVA DO VALE LTDA', mei: false, situacao: 'BAIXADA', situacao_ativa: false })
+                : ok(VAZIO))
+        apiMock.put.mockImplementation(async (_u: string, body: Record<string, unknown>) => ok({ ...VAZIO, respondido: true, perfil_fiscal: 'mei_dispensado_pf', ...body }))
+        const w = await mountForm()
+        await escolher(w, 'mei')
+        await nextTick()
+        const cnpj = w.find('[data-test="fiscal-cnpj"] input')
+        const razao = () => (w.find('[data-test="fiscal-razao"] input').element as HTMLInputElement).value
+        // incompleto: não consulta
+        await cnpj.setValue('11.222.333/0001')
+        await flushPromises()
+        expect(apiMock.get.mock.calls.some((c) => String(c[0]).includes('consulta-cnpj'))).toBe(false)
+        await cnpj.setValue('11.222.333/0001-81')
+        await flushPromises()
+        await esperar(20)
+        await flushPromises()
+        expect(razao()).toBe('MARIA DA SILVA')
+        expect(w.find('[data-test="fiscal-razao-receita"]').exists()).toBe(true)
+        expect(w.find('[data-test="fiscal-cnpj-aviso"]').exists()).toBe(false)
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/perfil/cadastro-fiscal', expect.objectContaining({ cnpj: '11222333000181', razao_social: 'MARIA DA SILVA', mei: true }))
+        // outro CNPJ: o nome preenchido pelo sistema é trocado, e a Receita diz que não é MEI e está baixado
+        await cnpj.setValue('11.444.777/0001-61')
+        await flushPromises()
+        await esperar(20)
+        await flushPromises()
+        expect(razao()).toBe('COOPERATIVA DO VALE LTDA')
+        const avisos = w.findAll('[data-test="fiscal-cnpj-aviso"]').map((a) => a.text())
+        expect(avisos).toHaveLength(2)
+        expect(avisos[0]).toContain('não aparece como MEI')
+        expect(avisos[1]).toContain('BAIXADA')
+        // a pessoa corrige o nome: voltar ao primeiro CNPJ não apaga o que ela escreveu
+        await w.find('[data-test="fiscal-razao"] input').setValue('Coop do Vale')
+        await cnpj.setValue('11.222.333/0001-8')
+        await cnpj.setValue('11.222.333/0001-81')
+        await flushPromises()
+        expect(razao()).toBe('Coop do Vale')
+        expect(w.find('[data-test="fiscal-razao-receita"]').exists()).toBe(false)
+        await esperar(750) // deixa o gravar-sozinho do CNPJ (700 ms) terminar dentro deste teste
+    })
+
+    it('consulta da Receita fora do ar ou CNPJ não encontrado: o campo fica para digitar', async () => {
+        apiMock.get.mockImplementation(async (url: string) => url.includes('/consulta-cnpj/11222333000181') ? fail('indisponível', 503)
+            : url.includes('/consulta-cnpj/') ? fail('não encontrado', 404) : ok(VAZIO))
+        const w = await mountForm()
+        await escolher(w, 'cnpj')
+        await nextTick()
+        const cnpj = w.find('[data-test="fiscal-cnpj"] input')
+        await cnpj.setValue('11.222.333/0001-81')
+        await flushPromises()
+        expect((w.find('[data-test="fiscal-razao"] input').element as HTMLInputElement).value).toBe('')
+        expect(w.find('[data-test="fiscal-cnpj-aviso"]').exists()).toBe(false)
+        expect(w.find('[data-test="fiscal-cnpj-consultando"]').exists()).toBe(false)
+        await cnpj.setValue('11.444.777/0001-61')
+        await flushPromises()
+        expect(w.find('[data-test="fiscal-cnpj-aviso"]').text()).toContain('Não encontramos este CNPJ')
+        expect(apiMock.put).not.toHaveBeenCalled()
+    })
+
+    it('"Nenhum — só CPF": mostra o CPF dos Dados financeiros; sem CPF, manda preencher lá; no grupo o bloco não existe', async () => {
+        apiMock.put.mockResolvedValue(ok({ ...VAZIO, respondido: true, perfil_fiscal_em: '2026-11-27T12:00:00Z' }))
+        const montar = (attrs: string) => mount(defineComponent({
+            components: { NMessageProvider, CadastroFiscalForm },
+            data: () => ({ inicial: VAZIO }),
+            template: `<n-message-provider><cadastro-fiscal-form endpoint="/auth/perfil/cadastro-fiscal" :inicial="inicial" ${attrs} /></n-message-provider>`,
+        }), { global: { plugins: [naive], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+
+        const comCpf = montar('cpf="52998224725"')
+        await flushPromises()
+        expect(comCpf.find('[data-test="fiscal-cpf-info"]').exists()).toBe(false) // só depois de responder
+        await escolher(comCpf, 'nenhum')
+        await flushPromises()
+        expect(comCpf.find('[data-test="fiscal-cpf-valor"]').text()).toBe('529.982.247-25')
+        expect(comCpf.find('[data-test="fiscal-cpf-info"]').text()).toContain('Dados financeiros')
+        await escolher(comCpf, 'mei')
+        await nextTick()
+        expect(comCpf.find('[data-test="fiscal-cpf-info"]').exists()).toBe(false)
+
+        const semCpf = montar('cpf=""')
+        await flushPromises()
+        await escolher(semCpf, 'nenhum')
+        await flushPromises()
+        expect(semCpf.find('[data-test="fiscal-cpf-falta"]').text()).toContain('Preencha em Dados financeiros')
+
+        const grupo = montar('')
+        await flushPromises()
+        await escolher(grupo, 'nenhum')
+        await flushPromises()
+        expect(grupo.find('[data-test="fiscal-cpf-info"]').exists()).toBe(false)
+    })
+
     it('razão social não grava a cada pausa, só no Enter', async () => {
         const salvo = { ...VAZIO, respondido: true, perfil_fiscal: 'mei_dispensado_pf', cnpj: '11.222.333/0001-81', razao_social: 'Maria MEI', mei: true, perfil_fiscal_em: '2026-08-22T12:00:00Z' }
         apiMock.put.mockResolvedValue(ok({ ...salvo, razao_social: 'Maria MEI Nova' }))

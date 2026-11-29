@@ -1593,6 +1593,29 @@ CREATE INDEX idx_vendedor_contato_grupo ON vendedor_contato (grupo_id) WHERE gru
 
 COMMENT ON TABLE vendedor_contato IS 'Conhecer quem vende antes de aprovar (D102): conversa por WhatsApp, chamada de vídeo ou visita que a moderação fez com a pessoa ou o grupo. Só a moderação vê. removido_em NULL = registro valendo.';
 
+-- usuario_cpf_correcao
+-- Correção de CPF de quem vende (D106, 2026-11-27): com pedido de venda em
+-- análise ou aprovado, o CPF não muda direto; passa pela moderação.
+CREATE TABLE usuario_cpf_correcao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    -- O CPF que estava na conta quando o pedido foi feito.
+    cpf_anterior VARCHAR(11),
+    cpf_novo VARCHAR(11) NOT NULL,
+    -- O que a pessoa escreveu ao pedir ("digitei errado").
+    motivo TEXT,
+    status VARCHAR(12) NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'aprovada', 'recusada', 'cancelada')),
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decidido_por UUID,
+    decidido_em TIMESTAMP(3),
+    motivo_recusa TEXT
+);
+
+CREATE UNIQUE INDEX uq_usuario_cpf_correcao_pendente ON usuario_cpf_correcao (usuario_id) WHERE status = 'pendente';
+CREATE INDEX idx_usuario_cpf_correcao_status ON usuario_cpf_correcao (status, created_at);
+
+COMMENT ON TABLE usuario_cpf_correcao IS 'Correção de CPF de quem vende (D106): com pedido de venda em análise ou aprovado, o CPF não muda direto; a pessoa pede e a moderação aprova ou recusa. Um pedido pendente por conta. Apagada junto com a conta.';
+
 -- convite_teste
 -- Teste fechado (D100, 2026-11-25): com MODO_TESTE_FECHADO=true na API, só
 -- pede autorização para vender quem a moderação convidou — a pessoa pelo
@@ -2084,6 +2107,17 @@ CREATE TABLE compra (
     -- pelo proxy autenticado; FK abaixo (SET NULL), sem relação no Prisma.
     frete_comprovante_imagem_id UUID,
     frete_comprovante_em TIMESTAMP(3),
+    -- Melhor Envio (migracao_2026-11-29_melhor_envio.sql). servico_id = o
+    -- serviço cotado no checkout (NULL = estimativa/balcão); frete_coleta = o
+    -- serviço busca no endereço de quem vende (dito pelo Melhor Envio na
+    -- cotação); ordem/protocolo/status/etiqueta_em = a etiqueta comprada pelo
+    -- pedido (NULL enquanto não houver etiqueta, e de novo após cancelar).
+    frete_me_servico_id INTEGER,
+    frete_coleta BOOLEAN,
+    frete_me_ordem_id UUID,
+    frete_me_protocolo VARCHAR(40),
+    frete_me_status VARCHAR(20),
+    frete_me_etiqueta_em TIMESTAMP(3),
     -- Reembolso por fora (modo manual): comprovante do vendedor + confirmação
     -- do comprador (ver compraService.anexarComprovanteReembolso).
     reembolso_comprovante_imagem_id UUID,
@@ -2712,7 +2746,11 @@ CREATE TABLE user_activity_log (
     status_code INTEGER,
     tabela_modificada_id UUID,
     usuario_termos_de_uso_id UUID,
-    usuario_politica_de_privacidade_id UUID
+    usuario_politica_de_privacidade_id UUID,
+    -- 2026-11-28: porta de origem do IPv4 (CGNAT: vários clientes no mesmo
+    -- IP; a porta é o que os distingue). NULL em IPv6, no histórico anterior
+    -- e quando o proxy não informa a porta.
+    porta_origem INTEGER
 );
 
 -- usuario_nome
@@ -2753,7 +2791,40 @@ CREATE TABLE login_attempt (
     email VARCHAR(255),
     success BOOLEAN NOT NULL,
     attempt_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    failure_reason VARCHAR(255)
+    failure_reason VARCHAR(255),
+    -- 2026-11-28 (D108): de que rede veio a tentativa. O identificador do
+    -- aparelho é do TIPO de aparelho; as regras por aparelho contam por
+    -- aparelho E faixa de rede. NULL nas tentativas anteriores.
+    ip_address VARCHAR(45),
+    ip_faixa VARCHAR(45),
+    -- 2026-11-28 (D109): de qual aparelho conhecido veio a tentativa
+    -- (NULL = navegador desconhecido).
+    aparelho_conhecido_id UUID,
+    -- 2026-11-28: porta de origem do IPv4 (ver user_activity_log).
+    porta_origem INTEGER
+);
+
+-- usuario_aparelho_conhecido (2026-11-28, D109): o navegador que já entrou
+-- certo numa conta guarda um código sorteado; aqui fica só o resumo dele,
+-- por conta. O bloqueio automático por senhas erradas vale só para quem não
+-- apresenta um código conhecido da conta. bloqueado_ate trava UM código
+-- depois de 5 erros vindos dele; trocar a senha revoga todos.
+CREATE TABLE usuario_aparelho_conhecido (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    token_hash VARCHAR(64) NOT NULL,
+    device_detail_id UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_used_at TIMESTAMP(3),
+    expires_at TIMESTAMP(3) NOT NULL,
+    bloqueado_ate TIMESTAMP(3),
+    revoked_at TIMESTAMP(3),
+    revoked_reason VARCHAR(60),
+    -- 2026-11-28 (D110): quando e por que este código foi travado pela última
+    -- vez (mesmo JSON de motivoBloqueio.ts).
+    bloqueado_em TIMESTAMP(3),
+    bloqueado_motivo VARCHAR(255),
+    bloqueado_detalhes JSONB
 );
 
 -- usuario_lockout
@@ -2766,7 +2837,11 @@ CREATE TABLE usuario_lockout (
     device_detail_id UUID,
     locked_by UUID,
     unlocked_at TIMESTAMP(3),
-    unlocked_by UUID
+    unlocked_by UUID,
+    -- 2026-11-28 (D110): por que o bloqueio aconteceu. `detalhes` é o JSON de
+    -- services/security/motivoBloqueio.ts: regra, descricao, decidido_por,
+    -- numeros e provas. NULL no histórico anterior.
+    detalhes JSONB
 );
 
 -- usuario_trusted_device
@@ -2790,7 +2865,12 @@ CREATE TABLE usuario_forbidden_device (
     forbidden_by UUID,
     unforbidden BOOLEAN NOT NULL DEFAULT FALSE,
     unforbidden_at TIMESTAMP(3),
-    unforbidden_by UUID
+    unforbidden_by UUID,
+    -- 2026-11-28 (D110): por que o bloqueio aconteceu. `detalhes` é o JSON de
+    -- services/security/motivoBloqueio.ts: regra, descricao, decidido_por,
+    -- numeros e provas. NULL no histórico anterior.
+    reason VARCHAR(255),
+    detalhes JSONB
 );
 
 -- forbidden_device
@@ -2801,7 +2881,12 @@ CREATE TABLE forbidden_device (
     forbidden_by UUID,
     unforbidden BOOLEAN NOT NULL DEFAULT FALSE,
     unforbidden_at TIMESTAMP(3),
-    unforbidden_by UUID
+    unforbidden_by UUID,
+    -- 2026-11-28 (D110): por que o bloqueio aconteceu. `detalhes` é o JSON de
+    -- services/security/motivoBloqueio.ts: regra, descricao, decidido_por,
+    -- numeros e provas. NULL no histórico anterior.
+    reason VARCHAR(255),
+    detalhes JSONB
 );
 
 -- two_factor_attempt
@@ -3827,6 +3912,19 @@ ADD CONSTRAINT fk_vendedor_contato_removido_por
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+-- usuario_cpf_correcao FKs
+ALTER TABLE usuario_cpf_correcao
+ADD CONSTRAINT fk_usuario_cpf_correcao_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_cpf_correcao
+ADD CONSTRAINT fk_usuario_cpf_correcao_decidido_por
+    FOREIGN KEY (decidido_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 -- convite_teste FKs (teste fechado)
 ALTER TABLE convite_teste
 ADD CONSTRAINT fk_convite_teste_grupo_id
@@ -3845,6 +3943,55 @@ ADD CONSTRAINT fk_convite_teste_removido_por
     FOREIGN KEY (removido_por)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+-- ============================================
+-- melhor_envio_conta
+-- ============================================
+-- Conta do Melhor Envio conectada por vendedor/grupo (OAuth), tokens
+-- cifrados. Ver migracao_2026-11-29_melhor_envio.sql.
+CREATE TABLE melhor_envio_conta (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Dono da conta conectada: a pessoa OU o grupo (nunca os dois).
+    usuario_id UUID,
+    grupo_id UUID,
+    access_token_cifrado TEXT NOT NULL,
+    refresh_token_cifrado TEXT NOT NULL,
+    access_expira_em TIMESTAMP(3) NOT NULL,
+    -- Passado este momento a pessoa precisa autorizar de novo.
+    refresh_expira_em TIMESTAMP(3) NOT NULL,
+    conectado_por UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT melhor_envio_conta_dono_check CHECK (
+        (usuario_id IS NOT NULL AND grupo_id IS NULL)
+        OR (usuario_id IS NULL AND grupo_id IS NOT NULL)
+    )
+);
+
+CREATE UNIQUE INDEX uq_melhor_envio_conta_usuario ON melhor_envio_conta (usuario_id) WHERE usuario_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_melhor_envio_conta_grupo ON melhor_envio_conta (grupo_id) WHERE grupo_id IS NOT NULL;
+
+COMMENT ON TABLE melhor_envio_conta IS 'Conta do Melhor Envio conectada por um vendedor (pessoa) ou grupo, via OAuth. Tokens cifrados com MELHOR_ENVIO_TOKEN_KEY.';
+
+ALTER TABLE melhor_envio_conta
+ADD CONSTRAINT fk_melhor_envio_conta_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE melhor_envio_conta
+ADD CONSTRAINT fk_melhor_envio_conta_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE melhor_envio_conta
+ADD CONSTRAINT fk_melhor_envio_conta_conectado_por
+    FOREIGN KEY (conectado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+
 
 -- repasse FKs — a compra leva o repasse junto (CASCADE); favorecidos viram
 -- NULL se a conta some (o ledger sobrevive); pago_por é RESTRICT porque a
@@ -4408,6 +4555,24 @@ ADD CONSTRAINT fk_login_attempt_device_detail_id
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
+ALTER TABLE usuario_aparelho_conhecido
+ADD CONSTRAINT fk_usuario_aparelho_conhecido_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE usuario_aparelho_conhecido
+ADD CONSTRAINT fk_usuario_aparelho_conhecido_device_detail_id
+    FOREIGN KEY (device_detail_id)
+    REFERENCES device_detail(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE login_attempt
+ADD CONSTRAINT fk_login_attempt_aparelho_conhecido_id
+    FOREIGN KEY (aparelho_conhecido_id)
+    REFERENCES usuario_aparelho_conhecido(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE usuario_lockout
 ADD CONSTRAINT fk_usuario_lockout_usuario_id
     FOREIGN KEY (usuario_id)
@@ -4723,6 +4888,10 @@ COMMENT ON COLUMN user_activity_log.sessao_id IS 'Sessão que fez a requisição
 
 -- LoginAttempt indexes
 CREATE INDEX IF NOT EXISTS idx_login_attempt_time ON login_attempt(attempt_time DESC);
+CREATE INDEX IF NOT EXISTS idx_login_attempt_device_faixa_time ON login_attempt (device_detail_id, ip_faixa, attempt_time DESC) WHERE device_detail_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_login_attempt_aparelho_conhecido_time ON login_attempt (aparelho_conhecido_id, attempt_time DESC) WHERE aparelho_conhecido_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_usuario_aparelho_conhecido ON usuario_aparelho_conhecido (usuario_id, token_hash);
+CREATE INDEX IF NOT EXISTS idx_usuario_aparelho_conhecido_token ON usuario_aparelho_conhecido (token_hash);
 CREATE INDEX IF NOT EXISTS idx_login_attempt_usuario_time ON login_attempt(usuario_id, attempt_time DESC) WHERE usuario_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_login_attempt_success_time ON login_attempt(success, attempt_time DESC);
 

@@ -1,6 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { api } from '../utils/api'
+import { useAuthStore } from './AuthStore'
+import { grupoContexto } from './GrupoContexto'
+import { compraPorGrupo, carregarRecursos } from '../utils/recursos'
+import { lerCarrinhoVisitante, salvarCarrinhoVisitante, limparCarrinhoVisitante } from '../utils/carrinhoVisitante'
 
 /**
  * Shared cart state (Phase 6 + multi-variant Phase A).
@@ -15,6 +19,11 @@ import { api } from '../utils/api'
  *   PUT    /auth/carrinho/itens/:tipoId    → upsert with absolute quantity
  *   DELETE /auth/carrinho/itens/:tipoId    → remove single line
  *   DELETE /auth/carrinho                  → clear
+ *
+ * Visitante (sem sessão, 2026-11-26): as mesmas operações leem e gravam no
+ * aparelho (utils/carrinhoVisitante.ts) em vez de no servidor — é a prévia do
+ * carrinho. Depois do login, CarrinhoVisitante.vue passa as linhas ao
+ * carrinho de verdade.
  */
 export interface CartProduto {
     id: string                       // listing id (produto_venda)
@@ -44,9 +53,18 @@ export interface CartItem {
     quantidade: number               // pack count
 }
 
+/** Aviso de quem tenta pôr no carrinho atuando como grupo (2026-11-28). */
+export const SO_PESSOA_FISICA_COMPRA = 'Só a pessoa física pode comprar. Saia do grupo para pôr no carrinho.'
+
 export const useCartStore = defineStore('cart', () => {
-    const items = ref<CartItem[]>([])
+    const authStore = useAuthStore()
+    const visitante = () => !authStore.isAuthenticated
+    const items = ref<CartItem[]>(visitante() ? lerCarrinhoVisitante() : [])
     const showModal = ref(false)
+    /** Modal "Só a pessoa física pode comprar" aberto (SoPessoaFisicaModal.vue). */
+    const avisoSoPessoaFisica = ref(false)
+    /** Prévia do carrinho de visitante aberta (modal em CarrinhoVisitante.vue). */
+    const showPrevia = ref(false)
     const hydrated = ref(false)
     const syncing = ref(false)
 
@@ -67,6 +85,7 @@ export const useCartStore = defineStore('cart', () => {
     }
 
     async function hydrate(force = false): Promise<void> {
+        if (visitante()) { items.value = lerCarrinhoVisitante(); return }
         if (hydrated.value && !force) return
         try {
             const r = await api.get('/auth/carrinho')
@@ -81,6 +100,7 @@ export const useCartStore = defineStore('cart', () => {
         items.value = []
         hydrated.value = false
         showModal.value = false
+        showPrevia.value = false
         compradasNestaSessao.value = new Set()
     }
 
@@ -113,9 +133,30 @@ export const useCartStore = defineStore('cart', () => {
      * to `[0, disponivel]`. 0 deletes; positive upserts. Server response is
      * the new canonical cart.
      */
-    async function setQuantity(_produto: CartProduto, variante: CartVariante, v: number | null): Promise<{ ok: boolean; error?: string }> {
+    async function setQuantity(produto: CartProduto, variante: CartVariante, v: number | null): Promise<{ ok: boolean; error?: string; avisado?: boolean }> {
         const desired = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0
         const clamped = Math.max(0, Math.min(desired, variante.disponivel))
+        // Atuando como grupo, com a compra em nome do grupo desligada
+        // (utils/recursos.ts): nada entra no carrinho nem aumenta — só a
+        // pessoa física compra. Diminuir e tirar continuam valendo, para
+        // ninguém ficar com item preso. O aviso é o modal do App.vue
+        // (SoPessoaFisicaModal); `avisado` diz a quem chama para não
+        // repetir a mensagem num toast.
+        if (grupoContexto.value && clamped > quantityOf(variante.id)) {
+            await carregarRecursos()
+            if (!compraPorGrupo.value) {
+                avisoSoPessoaFisica.value = true
+                return { ok: false, error: SO_PESSOA_FISICA_COMPRA, avisado: true }
+            }
+        }
+        if (visitante()) {
+            const resto = items.value.filter((i) => i.variante.id !== variante.id)
+            const idx = items.value.findIndex((i) => i.variante.id === variante.id)
+            if (clamped > 0) resto.splice(idx === -1 ? resto.length : idx, 0, { produto, variante, quantidade: clamped })
+            items.value = resto
+            salvarCarrinhoVisitante(resto)
+            return { ok: true }
+        }
         // Recolocar de propósito uma variante já comprada é uma compra nova.
         if (clamped > 0 && compradasNestaSessao.value.has(variante.id)) {
             compradasNestaSessao.value.delete(variante.id)
@@ -158,6 +199,11 @@ export const useCartStore = defineStore('cart', () => {
         // Never call DELETE with an empty id — the backend would otherwise be
         // asked to delete by an unfiltered column and could wipe the cart.
         if (!tipoId) return
+        if (visitante()) {
+            items.value = items.value.filter((i) => i.variante.id !== tipoId)
+            salvarCarrinhoVisitante(items.value)
+            return
+        }
         syncing.value = true
         try {
             const r = await api.delete(`/auth/carrinho/itens/${tipoId}`)
@@ -173,6 +219,7 @@ export const useCartStore = defineStore('cart', () => {
     }
 
     async function clear(): Promise<void> {
+        if (visitante()) { items.value = []; limparCarrinhoVisitante(); return }
         syncing.value = true
         try {
             const r = await api.delete('/auth/carrinho')
@@ -184,7 +231,7 @@ export const useCartStore = defineStore('cart', () => {
     }
 
     return {
-        items, showModal, hydrated, syncing,
+        items, showModal, avisoSoPessoaFisica, showPrevia, hydrated, syncing,
         cartCount, cartTotal,
         quantityOf, hydrate, reset, setQuantity, removeAt, removeByVariantId, clear,
         concluirCheckout, foiCompradaNestaSessao,

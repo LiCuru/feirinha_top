@@ -1,0 +1,128 @@
+<template>
+  <!--
+    Conta do Melhor Envio (2026-11-29) — fica logo abaixo de "Despacho pelos
+    correios", em Configurações da pessoa e do grupo. Quem vende conecta a
+    PRÓPRIA conta: o frete passa a ser cotado lá e a etiqueta é comprada pelo
+    pedido, com o saldo da carteira dela. Some por inteiro quando o servidor
+    não tem a integração configurada (`disponivel: false`).
+  -->
+  <div v-if="estado?.disponivel" class="me-conta" data-test="melhor-envio-conta">
+    <div class="grupo-campo-titulo">Etiqueta pelo Melhor Envio</div>
+    <template v-if="estado.conectada">
+      <p class="campo-explicacao" data-test="melhor-envio-conectada">
+        ✓ Conta conectada<template v-if="estado.desde"> desde {{ dataCurta(estado.desde) }}</template>.
+        O frete do despacho é cotado na sua conta e você gera a etiqueta pelo
+        pedido, na fila de Entregas. O valor da etiqueta sai do saldo da sua
+        carteira no Melhor Envio.
+      </p>
+      <n-button v-if="podeEditar" size="small" type="error" ghost :loading="ocupado" data-test="melhor-envio-desconectar" @click="confirmarSaida = true">
+        Desconectar a conta
+      </n-button>
+    </template>
+    <template v-else>
+      <p class="campo-explicacao">
+        Conecte a sua conta do Melhor Envio para o site calcular o frete de
+        verdade (várias transportadoras) e gerar a etiqueta do pedido. Você
+        paga a etiqueta com o saldo da sua carteira de lá; o dinheiro do frete
+        chega a você no Pix do pedido, como já é hoje.
+      </p>
+      <p class="campo-explicacao">
+        Para gerar a etiqueta, o site envia ao Melhor Envio o nome, o CPF, o
+        telefone e o endereço de quem vende e de quem comprou.
+      </p>
+      <n-button v-if="podeEditar" size="small" type="info" ghost :loading="ocupado" data-test="melhor-envio-conectar" @click="conectar">
+        Conectar conta do Melhor Envio
+      </n-button>
+    </template>
+    <p v-if="estado.sandbox" class="campo-explicacao">Ambiente de teste do Melhor Envio (sandbox): as etiquetas não valem para envio real.</p>
+
+    <n-modal v-model:show="confirmarSaida" preset="card" title="Desconectar a conta?" style="width: min(92vw, 420px);" size="small" :bordered="false">
+      <div class="confirm-form">
+        <span class="confirm-hint">
+          O frete volta a ser estimado e a postagem volta a ser no balcão.
+          Etiquetas já compradas continuam valendo, mas deixam de ser
+          impressas e canceladas por aqui.
+        </span>
+        <div class="confirm-acoes">
+          <n-button size="small" secondary :disabled="ocupado" @click="confirmarSaida = false">Voltar</n-button>
+          <n-button size="small" type="error" :loading="ocupado" data-test="melhor-envio-desconectar-confirmar" @click="desconectar">Desconectar</n-button>
+        </div>
+      </div>
+    </n-modal>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted, watch } from 'vue'
+import { NButton, NModal, useMessage } from 'naive-ui'
+import { api } from '../utils/api'
+
+const props = withDefaults(defineProps<{
+  /** Conta do GRUPO (quem gerencia o grupo conecta); sem isto, a da própria pessoa. */
+  grupoId?: string | null
+  podeEditar?: boolean
+}>(), { grupoId: null, podeEditar: true })
+
+interface Estado { disponivel: boolean; conectada: boolean; desde: string | null; sandbox?: boolean }
+const estado = ref<Estado | null>(null)
+const ocupado = ref(false)
+const confirmarSaida = ref(false)
+const message = useMessage()
+
+const sufixo = () => (props.grupoId ? `?grupo_id=${encodeURIComponent(props.grupoId)}` : '')
+function dataCurta(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-BR')
+}
+
+async function carregar() {
+  try {
+    const r = await api.get(`/auth/melhor-envio${sufixo()}`)
+    estado.value = r.ok ? await r.json() : null
+  } catch { estado.value = null }
+}
+
+async function conectar() {
+  if (ocupado.value) return
+  ocupado.value = true
+  try {
+    const r = await api.post('/auth/melhor-envio/conectar', props.grupoId ? { grupo_id: props.grupoId } : {})
+    const body = await r.json().catch(() => ({}))
+    if (r.ok && typeof body?.url === 'string') {
+      // Sai do site: a autorização acontece na página do Melhor Envio, que
+      // devolve a pessoa para /melhor-envio/retorno.
+      window.location.assign(body.url)
+      return
+    }
+    message.error(body?.error ?? 'Não foi possível iniciar a conexão')
+  } catch { message.error('Erro de conexão') }
+  ocupado.value = false
+}
+
+async function desconectar() {
+  if (ocupado.value) return
+  ocupado.value = true
+  try {
+    const r = await api.delete(`/auth/melhor-envio${sufixo()}`)
+    if (r.ok) {
+      message.success('Conta do Melhor Envio desconectada')
+      confirmarSaida.value = false
+      await carregar()
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível desconectar')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { ocupado.value = false }
+}
+
+onMounted(carregar)
+watch(() => props.grupoId, carregar)
+</script>
+
+<style scoped>
+.me-conta { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.me-conta .campo-explicacao { margin: 0; }
+.confirm-form { display: flex; flex-direction: column; gap: 12px; }
+.confirm-acoes { display: flex; justify-content: flex-end; gap: 8px; }
+</style>

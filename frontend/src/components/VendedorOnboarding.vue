@@ -52,7 +52,7 @@
           <li :class="{ ok: tier.anunciar.requisitos.cpf_valido }">
             Cadastrar o CPF
             <div v-if="!tier.anunciar.requisitos.cpf_valido" class="passo-form">
-              <n-input v-model:value="cpfForm" size="small" :input-props="{ inputmode: 'numeric' }" placeholder="000.000.000-00" :disabled="salvandoPasso === 'cpf'" style="max-width: 200px;" />
+              <InputCpf v-model:value="cpfForm" size="small" :disabled="salvandoPasso === 'cpf'" style="max-width: 200px;" data-test="onboarding-cpf" />
               <n-button size="small" type="primary" :loading="salvandoPasso === 'cpf'" :disabled="!cpfForm.trim()" @click="salvarCpf">Salvar</n-button>
               <span v-if="errosPasso.cpf" class="passo-erro">{{ errosPasso.cpf }}</span>
             </div>
@@ -84,7 +84,7 @@
             Cadastrar chave PIX
             <div v-if="!tier.receber.pix_configurado" class="passo-form">
               <n-select v-model:value="pixTipoForm" size="small" :options="PIX_TIPOS" placeholder="tipo" style="width: 120px;" :disabled="salvandoPasso === 'pix'" />
-              <n-input v-model:value="pixForm" size="small" placeholder="sua chave Pix" :disabled="salvandoPasso === 'pix'" style="max-width: 220px;" />
+              <InputChavePix v-model:value="pixForm" :tipo="pixTipoForm" size="small" placeholder="sua chave Pix" :disabled="salvandoPasso === 'pix'" style="max-width: 220px;" data-test="onboarding-pix" />
               <n-button size="small" type="primary" :loading="salvandoPasso === 'pix'" :disabled="!pixForm.trim() || !pixTipoForm" @click="salvarPix">Salvar</n-button>
               <span v-if="errosPasso.pix" class="passo-erro">{{ errosPasso.pix }}</span>
             </div>
@@ -98,11 +98,12 @@
                 <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" size="small" :min="0" :step="1" placeholder="taxa (R$)" style="width: 130px;" />
               </div>
               <p class="modal-sub">
-                📮 <strong>Enviar pelos Correios exige emitir nota fiscal</strong> — ou
-                seja, ter ao menos <strong>MEI</strong> (é o CNPJ mais simples; sai na
-                hora e de graça no site do governo). Quem vende só com CPF (informal)
-                entrega por Delivery ou por retirada, sem Correios. Tendo MEI, declare-o
-                no cadastro fiscal abaixo e ligue os Correios no perfil.
+                📮 <strong>Despachar por transportadora ou Correios</strong>: quem tem
+                MEI ou outro CNPJ despacha normalmente (o MEI é gratuito, sai na
+                hora no site do governo e dispensa a nota na venda para pessoa
+                física). Quem vende só com CPF também pode ligar o despacho no
+                perfil: o pacote vai com declaração de conteúdo, e a
+                responsabilidade por poder usá-la é de quem vende.
               </p>
               <n-button size="small" type="primary" :loading="salvandoPasso === 'entrega'" :disabled="!entregaRetiradaForm && !entregaLocalForm" style="align-self: flex-start;" @click="salvarEntregaRapida">Salvar</n-button>
               <span v-if="errosPasso.entrega" class="passo-erro">{{ errosPasso.entrega }}</span>
@@ -139,7 +140,13 @@
           <n-tag type="default" size="small">R$</n-tag>
           Quanto custa vender
         </div>
-        <p class="modal-sub" style="margin-left: 30px;">
+        <p v-if="faseDeTeste" class="modal-sub" style="margin-left: 30px;" data-test="custo-fase-teste">
+          Durante a fase de teste da Feirinha Top não há mensalidade. Quando ela
+          passar a valer, avisamos antes: o primeiro mês será de teste, sem custo,
+          e depois há uma mensalidade fixa de quem vende, sem comissão por venda.
+          Quem compra paga por Pix direto para você.
+        </p>
+        <p v-else class="modal-sub" style="margin-left: 30px;">
           O primeiro mês é de teste, sem custo. Depois há uma mensalidade fixa de
           quem vende, sem comissão por venda: quem compra paga por Pix direto para
           você. O valor e como pagar ficam em Configurações → Mensalidade.
@@ -245,6 +252,8 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import InputCpf from './InputCpf.vue'
+import InputChavePix from './InputChavePix.vue'
 import { useRouter } from 'vue-router'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef, clearPersisted } from '../utils/persistState'
@@ -321,6 +330,8 @@ const solicitacao = computed(() => tier.value?.anunciar.solicitacao ?? null)
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
 // Teste fechado (D100): porta fechada para quem não foi convidado. Quem já
 // está aprovado ou tem pedido em andamento segue o fluxo normal.
+/** Fase de teste: ninguém paga mensalidade (2026-11-27). */
+const faseDeTeste = computed(() => tier.value?.anunciar.teste_fechado?.ativo === true)
 const inscricaoFechada = computed(() => {
   const a = tier.value?.anunciar
   if (!a?.teste_fechado?.ativo || a.teste_fechado.inscricao_aberta) return false

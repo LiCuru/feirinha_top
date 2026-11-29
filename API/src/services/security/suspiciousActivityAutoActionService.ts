@@ -6,6 +6,9 @@
  */
 
 import { prisma } from '../../prismaClient';
+import { DeviceSecurityService } from './deviceSecurityService';
+import { motivoDaAmeaca, resumoDoMotivo } from './motivoBloqueio';
+import { faixaEstreita } from '../../utils/faixaDeRede';
 
 export type AutoActionType =
   | 'rate_limited'
@@ -168,11 +171,38 @@ export class SuspiciousActivityAutoActionService {
       return;
     }
 
+    // O identificador descreve o tipo de aparelho, não o exemplar (2026-11-28):
+    // se outras contas usam o mesmo, proibi-lo para todo mundo barraria gente
+    // que não tem nada com o ataque. Nesse caso o sistema não proíbe sozinho:
+    // encerra só as sessões da conta envolvida neste aparelho e deixa a
+    // decisão de proibir para uma pessoa, no painel (que mostra quantas
+    // contas seriam barradas). Bloqueio de IP e de conta seguem valendo.
+    const outrasContas = await DeviceSecurityService.contasQueUsam(context.deviceDetailId, context.usuarioId);
+    if (outrasContas > 0) {
+      console.warn(`[AutoAction] Aparelho ${context.deviceDetailId} é usado por outras ${outrasContas} conta(s) — não proibido automaticamente`);
+      result.details.deviceBlacklisted = false;
+      result.details.sessionsRevokedCount = 0;
+      if (context.usuarioId) {
+        const r = await prisma.sessao.updateMany({
+          where: { device_detail_id: context.deviceDetailId, usuario_id: context.usuarioId, revoked: false },
+          data: { revoked: true, revoked_at: new Date(), revoked_reason: 'device_blacklisted', revoked_by: null },
+        });
+        result.details.sessionsRevokedCount = r.count;
+      }
+      return;
+    }
+
+    // D110: fica gravado por que o sistema proibiu o aparelho para todo mundo.
+    const motivoProibicao = motivoDaAmeaca(context, 'Aparelho proibido para todas as contas', {
+      outras_contas_no_identificador: 0,
+    });
     await prisma.forbiddenDevice.create({
       data: {
         device_detail_id: context.deviceDetailId,
         forbidden_by: null, // Auto-forbidden by system
         timestamp: new Date(),
+        reason: resumoDoMotivo(motivoProibicao),
+        detalhes: motivoProibicao as any,
       },
     });
 
@@ -216,6 +246,9 @@ export class SuspiciousActivityAutoActionService {
         locked_until: lockoutUntil,
         reason: context.reason,
         locked_by: null, // Auto-locked by system
+        device_detail_id: context.deviceDetailId ?? undefined,
+        // D110: o porquê completo (a ameaça, o risco, o registro que serviu de base).
+        detalhes: motivoDaAmeaca(context, 'Conta bloqueada por 24 horas, para todos os aparelhos, e sessões encerradas', { duracao_horas: 24 }) as any,
       },
     });
 
@@ -371,9 +404,9 @@ export class SuspiciousActivityAutoActionService {
   /**
    * Check if a device is currently rate-limited based on recent suspicious activity
    */
-  static async isDeviceRateLimited(deviceDetailId: string): Promise<boolean> {
+  static async isDeviceRateLimited(deviceDetailId: string, ipAtual?: string | null): Promise<boolean> {
     // Check auto_action_log table for recent rate limits
-    const recentRateLimit = await prisma.autoActionLog.findFirst({
+    const recentes = await prisma.autoActionLog.findMany({
       where: {
         action_type: 'rate_limited',
         device_detail_id: deviceDetailId,
@@ -385,9 +418,19 @@ export class SuspiciousActivityAutoActionService {
       orderBy: {
         executed_at: 'desc',
       },
+      select: { ip_address: true },
+      take: 50,
     });
+    if (recentes.length === 0) return false;
 
-    return recentRateLimit !== null;
+    // O identificador é do tipo de aparelho (2026-11-28). Usado por uma conta
+    // só, a espera vale para ele inteiro. Usado por várias contas, vale só
+    // para quem vem da MESMA faixa de rede de onde partiu o ataque — quem só
+    // tem um aparelho igual, em outra rede, não espera.
+    if (!(await DeviceSecurityService.identificadorCompartilhado(deviceDetailId))) return true;
+    if (!ipAtual) return false;
+    const faixa = faixaEstreita(ipAtual);
+    return recentes.some((r) => r.ip_address && faixaEstreita(r.ip_address) === faixa);
   }
 
   /**

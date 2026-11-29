@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '../../middleware/errorHandler';
+import { compraPorGrupoAtiva, COMPRA_POR_GRUPO_DESLIGADA } from './recursos';
 import { randomUUID } from 'crypto';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 import { FiscalService, MotivoNota } from '../fiscal/fiscalService';
@@ -13,6 +14,8 @@ import { NotificacaoService } from './notificacaoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
+import { MelhorEnvioService, DonoConta, PessoaEtiqueta } from './melhorEnvioService';
+import { PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './correiosFreteService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { GrupoRepasseService } from './grupoRepasseService';
 import { MensalidadeService } from './mensalidadeService';
@@ -560,6 +563,8 @@ export class CompraService {
                     frete_valor: frete?.valor ?? null,
                     frete_servico: frete?.servico ?? null,
                     frete_prazo_dias: frete?.prazo_dias ?? null,
+                    frete_me_servico_id: frete?.me_servico_id ?? null,
+                    frete_coleta: frete?.coleta ?? null,
                     ...emitente,
                     comprador_documento: cpfComprador,
                 },
@@ -1085,7 +1090,7 @@ export class CompraService {
             sellerId: string | null;
             grupoId: string | null;
             total: number;
-            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null } | null;
+            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null } | null;
             itens: {
                 tipo: typeof tipos[number];
                 quantidade: number;
@@ -1194,6 +1199,8 @@ export class CompraService {
                         frete_valor: plan.frete?.valor ?? null,
                         frete_servico: plan.frete?.servico ?? null,
                         frete_prazo_dias: plan.frete?.prazo_dias ?? null,
+                        frete_me_servico_id: plan.frete?.me_servico_id ?? null,
+                        frete_coleta: plan.frete?.coleta ?? null,
                         ...plan.emitente,
                         // Comprador de registro em compra de grupo: snapshot do
                         // destinatário da nota (CNPJ + razão social).
@@ -1356,6 +1363,8 @@ export class CompraService {
      * do destinatário da nota.
      */
     private static async resolverGrupoComprador(userId: string, grupoId: string): Promise<{ id: string; cnpj: string; razao_social: string }> {
+        // Desligada para o lançamento (2026-11-28) — ver ./recursos.ts.
+        if (!compraPorGrupoAtiva()) throw new ForbiddenError(COMPRA_POR_GRUPO_DESLIGADA);
         const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true, cnpj: true, razao_social: true, grupo_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } });
         if (!g) throw new NotFoundError('Grupo');
         if (!(await GrupoAuthService.hasGrupoGrant(userId, grupoId, 'compras', 'gerenciar'))) {
@@ -1568,6 +1577,9 @@ export class CompraService {
                 frete_metodo: true,
                 frete_valor: true,
                 frete_comprovante_imagem_id: true,
+                frete_servico: true,
+                frete_coleta: true,
+                frete_me_ordem_id: true,
                 usuario_vendedor_id: true, grupo_vendedor_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_imagem_id: true, nota_fiscal_anexada_em: true,
@@ -1605,6 +1617,16 @@ export class CompraService {
             : [];
         const whatsappPorComprador = new Map<string, string>();
         for (const w of whatsapps) if (!whatsappPorComprador.has(w.usuario_id)) whatsappPorComprador.set(w.usuario_id, w.whatsapp_number);
+        // Melhor Envio: quem responde por cada pedido de despacho tem a conta
+        // conectada? (decide se a fila oferece "Gerar etiqueta")
+        const contaConectada = new Map<string, boolean>();
+        for (const r of rows) {
+            if (r.frete_metodo !== 'correios') continue;
+            const dono = CompraService.donoMelhorEnvio(r);
+            const chave = r.grupo_vendedor_id ?? r.usuario_vendedor_id ?? '';
+            if (!dono || contaConectada.has(chave)) continue;
+            contaConectada.set(chave, !!(await MelhorEnvioService.conectada(dono).catch(() => null)));
+        }
         return rows.map((r) => ({
             id: r.id,
             // Nota fiscal: a baixa (entregue/postado) exige quando `exigida`.
@@ -1628,6 +1650,12 @@ export class CompraService {
             frete_valor: decToNum(r.frete_valor),
             // Correios: o recibo da postagem já está no pedido? (a baixa exige)
             comprovante_postagem: !!r.frete_comprovante_imagem_id,
+            // Melhor Envio: a conta de quem vende está conectada, a etiqueta
+            // já foi comprada, e a transportadora cotada (com ou sem coleta).
+            melhor_envio: contaConectada.get(r.grupo_vendedor_id ?? r.usuario_vendedor_id ?? '') ?? false,
+            etiqueta: !!r.frete_me_ordem_id,
+            frete_servico: r.frete_servico ?? null,
+            frete_coleta: r.frete_coleta ?? null,
             itens_count: r._count.itens,
             // `quantidade` é o nº de embalagens; o tamanho de cada uma vai junto
             // (sem ele a tela lia "1 g" num pacote de 500 g).
@@ -1911,12 +1939,25 @@ export class CompraService {
             select: {
                 id: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
                 frete_metodo: true, frete_rastreio: true, frete_custo_real: true, frete_custo_pago_por: true, frete_comprovante_imagem_id: true,
+                frete_me_ordem_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_imagem_id: true,
             },
         });
         if (!atual) throw new NotFoundError('Pedido');
         await FiscalService.preencherSnapshotEmitente([atual]);
+        // Etiqueta comprada pelo pedido (Melhor Envio): o valor pago e quem
+        // pagou já foram gravados na compra da etiqueta, e a própria etiqueta
+        // é a prova do que saiu do caixa — não há recibo de balcão a anexar.
+        // O rastreio vem de lá; pode demorar até um dia útil depois da
+        // postagem, então a baixa não espera por ele (entra depois, sozinho,
+        // quando alguém abre a etiqueta).
+        const comEtiqueta = !!atual.frete_me_ordem_id;
+        let codigoDaEtiqueta: string | null = null;
+        if (comEtiqueta && !codigo && !atual.frete_rastreio) {
+            const dono = CompraService.donoMelhorEnvio(atual);
+            if (dono) codigoDaEtiqueta = (await MelhorEnvioService.rastrear(dono, atual.frete_me_ordem_id as string).catch(() => null))?.rastreio ?? null;
+        }
         // Nota fiscal: AVISO SEM TRAVA (2026-09-26). A obrigação segue o
         // perfil do emitente na venda, Correios, comprador CNPJ ou pedido do
         // comprador — mas a plataforma é intermediária: informa e registra que
@@ -1933,7 +1974,7 @@ export class CompraService {
             });
             return motivo && !atual.nota_fiscal_chave && !atual.nota_fiscal_imagem_id ? motivo : null;
         })();
-        if (atual?.frete_metodo === 'correios') {
+        if (atual?.frete_metodo === 'correios' && !comEtiqueta) {
             if (!codigo && !atual.frete_rastreio) {
                 throw new ValidationError('Informe o código de rastreio dos Correios para registrar a postagem');
             }
@@ -1962,11 +2003,11 @@ export class CompraService {
             if (motivoNotaAusente) {
                 await this.logEvento(tx, id, 'entregue', 'entregue', 'entregue_sem_nota', userId, `aviso: ${motivoNotaAusente} — ${FiscalService.mensagemNota(motivoNotaAusente)}`);
             }
-            if (codigo || custo != null || gravarPagoPor) {
+            if (codigo || codigoDaEtiqueta || custo != null || gravarPagoPor) {
                 await tx.compra.update({
                     where: { id },
                     data: {
-                        ...(codigo ? { frete_rastreio: codigo } : {}),
+                        ...(codigo || codigoDaEtiqueta ? { frete_rastreio: codigo || codigoDaEtiqueta } : {}),
                         ...(custo != null ? { frete_custo_real: custo } : {}),
                         ...(gravarPagoPor ? { frete_custo_pago_por: gravarPagoPor } : {}),
                     },
@@ -3730,6 +3771,260 @@ export class CompraService {
             if (await GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, func, 'gerenciar')) return true;
         }
         return false;
+    }
+
+    // ── Etiqueta do Melhor Envio (2026-11-29) ────────────────────────────────
+    //
+    // Pedido com despacho por transportadora (`frete_metodo = 'correios'`) de
+    // um vendedor/grupo com a conta do Melhor Envio conectada: quem pode dar a
+    // baixa compra a etiqueta pelo pedido. Sai do saldo da conta conectada (a
+    // do grupo, numa venda de grupo); o valor vira o `frete_custo_real`.
+
+    /** A conta do Melhor Envio que responde por um pedido: a do grupo (venda de grupo) ou a de quem vende. */
+    static donoMelhorEnvio(c: { usuario_vendedor_id: string | null; grupo_vendedor_id: string | null }): DonoConta | null {
+        if (c.grupo_vendedor_id) return { grupoId: c.grupo_vendedor_id };
+        if (c.usuario_vendedor_id) return { usuarioId: c.usuario_vendedor_id };
+        return null;
+    }
+
+    /** Trava de compra em andamento esquecida (servidor caiu no meio): liberada depois disto. */
+    private static readonly ETIQUETA_TRAVA_MS = 5 * 60_000;
+
+    private static pessoaEtiqueta(
+        quem: string,
+        base: { nome: string | null; telefone: string | null; cpf: string | null; cnpj: string | null; inscricaoEstadual: string | null },
+        e: { cep: string; logradouro: string | null; complemento: string | null; bairro: string | null; localidade: string | null; uf: string | null } | null,
+    ): PessoaEtiqueta {
+        if (!base.nome) throw new ValidationError(`Falta o nome ${quem} para a etiqueta`);
+        if (!base.cpf && !base.cnpj) {
+            throw new ValidationError(`Falta o CPF ${quem} — a transportadora exige o documento de quem envia e de quem recebe`);
+        }
+        if (!e?.cep || !e.localidade || !e.uf) throw new ValidationError(`Falta o endereço ${quem} para a etiqueta`);
+        // O cadastro de endereço do site não tem campo de número: a pessoa
+        // escreve número e apartamento no complemento. A etiqueta leva "S/N"
+        // no número e o complemento inteiro logo ao lado.
+        const logradouro = (e.logradouro ?? '').trim() || (e.complemento ?? '').trim();
+        if (!logradouro) throw new ValidationError(`O endereço ${quem} não tem rua nem complemento — complete o endereço antes de gerar a etiqueta`);
+        return {
+            ...base,
+            nome: base.nome,
+            logradouro: logradouro.slice(0, 120),
+            numero: 'S/N',
+            complemento: (e.complemento ?? '').trim().slice(0, 120) || null,
+            bairro: (e.bairro ?? '').trim() || 'Não informado',
+            cidade: e.localidade,
+            uf: e.uf,
+            cep: e.cep,
+        };
+    }
+
+    /** Remetente: o grupo (venda de grupo) ou a pessoa que vende, com o endereço de onde o pacote sai. */
+    private static async remetenteEtiqueta(c: { usuario_vendedor_id: string | null; grupo_vendedor_id: string | null }): Promise<PessoaEtiqueta> {
+        const sel = { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } as const;
+        if (c.grupo_vendedor_id) {
+            const grupoId = c.grupo_vendedor_id;
+            const [g, nome, zap, ends] = await Promise.all([
+                prisma.grupo.findUnique({ where: { id: grupoId }, select: { cnpj: true, razao_social: true, inscricao_estadual: true } }),
+                prisma.grupoNome.findFirst({ where: { grupo_id: grupoId }, orderBy: { created_at: 'desc' }, select: { nome: true } }),
+                prisma.grupoWhatsapp.findFirst({ where: { grupo_id: grupoId, deleted_at: null }, orderBy: { added_at: 'desc' }, select: { whatsapp_number: true } }),
+                prisma.grupoEndereco.findMany({ where: { grupo_id: grupoId, deleted: false }, orderBy: [{ principal: 'desc' }, { created_at: 'desc' }], take: 1, include: { endereco: { select: sel } } }),
+            ]);
+            if (!g?.cnpj) throw new ValidationError('O grupo precisa ter CNPJ cadastrado para despachar com etiqueta — a transportadora exige o documento de quem envia');
+            return this.pessoaEtiqueta('do grupo', {
+                nome: g.razao_social ?? nome?.nome ?? null, telefone: zap?.whatsapp_number ?? null,
+                cpf: null, cnpj: somenteDigitos(g.cnpj), inscricaoEstadual: g.inscricao_estadual ?? null,
+            }, ends[0]?.endereco ?? null);
+        }
+        const usuarioId = c.usuario_vendedor_id as string;
+        const [u, nome, zap, eventos] = await Promise.all([
+            prisma.usuario.findUnique({ where: { id: usuarioId }, select: { cpf: true, cnpj: true, razao_social: true, inscricao_estadual: true } }),
+            prisma.usuarioNome.findFirst({ where: { usuario_id: usuarioId }, orderBy: { timestamp: 'desc' }, select: { nome: true } }),
+            prisma.usuarioWhatsapp.findFirst({ where: { usuario_id: usuarioId, deleted_at: null }, orderBy: { added_at: 'desc' }, select: { whatsapp_number: true } }),
+            prisma.usuarioEndereco.findMany({ where: { usuario_id: usuarioId }, orderBy: { timestamp: 'desc' }, include: { endereco: { select: sel } } }),
+        ]);
+        // Mesmo critério do FreteService: o endereço atual é o do evento mais
+        // recente que não é DELETE.
+        const vistos = new Set<string>();
+        let origem: (typeof eventos)[number]['endereco'] | null = null;
+        for (const ev of eventos) {
+            if (vistos.has(ev.endereco_id)) continue;
+            vistos.add(ev.endereco_id);
+            if (ev.modification_type !== 'DELETE') { origem = ev.endereco; break; }
+        }
+        const cnpj = somenteDigitos(u?.cnpj ?? '');
+        return this.pessoaEtiqueta('de quem vende', {
+            nome: (cnpj ? u?.razao_social : null) ?? nome?.nome ?? null, telefone: zap?.whatsapp_number ?? null,
+            cpf: cnpj ? null : somenteDigitos(u?.cpf ?? '') || null, cnpj: cnpj || null, inscricaoEstadual: u?.inscricao_estadual ?? null,
+        }, origem);
+    }
+
+    /**
+     * Compra a etiqueta do pedido no Melhor Envio. Quem pode: quem pode dar a
+     * baixa da entrega. O pedido precisa estar pago e ainda não despachado.
+     * Uma etiqueta por pedido: tocar de novo devolve a que já existe.
+     */
+    static async gerarEtiqueta(id: string, userId: string) {
+        if (!MelhorEnvioService.isConfigured()) throw new ValidationError('A etiqueta pelo Melhor Envio não está disponível neste servidor');
+        await this.assertPodeEntregar(id, userId);
+        const c = await prisma.compra.findUnique({
+            where: { id },
+            select: {
+                id: true, status: true, frete_metodo: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
+                usuario_comprador_id: true, grupo_comprador_id: true, comprador_documento: true, nota_fiscal_chave: true,
+                frete_me_servico_id: true, frete_me_ordem_id: true,
+                endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } },
+                itens: {
+                    select: {
+                        quantidade: true, preco_unitario_snapshot: true, titulo_snapshot: true, nao_entregue: true,
+                        tipo: { select: { produto: { select: { peso_gramas: true, altura_cm: true, largura_cm: true, comprimento_cm: true } } } },
+                    },
+                },
+            },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (c.frete_me_ordem_id) return this.getById(id, userId);
+        if (c.frete_metodo !== 'correios') throw new ValidationError('Este pedido não é de despacho por transportadora');
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ValidationError('Só dá para gerar a etiqueta de um pedido pago que ainda não foi despachado');
+        if (c.grupo_comprador_id) throw new ValidationError('Etiqueta para compra em nome de grupo ainda não é suportada — despache pelo balcão');
+        const dono = CompraService.donoMelhorEnvio(c);
+        if (!dono || !(await MelhorEnvioService.conectada(dono))) {
+            throw new ValidationError('Conecte a conta do Melhor Envio em Configurações para gerar a etiqueta');
+        }
+
+        // Dados de quem envia e de quem recebe — conferidos ANTES de qualquer
+        // chamada que custe dinheiro.
+        const de = await this.remetenteEtiqueta(c);
+        const [nomeComprador, zapComprador] = await Promise.all([
+            prisma.usuarioNome.findFirst({ where: { usuario_id: c.usuario_comprador_id }, orderBy: { timestamp: 'desc' }, select: { nome: true } }),
+            prisma.usuarioWhatsapp.findFirst({ where: { usuario_id: c.usuario_comprador_id, deleted_at: null }, orderBy: { added_at: 'desc' }, select: { whatsapp_number: true } }),
+        ]);
+        const docComprador = somenteDigitos(c.comprador_documento ?? '');
+        const para = this.pessoaEtiqueta('de quem comprou', {
+            nome: nomeComprador?.nome ?? null, telefone: zapComprador?.whatsapp_number ?? null,
+            cpf: docComprador.length === 11 ? docComprador : null, cnpj: docComprador.length === 14 ? docComprador : null, inscricaoEstadual: null,
+        }, c.endereco);
+        const itens = c.itens.filter((i) => !i.nao_entregue);
+        if (itens.length === 0) throw new ValidationError('O pedido não tem itens a despachar');
+        // Um volume só, como na cotação: peso somado, maior medida por eixo.
+        const pacote = {
+            pesoGramas: itens.reduce((s, i) => s + (i.tipo.produto.peso_gramas ?? PESO_DEFAULT_GRAMAS) * i.quantidade, 0),
+            alturaCm: Math.max(...itens.map((i) => i.tipo.produto.altura_cm ?? DIM_MINIMA.alturaCm)),
+            larguraCm: Math.max(...itens.map((i) => i.tipo.produto.largura_cm ?? DIM_MINIMA.larguraCm)),
+            comprimentoCm: Math.max(...itens.map((i) => i.tipo.produto.comprimento_cm ?? DIM_MINIMA.comprimentoCm)),
+        };
+        // Pedido cotado pela estimativa (a conta foi conectada depois da
+        // compra): escolhe o serviço agora, pela mesma regra do checkout.
+        let servicoId = c.frete_me_servico_id;
+        if (servicoId == null) {
+            const s = MelhorEnvioService.escolher(
+                await MelhorEnvioService.cotar(dono, de.cep, para.cep, pacote).catch(() => []),
+            );
+            if (!s) throw new ValidationError('O Melhor Envio não tem serviço para este trecho — despache pelo balcão');
+            servicoId = s.id;
+        }
+
+        // Trava: dois toques (ou duas pessoas do grupo) não compram duas
+        // etiquetas. A trava esquecida por uma queda do servidor vence sozinha.
+        const agora = new Date();
+        const travou = await prisma.compra.updateMany({
+            where: {
+                id, frete_me_ordem_id: null, status: { in: [...CompraService.AGUARDANDO_ENTREGA] },
+                OR: [
+                    { frete_me_status: null },
+                    { frete_me_status: 'comprando', frete_me_etiqueta_em: { lt: new Date(agora.getTime() - CompraService.ETIQUETA_TRAVA_MS) } },
+                ],
+            },
+            data: { frete_me_status: 'comprando', frete_me_etiqueta_em: agora },
+        });
+        if (travou.count === 0) throw new ConflictError('A etiqueta deste pedido já está sendo gerada — aguarde um instante');
+        let etiqueta;
+        try {
+            etiqueta = await MelhorEnvioService.comprarEtiqueta(dono, {
+                servicoId,
+                de,
+                para,
+                produtos: itens.map((i) => ({
+                    nome: i.titulo_snapshot ?? 'Produto',
+                    quantidade: i.quantidade,
+                    valorUnitario: decToNum(i.preco_unitario_snapshot) ?? 0,
+                })),
+                pacote,
+                notaFiscalChave: c.nota_fiscal_chave ?? null,
+            });
+        } catch (e) {
+            await prisma.compra.updateMany({ where: { id, frete_me_status: 'comprando', frete_me_ordem_id: null }, data: { frete_me_status: null, frete_me_etiqueta_em: null } });
+            throw e;
+        }
+        await prisma.$transaction(async (tx) => {
+            await tx.compra.update({
+                where: { id },
+                data: {
+                    frete_me_servico_id: servicoId,
+                    frete_me_ordem_id: etiqueta.ordemId,
+                    frete_me_protocolo: etiqueta.protocolo,
+                    frete_me_status: 'generated',
+                    frete_me_etiqueta_em: new Date(),
+                    frete_coleta: etiqueta.coleta,
+                    frete_custo_real: etiqueta.valor,
+                    // Venda de grupo: saiu da carteira do Melhor Envio DO GRUPO —
+                    // ninguém a reembolsar.
+                    ...(c.grupo_vendedor_id ? { frete_custo_pago_por: 'grupo' } : {}),
+                },
+            });
+            await this.logEvento(tx, id, c.status, c.status, 'gerar_etiqueta', userId, `Melhor Envio ${etiqueta.protocolo ?? ''} — R$ ${etiqueta.valor.toFixed(2)}`.trim());
+        });
+        return this.getById(id, userId);
+    }
+
+    private static async etiquetaDoPedido(id: string, userId: string) {
+        await this.assertPodeEntregar(id, userId);
+        const c = await prisma.compra.findUnique({
+            where: { id },
+            select: { id: true, status: true, usuario_vendedor_id: true, grupo_vendedor_id: true, frete_me_ordem_id: true, frete_me_status: true, frete_rastreio: true },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        const dono = CompraService.donoMelhorEnvio(c);
+        if (!c.frete_me_ordem_id || !dono) throw new NotFoundError('Etiqueta');
+        return { c, dono, ordemId: c.frete_me_ordem_id };
+    }
+
+    /**
+     * Link de impressão da etiqueta (privado: abre para quem está logado na
+     * conta do Melhor Envio que a comprou). Aproveita a visita para trazer o
+     * status e o código de rastreio, que só existem depois da postagem.
+     */
+    static async imprimirEtiqueta(id: string, userId: string): Promise<{ url: string; status: string | null; rastreio: string | null }> {
+        const { c, dono, ordemId } = await this.etiquetaDoPedido(id, userId);
+        const url = await MelhorEnvioService.linkDeImpressao(dono, ordemId);
+        const r = await MelhorEnvioService.rastrear(dono, ordemId).catch(() => null);
+        if (r && (r.status !== c.frete_me_status || (r.rastreio && !c.frete_rastreio))) {
+            await prisma.compra.update({
+                where: { id },
+                data: {
+                    ...(r.status ? { frete_me_status: r.status } : {}),
+                    ...(r.rastreio && !c.frete_rastreio ? { frete_rastreio: r.rastreio } : {}),
+                },
+            });
+        }
+        return { url, status: r?.status ?? c.frete_me_status, rastreio: c.frete_rastreio ?? r?.rastreio ?? null };
+    }
+
+    /** Cancela a etiqueta de um pedido ainda não despachado; o pedido volta ao que era antes dela. */
+    static async cancelarEtiqueta(id: string, userId: string) {
+        const { c, dono, ordemId } = await this.etiquetaDoPedido(id, userId);
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ValidationError('O pedido já foi despachado — a etiqueta não pode mais ser cancelada por aqui');
+        await MelhorEnvioService.cancelar(dono, ordemId);
+        await prisma.$transaction(async (tx) => {
+            await tx.compra.update({
+                where: { id },
+                data: {
+                    frete_me_ordem_id: null, frete_me_protocolo: null, frete_me_status: null, frete_me_etiqueta_em: null,
+                    frete_custo_real: null, frete_custo_pago_por: null,
+                },
+            });
+            await this.logEvento(tx, id, c.status, c.status, 'cancelar_etiqueta', userId, 'Melhor Envio');
+        });
+        return this.getById(id, userId);
     }
 
     private static async assertPodeEntregar(id: string, userId: string) {

@@ -142,8 +142,8 @@
           :target="linkSocial(s.social_profile) ? '_blank' : undefined"
           rel="noopener"
         >
-          <span class="seller-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z" /></svg></span>
-          <span class="seller-contato-texto">{{ s.social_profile }}</span>
+          <span class="seller-contato-icone"><RedeSocialIcone :perfil="s.social_profile" /></span>
+          <span class="seller-contato-texto">{{ rotuloSocial(s.social_profile) }}</span>
         </component>
 
         <div v-for="e in enderecos" :key="'e-' + e.id" class="seller-contato">
@@ -166,29 +166,20 @@
     <div class="container">
       <n-spin v-if="loading" />
       <n-empty v-else-if="!podeVer" description="Este perfil é privado." />
-      <n-empty v-else-if="produtos.length === 0" description="Este vendedor ainda não tem produtos à venda" />
+      <n-empty v-else-if="produtos.length === 0" description="Nenhum produto à venda neste perfil" />
       <div v-else class="grid">
         <ProdutoCard
           v-for="p in produtos"
           :key="p.id"
           :produto="p"
           :data-produto-id="p.id"
-          :login-redirect="redirectPosLogin(p.id)"
           :is-own="p.vendedor?.id === authStore.user?.id"
           show-compartilhar
           :compartilhar-pagina="!authStore.isAuthenticated"
           @ver-produto="abrirNoMercado"
           @ver-provenancia="onVerProvenancia"
           @go-grupo="goToGrupo"
-        >
-          <!-- Deslogado: convite para entrar — depois do login a pessoa volta
-               a ESTA vitrine, rolada até o anúncio que tocou. -->
-          <template v-if="!authStore.isAuthenticated" #footer>
-            <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id, p.titulo)">
-              Entrar para comprar
-            </n-button>
-          </template>
-        </ProdutoCard>
+        />
       </div>
     </div>
 
@@ -203,7 +194,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { guardarIntencaoDeCompra } from '../utils/intencaoDeCompra'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
@@ -213,6 +203,8 @@ import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import NavVisitante from '../components/NavVisitante.vue'
 import API_BASE from '../environment/environment'
 import { formatarTelefone, linkWhatsapp, linkSocial } from '../utils/contatoFormat'
+import { rotuloSocial } from '../utils/redeSocial'
+import RedeSocialIcone from '../components/RedeSocialIcone.vue'
 import { compartilharLink } from '../utils/compartilhar'
 import { registrarVisitaVitrine } from '../utils/visitaVitrine'
 import VisitasVitrineLinha from '../components/VisitasVitrineLinha.vue'
@@ -470,16 +462,6 @@ const navTab = computed<'produtos' | 'usuarios'>(() => route.query.from === 'usu
 function onVerProvenancia(payload: { kind: 'producao'; id: string }) {
   router.push(`/atividades/${payload.id}`)
 }
-/** Depois do login, de volta a esta vitrine com o anúncio tocado na tela (ver `rolarAteProdutoDaQuery`). */
-function redirectPosLogin(id: string): string {
-  return `/u/${encodeURIComponent(slug.value)}?produto=${encodeURIComponent(id)}`
-}
-/** Deslogado: entra pela aba Entrar e volta a esta vitrine, no anúncio, depois do login. */
-function entrarParaComprar(id: string, titulo?: string | null) {
-  // Guarda o anúncio: depois do login ele vai sozinho para o carrinho.
-  guardarIntencaoDeCompra(id, titulo)
-  router.push({ name: 'login', query: { tab: 'entrar', redirect: redirectPosLogin(id) } })
-}
 /** `?produto=<id>` (link compartilhado do card, volta do login): rola até o
  *  card e limpa a query para o reload não rolar de novo. Se o card não está na
  *  vitrine — estoque zerado sai da prateleira (2026-10-20), anúncio pausado,
@@ -510,16 +492,6 @@ onMounted(init)
 </script>
 
 <style scoped lang="sass">
-// Convite de compra na vitrine deslogada — mesmo respiro da tela de entrada.
-// Esquema invertido: fundo preto (o mesmo da página) e letras/borda no azul
-// `info` — o `ghost` do Naive dá texto e borda azuis sobre fundo transparente;
-// o preto é forçado aqui para não herdar o fundo translúcido do card.
-.cta-entrar
-  display: flex
-  margin: 10px auto 0
-  width: max-content
-  background-color: rgb(24, 24, 28)
-
 $tablet: 640px
 
 .user-profile-page

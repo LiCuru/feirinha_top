@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { GrupoService } from '../../src/services/grupo/grupoService';
-import { CnpjConsultaService, normalizarNome, type ConsultaCnpj } from '../../src/services/fiscal/cnpjConsultaService';
+import { CnpjConsultaService, normalizarNome, razaoSocialSemCpf, type ConsultaCnpj } from '../../src/services/fiscal/cnpjConsultaService';
 
 // Consulta pública do CNPJ para a moderação (2026-10-26): fetch stubado —
 // nada toca a rede. As conferências são puras; a consulta por solicitação
@@ -120,5 +120,36 @@ describe('CnpjConsultaService.consultar / consultarParaAutorizacao', () => {
         expect(r.digitado).toEqual({ razao_social: 'Maria da Silva', mei: true });
         expect(r.conferencias).toEqual({ situacao_ativa: true, razao_social_confere: true, mei_confere: true, mei_cpf_bate: true, solicitante_no_qsa: null });
         await expect(CnpjConsultaService.consultarParaAutorizacao(randomUUID())).rejects.toMatchObject({ statusCode: 404 });
+    });
+});
+
+// Preenchimento do cadastro fiscal (2026-11-27): quem digita o próprio CNPJ
+// recebe o nome da Receita SEM o CPF embutido do MEI, e só o mínimo.
+describe('CnpjConsultaService.paraPreenchimento', () => {
+    it('razaoSocialSemCpf tira o CPF embutido e deixa o resto', () => {
+        expect(razaoSocialSemCpf(`MARIA DA SILVA ${CPF}`)).toBe('MARIA DA SILVA');
+        expect(razaoSocialSemCpf(`${CPF} MARIA DA SILVA`)).toBe('MARIA DA SILVA');
+        expect(razaoSocialSemCpf('12.345.678 MARIA DA SILVA')).toBe('12.345.678 MARIA DA SILVA');
+        expect(razaoSocialSemCpf('COOPERATIVA DO VALE LTDA')).toBe('COOPERATIVA DO VALE LTDA');
+        expect(razaoSocialSemCpf(CPF)).toBeNull();
+        expect(razaoSocialSemCpf(null)).toBeNull();
+    });
+
+    it('MEI: devolve nome sem CPF, MEI e situação — e nada além disso', async () => {
+        stubFetch(() => ({ ok: true, status: 200, body: RECEITA_MEI }));
+        const r = await CnpjConsultaService.paraPreenchimento('11.222.333/0001-81');
+        expect(r).toEqual({ razao_social: 'MARIA DA SILVA', mei: true, situacao: 'ATIVA', situacao_ativa: true, fonte: expect.any(String) });
+        expect(JSON.stringify(r)).not.toContain(CPF);
+    });
+
+    it('empresa baixada: situação não ativa; dígito verificador errado → 400 sem bater na rede', async () => {
+        stubFetch(() => ({ ok: true, status: 200, body: RECEITA_EMPRESA }));
+        const r = await CnpjConsultaService.paraPreenchimento(CNPJ_EMPRESA);
+        expect(r).toMatchObject({ razao_social: RECEITA_EMPRESA.razao_social, mei: false, situacao: 'BAIXADA', situacao_ativa: false });
+        expect(r).not.toHaveProperty('qsa');
+        let chamadas = 0;
+        stubFetch(() => { chamadas++; return { ok: true, status: 200, body: RECEITA_EMPRESA }; });
+        await expect(CnpjConsultaService.paraPreenchimento('11222333000180')).rejects.toMatchObject({ statusCode: 400 });
+        expect(chamadas).toBe(0);
     });
 });

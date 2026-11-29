@@ -10,6 +10,23 @@ import { whereSessaoAtiva } from '../services/auth/sessaoAtiva';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
 import { sendAdminPasswordResetAlertEmail } from '../services/infra/emailService';
 import { getClientIP } from '../utils/getClientIP';
+import { DeviceSecurityService } from '../services/security/deviceSecurityService';
+import { motivoManual, resumoDoMotivo, motivoParaTela } from '../services/security/motivoBloqueio';
+
+/**
+ * Bloqueio feito à mão exige o motivo escrito (D110, 2026-11-28): sem ele a
+ * decisão não pode ser conferida nem contestada depois. Devolve o texto
+ * aparado, ou responde 400 e devolve null.
+ */
+const MOTIVO_MINIMO = 3;
+function exigirMotivo(req: AuthenticatedRequest, res: Response, oQue: string): string | null {
+  const texto = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (texto.length < MOTIVO_MINIMO) {
+    res.status(400).json({ code: 'MOTIVO_OBRIGATORIO', error: `Escreva o motivo para ${oQue}. Ele fica gravado junto do bloqueio.` });
+    return null;
+  }
+  return texto.slice(0, 255);
+}
 import {
     getTwoFactorEnabled,
     getTwoFactorStatus as get2FAHistoryStatus,
@@ -309,6 +326,8 @@ export const blacklistDevice = async (req: AuthenticatedRequest, res: Response):
       res.status(400).json({ error: 'usuarioId e deviceDetailId são obrigatórios' });
       return;
     }
+    const textoDoMotivo = exigirMotivo(req, res, 'proibir o aparelho nesta conta');
+    if (!textoDoMotivo) return;
 
     // Idempotent — only create if not already forbidden
     const existing = await prisma.usuarioForbiddenDevice.findFirst({
@@ -337,12 +356,18 @@ export const blacklistDevice = async (req: AuthenticatedRequest, res: Response):
       });
     }
 
+    // D110: o porquê fica gravado na própria linha (o texto de quem proibiu, se houver).
+    const motivoProibir = motivoManual(textoDoMotivo, 'Aparelho proibido nesta conta por uma pessoa da administração', {
+      confianca_revogada: !!trustedEntry,
+    });
     const entry = await prisma.usuarioForbiddenDevice.create({
       data: {
         usuario_id:       usuarioId,
         device_detail_id: deviceDetailId,
         forbidden_by:     req.user!.id,
         unforbidden:      false,
+        reason:           resumoDoMotivo(motivoProibir),
+        detalhes:         motivoProibir as any,
       },
     });
     res.status(201).json({ ...entry, wasTrusted: !!trustedEntry });
@@ -451,6 +476,8 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
       res.status(400).json({ error: 'deviceDetailId é obrigatório' });
       return;
     }
+    const textoDoMotivoGlobal = exigirMotivo(req, res, 'proibir o aparelho para todas as contas');
+    if (!textoDoMotivoGlobal) return;
 
     const device = await prisma.deviceDetail.findUnique({ where: { id: deviceDetailId } });
     if (!device) { res.status(404).json({ error: 'Dispositivo não encontrado' }); return; }
@@ -459,6 +486,18 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
       where: { device_detail_id: deviceDetailId, unforbidden: false },
     });
     if (alreadyForbidden) { res.status(409).json({ error: 'Dispositivo já está na lista de proibidos global' }); return; }
+
+    // O identificador descreve o tipo de aparelho, não o exemplar (2026-11-28):
+    // quem proíbe precisa ver quantas contas usam o mesmo antes de barrar todas.
+    const contas = await DeviceSecurityService.contasQueUsam(deviceDetailId);
+    if (contas > 1 && req.body?.confirmarCompartilhado !== true) {
+      res.status(409).json({
+        code: 'IDENTIFICADOR_COMPARTILHADO',
+        contas,
+        error: `Este identificador de aparelho foi usado por ${contas} contas nos últimos 90 dias. Proibi-lo para todo mundo barra todas elas.`,
+      });
+      return;
+    }
 
     const now = new Date();
 
@@ -479,8 +518,13 @@ export const globalBlacklistDevice = async (req: AuthenticatedRequest, res: Resp
     }
 
     // Create the historical forbidden_device record
+    // D110: o porquê fica gravado na própria linha, com quantas contas foram alcançadas.
+    const motivoGlobal = motivoManual(textoDoMotivoGlobal, 'Aparelho proibido para todas as contas por uma pessoa da administração', {
+      contas_no_identificador_90_dias: contas, confirmou_identificador_compartilhado: req.body?.confirmarCompartilhado === true,
+      confiancas_revogadas: trustedEntries.length,
+    });
     await prisma.forbiddenDevice.create({
-      data: { device_detail_id: deviceDetailId, forbidden_by: req.user!.id },
+      data: { device_detail_id: deviceDetailId, forbidden_by: req.user!.id, reason: resumoDoMotivo(motivoGlobal), detalhes: motivoGlobal as any },
     });
 
     // Revoke every active session on this device
@@ -577,6 +621,7 @@ export const listActiveLockoutsAdmin = async (_req: AuthenticatedRequest, res: R
       device_detail_id:     r.device_detail_id,
       user_agent:           r.device_detail?.user_agent ?? null,
       device_type:          r.device_detail?.device_type ?? null,
+      ...motivoParaTela(r as any),
       locked_by:            r.locked_by ?? null,
       locked_by_email:      r.locker?.email ?? null,
       locked_by_nome:       r.locker?.usuario_nomes[0]?.nome ?? null,
@@ -590,8 +635,10 @@ export const listActiveLockoutsAdmin = async (_req: AuthenticatedRequest, res: R
 /** Manually lock a user account for a given number of minutes (default 60) */
 export const lockUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { usuarioId, durationMinutes = 60, reason } = req.body;
+    const { usuarioId, durationMinutes = 60 } = req.body;
     if (!usuarioId) { res.status(400).json({ error: 'usuarioId é obrigatório' }); return; }
+    const reason = exigirMotivo(req, res, 'bloquear a conta');
+    if (!reason) return;
 
     const user = await prisma.usuario.findUnique({ where: { id: usuarioId } });
     if (!user) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
@@ -622,6 +669,10 @@ export const lockUser = async (req: AuthenticatedRequest, res: Response): Promis
         locked_until: lockedUntil,
         locked_by: adminId ?? null,
         reason: typeof reason === 'string' ? reason.slice(0, 255) : null,
+        // D110: o porquê completo, mesmo quando ninguém escreveu um motivo.
+        detalhes: motivoManual(reason, isIndefinite ? 'Conta bloqueada por tempo indeterminado por uma pessoa da administração' : `Conta bloqueada por ${durationMinutes} minutos por uma pessoa da administração`, {
+          duracao_minutos: isIndefinite ? null : durationMinutes, indeterminado: isIndefinite,
+        }) as any,
       },
     });
 
@@ -724,6 +775,7 @@ export const listLockoutHistory = async (_req: AuthenticatedRequest, res: Respon
       user_agent:           r.device_detail?.user_agent ?? null,
       device_type:          r.device_detail?.device_type ?? null,
       expired:              r.locked_until <= now,
+      ...motivoParaTela(r as any),
       locked_by:            r.locked_by ?? null,
       locked_by_email:      r.locker?.email ?? null,
       locked_by_nome:       r.locker?.usuario_nomes[0]?.nome ?? null,
@@ -798,6 +850,7 @@ export const listBlacklistedDevicesHistory = async (_req: AuthenticatedRequest, 
       device_type:          r.device_detail.device_type ?? null,
       fingerprint_hash:     r.device_detail.fingerprint_hash ?? null,
       blacklisted_at:       r.timestamp,
+      ...motivoParaTela(r as any),
       blacklisted_by:       r.forbidden_by ?? null,
       blacklisted_by_email: r.forbidden_por?.email ?? null,
       blacklisted_by_nome:  r.forbidden_por?.usuario_nomes[0]?.nome ?? null,
@@ -885,6 +938,7 @@ export const listForbiddenDeviceHistory = async (req: AuthenticatedRequest, res:
       }
 
       return {
+        ...motivoParaTela(r as any),
         id:                   r.id,
         device_detail_id:     r.device_detail_id,
         user_agent:           r.device_detail.user_agent ?? null,
@@ -930,6 +984,7 @@ export const listGloballyBlacklistedDevices = async (_req: AuthenticatedRequest,
       created_at:           r.device_detail.created_at,
       forbidden_record_id:  r.id,
       blacklisted_at:       r.timestamp,
+      ...motivoParaTela(r as any),
       blacklisted_by:       r.forbidden_by ?? null,
       blacklisted_by_email: r.forbidden_por?.email ?? null,
       blacklisted_by_nome:  r.forbidden_por?.usuario_nomes[0]?.nome ?? null,

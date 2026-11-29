@@ -103,6 +103,7 @@
                     @adicionar-endereco="handleAddEndereco"
                     @remover-endereco="handleRemoveEndereco"
                     @endereco-principal="handleSetEnderecoPrincipal"
+                    @alterar-publico="handleAlterarPublico"
                     @salvar-horario="salvarHorario"
                 >
                     <!--
@@ -563,13 +564,20 @@
                         </p>
 
                         <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || correiosBloqueado" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')">
+                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')">
                             Despachamos pelos Correios (produtos não perecíveis)
                         </n-checkbox>
-                        <p v-if="correiosBloqueado" class="campo-explicacao">
-                            Envio pelos Correios exige emitir nota fiscal. Cadastre o CNPJ do grupo
-                            no bloco "Cadastro fiscal".
+                        <!-- D112: grupo sem CNPJ pode despachar; a tela avisa do risco. -->
+                        <p v-if="despachoSemNota" class="campo-explicacao" data-test="grupo-despacho-sem-nota">
+                            O grupo não tem CNPJ no cadastro fiscal. O pacote vai com
+                            declaração de conteúdo, em que quem envia declara que não é
+                            obrigado a emitir nota. Quem vende com frequência em geral é
+                            obrigado. A responsabilidade por essa declaração é do grupo,
+                            e a transportadora pode recusar o pacote ou o fisco pode
+                            retê-lo. A etiqueta pelo Melhor Envio exige o CNPJ do grupo.
                         </p>
+                        <!-- Etiqueta pelo Melhor Envio (conta do grupo): só com o despacho ligado. -->
+                        <MelhorEnvioConta v-if="basicForm.envio_correios" :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" />
 
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
                              (município do grupo + cidades declaradas) — cobre
@@ -757,11 +765,11 @@
                             <!-- Chave PIX é texto livre: grava no Enter ou no botão
                                  "Salvar" (2026-10-25; antes era só no Enter). -->
                             <div class="campo-com-salvar">
-                                <n-input
+                                <InputChavePix
                                     v-model:value="basicForm.pix_key"
+                                    :tipo="basicForm.pix_key_type"
                                     placeholder="A chave que recebe os repasses do grupo"
                                     :disabled="!grupo.can_manage"
-                                    maxlength="255"
                                     data-test="grupo-pix-key"
                                     @keydown.enter.prevent="salvarPixKeyGrupo"
                                 />
@@ -818,7 +826,7 @@
                                         <div class="req-passo" :class="{ ok: vendaGrupoStatus.requisitos_solicitante.cpf_valido }">
                                             <span>{{ vendaGrupoStatus.requisitos_solicitante.cpf_valido ? '✓' : '○' }} Seu CPF</span>
                                             <div v-if="!vendaGrupoStatus.requisitos_solicitante.cpf_valido" class="req-form">
-                                                <n-input v-model:value="cpfSolicitante" size="small" :input-props="{ inputmode: 'numeric' }" placeholder="000.000.000-00" :disabled="salvandoCpfSolicitante" style="max-width: 200px;" data-test="venda-grupo-cpf" />
+                                                <InputCpf v-model:value="cpfSolicitante" size="small" :disabled="salvandoCpfSolicitante" style="max-width: 200px;" data-test="venda-grupo-cpf" />
                                                 <n-button strong size="small" type="primary" :loading="salvandoCpfSolicitante" :disabled="!cpfSolicitante.trim()" data-test="venda-grupo-cpf-salvar" @click="salvarCpfSolicitante">Salvar</n-button>
                                             </div>
                                         </div>
@@ -897,7 +905,10 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
+import InputCpf from '../components/InputCpf.vue'
+import InputChavePix from '../components/InputChavePix.vue'
 import CompradoresBloqueados from '../components/CompradoresBloqueados.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -1186,13 +1197,13 @@ async function handleSaveRepasse() {
   finally { repasseSaving.value = false }
 }
 
-// Correios exige emitir nota: grupo nao_contribuinte não despacha. O perfil
-// vem no GET do grupo; o form de cadastro fiscal atualiza ao salvar.
+// D112: grupo sem CNPJ (nao_contribuinte) também despacha, com um aviso. O
+// perfil vem no GET do grupo; o form de cadastro fiscal atualiza ao salvar.
+// O servidor continua exigindo o cadastro fiscal respondido.
 const perfilFiscalGrupo = ref<string>('nao_contribuinte')
-const correiosBloqueado = computed(() => perfilFiscalGrupo.value === 'nao_contribuinte')
+const despachoSemNota = computed(() => perfilFiscalGrupo.value === 'nao_contribuinte')
 function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
   perfilFiscalGrupo.value = dto.perfil_fiscal
-  if (dto.perfil_fiscal === 'nao_contribuinte') basicForm.value.envio_correios = false
 }
 
 // ── "Vendedor" → autorização ────────────────────────────────────────────────
@@ -1322,6 +1333,7 @@ const {
   handleAddEndereco, handleSetEnderecoPrincipal, handleRemoveEndereco,
   handleAddSocial, handleRemoveSocial,
   handleAddWhatsapp, handleRemoveWhatsapp,
+  handleAlterarPublico,
 } = useGrupoContatos(grupoId)
 
 // ── Horários (pedidos / entregas) — shared with GrupoPerfil ──

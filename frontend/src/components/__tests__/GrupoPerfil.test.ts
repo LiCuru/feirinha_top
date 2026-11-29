@@ -233,16 +233,41 @@ describe('PerfilHeader — contact block on a person\'s profile', () => {
         w.unmount()
     })
 
-    it('labels each contact público/privado, like a grupo\'s', () => {
+    it('cada contato tem uma chave público/privado, como no grupo', () => {
         const w = mountHeader()
-        // One tag per contact — whatsapp, rede social, endereço.
-        expect(w.text().match(/privado/g) ?? []).toHaveLength(3)
+        // Uma chave por contato — whatsapp, rede social, endereço — todas em "Privado".
+        const chaves = w.findAll('.ph-publico .n-switch')
+        expect(chaves).toHaveLength(3)
+        expect(chaves.every((c) => c.attributes('aria-checked') === 'false')).toBe(true)
+        expect(w.findAll('.ph-contato .n-tag')).toHaveLength(0) // a etiqueta saiu
         w.unmount()
     })
 
-    it('reflects a contact already marked público', () => {
+    it('a chave reflete um contato já público', () => {
         const w = mountHeader({ whatsapps: [{ id: 'w1', numero: '11999999999', publico: true }] })
-        expect(w.text()).toContain('público')
+        expect(w.find('[data-test="ph-publico-whatsapp"]').attributes('aria-checked')).toBe('true')
+        w.unmount()
+    })
+
+    it('tornar privado sai na hora; tornar público só depois de confirmar', async () => {
+        const onAlterar = vi.fn()
+        const w = mountHeader({ whatsapps: [{ id: 'w1', numero: '11999999999', publico: true }], onAlterarPublico: onAlterar })
+        await w.find('[data-test="ph-publico-whatsapp"]').trigger('click')
+        expect(onAlterar).toHaveBeenCalledWith({ tipo: 'whatsapp', id: 'w1', publico: false })
+        onAlterar.mockClear()
+        await w.find('[data-test="ph-publico-social"]').trigger('click')
+        expect(onAlterar).not.toHaveBeenCalled() // esperando a confirmação
+        const confirmar = [...document.querySelectorAll('.n-dialog .n-button')].find((b) => b.textContent?.includes('Tornar público')) as HTMLElement
+        expect(confirmar).toBeTruthy()
+        confirmar.click()
+        await flushPromises()
+        expect(onAlterar).toHaveBeenCalledWith({ tipo: 'social', id: 's1', publico: true })
+        w.unmount()
+    })
+
+    it('sem permissão de editar não há chave', () => {
+        const w = mountHeader({ editavel: false })
+        expect(w.findAll('.ph-publico')).toHaveLength(0)
         w.unmount()
     })
 

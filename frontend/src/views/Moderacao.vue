@@ -55,6 +55,8 @@
     <!-- ══════════════ VENDEDORES (aprovação manual — Tier 0) ══════════════ -->
     <template v-if="aba === 'vendedores'">
       <div class="container">
+        <!-- D106: quem vende pede a correção do CPF e a moderação decide. -->
+        <CpfCorrecoesModeracao :modo="modo" />
         <n-spin v-if="loadingVend" />
         <n-empty
           v-else-if="vendedoresFiltrados.length === 0"
@@ -925,6 +927,7 @@ import LinhaDoTempoModeracao from '../components/LinhaDoTempoModeracao.vue'
 import PedirDocumentoVendedor from '../components/PedirDocumentoVendedor.vue'
 import ConvitesTeste from '../components/ConvitesTeste.vue'
 import ContatosVendedor, { type ContatoVendedor } from '../components/ContatosVendedor.vue'
+import CpfCorrecoesModeracao from '../components/CpfCorrecoesModeracao.vue'
 import OQueASuspensaoFaz from '../components/OQueASuspensaoFaz.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }

@@ -56,9 +56,24 @@ export class DeviceDetailService {
       where: { fingerprint_hash: fingerprintHash }
     });
 
-    if (existing) return existing;
-
     const meta = toMetadata(info);
+    if (existing) {
+      // O identificador não muda quando o navegador atualiza ou o celular é
+      // virado (2026-11-28); a linha guarda o que o aparelho informou POR
+      // ÚLTIMO, para o painel não mostrar uma versão de navegador antiga.
+      const mudou =
+        (meta.user_agent && meta.user_agent !== existing.user_agent) ||
+        (meta.screen_resolution && meta.screen_resolution !== existing.screen_resolution);
+      if (!mudou) return existing;
+      return await prisma.deviceDetail.update({
+        where: { id: existing.id },
+        data: {
+          user_agent:        meta.user_agent ?? existing.user_agent,
+          screen_resolution: meta.screen_resolution ?? existing.screen_resolution,
+        },
+      });
+    }
+
     return await prisma.deviceDetail.create({
       data: {
         fingerprint_hash:   fingerprintHash,
@@ -160,11 +175,15 @@ export class DeviceDetailService {
     return !!forbidden;
   }
 
-  static async forbidDevice(userId: string, deviceId: string) {
+  static async forbidDevice(userId: string, deviceId: string, motivo?: string) {
+    // D110: nunca em branco — sem texto, fica dito que ninguém informou o motivo.
+    const descricao = motivo?.trim() ? `Aparelho proibido nesta conta: ${motivo.trim()}` : 'Aparelho proibido nesta conta, sem motivo informado por quem chamou';
     return await prisma.usuarioForbiddenDevice.create({
       data: {
         usuario_id: userId,
-        device_detail_id: deviceId
+        device_detail_id: deviceId,
+        reason: descricao.slice(0, 255),
+        detalhes: { regra: 'decisao_manual', descricao, decidido_por: 'sistema', numeros: {}, provas: {} },
       }
     });
   }

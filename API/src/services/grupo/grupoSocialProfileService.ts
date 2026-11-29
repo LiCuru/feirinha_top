@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { normalizarUrlSocial } from '../../utils/urlSocial';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
 
@@ -26,11 +27,16 @@ export class GrupoSocialProfileService {
         if (trimmed.length > 255) {
             throw new ValidationError('Perfil social muito longo (máximo 255 caracteres)');
         }
+        // Só endereço (URL) http/https — vira link clicável no perfil público.
+        const url = normalizarUrlSocial(trimmed);
+        if (!url || url.length > 255) {
+            throw new ValidationError('Informe o endereço (URL) da rede social, por exemplo https://instagram.com/seuperfil');
+        }
 
         return prisma.grupoSocialProfile.create({
             data: {
                 grupo_id: grupoId,
-                social_profile: trimmed,
+                social_profile: url,
                 publico,
                 added_by: usuarioId,
             },
@@ -51,5 +57,15 @@ export class GrupoSocialProfileService {
         if (result.count === 0) {
             throw new NotFoundError('Perfil social');
         }
+    }
+
+    /** Torna uma rede social já cadastrada pública ou privada (2026-11-27). */
+    static async setPublico(usuarioId: string, grupoId: string, socialProfileId: string, publico: boolean) {
+        await GrupoAuthService.assertCanManage(usuarioId, grupoId);
+        const r = await prisma.grupoSocialProfile.updateMany({
+            where: { id: socialProfileId, grupo_id: grupoId, deleted_at: null },
+            data: { publico },
+        });
+        if (r.count === 0) throw new NotFoundError('Perfil social');
     }
 }

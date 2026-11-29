@@ -43,6 +43,18 @@ describe('AcessoTag — etiqueta de acesso na casca, sob o título', () => {
         w.unmount()
     })
 
+    it('"Só você pode acessar" na face pessoal dentro do grupo (soVoce), sem o tom de erro', async () => {
+        const w = mount(defineComponent({
+            components: { AcessoTag },
+            template: '<div><AcessoTag :nivel="null" so-voce /></div>',
+        }), { global: { plugins: [naive] }, attachTo: document.body })
+        await nextTick()
+        const tag = w.find('.acesso-tag')
+        expect(tag.text()).toBe('Só você pode acessar')
+        expect(tag.classes()).not.toContain('acesso-tag--sem')
+        w.unmount()
+    })
+
     it('com os slots da casca, a etiqueta cai no slot de acesso, abaixo do slot do título — mesmo declarada antes', async () => {
         slots()
         const w = mount(defineComponent({

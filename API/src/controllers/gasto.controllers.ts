@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { GastoService } from '../services/gasto/gastoService';
 import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
-import { resolveGrupoContexto, resolveGrupoContextoFinanceiro } from '../middleware/grupoContexto';
+import { resolveGrupoContexto, resolveGrupoContextoFinanceiro, resolveGrupoContextoConsulta } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { prisma } from '../prismaClient';
@@ -332,8 +332,11 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
             res.json(await GastoService.resumo(userId, { from, to, dono }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
             return;
         }
-        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
-        res.json(await GastoService.resumo(userId, { from, to, dono }, grupoId));
+        // D79 (2026-11-01; de volta em 2026-11-27, D107): no grupo da
+        // plataforma, quem não tem o grant entra em CONSULTA — resumo
+        // mascarado, sem filtro "de quem é".
+        const ctx = await resolveGrupoContextoConsulta(req, userId);
+        res.json(await GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta }));
     } catch (e) { handleServiceError(e, res); }
 };
 

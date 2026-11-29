@@ -275,7 +275,7 @@ Das necessárias para o teste de 11/04/2027, ficam de fora das fases: F4,
 F5, F7, F9 e F10 (com gente de fora vendendo, a reclamação pode chegar, e
 pode ser contra um grupo).
 
-## Trechos novos ainda não vistos no celular (2026-11-25 e 26)
+## Trechos novos ainda não vistos no celular (2026-11-25 a 28)
 
 Tudo o que entrou nestes dois dias passa nos testes automáticos e não foi
 visto no aparelho. Esta lista existe para ninguém precisar lembrar: cada
@@ -295,9 +295,63 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | `[ ]` | Cartão do grupo com números e a frase revogar x suspender | D5, F10 | `/moderacao` → Grupos → "Ver histórico" |
 | `[ ]` | Conversa e visita antes de aprovar (D102) | F1, D5 | cartões das abas Vendedores e Grupos |
 | `[ ]` | Avisos novos: "A conta de quem vendeu seu pedido foi suspensa", "O grupo foi suspenso", "O grupo voltou ao ar" | F7, F9, F10 | sino e push, de quem comprou e de quem responde pelo grupo |
-| `[ ]` | Anúncio tocado antes de entrar vai para o carrinho | A1, A2, B1 | "Entrar para comprar" nos cinco lugares, aviso no login, carrinho |
+| `[ ]` | Carrinho antes de entrar: vários produtos, prévia, tirar e pôr mais | A1, A2, B1 | "Comprar + 1" e "Ir para o carrinho" nas quatro vitrines deslogadas, a prévia, o aviso no login, o carrinho depois de entrar |
 | `[ ]` | Apagar a conta: some a anotação das conversas e visitas e o convite do teste; conta suspensa não é apagada | A5, A6 | depois da varredura, na moderação |
 | `[ ]` | Política de Privacidade de 25/11 (itens 2.1, 3.3, 3.5, 3.11, 3.12, 4.4, 5.6 a 5.9, 6.3) | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
+| `[ ]` | Na fase de teste ninguém paga mensalidade (D104) | C7, F4, C1, F8 | Configurações → Mensalidade ("sem cobrança na fase de teste"), "Quero vender" → "Quanto custa vender", aba Mensalidades (aviso "Cobrança desligada") |
+| `[ ]` | Fora da fase de teste, a caixa da pessoa começa por "Caso você queira vender pela Feirinha Top, tem que pagar uma mensalidade." | C7 | Configurações → Mensalidade, antes do primeiro anúncio, com o teste fechado desligado |
+| `[ ]` | User Activity Log: a coluna "Sessão" mostra a sessão, e tocar nela filtra o que aquela sessão fez (2026-11-28) | F6 | `/seguranca` → User Activity Log; conferir também uma linha de login |
+| `[ ]` | Aparelho: atualizar o navegador ou virar o celular não cria aparelho novo; a proibição geral avisa quantas contas usam o identificador (D108) | F6 | `/seguranca` → Gerenciar Acessos → aparelhos; entrar de novo depois de uma atualização do navegador e ver que a lista não cresce |
+| `[ ]` | Aparelho conhecido (D109): entrar certo num navegador; de outro navegador (ou aba anônima) errar a senha 5 vezes; a aba anônima fica bloqueada, e o primeiro navegador entra normalmente | A3, F6 | tela de login, com a conta de teste, em dois navegadores |
+| `[ ]` | Trocar a senha: o navegador que trocou continua conhecido; os outros voltam a ser desconhecidos | A3 | Configurações → senha, depois repetir o teste acima |
+| `[ ]` | Errar a senha 5 vezes não deixa mais o aparelho em espera; só a conta fica bloqueada para navegadores desconhecidos | A3 | depois do bloqueio, entrar em OUTRA conta pelo mesmo navegador |
+| `[ ]` | Motivo de cada bloqueio (D110): depois de errar a senha 5 vezes, a conta aparece em contas bloqueadas com a coluna "Motivo"; tocar abre a regra, quem decidiu, os números e as provas | F6 | `/seguranca` → Gerenciar Acessos → contas bloqueadas e aparelhos proibidos |
+| `[ ]` | Bloqueio à mão exige motivo (D110): bloquear uma conta, proibir um aparelho numa conta e proibir para todos abrem a janela do motivo; sem texto não bloqueia; o texto aparece na coluna "Motivo" | F6 | `/seguranca` → Gerenciar Acessos, nos três botões |
+| `[ ]` | Porta de origem do IPv4 no User Activity Log (aparece como `endereço:porta`; pelo túnel de desenvolvimento fica vazia) | F6 | `/seguranca` → User Activity Log, coluna IP |
+| `[ ]` | Política 3.3: a tentativa de login guarda o IP | F5 | `/admin/termos` → "Carregar texto redigido" |
+| `[ ]` | Termos 10.7: sem cobrança na fase de teste | F5 | `/admin/termos` → "Carregar texto redigido" |
+| `[ ]` | Taxa do Delivery: vírgula fixa, teclado numérico, sem + e −; grava ao sair do campo, no Enter ou no "Salvar" | C1 | Configurações do perfil → Forma de entrega → "Faço Delivery" → Taxa do Delivery |
+| `[ ]` | CNPJ do cadastro fiscal: máscara enquanto digita; conferir no Android se os dígitos ficam na ordem e se dá para corrigir um dígito no meio | C1, D5 | Configurações do perfil → Cadastro fiscal → MEI ou CNPJ (o mesmo campo nas Configurações do grupo) |
+| `[ ]` | Razão social preenchida pela Receita ao digitar o CNPJ (D105): nome do MEI sem CPF, avisos de "não é MEI" e de situação, e o campo continua editável | C1, D5 | Configurações do perfil → Cadastro fiscal → MEI, com um CNPJ de MEI de verdade; repetir nas Configurações do grupo |
+| `[ ]` | Política de Privacidade 4.2: consulta de CNPJ na BrasilAPI | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
+| `[ ]` | CPF travado para quem vende (D106): campo desabilitado, "Pedir correção do CPF", desistir, motivo da recusa | C1 | Configurações do perfil → campo CPF, com uma conta aprovada para vender; conferir que uma conta que só compra continua editando |
+| `[ ]` | Correções de CPF na moderação (D106): aprovar troca o CPF, recusar exige motivo, avisos no sino dos dois lados | F1 | `/moderacao` → Vendedores → "Correções de CPF pedidas"; depois "histórico" |
+| `[ ]` | Política de Privacidade, item 3: correção de CPF de quem vende | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
+| `[ ]` | CPF com máscara enquanto digita; conferir no Android se os dígitos ficam na ordem | C1, D5 | Configurações do perfil → CPF; "Pedir correção do CPF"; passo a passo "Quero vender"; Configurações do grupo → CPF de quem pede a venda |
+| `[ ]` | Chave Pix: teclado numérico e máscara para CPF, CNPJ e telefone; teclado de e-mail no e-mail; telefone salvo aparece sem o +55 | C1, D5 | Configurações do perfil → Tipo de chave PIX e Chave PIX, trocando o tipo; o mesmo nas Configurações do grupo e no passo a passo "Quero vender" |
+| `[ ]` | Pré-carga das abas: a primeira troca de aba deve abrir sem a espera de antes | todas | abrir o app, esperar uns 10 segundos na primeira tela e só então trocar para Perfil, Plantas e Grupo |
+| `[ ]` | Chave público/privado em cada WhatsApp, rede social e endereço já cadastrado; tornar público pede confirmação; conferir no perfil público que o dado aparece e some | A4, D5 | cabeçalho das Configurações do perfil e das Configurações do grupo; depois abrir o perfil público |
+| `[ ]` | Rede social só aceita endereço (URL): `@usuario` sozinho fica bloqueado com aviso; Facebook, Instagram, YouTube, TikTok, X, LinkedIn, Pinterest e WhatsApp aparecem com a própria logo; outro site aparece com o elo de link | A4, D5 | cabeçalho das Configurações do perfil e do grupo → "+ rede social"; depois o perfil público da pessoa e do grupo |
+| `[ ]` | Contagem do app instalado: abrir o app pelo ícone (logada) e conferir que o número sobe; instalar no Chrome/Android e conferir "o navegador avisou a instalação" | F1 | abrir pelo ícone da tela inicial; depois, com conta de segurança, Painel de segurança → "Logs de Atividade" → caixa "App instalado" (e filtro de endpoint `/auth/pwa`) |
+| `[ ]` | Política de Privacidade, item 3.3: linha "Uso do aplicativo instalado" | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
+| `[ ]` | Produção escolhe etiqueta no cadastro: digitar uma nova, tocar numa que já existe; as etiquetas aparecem no card da produção e em Finanças → "Por etiqueta" | B1 | aba Produção → "+" (cadastrar produção) → campo "Etiquetas (categorias)" |
+| `[ ]` | Anúncio cria a produção da etiqueta: escolher uma etiqueta em "Ou criar a produção de uma etiqueta"; depois de publicar, o card aparece na aba Produção com o nome da etiqueta e o anúncio vinculado; um segundo anúncio com a mesma etiqueta cai no mesmo card | B1, C2 | Mercado → "+ Anunciar produto" → pôr uma etiqueta → seção "Vincular produção" |
+| `[ ]` | "Vincular produção" num anúncio em branco: a produção escolhida no cadastro fica vinculada (antes era descartada) | C2 | Mercado → "+ Anunciar produto" → "Vincular produção" → publicar → conferir o ícone de elo do card |
+| `[ ]` | Dados financeiros antes do Cadastro fiscal | C1 | Configurações do perfil, ordem dos blocos |
+| `[ ]` | Cadastro fiscal "Nenhum — só CPF": mostra o CPF dos Dados financeiros; sem CPF, manda preencher lá | C1 | Configurações do perfil → Cadastro fiscal → marcar "Nenhum" |
+| `[ ]` | Prestação de contas de volta (D107): entrar pela lente "Prestação de contas" com uma conta que NÃO é do grupo Feirinha Top; só a aba Finanças, só leitura, aviso no topo, mensalidade sem nome de quem pagou | F4, D-prestação de contas | toque no avatar do topo → "Prestação de contas" → Feirinha Top; tentar abrir Perfil e Mercado por link (deve voltar para Finanças) |
+| `[ ]` | Termos 10.8 e Política 3.8/4.3: prestação de contas | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
+| `[ ]` | Fonte mista (2026-11-29, no lugar do experimento de 28/11 com tudo em mono): texto em IBM Plex Sans; preços, totais, saldos, quantidades e códigos em IBM Plex Mono. Ver se sobrou número em letra de texto ou rótulo em letra de número, e se algum texto estoura botão | todas | vitrine (preço no card), um anúncio com descrição longa, carrinho, gastos/repasses e prestação de contas do grupo, mensalidades. Achou um fora do lugar: dizer a tela |
+| `[ ]` | Prestação de contas vista de fora (2026-11-29): com uma conta que NÃO é do grupo da plataforma e SEM documento aprovado, abrir "Prestação de contas" e conferir que o app não pede identidade e que nenhum card mostra "+ gasto" / "+ venda", o "i" do histórico, lápis ou lixeira | F5 | seletor de grupo → "Prestação de contas" → abrir alguns cards |
+| `[ ]` | Termos 2.1 e 11.1 sem "software livre" (2026-11-28, D108): o código "pertence à responsável e não é público" | F5 | `/admin/termos` → "Carregar texto redigido" → conferir os itens 2.1 e 11.1 → publicar |
+| `[ ]` | Etiqueta de acesso logo abaixo do título (2026-11-28), antes do filtro de período; "Só você pode acessar" (azul) em "Minhas finanças" e "Meus repasses" dentro de um grupo | C7 | lente de um grupo → Finanças do grupo / Minhas finanças; Repasses do grupo / Meus repasses |
+| `[ ]` | Finanças: filtro de período some ao rolar para baixo e volta ao rolar para cima (2026-11-28), junto com o menu; ver se não treme nem corta o calendário aberto | C7 | Finanças → rolar a lista para baixo e para cima |
+| `[ ]` | Compra pelo grupo desligada (2026-11-28): atuando como um grupo, tocar em "+" num card (ou escolher uma opção de embalagem) não põe no carrinho e abre o modal "Só a pessoa física pode comprar" ("Agora não" / "Sair do grupo"); o carrinho mostra "Só a pessoa física pode comprar" com o botão "Sair do grupo e comprar como pessoa" (carrinho intacto depois de sair); a aba de compras mostra o mesmo aviso; em Membros → conceder acesso, "Compras do grupo" não aparece na lista | C2, C7 | lente de um grupo → Mercado → carrinho; lente → Mercado → Compras; Grupo → Membros → Conceder acesso |
+| `[ ]` | Aba vazia / sem sub-abas (2026-11-28): fechar e abrir o app uma vez para pegar a correção; depois, se a tela vazia da foto voltar a aparecer, anotar o que foi feito logo antes (quanto tempo o app ficou em segundo plano, qual aba foi tocada) | todas | qualquer troca de aba depois de deixar o app um tempo em segundo plano |
+| `[ ]` | Etiquetas com um visual só (2026-11-28): pílula de contorno azul igual aos filtros do feed. Ver se cabem e se dá para ler/tocar em cada lugar, e se o ✕ de tirar a etiqueta no campo de digitar aparece | B1, C7 | card do produto no feed; Mercado → "+ Anunciar produto" e editar anúncio → "Etiquetas (categorias)"; lápis das etiquetas em Nossos anúncios; Finanças (etiquetas embaixo do nome do card; tocar numa filtra e ela fica preenchida); aba Produção (card e cadastro) |
+| `[ ]` | Etiquetas do card (2026-11-28): até 4, duas por linha, encostadas à direita; tocar numa abre a pergunta "Quer ver só os anúncios com a etiqueta …?" e "Filtrar" faz ela aparecer ao lado do botão "Etiquetas" no topo do feed, com ✕ para tirar. O botão "Etiquetas" abre e fecha a lista inteira. No cadastro do anúncio, a quinta etiqueta não entra | B1, C7 | feed da Feirinha Top (deslogada e logada) → tocar numa etiqueta azul do card; Mercado → "+ Anunciar produto" → "Etiquetas (categorias)" |
+| `[ ]` | Filtros com letra 25% menor (2026-11-28): ver se ainda dá para ler e tocar | B1, C7 | feed da Feirinha Top (preço, ordem, etiquetas); 7 dias / 30 dias / Tudo em Minhas Compras, Vendas feitas e Finanças; em Finanças, Produção / Comissão / Frete e a linha de ordenação |
+| `[ ]` | Tamanho da letra (2026-11-29): 15% maior que o de 28/11 (que era 10% menor que o padrão), ou seja, um pouco acima do padrão. Os 20px entre parágrafos continuam. Ver se a faixa do TopMenu ainda cabe, se algum botão ou card quebra linha feio e se os filtros (que ficaram pequenos de propósito) destoam | todas | faixa do TopMenu no celular, cards da vitrine, modais com explicação, Configurações, "Quero vender" |
+| `[ ]` | Etiquetas com letra 20% maior (2026-11-29): de 10,5px para 12,6px, a pílula com a mesma altura. Ver se a letra cabe bem na pílula, se card com 4 etiquetas quebra linha feio e se destoa dos botões de filtro do topo do feed, que continuam pequenos | todas | card de produto na vitrine, edição de um anúncio (campo de etiquetas), cards de Finanças e de Produção |
+| `[ ]` | Experimento da moldura quadrada (2026-11-28): toda foto de card em 1:1, cortada pelas bordas. Ver se algum corte pegou mal (foto em pé), se os cards ficaram da mesma altura e se tocar na foto ainda mostra ela inteira | B1, C1, C7 | feed da Feirinha Top, Minha produção, Finanças, e a prévia ao anunciar um produto com foto em pé |
+| `[ ]` | Produção sem foto não entra na vitrine: tirar a última foto de uma produção vinculada desfaz o vínculo e abre o aviso "Produção desvinculada da vitrine" (2026-11-29) | E1, D2 | Produção → abrir uma produção vinculada a um anúncio → excluir a única foto; depois ver o anúncio na vitrine sem o slide "Clique para ver a produção" |
+| `[ ]` | "Vincular produção": produção sem foto aparece apagada, com "Sem foto", e não dá para escolher (2026-11-29) | D2 | Mercado → Meus anúncios → Vincular produção, e o mesmo campo no "+ Anunciar produto" |
+| `[ ]` | "+ produção" no card de um anúncio pede ao menos uma foto (2026-11-29) | E1 | Produção → card de um anúncio → "+ produção" sem foto e depois com foto |
+| `[ ]` | "Criar a produção de uma etiqueta": o card nasce, mas o anúncio só fica vinculado se já houver registro com foto; senão aparece o aviso amarelo (2026-11-29) | D2, E1 | "+ Anunciar produto" escolhendo uma etiqueta para virar produção |
+| `[ ]` | Melhor Envio: conectar e desconectar a conta (D111; precisa das variáveis `MELHOR_ENVIO_*` e de aplicativo no sandbox) | C1, D1 | Configurações da pessoa e do grupo → Entrega → "Etiqueta pelo Melhor Envio", com o despacho ligado |
+| `[ ]` | Melhor Envio: frete do despacho com transportadora, prazo e "com coleta" (D111) | B1 | checkout de um produto que pode ser despachado, de vendedora com a conta conectada |
+| `[ ]` | Melhor Envio: gerar, abrir e cancelar a etiqueta; baixa sem rastreio, valor nem recibo (D111) | C5, D11 | Mercado → Entregas → card do pedido de despacho |
+| `[ ]` | Quem vende só com CPF liga o despacho e vê o aviso da declaração de conteúdo (D112) | C1, D1 | Configurações da pessoa e do grupo → Entrega → "Despacho pelos correios"; texto novo em "Quero vender" |
 
 ## Resumo
 
@@ -366,18 +420,20 @@ foi apagada do banco antes) e aprovada. Primeira passada em 2026-10-05, do
 link ao login (achados: logo morta, redirect perdido, produtos fora da
 área), já corrigidos.
 **Trecho novo depois da aprovação (2026-11-26, ainda não visto no
-celular):** o anúncio tocado em "Entrar para comprar" fica guardado no
-aparelho. A tela de login mostra o aviso "Guardamos (nome do produto) para
-você"; depois de entrar (ou de criar a conta e aceitar os Termos), o
-produto vai sozinho para o carrinho, aparece a mensagem "foi para o seu
-carrinho" e o carrinho abre. O final da jornada mudou: em vez de parar na
-vitrine de quem vende, a pessoa termina no carrinho. Conferir nos cinco
-lugares do botão: página do anúncio, vitrine da pessoa, vitrine do grupo,
-aba Produtos da tela de entrada e o "+" do card para quem não entrou.
-Conferir também: fechar o aviso no "x" esquece o produto; criar a conta
-pelo link do e-mail, no mesmo navegador, ainda leva o produto ao carrinho;
-produto sem estoque ou fora da área avisa por que não entrou; entrar com
-Google (A2) dá o mesmo resultado.
+celular):** o "Entrar para comprar" saiu das vitrines deslogadas. No lugar
+dele, o mesmo controle de quem já entrou: "Comprar + 1", "Remover − 1" e
+"Ir para o carrinho". Pôr dois ou três produtos de vitrines diferentes
+(Feirinha Top, um perfil, um grupo, a página de um anúncio), um deles com
+mais de uma embalagem. "Ir para o carrinho" abre a prévia: conferir a
+lista, mudar uma quantidade, tirar um item, tocar "Continuar escolhendo" e
+pôr mais um. Fechar e reabrir o navegador: o carrinho continua lá. Em
+"Entrar para concluir a compra", a tela de entrada mostra "Seu carrinho tem
+N itens guardados"; depois de entrar (ou de criar a conta e aceitar os
+Termos), todos os produtos estão no carrinho de verdade, que abre sozinho.
+O final da jornada mudou: a pessoa termina no carrinho, não na vitrine.
+Conferir também: criar a conta pelo link do e-mail, no mesmo navegador,
+ainda leva os produtos ao carrinho; produto sem estoque ou fora da área
+avisa por que não entrou; entrar com Google (A2) dá o mesmo resultado.
 
 ### A2 — Entrar com Google
 **Quem:** pessoa que prefere não criar senha.
@@ -388,9 +444,9 @@ dos termos → destino.
 verificado no Google é recusado; conta suspensa é recusada; a pessoa cria
 senha depois em Segurança se quiser.
 **Trecho novo depois da aprovação (2026-11-26, ainda não visto no
-celular):** tocar em "Entrar para comprar" num anúncio e entrar com o
-Google. O aviso "Guardamos (nome do produto) para você" aparece na tela de
-entrada, e depois do Google o produto está no carrinho, que abre sozinho.
+celular):** pôr produtos no carrinho deslogada (ver A1) e entrar com o
+Google. O aviso "Seu carrinho tem N itens guardados" aparece na tela de
+entrada, e depois do Google os produtos estão no carrinho, que abre sozinho.
 **Estado:** `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada. O ID do cliente no Google Cloud já existe (ver
 `LOGIN_COM_GOOGLE.md`).
 
@@ -467,9 +523,10 @@ Desde 2026-11-22 (D96) a porta do carrinho pede também o CPF de quem ainda
 não informou, e o pedido mostra "CPF no pedido": conferir no repasse da
 jornada.
 **Trecho novo depois da aprovação (2026-11-26, ainda não visto no
-celular):** começar a compra já com o produto no carrinho, vindo do
-"Entrar para comprar" (A1). Conferir que entrou 1 unidade da embalagem
-certa, que dá para mudar a quantidade e a embalagem ali mesmo, e que as
+celular):** começar a compra já com os produtos no carrinho, escolhidos
+antes de entrar (A1). Conferir que entraram as quantidades e as embalagens
+da prévia, que um produto sem estoque vira aviso em vez de sumir calado,
+que dá para mudar a quantidade ali mesmo, e que as
 portas do carrinho (cidade, nome, CPF, WhatsApp) aparecem normalmente
 para a conta recém-criada.
 **Estado:** `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada.
@@ -610,6 +667,11 @@ suspensa aparece o aviso com "Pagar agora" (C7).
 **Estado:** `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada.
 
 ### C7 — Pagar a mensalidade
+**Atenção (D104, 2026-11-27):** com o teste fechado ligado ninguém é
+cobrado, e esta jornada não tem como ser percorrida: a caixa só diz "sem
+cobrança na fase de teste". O servidor de desenvolvimento está com o modo
+ligado. Para percorrer C7 e F4 é preciso desligar `MODO_TESTE_FECHADO` e
+reiniciar a API; com o modo ligado, o que se confere é só esse aviso.
 A assinatura saiu em 2026-11-01 (D78) e a mensalidade voltou em 2026-11-18
 (D93), manual: Pix e comprovante, sem provedor de pagamento.
 **Quem:** vendedora em nome próprio, ou quem administra um grupo que vende.
@@ -875,6 +937,9 @@ inteiro está na F9). Na aba Grupos, o caminho agora tem também
 suspensão depois de 2026-10-10.
 
 ### F4 — Conferir a mensalidade e dar cortesia
+**Atenção (D104, 2026-11-27):** com o teste fechado ligado a aba mostra o
+aviso "Cobrança desligada: fase de teste" e não chega comprovante. Ver a
+nota da C7.
 Voltou em 2026-11-18 (D93). O painel `/financeiro` não existe mais (D86).
 **Quem:** quem tem a permissão de plataforma `mensalidades / gerenciar`
 (desde 2026-11-23, D97; antes era `financeiro / gerenciar` no grupo da

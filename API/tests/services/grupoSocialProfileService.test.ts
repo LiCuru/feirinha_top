@@ -59,21 +59,21 @@ describe('GrupoSocialProfileService', () => {
 
   describe('list', () => {
     it('returns active profiles ordered by added_at desc', async () => {
-      await GrupoSocialProfileService.add(creatorId, grupoId, 'first');
+      await GrupoSocialProfileService.add(creatorId, grupoId, 'https://instagram.com/first');
       await new Promise((r) => setTimeout(r, 5));
-      await GrupoSocialProfileService.add(creatorId, grupoId, 'second');
+      await GrupoSocialProfileService.add(creatorId, grupoId, 'https://instagram.com/second');
 
       const list = await GrupoSocialProfileService.list(creatorId, grupoId);
-      expect(list.map((s) => s.social_profile)).toEqual(['second', 'first']);
+      expect(list.map((s) => s.social_profile)).toEqual(['https://instagram.com/second', 'https://instagram.com/first']);
     });
 
     it('excludes soft-deleted rows and rows from other grupos', async () => {
       const otherCreator = await makeUser('soc-other');
       try {
         const otherGrupo = await GrupoService.create(otherCreator, { nome: 'Other' });
-        await GrupoSocialProfileService.add(otherCreator, otherGrupo.id, 'other-grupo');
-        const a = await GrupoSocialProfileService.add(creatorId, grupoId, 'kept');
-        const b = await GrupoSocialProfileService.add(creatorId, grupoId, 'gone');
+        await GrupoSocialProfileService.add(otherCreator, otherGrupo.id, 'https://instagram.com/other-grupo');
+        const a = await GrupoSocialProfileService.add(creatorId, grupoId, 'https://instagram.com/kept');
+        const b = await GrupoSocialProfileService.add(creatorId, grupoId, 'https://instagram.com/gone');
         await GrupoSocialProfileService.remove(creatorId, grupoId, b.id);
 
         const list = await GrupoSocialProfileService.list(creatorId, grupoId);
@@ -86,7 +86,7 @@ describe('GrupoSocialProfileService', () => {
 
   describe('remove', () => {
     it('soft-deletes via deleted_at/deleted_by', async () => {
-      const created = await GrupoSocialProfileService.add(creatorId, grupoId, 'gone');
+      const created = await GrupoSocialProfileService.add(creatorId, grupoId, 'https://instagram.com/gone');
       await GrupoSocialProfileService.remove(creatorId, grupoId, created.id);
 
       const row = await prisma.grupoSocialProfile.findUnique({ where: { id: created.id } });
@@ -95,7 +95,7 @@ describe('GrupoSocialProfileService', () => {
     });
 
     it('refuses double-delete', async () => {
-      const s = await GrupoSocialProfileService.add(creatorId, grupoId, 'x');
+      const s = await GrupoSocialProfileService.add(creatorId, grupoId, 'https://instagram.com/x');
       await GrupoSocialProfileService.remove(creatorId, grupoId, s.id);
       await expect(GrupoSocialProfileService.remove(creatorId, grupoId, s.id)).rejects.toThrow();
     });
@@ -104,7 +104,7 @@ describe('GrupoSocialProfileService', () => {
       const otherCreator = await makeUser('soc-other2');
       try {
         const otherGrupo = await GrupoService.create(otherCreator, { nome: 'Other' });
-        const otherSocial = await GrupoSocialProfileService.add(otherCreator, otherGrupo.id, 'theirs');
+        const otherSocial = await GrupoSocialProfileService.add(otherCreator, otherGrupo.id, 'https://instagram.com/theirs');
         await expect(
           GrupoSocialProfileService.remove(creatorId, grupoId, otherSocial.id),
         ).rejects.toThrow();

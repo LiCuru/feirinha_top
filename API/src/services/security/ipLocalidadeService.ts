@@ -1,4 +1,5 @@
 import { GeographicThreatDetector } from './threatDetection/detectors/GeographicThreatDetector';
+import { ehPrivado } from '../../utils/faixaDeRede';
 
 /**
  * Localidade aproximada de um IP, para o operador julgar um alerta
@@ -23,17 +24,8 @@ const cacheCidade = new Map<string, { cidade: { cidade: string; uf: string } | n
 
 interface IpApiResposta { status?: string; country?: string; countryCode?: string; regionName?: string; region?: string; city?: string }
 
-export function ehPrivado(ip: string): string | null {
-    const v = ip.trim();
-    if (v === '127.0.0.1' || v === '::1' || v.startsWith('127.')) return 'localhost';
-    if (v.startsWith('::ffff:')) return ehPrivado(v.slice(7));
-    if (v.startsWith('10.') || v.startsWith('192.168.') || v.startsWith('169.254.')) return 'rede privada (LAN/Docker)';
-    const m = /^172\.(\d{1,3})\./.exec(v);
-    if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return 'rede privada (LAN/Docker)';
-    if (/^f[cd][0-9a-f]{2}:/i.test(v)) return 'rede privada (IPv6 local)';
-    if (/^fe80:/i.test(v)) return 'rede privada (IPv6 link-local)';
-    return null;
-}
+// A regra mora em utils/faixaDeRede.ts (função pura); aqui só o nome de sempre.
+export { ehPrivado };
 
 function porPrefixo(ip: string): string | null {
     const loc = GeographicThreatDetector.localidadeDoIP(ip);

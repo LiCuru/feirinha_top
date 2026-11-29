@@ -1288,8 +1288,14 @@ export class ProdutoVendaService {
         // Etiquetas do feed (2026-11-19): os botões do topo. Contadas sobre o
         // que ESTE comprador de fato vê (depois de busca, preço e área) e ANTES
         // do filtro de etiqueta — escolher uma não faz as outras sumirem.
-        const etiquetas = etiquetasDaFeira(items.map((i) => (i.tags ?? []).map((t) => t.nome)), 20);
+        const todasEtiquetas = etiquetasDaFeira(items.map((i) => (i.tags ?? []).map((t) => t.nome)), Number.MAX_SAFE_INTEGER);
+        const etiquetas = todasEtiquetas.slice(0, 20);
         const etiquetaChave = chaveDaTag(args.etiqueta ?? '');
+        // 2026-11-28: a etiqueta escolhida pode ter vindo de um toque no card e
+        // não estar entre as 20 mais usadas — entra na lista mesmo assim, senão
+        // a tela não acha o botão dela e desfaz o filtro.
+        const escolhida = etiquetaChave ? todasEtiquetas.find((e) => e.chave === etiquetaChave) : undefined;
+        if (escolhida && !etiquetas.includes(escolhida)) etiquetas.push(escolhida);
         if (etiquetaChave) items = items.filter((i) => (i.tags ?? []).some((t) => chaveDaTag(t.nome) === etiquetaChave));
 
         const total = items.length;
@@ -1545,11 +1551,15 @@ export class ProdutoVendaService {
      * vem particionada pela lente; aqui é a trava de verdade. Depois, promove
      * os registros a públicos (o comprador pode abri-los).
      */
-    private static async linkProvenance(userId: string, atividadeIds: string[], grupoId: string | null): Promise<void> {
+    private static async linkProvenance(userId: string, atividadeIds: string[], grupoId: string | null, jaVinculadas: string[] = []): Promise<void> {
         if (atividadeIds.length) {
             const rows = await prisma.atividade.findMany({
                 where: { id: { in: atividadeIds }, deleted: false },
-                select: { id: true, grupo_id: true },
+                select: {
+                    id: true, grupo_id: true,
+                    imagens: { where: { deleted: false }, take: 1, select: { id: true } },
+                    produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
+                },
             });
             if (rows.length !== atividadeIds.length) throw new NotFoundError('Atividade');
             const fora = rows.filter((a) => (a.grupo_id ?? null) !== (grupoId ?? null));
@@ -1560,8 +1570,55 @@ export class ProdutoVendaService {
                         : 'Só produções suas, fora de grupo, podem ser vinculadas a um anúncio pessoal',
                 );
             }
+            // 2026-11-29: produção sem foto não entra na vitrine — o slide
+            // "Clique para ver a produção" do anúncio ficaria vazio. Vale para
+            // cada vínculo NOVO; as que o anúncio já tinha não travam a edição
+            // (perder a última foto desfaz o vínculo — ver
+            // `desvincularProducaoSemFoto`).
+            const isentas = new Set(jaVinculadas);
+            const semFoto = rows.find((a) => !isentas.has(a.id) && a.imagens.length === 0);
+            if (semFoto) {
+                const nome = semFoto.produto_artesanal?.produto_nomes[0]?.nome?.trim();
+                throw new ValidationError(
+                    `A produção${nome ? ` “${nome}”` : ''} está sem foto e não pode ser vinculada ao anúncio. Adicione uma foto dos produtos nela primeiro.`,
+                );
+            }
         }
         for (const id of atividadeIds) await AtividadeService.setVisibility(id, userId, 'public');
+    }
+
+    /**
+     * Produção que ficou sem foto sai da vitrine (2026-11-29): chamada depois
+     * de uma foto ser removida da produção. Se não sobrou nenhuma, desfaz o
+     * vínculo com TODO anúncio em que ela estava e grava o evento
+     * `producao_desvinculada` no histórico de cada um. Devolve os anúncios
+     * afetados (id + título) para a tela avisar; lista vazia = nada mudou.
+     *
+     * Não mexe na aprovação do anúncio de grupo: só tira conteúdo, não põe
+     * nada novo para a gestão conferir. A visibilidade da produção continua
+     * pública, como em qualquer desvínculo.
+     */
+    static async desvincularProducaoSemFoto(atividadeId: string, userId: string): Promise<{ id: string; titulo: string | null }[]> {
+        const fotos = await prisma.atividadeImagem.count({ where: { atividade_id: atividadeId, deleted: false } });
+        if (fotos > 0) return [];
+        return prisma.$transaction(async (tx) => {
+            const vinculos = await tx.produtoVendaAtividade.findMany({
+                where: { atividade_id: atividadeId },
+                select: {
+                    produto_id: true,
+                    atividade: { select: { tipo: true } },
+                    produto: { select: { excluido_em: true, titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } } } },
+                },
+            });
+            if (!vinculos.length) return [];
+            await tx.produtoVendaAtividade.deleteMany({ where: { atividade_id: atividadeId } });
+            for (const v of vinculos) {
+                await this.registrarEvento(tx, v.produto_id, 'producao_desvinculada', userId, `${v.atividade.tipo} — ficou sem foto`);
+            }
+            return vinculos
+                .filter((v) => !v.produto.excluido_em)
+                .map((v) => ({ id: v.produto_id, titulo: v.produto.titulos[0]?.titulo ?? null }));
+        });
     }
 
     /**
@@ -1675,7 +1732,11 @@ export class ProdutoVendaService {
         // just lose the link). Validate + promote outside the transaction
         // (setVisibility owns its own).
         const atividadeIdsNovos = this.atividadeIdsDe(input);
-        if (atividadeIdsNovos !== undefined) await this.linkProvenance(userId, atividadeIdsNovos, grupoVendedorId);
+        if (atividadeIdsNovos !== undefined) {
+            // As que o anúncio já tinha não passam de novo pela trava da foto.
+            const jaVinculadas = await prisma.produtoVendaAtividade.findMany({ where: { produto_id: id }, select: { atividade_id: true } });
+            await this.linkProvenance(userId, atividadeIdsNovos, grupoVendedorId, jaVinculadas.map((v) => v.atividade_id));
+        }
 
         // Pre-edit snapshot: in-place patches (ativo/destaque, variant fields,
         // unlinking a produção) overwrite the old value, so the only chance to

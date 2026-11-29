@@ -66,17 +66,53 @@
           @ ainda não existe vitrine: a caixa explica e leva às Configurações.
         -->
         <template v-else-if="activeSubTab === 'meu-perfil'">
-            <UserProfile v-if="slugDaVitrine" :slug="slugDaVitrine" />
-            <div v-else class="container">
-                <TituloSticky texto="Meu perfil" icone="perfil" />
-                <n-card class="perfil-card" size="small" data-test="meu-perfil-sem-slug">
-                    <p class="campo-explicacao" style="margin-top: 0;">
-                        Sua vitrine ainda não tem endereço: defina o <strong>@</strong> do perfil em
-                        Configurações e ela aparece aqui como os compradores a veem.
+            <div class="container meu-perfil-topo">
+                <TituloSticky v-if="!slugDaVitrine || !perfilPublico" texto="Meu perfil" icone="perfil" />
+                <!-- Nada preenchido (sem foto, nome nem descrição): avisa e leva às Configurações. -->
+                <n-alert v-if="perfilVazio" type="warning" :show-icon="false" class="meu-perfil-vazio" data-test="meu-perfil-vazio">
+                    <strong>Seu perfil está vazio.</strong>
+                    Atualize o seu perfil com foto, nome e descrição para as outras pessoas saberem quem você é.
+                    <div style="margin-top: 50px; display: flex; justify-content: center;">
+                        <n-button type="info" ghost size="small" class="meu-perfil-cta" @click="router.push({ name: 'perfil' })">Atualizar meu perfil</n-button>
+                    </div>
+                </n-alert>
+                <!-- Com @ mas privado: o perfil só aparece aqui depois de ligado o
+                     "Público" — é o que as outras pessoas veriam. -->
+                <n-card v-if="slugDaVitrine && !profileLoading && !perfilPublico" class="perfil-card" size="small" data-test="meu-perfil-privado">
+                    <p class="campo-explicacao" style="margin: 0;">
+                        Seu perfil está privado: as outras pessoas não o veem. Ligue
+                        <strong>Público</strong> aqui embaixo e ele aparece nesta tela como elas o veem.
                     </p>
-                    <n-button type="info" ghost size="small" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
                 </n-card>
+                <n-card v-if="!slugDaVitrine" class="perfil-card" size="small" data-test="meu-perfil-sem-slug">
+                    <p class="campo-explicacao" style="margin-top: 0;">
+                        Você ainda não tem um perfil porque ainda não definiu o seu <strong>@</strong>.
+                        Não precisa vender para ter um: defina o <strong>@</strong> em Configurações,
+                        ponha foto, nome e descrição, e o seu perfil aparece aqui como as outras
+                        pessoas o veem, caso ele esteja público.
+                    </p>
+                    <n-button v-if="!perfilVazio" type="info" ghost size="small" style="display: flex; width: max-content; margin: 50px auto 0;" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
+                </n-card>
+                <!-- Público/privado também aqui (2026-11-26): é nesta aba que a
+                     pessoa vê o perfil como os outros veem, então é aqui que ela
+                     decide se os outros veem. Mesmo interruptor das Configurações. -->
+                <div v-if="!profileLoading" class="meu-perfil-privacidade" data-test="meu-perfil-privacidade">
+                    <n-switch
+                        :value="!!perfilPublico"
+                        :loading="togglingPublico"
+                        :disabled="togglingPublico"
+                        size="small"
+                        data-test="meu-perfil-publico"
+                        @update:value="togglePerfilPublico"
+                    >
+                        <template #checked>Público</template>
+                        <template #unchecked>Privado</template>
+                    </n-switch>
+                    <span>{{ perfilPublico ? 'Qualquer pessoa vê seu perfil' : 'Só você vê seu perfil' }}</span>
+                </div>
             </div>
+            <!-- Aparece (e some) na hora em que o interruptor muda — sem recarregar a tela. -->
+            <UserProfile v-if="slugDaVitrine && perfilPublico" :slug="slugDaVitrine" />
         </template>
         <template v-else>
         <div class='container'>
@@ -113,6 +149,7 @@
                 @remover-social="handleRemoveSocial"
                 @adicionar-endereco="onHeaderAddEndereco"
                 @remover-endereco="handleRemoveEndereco"
+                @alterar-publico="handleAlterarPublico"
                 @salvar-horario="onSalvarHorario"
             >
                 <!--
@@ -173,24 +210,27 @@
                 <n-space vertical size="medium">
                     <div class="grupo-campo-titulo sem-topo">Delivery</div>
                     <!-- Caixas e cidades gravam NA HORA (2026-10-10); a taxa grava
-                         quando a pessoa para de digitar e também tem botão
-                         "Salvar" (2026-10-25). Ver gravarEntrega. -->
+                         ao sair do campo, no Enter e no botão "Salvar"
+                         (2026-10-25; máscara de centavos em 2026-11-27). Ver gravarEntrega. -->
                     <n-checkbox v-model:checked="entregaForm.local_ativa" data-test="entrega-local-ativa" @update:checked="onLocalAtiva">
                         Faço Delivery
                     </n-checkbox>
                     <n-form-item v-if="entregaForm.local_ativa" label="Taxa do Delivery" :show-feedback="false">
                         <div class="campo-com-salvar">
-                            <n-input-number
+                            <!-- Máscara de centavos (vírgula fixa, teclado numérico
+                                 no celular, sem botões + e −). Grava ao sair do
+                                 campo, no Enter ou no "Salvar". -->
+                            <InputDecimalMascara
                                 v-model:value="entregaForm.local_valor"
                                 :min="0"
-                                :step="0.5"
-                                placeholder="0 = grátis"
+                                placeholder="0,00 = grátis"
                                 style="width: 140px;"
                                 data-test="entrega-taxa"
-                                @update:value="onTaxaEntrega"
+                                @blur="salvarTaxaEntrega"
+                                @keydown.enter.prevent="salvarTaxaEntrega"
                             >
                                 <template #prefix>R$</template>
-                            </n-input-number>
+                            </InputDecimalMascara>
                             <n-button strong size="small" type="primary" :disabled="(entregaForm.local_valor ?? 0) === taxaSalva" data-test="entrega-taxa-salvar" @click="salvarTaxaEntrega">Salvar</n-button>
                         </div>
                     </n-form-item>
@@ -213,11 +253,21 @@
                     <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado" data-test="entrega-correios" @update:checked="onCorreios">
                         Despacho pelos Correios (produtos não perecíveis)
                     </n-checkbox>
-                    <!-- Correios exige emitir nota: informal (só CPF) não despacha. -->
+                    <!-- D112: quem vende só com CPF pode despachar; a tela avisa do risco. -->
                     <p v-if="correiosBloqueado" class="campo-explicacao">
-                        Envio pelos Correios exige emitir nota fiscal. Cadastre um CNPJ (MEI ou
-                        empresa) ou Inscrição Estadual de produtor no bloco "Cadastro fiscal".
+                        Responda antes o bloco "Cadastro fiscal" (quais documentos você tem).
                     </p>
+                    <p v-else-if="despachoSemNota" class="campo-explicacao" data-test="despacho-sem-nota">
+                        Você vende só com CPF, sem nota fiscal. O pacote vai com
+                        declaração de conteúdo, em que você declara que não é
+                        obrigada a emitir nota. Quem vende com frequência em geral
+                        é obrigada (o MEI resolve: é gratuito e dispensa a nota na
+                        venda para pessoa física). A responsabilidade por essa
+                        declaração é sua, e a transportadora pode recusar o pacote
+                        ou o fisco pode retê-lo.
+                    </p>
+                    <!-- Etiqueta pelo Melhor Envio: só com o despacho ligado. -->
+                    <MelhorEnvioConta v-if="entregaForm.correios" />
 
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
                          (seu município + as cidades declaradas). -->
@@ -232,57 +282,6 @@
                     </p>
                 </n-space>
             </n-card>
-        </div>
-
-        <!--
-          ── Cadastro fiscal ──
-          "Qual destes você tem?" — deriva o perfil fiscal e decide quando a
-          nota é exigida no pedido. Exigido para pedir autorização de vendedor,
-          anunciar, cadastrar Pix e Correios. Banner de grace para vendedor
-          aprovado antes do cadastro existir.
-        -->
-        <div class='container'>
-            <h2 class="subtitulo">Cadastro fiscal</h2>
-        </div>
-        <div class='container'>
-            <n-card class="perfil-card" size="small">
-                <n-alert
-                    v-if="vendedorAprovado && cadastroFiscal && !cadastroFiscal.respondido"
-                    type="warning"
-                    :show-icon="false"
-                    style="margin-bottom: 10px;"
-                >
-                    <!-- O que a pessoa precisa saber: o que falta, o que isso trava e
-                         até quando (grace). Sem jargão ("cadastro fiscal" sozinho não
-                         diz nada) e sem listar travas que não existem. -->
-                    <strong>Falta uma resposta: qual documento você tem?</strong>
-                    Sem ela, você não consegue publicar anúncio novo nem ligar o envio pelos Correios.
-                    <template v-if="graceAteTexto">
-                        Seus anúncios atuais continuam no ar e você tem até <strong>{{ graceAteTexto }}</strong> para responder.
-                    </template>
-                    <template v-else>
-                        É só marcar uma das opções abaixo — "Nenhum" também vale.
-                    </template>
-                </n-alert>
-                <div class="grupo-campo-titulo sem-topo">Qual destes você tem?</div>
-                <CadastroFiscalForm
-                    endpoint="/auth/perfil/cadastro-fiscal"
-                    :inicial="cadastroFiscal"
-                    @salvo="onCadastroFiscalSalvo"
-                />
-            </n-card>
-        </div>
-
-        <!--
-          ── Mensalidade (D93, 2026-11-18) ──
-          O que quem vende em nome próprio paga para usar a Feirinha: situação,
-          Pix e envio do comprovante. Quem só compra vê só o aviso do mês de teste.
-        -->
-        <div class='container'>
-            <h2 class="subtitulo">Mensalidade</h2>
-        </div>
-        <div class='container'>
-            <MensalidadeCaixa class="perfil-card" />
         </div>
 
         <!--
@@ -329,20 +328,22 @@
                          digitou. Enter continua valendo. -->
                     <n-form-item label="CPF" :show-feedback="false">
                         <div class="campo-com-salvar">
-                            <n-input
+                            <!-- Máscara 000.000.000-00 enquanto digita (InputCpf). -->
+                            <InputCpf
                                 v-model:value="recebForm.cpf"
-                                placeholder="Somente números"
-                                :input-props="{ inputmode: 'numeric' }"
-                                :allow-input="permiteCpf"
-                                maxlength="14"
                                 data-test="receb-cpf"
+                                :disabled="cpfTravado"
                                 @update:value="onCpfInput"
                                 @keydown.enter.prevent="salvarCpf"
                             />
-                            <n-button strong size="small" type="primary" :disabled="somenteDigitos(recebForm.cpf) === cpfSalvo" data-test="receb-cpf-salvar" @click="salvarCpf">Salvar</n-button>
+                            <n-button v-if="!cpfTravado" strong size="small" type="primary" :disabled="somenteDigitos(recebForm.cpf) === cpfSalvo" data-test="receb-cpf-salvar" @click="salvarCpf">Salvar</n-button>
                         </div>
                     </n-form-item>
                     <p v-if="cpfErro" class="campo-explicacao campo-erro" data-test="receb-cpf-erro">{{ cpfErro }}</p>
+                    <!-- D106: com venda em análise ou aprovada, o CPF só muda por
+                         pedido à moderação — o bloco abaixo trava o campo e
+                         oferece o pedido de correção. -->
+                    <CpfCorrecao @travado="(v: boolean) => { cpfTravado = v }" />
                     <n-form-item label="Tipo de chave PIX" :show-feedback="false">
                         <!-- Tipo e chave gravam juntos no "Salvar" da chave. -->
                         <n-select
@@ -355,10 +356,12 @@
                     </n-form-item>
                     <n-form-item label="Chave PIX" :show-feedback="false">
                         <div class="campo-com-salvar">
-                            <n-input
+                            <!-- CPF, CNPJ e telefone: teclado numérico e máscara
+                                 conforme o tipo escolhido (InputChavePix). -->
+                            <InputChavePix
                                 v-model:value="recebForm.pix_key"
+                                :tipo="recebForm.pix_key_type"
                                 placeholder="A chave que recebe suas vendas"
-                                maxlength="255"
                                 data-test="receb-pix-key"
                                 @keydown.enter.prevent="salvarPixKey"
                             />
@@ -367,6 +370,58 @@
                     </n-form-item>
                 </n-space>
             </n-card>
+        </div>
+
+        <!--
+          ── Cadastro fiscal ──
+          "Qual destes você tem?" — deriva o perfil fiscal e decide quando a
+          nota é exigida no pedido. Exigido para pedir autorização de vendedor,
+          anunciar, cadastrar Pix e Correios. Banner de grace para vendedor
+          aprovado antes do cadastro existir.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Cadastro fiscal</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <n-alert
+                    v-if="vendedorAprovado && cadastroFiscal && !cadastroFiscal.respondido"
+                    type="warning"
+                    :show-icon="false"
+                    style="margin-bottom: 10px;"
+                >
+                    <!-- O que a pessoa precisa saber: o que falta, o que isso trava e
+                         até quando (grace). Sem jargão ("cadastro fiscal" sozinho não
+                         diz nada) e sem listar travas que não existem. -->
+                    <strong>Falta uma resposta: qual documento você tem?</strong>
+                    Sem ela, você não consegue publicar anúncio novo nem ligar o envio pelos Correios.
+                    <template v-if="graceAteTexto">
+                        Seus anúncios atuais continuam no ar e você tem até <strong>{{ graceAteTexto }}</strong> para responder.
+                    </template>
+                    <template v-else>
+                        É só marcar uma das opções abaixo — "Nenhum" também vale.
+                    </template>
+                </n-alert>
+                <div class="grupo-campo-titulo sem-topo">Qual destes você tem?</div>
+                <CadastroFiscalForm
+                    endpoint="/auth/perfil/cadastro-fiscal"
+                    :inicial="cadastroFiscal"
+                    :cpf="cpfSalvo"
+                    @salvo="onCadastroFiscalSalvo"
+                />
+            </n-card>
+        </div>
+
+        <!--
+          ── Mensalidade (D93, 2026-11-18) ──
+          O que quem vende em nome próprio paga para usar a Feirinha: situação,
+          Pix e envio do comprovante. Quem só compra vê só o aviso do mês de teste.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Mensalidade</h2>
+        </div>
+        <div class='container'>
+            <MensalidadeCaixa class="perfil-card" />
         </div>
 
         <!--
@@ -861,37 +916,12 @@
                          aparece o botão se uma versão nova ficou pendente.
                          Não há "revogar": quem não quer mais os termos apaga a
                          conta (seção "Meus dados", abaixo). -->
-                    <n-tabs type="line" animated justify-content="space-evenly">
-                        <n-tab-pane name="termos" tab="Termos de Uso">
-                            <div v-if="!termos">
-                                <n-empty description="Nenhum Termos de Uso publicado" />
-                            </div>
-                            <template v-else>
-                                <div class="doc-scroll">
-                                    <pre class="doc-text">{{ termos.text }}</pre>
-                                </div>
-                                <n-divider />
-                                <n-tag :type="termosSignedActive ? 'success' : 'warning'">
-                                    {{ termosSignedActive ? 'Versão atual aceita' : 'Aceite pendente' }}
-                                </n-tag>
-                            </template>
-                        </n-tab-pane>
-
-                        <n-tab-pane name="politica" tab="Política de Privacidade">
-                            <div v-if="!politica">
-                                <n-empty description="Nenhuma Política de Privacidade publicada" />
-                            </div>
-                            <template v-else>
-                                <div class="doc-scroll">
-                                    <pre class="doc-text">{{ politica.text }}</pre>
-                                </div>
-                                <n-divider />
-                                <n-tag :type="politicaSignedActive ? 'success' : 'warning'">
-                                    {{ politicaSignedActive ? 'Versão atual aceita' : 'Aceite pendente' }}
-                                </n-tag>
-                            </template>
-                        </n-tab-pane>
-                    </n-tabs>
+                    <!-- Um botão por documento; o texto abre em tela inteira
+                         (sem scroll dentro de scroll). -->
+                    <div class="docs-legais">
+                        <DocumentoLegalBotao titulo="Termos de Uso" :texto="termos?.text ?? null" :aceito="termosSignedActive" />
+                        <DocumentoLegalBotao titulo="Política de Privacidade" :texto="politica?.text ?? null" :aceito="politicaSignedActive" />
+                    </div>
 
                     <n-space v-if="aceitePendente" justify="center" style="margin-top: 12px;">
                         <n-button type="primary" :loading="termsActionLoading" @click="handleAceitarDocumentos">
@@ -1041,11 +1071,17 @@ import MeusGrupos from './MeusGrupos.vue'
 // "Meu perfil": a vitrine pública embutida (recebe o @ por prop em vez de ler
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
+import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
+import DocumentoLegalBotao from '../components/DocumentoLegalBotao.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import NotificacoesConfig from '../components/NotificacoesConfig.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
+import InputDecimalMascara from '../components/InputDecimalMascara.vue'
+import CpfCorrecao from '../components/CpfCorrecao.vue'
+import InputCpf from '../components/InputCpf.vue'
+import InputChavePix from '../components/InputChavePix.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
@@ -1140,6 +1176,8 @@ const activeSubTab = computed<SubabaPerfil>(() => {
 // O @ da vitrine: o que a sessão sabe, ou o que esta tela acabou de salvar
 // (a sessão só refresca no próximo checkAuth).
 const slugDaVitrine = computed(() => originalSlug.value || authStore.user?.username_slug || null)
+/** Sem foto, nome nem descrição: a aba "Meu perfil" avisa que o perfil está vazio. */
+const perfilVazio = computed(() => !profileLoading.value && !originalNome.value.trim() && !originalBio.value.trim() && !avatarUrl.value)
 
 // Lens: in grupo context the personal perfil cluster (/meu-perfil, /perfil,
 // /grupos) doesn't exist — the group is already "selected" by the lens.
@@ -1284,18 +1322,17 @@ const entregaForm = ref({
 
 // ── Cadastro fiscal ──────────────────────────────────────────────────────────
 // Vem em /auth/profile/full (`cadastro_fiscal`); o form grava e devolve o
-// DTO novo. Correios fica travado enquanto o perfil é nao_contribuinte.
+// DTO novo. O despacho só pede o cadastro respondido; quem vende só com CPF
+// (nao_contribuinte) despacha com declaração de conteúdo e vê um aviso (D112).
 const cadastroFiscal = ref<CadastroFiscalDto | null>(null)
-const correiosBloqueado = computed(() =>
-  !cadastroFiscal.value || cadastroFiscal.value.perfil_fiscal === 'nao_contribuinte',
-)
+const correiosBloqueado = computed(() => !cadastroFiscal.value || !cadastroFiscal.value.respondido)
+const despachoSemNota = computed(() => cadastroFiscal.value?.perfil_fiscal === 'nao_contribuinte')
 const graceAteTexto = computed(() => {
   const g = cadastroFiscal.value?.grace_ate
   return g ? new Date(g).toLocaleDateString('pt-BR') : null
 })
 function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
   cadastroFiscal.value = dto
-  if (dto.perfil_fiscal === 'nao_contribuinte') entregaForm.value.correios = false
 }
 
 // ── Vendedor (Tier 0) ────────────────────────────────────────────────────────
@@ -1374,9 +1411,8 @@ function onToggleVendedor(v: boolean) {
 const cpfSalvo = ref('')
 const pixKeySalva = ref('')
 const cpfErro = ref<string | null>(null)
-function permiteCpf(v: string): boolean {
-  return /^[\d.-]*$/.test(v) && somenteDigitos(v).length <= 11
-}
+/** D106: quem vende (em análise ou aprovada) não troca o CPF direto. */
+const cpfTravado = ref(false)
 async function gravarRecebimento(patch: Record<string, unknown>, reverter: () => void, okMsg: string): Promise<boolean> {
   try {
     const r = await api.put('/auth/profile/recebimento', patch)
@@ -1484,21 +1520,25 @@ async function onLocalAtiva(v: boolean) {
   )
   if (ok && v) taxaSalva.value = taxa
 }
-// A taxa é digitada: grava quando a pessoa para de digitar (700 ms) ou no
-// botão "Salvar" (2026-10-25). taxaSalva = o que está no banco.
+// A taxa é digitada com máscara de centavos: grava ao sair do campo, no Enter
+// ou no botão "Salvar". Sem gravar "enquanto digita" — com a máscara, "5,00"
+// passa por 0,05 e 0,50, e uma pausa gravaria o valor pela metade.
+// taxaSalva = o que está no banco.
 const taxaSalva = ref<number | null>(0)
-let taxaTimer: ReturnType<typeof setTimeout> | null = null
-function onTaxaEntrega() {
-  if (taxaTimer) clearTimeout(taxaTimer)
-  taxaTimer = setTimeout(() => { taxaTimer = null; void salvarTaxaEntrega() }, 700)
-}
+let salvandoTaxa = false
 async function salvarTaxaEntrega() {
-  if (taxaTimer) { clearTimeout(taxaTimer); taxaTimer = null }
+  // Sair do campo clicando em "Salvar" dispara blur + click: grava uma vez só.
+  if (salvandoTaxa) return
   if (!entregaForm.value.local_ativa) return
   const v = entregaForm.value.local_valor ?? 0
   if (v === taxaSalva.value) return
   const antes = taxaSalva.value
-  if (await gravarEntrega({ entrega_local_valor: v }, () => { entregaForm.value.local_valor = antes }, 'Taxa de entrega salva')) taxaSalva.value = v
+  salvandoTaxa = true
+  try {
+    if (await gravarEntrega({ entrega_local_valor: v }, () => { entregaForm.value.local_valor = antes }, 'Taxa de entrega salva')) taxaSalva.value = v
+  } finally {
+    salvandoTaxa = false
+  }
 }
 function onCorreios(v: boolean) {
   void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')
@@ -1980,6 +2020,22 @@ async function loadWhatsapps() {
   }
 }
 
+
+/** Contato já cadastrado passa a público ou privado (2026-11-27). */
+async function handleAlterarPublico(p: { tipo: 'whatsapp' | 'social' | 'endereco'; id: string; publico: boolean }) {
+  const caminho = p.tipo === 'whatsapp' ? 'whatsapp' : p.tipo === 'social' ? 'social-profiles' : 'enderecos'
+  try {
+    const res = await api.put(`/auth/profile/${caminho}/${p.id}/publico`, { publico: p.publico })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao mudar a visibilidade'); return }
+    if (p.tipo === 'whatsapp') await loadWhatsapps()
+    else if (p.tipo === 'social') await loadSocials()
+    else await loadEnderecos()
+    message.success(p.publico ? 'Agora é público' : 'Agora é privado')
+  } catch {
+    message.error('Erro de conexão')
+  }
+}
 
 async function handleRemoveWhatsapp(id: string) {
   whatsappRemovingId.value = id
@@ -2545,20 +2601,11 @@ $desktop: 900px
     width: 100%
     max-width: 600px
 
-.doc-scroll
-    max-height: 320px
-    overflow-y: auto
-    border: 1px solid rgba(255, 255, 255, 0.08)
-    border-radius: 4px
-
-.doc-text
-    white-space: pre-wrap
-    font-size: 0.875rem
-    line-height: 1.6
-    font-family: inherit
-    margin: 0
-    padding: 0.5rem
-    color: white
+.docs-legais
+    display: flex
+    flex-direction: column
+    gap: 24px
+    padding: 8px 0
 
 //phone
 @media (max-width: $tablet)
@@ -2635,6 +2682,29 @@ $desktop: 900px
 // Segundo interruptor do canto: um respiro acima, para ler como outro ajuste.
 .mostra-grupos-switch
     margin-top: 6px
+
+// O .container é flex em linha (centraliza um card só); aqui são vários
+// blocos, um embaixo do outro: aviso, mensagem e, por último, o interruptor.
+.meu-perfil-topo
+    flex-direction: column
+    align-items: center
+    > .meu-perfil-vazio, > .perfil-card, > .meu-perfil-privacidade
+        width: 100%
+        max-width: 600px
+
+.meu-perfil-privacidade
+    display: flex
+    align-items: center
+    justify-content: center
+    gap: 10px
+    margin: 50px 0 12px
+    font-size: 0.82rem
+
+.meu-perfil-vazio
+    margin-bottom: 12px
+
+.meu-perfil-cta
+    background-color: rgb(24, 24, 28)
 
 .privacidade-hint
     font-size: 0.72rem

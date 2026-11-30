@@ -182,7 +182,7 @@ describe('Checkout com frete', () => {
             frete_metodo: 'local',
         });
         expect((compra as any).total).toBeCloseTo(60, 2);       // 50 + 10 frete
-        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null, coleta: null, etiqueta: null });
+        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null, coleta: null, etiqueta: null, uber: null });
 
         const pag = await prisma.pagamentoPix.findFirst({
             where: { compra: { usuario_comprador_id: comprador.id } },

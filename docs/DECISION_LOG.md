@@ -2445,3 +2445,39 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   pelo Melhor Envio numa venda de GRUPO continua exigindo o CNPJ do grupo;
   desde abril de 2026 a declaração de conteúdo é eletrônica (DC-e) e não
   foi verificado se a API do Melhor Envio a emite sozinha.
+
+- **D113 — Uber Direct: entregador chamado pelo pedido de Delivery
+  (2026-11-29).** Pedido da operadora. **O que é:** quem vende (pessoa ou
+  grupo) cadastra as credenciais da própria conta do Uber Direct; num
+  pedido de Delivery, quem pode dar a baixa vê quanto a Uber cobra e chama
+  o entregador pelo card da fila de Entregas. **O que não mudou:** a taxa
+  de Delivery que o comprador paga é a que a vendedora definiu; o dinheiro
+  da corrida não passa pela plataforma (D73 continua); a baixa do pedido é
+  manual; servidor sem `UBER_DIRECT_TOKEN_KEY` não mostra nada. **Por que
+  a conta entra por três campos colados, e não por um botão "conectar":**
+  a documentação da Uber só descreve acesso por credenciais da própria
+  conta; não há tela de autorização para um site agir em nome de outra
+  empresa. **Escolhas do agente, para a operadora confirmar:** o método
+  continua `local` (sem quarto método); o frete do checkout NÃO é cotado
+  na Uber, então a diferença entre a taxa cobrada e a corrida fica com
+  quem vende (a tela mostra a diferença antes de confirmar); o entregador
+  só é chamado depois de a pessoa ver o preço; se ninguém atende, a Uber
+  devolve o pedido a quem vende (`undeliverable_action: return`); numa
+  venda de grupo, pedido levado pela Uber não gera repasse de entrega a
+  quem deu a baixa; credenciais cifradas com chave que só existe no
+  ambiente da API. **Em aberto:** (1) nada foi testado contra a Uber
+  real, só com respostas simuladas, e a página de referência dos campos
+  não abriu na leitura (os nomes vêm dos exemplos dos guias); (2) a
+  documentação lida não diz se o Uber Direct atende o Brasil por cadastro
+  direto ("disponível em regiões selecionadas"): confirmar ao criar a
+  conta; (3) o cadastro de endereço do site não tem campo de número, e a
+  Uber localiza pelo endereço: rua e complemento vão em duas linhas, e
+  pode haver recusa de endereço; (4) sem avisos automáticos (webhook): o
+  estado é consultado quando alguém toca em "Atualizar"; (5) taxa de
+  cancelamento cobrada pela Uber não é registrada no pedido; (6) o pedido
+  cancelado ou devolvido pelo comprador não cancela a corrida sozinho; (7)
+  a Política (4.2) fala em possível tratamento de dados fora do Brasil:
+  conferir com advogada; (8) no card de Frete dos Gastos, o valor da
+  corrida aparece na mesma linha do que foi "pago nos Correios". Entrou
+  durante o congelamento, a pedido da operadora. Detalhes em
+  `FRETE_E_POSTAGEM.md` §8.

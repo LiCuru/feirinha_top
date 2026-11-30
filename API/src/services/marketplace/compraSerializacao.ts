@@ -56,6 +56,9 @@ export const compraSelect = {
     frete_me_ordem_id: true,
     frete_me_status: true,
     frete_me_etiqueta_em: true,
+    frete_uber_entrega_id: true,
+    frete_uber_status: true,
+    frete_uber_rastreio_url: true,
     reembolso_comprovante_imagem_id: true,
     // Histórico append-only dos comprovantes do reembolso (mais recente primeiro).
     reembolso_comprovantes: {
@@ -662,6 +665,11 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   coleta: c.frete_coleta ?? null,
                   etiqueta: c.frete_me_ordem_id
                       ? { status: c.frete_me_status ?? null, em: c.frete_me_etiqueta_em ?? null }
+                      : null,
+                  // Uber Direct: o entregador pedido para a Entrega na cidade.
+                  // Quem comprou recebe o link de acompanhamento da Uber.
+                  uber: c.frete_uber_entrega_id
+                      ? { status: c.frete_uber_status ?? null, rastreio_url: c.frete_uber_rastreio_url ?? null }
                       : null,
                   // Correios: a postagem só fecha com o valor pago no balcão E
                   // o recibo anexado (marcarEntregue exige os dois). O cliente

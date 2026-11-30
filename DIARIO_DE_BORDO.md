@@ -19,6 +19,30 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-29 — Uber Direct: entregador chamado pelo pedido (D113)
+
+- **Conta do Uber Direct em Configurações.** Com o Delivery ligado, a
+  pessoa (ou quem gerencia o grupo) cola três valores do painel da Uber e
+  toca em Salvar. O site confere na Uber antes de gravar e guarda tudo
+  cifrado. A Uber não tem botão de "autorizar" como o Melhor Envio.
+- **"Chamar entregador da Uber" no card do pedido de Delivery.** Primeiro
+  mostra quanto a Uber cobra e quanto isso passa da taxa que o comprador
+  pagou; só chama depois da confirmação. Depois mostra o estado, o link
+  de acompanhamento, "Atualizar" e "Cancelar entregador".
+- **Quem comprou** vê "Entrega pela Uber" com o link de acompanhamento em
+  Minhas Compras.
+- **Grupo:** pedido levado pela Uber não vira repasse de entrega para quem
+  deu a baixa.
+- **Textos:** Política 3.6, 4.2, 4.3 e 5.6 e Termos 7.3-B, na mesma versão
+  de 29/11, ainda não publicada.
+- **Não testado contra a Uber real.** Só com respostas simuladas. A
+  documentação lida não confirma atendimento no Brasil por cadastro
+  direto. Pendências na D113.
+- **Outros do dia:** guia `docs/COMO_LIGAR_O_MELHOR_ENVIO.md`; título e
+  botão da tela de volta do Melhor Envio; a suíte completa do servidor
+  rodou (demora uns 13 minutos) e cinco testes antigos de redes sociais
+  do grupo foram corrigidos.
+
 ## 2026-11-29 — Despacho sem nota e Política de Privacidade com o Melhor Envio (D112)
 
 - **Quem vende só com CPF pode ligar o despacho.** Antes o site recusava

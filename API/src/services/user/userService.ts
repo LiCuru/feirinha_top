@@ -1151,6 +1151,7 @@ export class UserService {
             await tx.pushSubscription.deleteMany({ where: { usuario_id: userId } });
             // Autorização da conta do Melhor Envio (tokens cifrados) — Política 5.6.
             await tx.melhorEnvioConta.deleteMany({ where: { usuario_id: userId } });
+            await tx.uberDirectConta.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorAttempt.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorEmailOtp.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorRecovery.deleteMany({ where: { usuario_id: userId } });

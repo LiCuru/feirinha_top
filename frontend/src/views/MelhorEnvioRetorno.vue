@@ -15,7 +15,7 @@
       <h2>Não foi possível conectar</h2>
       <p>{{ erro }}</p>
     </template>
-    <n-button v-if="fase !== 'enviando'" type="info" ghost data-test="melhor-envio-voltar" @click="voltar">Voltar às Configurações</n-button>
+    <n-button v-if="fase !== 'enviando'" type="info" ghost class="me-retorno-voltar" data-test="melhor-envio-voltar" @click="voltar">Voltar às Configurações</n-button>
   </div>
 </template>
 
@@ -66,6 +66,10 @@ onMounted(async () => {
 
 <style scoped>
 .me-retorno { max-width: 520px; margin: 48px auto; padding: 0 16px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; color: #fff; }
-.me-retorno h2 { margin: 0; }
+/* Título no mesmo registro do título dos cards de Minhas Compras
+   (.pedido-titulo em Mercado.vue): letra do corpo, peso 600, branco suave. */
+.me-retorno h2 { margin: 0; font-size: 1rem; line-height: 1.4; font-weight: 600; color: rgba(255, 255, 255, 0.82); }
 .me-retorno p { margin: 0; }
+/* Botão centralizado, com 50px de respiro acima. */
+.me-retorno-voltar { align-self: center; margin-top: 50px; }
 </style>

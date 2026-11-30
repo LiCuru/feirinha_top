@@ -248,6 +248,8 @@
                         o Delivery se estiver numa delas. As cidades são salvas
                         na hora, ao marcar ou tirar uma.
                     </p>
+                    <!-- Entregador pelo Uber Direct: só com o Delivery ligado. -->
+                    <UberDirectConta v-if="entregaForm.local_ativa" />
 
                     <div class="grupo-campo-titulo">Despacho pelos correios</div>
                     <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado" data-test="entrega-correios" @update:checked="onCorreios">
@@ -1072,6 +1074,7 @@ import MeusGrupos from './MeusGrupos.vue'
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
+import UberDirectConta from '../components/UberDirectConta.vue'
 import DocumentoLegalBotao from '../components/DocumentoLegalBotao.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import NotificacoesConfig from '../components/NotificacoesConfig.vue'

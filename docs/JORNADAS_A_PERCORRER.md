@@ -351,6 +351,9 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | `[ ]` | Melhor Envio: conectar e desconectar a conta (D111; precisa das variáveis `MELHOR_ENVIO_*` e de aplicativo no sandbox) | C1, D1 | Configurações da pessoa e do grupo → Entrega → "Etiqueta pelo Melhor Envio", com o despacho ligado |
 | `[ ]` | Melhor Envio: frete do despacho com transportadora, prazo e "com coleta" (D111) | B1 | checkout de um produto que pode ser despachado, de vendedora com a conta conectada |
 | `[ ]` | Melhor Envio: gerar, abrir e cancelar a etiqueta; baixa sem rastreio, valor nem recibo (D111) | C5, D11 | Mercado → Entregas → card do pedido de despacho |
+| `[ ]` | Uber Direct: cadastrar (três campos + Salvar) e remover a conta (D113; precisa de `UBER_DIRECT_TOKEN_KEY` e de conta de teste no Uber Direct) | C1, D1 | Configurações da pessoa e do grupo → Entrega → "Entregador pelo Uber Direct", com o Delivery ligado |
+| `[ ]` | Uber Direct: ver o preço da corrida, chamar, atualizar e cancelar o entregador; a baixa continua no "Registrar entrega" (D113) | C5, D11 | Mercado → Entregas → card do pedido de Delivery |
+| `[ ]` | Uber Direct: quem comprou vê "Entrega pela Uber" com o link de acompanhamento (D113) | B1 | Mercado → Minhas Compras → pedido de Delivery com entregador chamado |
 | `[ ]` | Quem vende só com CPF liga o despacho e vê o aviso da declaração de conteúdo (D112) | C1, D1 | Configurações da pessoa e do grupo → Entrega → "Despacho pelos correios"; texto novo em "Quero vender" |
 
 ## Resumo

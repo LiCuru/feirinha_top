@@ -1095,3 +1095,14 @@ export const melhorEnvioRetornoBody = Joi.object({
     code: Joi.string().min(10).max(4000).required(),
     state: Joi.string().min(20).max(1000).required(),
 });
+
+// Uber Direct (2026-11-29): as três credenciais do painel deles.
+export const uberDirectConectarBody = Joi.object({
+    grupo_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    customer_id: Joi.string().trim().min(32).max(36).required(),
+    client_id: Joi.string().trim().min(8).max(200).required(),
+    client_secret: Joi.string().trim().min(8).max(300).required(),
+});
+export const uberDirectPedirBody = Joi.object({
+    quote_id: Joi.string().pattern(/^[A-Za-z0-9_-]{4,80}$/).optional().allow(null),
+});

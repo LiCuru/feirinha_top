@@ -313,6 +313,15 @@
                   <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
                   <div class="pedido-sub">{{ c.endereco.resumo }}</div>
                 </template>
+                <!-- Delivery levado por entregador da Uber: o link de
+                     acompanhamento que a própria Uber fornece. -->
+                <template v-if="c.frete?.uber && c.status !== 'entregue'">
+                  <div class="pedido-sub pedido-sub-titulo">Entrega pela Uber</div>
+                  <div class="pedido-sub" data-test="compra-uber">
+                    {{ rotuloStatusUber(c.frete.uber.status) }}<template v-if="c.frete.uber.rastreio_url"> ·
+                    <a :href="c.frete.uber.rastreio_url" target="_blank" rel="noopener noreferrer" class="rastreio-uber">Acompanhar na Uber ↗</a></template>
+                  </div>
+                </template>
                 <!-- Código de rastreio informado por quem postou — a resposta
                      de "cadê meu pedido?" sem precisar perguntar ao vendedor. -->
                 <template v-if="c.frete?.rastreio">
@@ -1279,6 +1288,17 @@
                       @mudou="(v: boolean) => { e.etiqueta = v }"
                     />
 
+                    <!-- Entregador do Uber Direct (Delivery, conta cadastrada):
+                         chamar, acompanhar e cancelar aqui. A baixa continua
+                         no "Registrar entrega". -->
+                    <EntregaUber
+                      v-if="e.frete_metodo === 'local' && (e.uber_direct || e.uber) && podeEntregarMetodo('local')"
+                      :compra-id="e.id"
+                      :uber="e.uber ?? null"
+                      :frete-valor="e.frete_valor"
+                      @mudou="(v: UberEntrega | null) => { e.uber = v }"
+                    />
+
                     <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o
                          pedido já estivesse entregue; "Registrar entrega" diz
                          o que o toque faz. -->
@@ -1600,7 +1620,7 @@
                     ☑ Conferido por {{ e.workflow.conferido.por ? nomeUser(e.workflow.conferido.por) : 'sistema' }}<template v-if="e.workflow.conferido.em"> · {{ formatDataHora(e.workflow.conferido.em) }}</template>
                   </div>
                   <div class="pedido-sub">
-                    ✔ {{ e.frete_metodo === 'correios' ? 'Postado' : 'Entregue' }} por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}<template v-if="e.entregue_em"> · {{ formatDataHora(e.entregue_em) }}</template>
+                    ✔ {{ e.frete_metodo === 'correios' ? 'Postado' : 'Entregue' }} por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}<template v-if="e.uber"> · levado por entregador da Uber</template><template v-if="e.entregue_em"> · {{ formatDataHora(e.entregue_em) }}</template>
                   </div>
 
                   <!-- Recibo da postagem (correios): o mesmo visor dos
@@ -4784,6 +4804,8 @@ import ComprovantesPix from '../components/ComprovantesPix.vue'
 import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import EtiquetaFrete from '../components/EtiquetaFrete.vue'
+import EntregaUber, { type UberEntrega } from '../components/EntregaUber.vue'
+import { rotuloStatusUber } from '../utils/uberDirect'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { formatQuantidadeItem } from '../utils/quantidadeItem'
@@ -4957,7 +4979,7 @@ interface Compra {
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
-  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; etiqueta?: { status: string | null; em: string | null } | null } | null;
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; etiqueta?: { status: string | null; em: string | null } | null; uber?: UberEntrega | null } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -7939,6 +7961,9 @@ interface EntregaPendente {
   etiqueta?: boolean
   frete_servico?: string | null
   frete_coleta?: boolean | null
+  /** Uber Direct: conta de quem vende cadastrada; entregador já pedido. */
+  uber_direct?: boolean
+  uber?: UberEntrega | null
   /** Nota fiscal: quando exigida e ausente, a baixa é recusada pelo servidor. */
   nota_fiscal?: NotaFiscalDto | null
   /** Tentativas de entrega que não deram certo (mais recente primeiro). */
@@ -7957,6 +7982,8 @@ interface EntregaFeita {
   frete_custo_real: number | null
   /** Venda de grupo: quem pagou a postagem ('membro' = do bolso, 'grupo' = caixa do grupo). */
   frete_custo_pago_por?: 'membro' | 'grupo' | null
+  /** Levado por entregador do Uber Direct. */
+  uber?: boolean
   frete_comprovante: FreteComprovante | null
   itens: { id: string; titulo: string | null; quantidade: number; unidade: string | null; quantidade_por_unidade?: number | null; rotulo?: string | null }[]
   entregue_em: string | null; entregador: UserRef | null
@@ -8104,7 +8131,8 @@ const entregadoresResumo = computed<EntregadorResumo[]>(() => {
     }
     r.total += 1
     if (e.frete_metodo) r.por_metodo[e.frete_metodo] = (r.por_metodo[e.frete_metodo] ?? 0) + 1
-    if (e.frete_metodo === 'local') r.a_receber = Math.round((r.a_receber + (e.frete_valor ?? 0)) * 100) / 100
+    // Levado por entregador da Uber: o frete não é repasse de quem deu a baixa.
+    if (e.frete_metodo === 'local' && !e.uber) r.a_receber = Math.round((r.a_receber + (e.frete_valor ?? 0)) * 100) / 100
     // Postagem paga do bolso: o grupo deve a quem postou o que foi pago no balcão.
     if (e.frete_metodo === 'correios' && e.frete_custo_pago_por === 'membro') r.a_receber = Math.round((r.a_receber + (e.frete_custo_real ?? 0)) * 100) / 100
     por.set(chave, r)
@@ -10631,6 +10659,10 @@ $tablet: 640px
   &:focus-visible
     outline: 2px solid rgba(255, 255, 255, 0.35)
     outline-offset: -2px
+
+.rastreio-uber
+  color: #70c0e8
+  text-decoration: underline
 
 .batch-chevron
   margin-left: 4px

@@ -562,6 +562,8 @@
                             só vê o Delivery se estiver numa delas. As cidades
                             são salvas na hora, ao marcar ou tirar uma.
                         </p>
+                        <!-- Entregador pelo Uber Direct (conta do grupo): só com o Delivery ligado. -->
+                        <UberDirectConta v-if="basicForm.entrega_local_ativa" :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" />
 
                         <div class="grupo-campo-titulo">Despacho pelos correios</div>
                         <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')">
@@ -906,6 +908,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
+import UberDirectConta from '../components/UberDirectConta.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import InputCpf from '../components/InputCpf.vue'
 import InputChavePix from '../components/InputChavePix.vue'

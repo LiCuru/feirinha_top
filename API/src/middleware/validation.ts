@@ -681,6 +681,8 @@ const FIELD_TEXT_TYPES: Record<string, TextType> = {
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
     'twoFactorToken', 'credential',
+    // Credenciais do Uber Direct: limpar caracteres quebraria o segredo.
+    'client_id', 'client_secret',
 ]);
 
 // Additional sanitization middleware

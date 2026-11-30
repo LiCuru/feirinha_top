@@ -27,6 +27,7 @@ import {
 // Import authentication controllers
 import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, resetPasswordEtapa, resetPasswordRequestEmailOtp, requestEmailOtpAutenticado, deleteMyAccount, cancelMyAccountDeletion, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { melhorEnvioStatus, melhorEnvioConectar, melhorEnvioRetorno, melhorEnvioDesconectar, gerarEtiquetaFrete, imprimirEtiquetaFrete, cancelarEtiquetaFrete } from './controllers/melhorEnvio.controllers';
+import { uberDirectStatus, uberDirectConectar, uberDirectDesconectar, cotarEntregaUber, pedirEntregaUber, statusEntregaUber, cancelarEntregaUber } from './controllers/uberDirect.controllers';
 import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar, getCpfCorrecao, pedirCpfCorrecao, cancelarCpfCorrecao, listarCpfCorrecoes, aprovarCpfCorrecao, recusarCpfCorrecao } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco, setEnderecoPublico } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile, setSocialProfilePublico } from './controllers/userSocialProfile.controllers';
@@ -50,6 +51,7 @@ import {
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
     avaliarFreteBody, updateEntregaBody,
     melhorEnvioConectarBody, melhorEnvioRetornoBody,
+    uberDirectConectarBody, uberDirectPedirBody,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
     grupoPessoaParams, grupoMembroParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody, migracaoGrupoBody, produtoResponsavelBody,
@@ -1154,6 +1156,16 @@ taskRouter.delete('/auth/melhor-envio',                  ...A, melhorEnvioDescon
 taskRouter.post  ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    gerarEtiquetaFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    imprimirEtiquetaFrete);
 taskRouter.delete('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    cancelarEtiquetaFrete);
+// Uber Direct (2026-11-29): quem vende (pessoa ou grupo) cadastra as
+// credenciais da própria conta; o entregador é pedido pelo pedido de Entrega
+// na cidade. Sem UBER_DIRECT_TOKEN_KEY o status responde `disponivel: false`.
+taskRouter.get   ('/auth/uber-direct',                   ...A, uberDirectStatus);
+taskRouter.post  ('/auth/uber-direct',                   ...A, validateBody(uberDirectConectarBody),                 uberDirectConectar);
+taskRouter.delete('/auth/uber-direct',                   ...A, uberDirectDesconectar);
+taskRouter.post  ('/auth/compras/:compraId/frete-uber/cotacao', ...A, validateParams(compraIdParams),                cotarEntregaUber);
+taskRouter.post  ('/auth/compras/:compraId/frete-uber',  ...A, validateParams(compraIdParams), validateBody(uberDirectPedirBody), pedirEntregaUber);
+taskRouter.get   ('/auth/compras/:compraId/frete-uber',  ...A, validateParams(compraIdParams),                       statusEntregaUber);
+taskRouter.delete('/auth/compras/:compraId/frete-uber',  ...A, validateParams(compraIdParams),                       cancelarEntregaUber);
 // Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
 // (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
 // dispensado). A trava de entregue/postado está em marcarEntregue.

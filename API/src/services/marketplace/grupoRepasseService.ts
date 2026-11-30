@@ -431,7 +431,9 @@ export class GrupoRepasseService {
                 grupo_vendedor_id: grupoId,
                 status: 'entregue',
                 OR: [
-                    { frete_metodo: 'local', frete_valor: { gt: 0 } },
+                    // Entregue por entregador da Uber (pago na conta do grupo):
+                    // não há frete a repassar a quem deu a baixa.
+                    { frete_metodo: 'local', frete_valor: { gt: 0 }, frete_uber_entrega_id: null },
                     { frete_metodo: 'correios', frete_custo_pago_por: 'membro', frete_custo_real: { gt: 0 } },
                 ],
                 liberacao_prevista: {
@@ -1320,7 +1322,7 @@ export class GrupoRepasseService {
             where: { id: { in: compraIds }, grupo_vendedor_id: grupoId },
             select: {
                 id: true, status: true, usuario_vendedor_id: true, liberacao_prevista: true,
-                frete_metodo: true, frete_valor: true, frete_custo_real: true, frete_custo_pago_por: true,
+                frete_metodo: true, frete_valor: true, frete_custo_real: true, frete_custo_pago_por: true, frete_uber_entrega_id: true,
                 pagamento: { select: { pix_status: true, splits: true } },
                 repasses: {
                     select: {
@@ -1381,6 +1383,9 @@ export class GrupoRepasseService {
                             ? `Compra ${c.id.slice(0, 8)}: postagem paga com dinheiro do grupo — nada a reembolsar`
                             : `Compra ${c.id.slice(0, 8)} não é Delivery nem postagem — não gera repasse de entrega`,
                     );
+                }
+                if (c.frete_metodo === 'local' && c.frete_uber_entrega_id) {
+                    throw new ValidationError(`Compra ${c.id.slice(0, 8)}: entregue por entregador da Uber, pago na conta do grupo — nada a repassar`);
                 }
                 if (c.eventos[0]?.ator_id !== produtorId) {
                     throw new ValidationError(`Compra ${c.id.slice(0, 8)} não foi entregue por esta pessoa`);

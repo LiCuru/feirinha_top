@@ -2118,6 +2118,13 @@ CREATE TABLE compra (
     frete_me_protocolo VARCHAR(40),
     frete_me_status VARCHAR(20),
     frete_me_etiqueta_em TIMESTAMP(3),
+    -- Uber Direct (migracao_2026-11-29_uber_direct.sql): o entregador pedido
+    -- pelo pedido de Entrega na cidade. NULL sem pedido, e de novo após
+    -- cancelar. status 'pedindo' = trava de pedido em andamento.
+    frete_uber_entrega_id VARCHAR(60),
+    frete_uber_status VARCHAR(30),
+    frete_uber_rastreio_url VARCHAR(500),
+    frete_uber_pedido_em TIMESTAMP(3),
     -- Reembolso por fora (modo manual): comprovante do vendedor + confirmação
     -- do comprador (ver compraService.anexarComprovanteReembolso).
     reembolso_comprovante_imagem_id UUID,
@@ -3990,6 +3997,52 @@ ADD CONSTRAINT fk_melhor_envio_conta_conectado_por
     FOREIGN KEY (conectado_por)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+-- uber_direct_conta
+-- Conta do Uber Direct de um vendedor (pessoa) ou grupo; credenciais
+-- cifradas. Ver migracao_2026-11-29_uber_direct.sql.
+CREATE TABLE uber_direct_conta (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Dono da conta: a pessoa OU o grupo (nunca os dois).
+    usuario_id UUID,
+    grupo_id UUID,
+    -- JSON {customer_id, client_id, client_secret}, cifrado.
+    credenciais_cifradas TEXT NOT NULL,
+    -- Token de acesso (client_credentials, vale 30 dias), cifrado.
+    access_token_cifrado TEXT,
+    access_expira_em TIMESTAMP(3),
+    conectado_por UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uber_direct_conta_dono_check CHECK (
+        (usuario_id IS NOT NULL AND grupo_id IS NULL)
+        OR (usuario_id IS NULL AND grupo_id IS NOT NULL)
+    )
+);
+
+CREATE UNIQUE INDEX uq_uber_direct_conta_usuario ON uber_direct_conta (usuario_id) WHERE usuario_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_uber_direct_conta_grupo ON uber_direct_conta (grupo_id) WHERE grupo_id IS NOT NULL;
+
+COMMENT ON TABLE uber_direct_conta IS 'Conta do Uber Direct cadastrada por um vendedor (pessoa) ou grupo. Credenciais e token cifrados com UBER_DIRECT_TOKEN_KEY.';
+
+ALTER TABLE uber_direct_conta
+ADD CONSTRAINT fk_uber_direct_conta_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE uber_direct_conta
+ADD CONSTRAINT fk_uber_direct_conta_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE uber_direct_conta
+ADD CONSTRAINT fk_uber_direct_conta_conectado_por
+    FOREIGN KEY (conectado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 
 
 

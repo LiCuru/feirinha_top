@@ -1,5 +1,9 @@
 # Frete e postagem — como o cálculo e o fluxo de envio funcionam
 
+> Revisado em 2026-11-29, mais tarde (D113): entrou o Uber Direct, opcional
+> e por vendedor, para o Delivery (§8). Na tela o método `local` se chama
+> "Delivery".
+
 > Revisado em 2026-11-29 (D111): entrou a integração com o Melhor Envio,
 > opcional e por vendedor. Quem conecta a própria conta tem cotação real e
 > etiqueta comprada pelo pedido (§7). Para quem não conecta, tudo abaixo
@@ -404,4 +408,117 @@ que foi cobrado.
 - **Pedido cotado pela estimativa** (a conta foi conectada depois da
   compra): a etiqueta escolhe o serviço na hora, e o valor pode diferir
   do frete cobrado.
+
+## 8. Uber Direct: entregador chamado pelo pedido (2026-11-29, D113)
+
+Código: `API/src/services/marketplace/uberDirectService.ts` (cliente da
+API deles), `compraService.ts` (`cotarUber`, `pedirUber`, `statusUber`,
+`cancelarUber`), `uberDirect.controllers.ts`, e no site
+`UberDirectConta.vue` e `EntregaUber.vue`. Migração:
+`API/banco_de_dados/migracao_2026-11-29_uber_direct.sql`.
+
+### O que é
+
+O Uber Direct é o serviço de entregas da Uber para quem vende: um
+entregador busca o pedido e leva ao comprador na mesma cidade. Quem vende
+cadastra a **própria** conta. A partir daí:
+
+1. O comprador escolhe Delivery e paga produto + taxa de Delivery no Pix,
+   como sempre. A taxa é a que a vendedora definiu em Configurações.
+2. Na fila de Entregas, quem entrega toca em **Chamar entregador da
+   Uber**. O site pergunta o preço à Uber e mostra: quanto custa a
+   corrida, o tempo estimado e, se a corrida custar mais que a taxa
+   cobrada, a diferença.
+3. Confirmando, a Uber manda o entregador. O card mostra o estado e o link
+   de acompanhamento; quem comprou vê o mesmo link em Minhas Compras.
+4. Quando a entrega acontece, a pessoa dá a baixa em **Registrar
+   entrega**, como em qualquer Delivery.
+
+A Uber cobra a corrida na conta cadastrada. O dinheiro não passa pela
+plataforma.
+
+### O método continua `local`
+
+`frete_metodo = 'local'` e todas as regras do Delivery (cidades atendidas,
+permissões, baixa, tentativas sem sucesso) são as mesmas. Chamar a Uber é
+uma escolha por pedido: a vendedora pode levar um pedido ela mesma e
+chamar a Uber no seguinte.
+
+### Ligar num servidor
+
+Uma variável: `UBER_DIRECT_TOKEN_KEY` (`openssl rand -hex 32`), e recriar o
+container da API. Sem ela a integração não existe. `UBER_DIRECT_ROBO=true`
+pede o entregador simulado da Uber, para teste.
+
+Não há aplicativo do site a cadastrar na Uber. Teste e produção usam o
+mesmo endereço (`api.uber.com`); o que muda são as credenciais, que o
+painel deles separa em modo de teste e modo real.
+
+### A conta
+
+A documentação da Uber só descreve acesso por credenciais da própria conta
+(`client_credentials`). Não existe tela de "autorizar o site", como no
+Melhor Envio. Por isso a pessoa copia três valores da aba Developer do
+painel do Uber Direct e cola em Configurações, com o Delivery ligado:
+Customer ID, Client ID e Client Secret.
+
+- Antes de gravar, o site pede um token à Uber: credencial errada é
+  recusada na hora.
+- Os três valores ficam na tabela `uber_direct_conta`, **cifrados**
+  (AES-256-GCM) com `UBER_DIRECT_TOKEN_KEY`. Nenhuma rota os devolve.
+- A conta de um **grupo** só é cadastrada por quem gerencia o grupo.
+- O token de acesso vale 30 dias e é pedido de novo sozinho.
+
+### Rotas
+
+| Rota | O que faz |
+|---|---|
+| `GET/POST/DELETE /auth/uber-direct` | Estado, cadastro e remoção da conta |
+| `POST /auth/compras/:id/frete-uber/cotacao` | Preço da corrida agora (vale 15 minutos); nada é pedido |
+| `POST /auth/compras/:id/frete-uber` | Chama o entregador |
+| `GET /auth/compras/:id/frete-uber` | Consulta o estado na Uber e atualiza o pedido |
+| `DELETE /auth/compras/:id/frete-uber` | Cancela o entregador |
+
+- **Quem pode:** quem pode dar a baixa da entrega daquele pedido.
+- **Quando:** pedido pago e ainda não entregue.
+- **Um entregador por pedido**, com a mesma trava da etiqueta (vence em 5
+  minutos se o servidor cair no meio).
+- **Dados conferidos antes de chamar:** nome, WhatsApp e endereço dos dois
+  lados. A Uber exige telefone de contato.
+- **Valor:** o que a Uber cobra vira `frete_custo_real` do pedido. Numa
+  venda de grupo fica marcado como pago pelo grupo, e o pedido **não gera
+  repasse de entrega** a quem deu a baixa.
+- **Ninguém em casa:** o entregador devolve o pedido a quem vende.
+- **Cancelada ou devolvida pela Uber:** ao consultar, o pedido volta a
+  ficar sem entregador e pode chamar outro ou ser levado por conta
+  própria.
+- Chamar e cancelar ficam no histórico do pedido (`pedir_uber`,
+  `cancelar_uber`).
+
+### O que NÃO existe
+
+- **Frete do checkout cotado na Uber.** O comprador paga a taxa fixa da
+  vendedora. Se a corrida custar mais, a diferença é dela; a tela mostra
+  isso antes de confirmar.
+- **Avisos automáticos (webhook).** O estado é consultado quando alguém
+  toca em "Atualizar".
+- **Baixa automática.** "Entregue" na Uber não fecha o pedido.
+- **Entregador para compra feita em nome de grupo.**
+- **Gorjeta, janela de horário, foto ou assinatura na entrega.**
+
+### Limites conhecidos
+
+- **Nada disto foi exercitado contra a Uber de verdade.** Os testes usam
+  respostas simuladas. A página de referência dos campos não abriu na
+  leitura de 2026-11-29; os nomes dos campos vêm dos exemplos das páginas
+  de guia.
+- **Disponibilidade no Brasil não confirmada.** A documentação diz que a
+  criação de conta existe "em regiões selecionadas".
+- **Endereço sem número.** O cadastro de endereço do site não tem campo de
+  número; rua e complemento vão em duas linhas. A Uber pode não localizar
+  o endereço e recusar.
+- **Taxa de cancelamento** da Uber não é registrada no pedido.
+- **Pedido cancelado ou devolvido** não cancela a corrida sozinho: é
+  preciso cancelar o entregador antes.
+- **Remover a conta** não cancela corridas em andamento.
 

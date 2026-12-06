@@ -1,6 +1,7 @@
 # Feirinha Top
 
-Um aplicativo de código aberto para produtores venderem sem atravessador.
+Mercado online (marketplace) federado em software livre.
+Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 ## Telas do sistema
 
@@ -8,61 +9,59 @@ Fotos tiradas no celular, com dados de exemplo.
 
 ### Quem compra
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/01-vitrine-visitante.jpeg" alt="A vitrine, sem precisar de conta" width="200"><br><sub>A vitrine, sem precisar de conta</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/02-vitrine-busca.jpeg" alt="Busca, cidade, preço e etiquetas" width="200"><br><sub>Busca, cidade, preço e etiquetas</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/03-vitrine-logada.jpeg" alt="A vitrine de quem já entrou" width="200"><br><sub>A vitrine de quem já entrou</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/04-anuncio.jpeg" alt="Um anúncio: preço, entrega e avaliações" width="200"><br><sub>Um anúncio: preço, entrega e avaliações</sub></td>
-  </tr>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/05-anuncio-carrinho.jpeg" alt="Comprar e ir para o carrinho" width="200"><br><sub>Comprar e ir para o carrinho</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/06-anuncio-de-grupo.jpeg" alt="Anúncio vendido por um grupo" width="200"><br><sub>Anúncio vendido por um grupo</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/07-outra-feirinha.jpeg" alt="Anúncio de outra feirinha da rede (federação)" width="200"><br><sub>Anúncio de outra feirinha da rede (federação)</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/telas/01-vitrine-visitante.jpeg" alt="A vitrine, sem precisar de conta" width="270"><br><sub>A vitrine, sem precisar de conta</sub></p>
+
+<p align="center"><img src="docs/telas/02-vitrine-busca.jpeg" alt="Busca, cidade, preço e etiquetas" width="270"><br><sub>Busca, cidade, preço e etiquetas</sub></p>
+
+<p align="center"><img src="docs/telas/03-vitrine-logada.jpeg" alt="A vitrine de quem já entrou" width="270"><br><sub>A vitrine de quem já entrou</sub></p>
+
+<p align="center"><img src="docs/telas/04-anuncio.jpeg" alt="Um anúncio: preço, entrega e avaliações" width="270"><br><sub>Um anúncio: preço, entrega e avaliações</sub></p>
+
+<p align="center"><img src="docs/telas/05-anuncio-carrinho.jpeg" alt="Comprar e ir para o carrinho" width="270"><br><sub>Comprar e ir para o carrinho</sub></p>
+
+<p align="center"><img src="docs/telas/06-anuncio-de-grupo.jpeg" alt="Anúncio vendido por um grupo" width="270"><br><sub>Anúncio vendido por um grupo</sub></p>
+
+<p align="center"><img src="docs/telas/07-outra-feirinha.jpeg" alt="Anúncio de outra feirinha da rede (federação)" width="270"><br><sub>Anúncio de outra feirinha da rede (federação)</sub></p>
 
 ### Quem vende
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/08-vendas-colher-separar.jpeg" alt="O que colher e separar hoje" width="200"><br><sub>O que colher e separar hoje</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/09-vendas-pendentes.jpeg" alt="Pedidos pendentes e entregues" width="200"><br><sub>Pedidos pendentes e entregues</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/10-vendas-estados.jpeg" alt="Estados da compra e planilha das vendas" width="200"><br><sub>Estados da compra e planilha das vendas</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/11-despacho-melhor-envio.jpeg" alt="Despacho por transportadora (Melhor Envio)" width="200"><br><sub>Despacho por transportadora (Melhor Envio)</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/telas/08-vendas-colher-separar.jpeg" alt="O que colher e separar hoje" width="270"><br><sub>O que colher e separar hoje</sub></p>
+
+<p align="center"><img src="docs/telas/09-vendas-pendentes.jpeg" alt="Pedidos pendentes e entregues" width="270"><br><sub>Pedidos pendentes e entregues</sub></p>
+
+<p align="center"><img src="docs/telas/10-vendas-estados.jpeg" alt="Estados da compra e planilha das vendas" width="270"><br><sub>Estados da compra e planilha das vendas</sub></p>
+
+<p align="center"><img src="docs/telas/11-despacho-melhor-envio.jpeg" alt="Despacho por transportadora (Melhor Envio)" width="270"><br><sub>Despacho por transportadora (Melhor Envio)</sub></p>
 
 ### Produção e finanças
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/12-producao-produto.jpeg" alt="Uma produção, com foto e etiquetas" width="200"><br><sub>Uma produção, com foto e etiquetas</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/13-financas-produto.jpeg" alt="Gasto, saldo e ganho de um produto" width="200"><br><sub>Gasto, saldo e ganho de um produto</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/14-financas-lancamentos.jpeg" alt="Lançamentos: gastos, vendas e horas" width="200"><br><sub>Lançamentos: gastos, vendas e horas</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/15-financas-ranking.jpeg" alt="Ranking por gasto, saldo ou ganho" width="200"><br><sub>Ranking por gasto, saldo ou ganho</sub></td>
-  </tr>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/16-financas-horas.jpeg" alt="Horas trabalhadas na semana" width="200"><br><sub>Horas trabalhadas na semana</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/17-financas-periodo.jpeg" alt="Finanças por período" width="200"><br><sub>Finanças por período</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/18-risco-zarc.jpeg" alt="Risco ZARC: o que plantar e quando" width="200"><br><sub>Risco ZARC: o que plantar e quando</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/telas/12-producao-produto.jpeg" alt="Uma produção, com foto e etiquetas" width="270"><br><sub>Uma produção, com foto e etiquetas</sub></p>
+
+<p align="center"><img src="docs/telas/13-financas-produto.jpeg" alt="Gasto, saldo e ganho de um produto" width="270"><br><sub>Gasto, saldo e ganho de um produto</sub></p>
+
+<p align="center"><img src="docs/telas/14-financas-lancamentos.jpeg" alt="Lançamentos: gastos, vendas e horas" width="270"><br><sub>Lançamentos: gastos, vendas e horas</sub></p>
+
+<p align="center"><img src="docs/telas/15-financas-ranking.jpeg" alt="Ranking por gasto, saldo ou ganho" width="270"><br><sub>Ranking por gasto, saldo ou ganho</sub></p>
+
+<p align="center"><img src="docs/telas/16-financas-horas.jpeg" alt="Horas trabalhadas na semana" width="270"><br><sub>Horas trabalhadas na semana</sub></p>
+
+<p align="center"><img src="docs/telas/17-financas-periodo.jpeg" alt="Finanças por período" width="270"><br><sub>Finanças por período</sub></p>
+
+<p align="center"><img src="docs/telas/18-risco-zarc.jpeg" alt="Risco ZARC: o que plantar e quando" width="270"><br><sub>Risco ZARC: o que plantar e quando</sub></p>
 
 ### Grupos (associações, coletivos, cooperativas)
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/19-grupo-pagina.jpeg" alt="A página pública do grupo" width="200"><br><sub>A página pública do grupo</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/20-grupo-anuncios.jpeg" alt="Os anúncios do grupo" width="200"><br><sub>Os anúncios do grupo</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/21-grupo-vendas.jpeg" alt="As vendas do grupo" width="200"><br><sub>As vendas do grupo</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/22-grupo-entregas-pendentes.jpeg" alt="Entregas pendentes do grupo" width="200"><br><sub>Entregas pendentes do grupo</sub></td>
-  </tr>
-  <tr>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/23-grupo-historico-entregas.jpeg" alt="Histórico de entregas e repasses" width="200"><br><sub>Histórico de entregas e repasses</sub></td>
-    <td align="center" valign="top" width="25%"><img src="docs/telas/24-grupo-repasses.jpeg" alt="Quanto repassar a cada pessoa" width="200"><br><sub>Quanto repassar a cada pessoa</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/telas/19-grupo-pagina.jpeg" alt="A página pública do grupo" width="270"><br><sub>A página pública do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/20-grupo-anuncios.jpeg" alt="Os anúncios do grupo" width="270"><br><sub>Os anúncios do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/21-grupo-vendas.jpeg" alt="As vendas do grupo" width="270"><br><sub>As vendas do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/22-grupo-entregas-pendentes.jpeg" alt="Entregas pendentes do grupo" width="270"><br><sub>Entregas pendentes do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/23-grupo-historico-entregas.jpeg" alt="Histórico de entregas e repasses" width="270"><br><sub>Histórico de entregas e repasses</sub></p>
+
+<p align="center"><img src="docs/telas/24-grupo-repasses.jpeg" alt="Quanto repassar a cada pessoa" width="270"><br><sub>Quanto repassar a cada pessoa</sub></p>
 
 ## O que o sistema faz
 
@@ -75,6 +74,102 @@ Fotos tiradas no celular, com dados de exemplo.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código Pix 100% do valor cobrado do cliente que comprou pelo site. 
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
 - Usuários ou grupos vendedores são aprovados por uma moderação depois de apresentarem documento e se identificar devidamente.
+
+## Como rodar na sua máquina
+
+Do zero até o sistema aberto no navegador. O guia completo, com o que fazer depois, está em [`docs/README.md`](docs/README.md).
+
+### 1. Instalar o git, o Docker e o cloudflared
+
+O **git** baixa o código. O **Docker** roda o banco de dados, o servidor e o app dentro de "contêineres", sem instalar mais nada no computador. O **cloudflared** cria os túneis que dão um endereço público ao sistema (passo 4).
+
+**Linux (Ubuntu, Debian e parecidos)**, no terminal:
+
+```bash
+sudo apt update && sudo apt install -y git curl      # git
+curl -fsSL https://get.docker.com | sudo sh          # Docker, com o Docker Compose
+sudo usermod -aG docker $USER                        # deixa usar o Docker sem sudo; saia da sessão e entre de novo
+curl -L -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+sudo dpkg -i cloudflared.deb                         # cloudflared
+```
+
+**Mac**, no Terminal, com o [Homebrew](https://brew.sh) instalado:
+
+```bash
+brew install git cloudflared            # git e cloudflared
+brew install --cask docker-desktop      # Docker Desktop; abra-o uma vez antes de continuar
+```
+
+**Windows**, no PowerShell aberto como administrador:
+
+```powershell
+wsl --install                                   # instala o WSL (um Linux dentro do Windows); reinicie o computador
+winget install -e --id Docker.DockerDesktop     # Docker Desktop; abra-o uma vez antes de continuar
+```
+
+Depois abra o aplicativo **Ubuntu** que o WSL instalou e, dentro dele, rode as linhas do git e do cloudflared da parte de Linux acima (a do Docker não: o Docker Desktop já o entrega ao Ubuntu). Todos os comandos dos próximos passos são dados nesse terminal do Ubuntu.
+
+Para conferir, em qualquer um dos três:
+
+```bash
+git --version && docker compose version && cloudflared --version
+```
+
+As páginas oficiais, se algum comando falhar: [git](https://git-scm.com/downloads), [Docker](https://docs.docker.com/get-started/get-docker/), [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/).
+
+### 2. Baixar o código e preparar os arquivos
+
+Rode na ordem, uma linha por vez. O que vem depois do `#` explica a linha.
+
+```bash
+# Baixa o código para uma pasta chamada feirinha_top.
+git clone https://github.com/licuru/feirinha_top.git feirinha_top
+
+# Entra na pasta. Todos os comandos seguintes são dados daqui.
+cd feirinha_top
+
+# Cria a pasta onde fica a senha do banco de dados (ela não vai para o git).
+mkdir -p API/secrets
+
+# Grava a senha do banco. Troque o texto entre aspas por uma senha sua, longa,
+# só com letras e números. Ela é escolhida agora e vale para sempre.
+echo 'troque-por-uma-senha-longa' > API/secrets/db-password.txt
+
+# Copia o modelo de configuração do servidor para o arquivo de verdade.
+cp API/exemplo.env.docker API/.env.docker
+
+# Copia o modelo de configuração do app (as telas).
+cp frontend/exemplo.env.docker frontend/.env.docker
+```
+
+### 3. Preencher os arquivos de configuração (pode ficar para depois)
+
+Para só ver o sistema abrir, não preencha nada: o script do passo 4 cuida do mínimo. Para criar conta, enviar fotos e usar o resto, abra `API/.env.docker` e `frontend/.env.docker` num editor de texto: cada variável tem, em cima dela, o que faz e o endereço do site onde o valor é gerado. Preencher tudo leva mais de uma hora, porque quase todo valor exige criar conta num site.
+
+### 4. Rodar o script
+
+```bash
+scripts/primeira-vez.sh
+```
+
+Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda, de exemplo (a "Feirinha do Vale", já com contas e anúncios), ligadas uma à outra pela federação. No fim imprime o endereço de cada uma.
+
+Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/primeira-vez.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`.
+
+### 5. O que são os endereços que o script imprime
+
+São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. Cada um é um **túnel**: uma passagem que o Cloudflare abre da internet até o seu computador. Quem abre o endereço, em qualquer aparelho e em qualquer rede, está usando o sistema que roda na sua máquina.
+
+- **Para abrir no celular:** mande o endereço para o seu próprio WhatsApp (uma conversa com o seu número) e toque nele no celular.
+- **São temporários:** só funcionam com o computador ligado e o sistema no ar, e mudam cada vez que o script roda.
+- **São públicos:** qualquer pessoa que tiver o endereço entra, e a Feirinha do Vale tem uma conta de exemplo com senha conhecida. Mande só para quem você quer que veja, e desligue quando terminar.
+
+Para desligar tudo:
+
+```bash
+scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar
+docker compose down              # desliga a sua (os dados ficam guardados)
+```
 
 
 ## Para entender melhor o sistema:

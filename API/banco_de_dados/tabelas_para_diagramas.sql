@@ -1,7 +1,7 @@
 // Database Schema for dbdiagram.io
 // Gerado do banco vivo (ecde_db) por scripts/gerar-tabelas-para-diagramas.py — o banco é conferido
 // contra criacao_das_tabelas.sql por scripts/check-schema-sql.sh, então isto é o canônico em DBML.
-// Full UUID Schema - Auto-generated — 2026-11-29
+// Full UUID Schema - Auto-generated — 2026-12-06
 
 Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((username_slug ~ \'^[a-z0-9-]+$\') AND (length(username_slug) >= 2)); perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)'] {
   id uuid [pk]
@@ -52,6 +52,8 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   horario_entregas_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
   horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  entrega_local_km_valor decimal(10,2)
+  anuncios_viajam boolean [not null, default: true]
   indexes {
     exclusao_solicitada_em [name: 'idx_usuario_exclusao_pendente', note: 'Parcial: WHERE (exclusao_solicitada_em IS NOT NULL) AND (deleted = false)']
     cnpj [unique, name: 'uq_usuario_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
@@ -157,6 +159,8 @@ Table grupo [headercolor: #9B59B6, note: 'CHECK: perfil_fiscal IN (\'nao_contrib
   suspenso_em timestamp(3)
   suspenso_por uuid [ref: > usuario.id]
   suspenso_motivo text
+  entrega_local_km_valor decimal(10,2)
+  anuncios_viajam boolean [not null, default: true]
   indexes {
     suspenso_em [name: 'idx_grupo_suspenso', note: 'Parcial: WHERE suspenso_em IS NOT NULL']
     cnpj [unique, name: 'uq_grupo_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
@@ -808,8 +812,8 @@ Table atividade_avulsa [headercolor: #f1c40f, note: 'Ledger category ("atividade
     created_by [name: 'idx_atividade_avulsa_created_by']
     grupo_id [name: 'idx_atividade_avulsa_grupo_id', note: 'Parcial: WHERE grupo_id IS NOT NULL']
     responsavel_pessoa_id [name: 'idx_atividade_avulsa_responsavel', note: 'Parcial: WHERE responsavel_pessoa_id IS NOT NULL']
-    (grupo_id, lower((nome)::text)) [unique, name: 'uq_atividade_avulsa_nome_grupo', note: 'Parcial: WHERE (grupo_id IS NOT NULL) AND (NOT deleted)']
-    (created_by, lower((nome)::text)) [unique, name: 'uq_atividade_avulsa_nome_pessoal', note: 'Parcial: WHERE (grupo_id IS NULL) AND (NOT deleted)']
+    grupo_id [unique, name: 'uq_atividade_avulsa_nome_grupo', note: 'Parcial: WHERE (grupo_id IS NOT NULL) AND (NOT deleted)']
+    created_by [unique, name: 'uq_atividade_avulsa_nome_pessoal', note: 'Parcial: WHERE (grupo_id IS NULL) AND (NOT deleted)']
   }
 }
 
@@ -1048,6 +1052,13 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. Current state is `st
   frete_me_protocolo varchar(40)
   frete_me_status varchar(20)
   frete_me_etiqueta_em timestamp(3)
+  frete_distancia_km decimal(7,2)
+  frete_motoboy_nonce varchar(32)
+  frete_motoboy_chamado_em timestamp(3)
+  frete_motoboy_valor decimal(10,2)
+  frete_motoboy_nome varchar(80)
+  frete_motoboy_whatsapp varchar(20)
+  frete_motoboy_aceito_em timestamp(3)
   indexes {
     (grupo_comprador_id, timestamp) [name: 'idx_compra_grupo_comprador', note: 'Parcial: WHERE grupo_comprador_id IS NOT NULL — ordem: "timestamp" DESC']
     grupo_vendedor_id [name: 'idx_compra_grupo_vendedor_id_fk']
@@ -2177,16 +2188,6 @@ Table mensalidade_preco [headercolor: #7F8C8D, note: 'D93: tabela de preços da 
   }
 }
 
-Table pix_e2e_usado [headercolor: #7F8C8D, note: 'Registro único de identificadores Pix (E2E) informados: um E2E vale para UM pedido e UMA perna (pagamento do comprador ou reembolso do vendedor). A chave primária é quem garante, no banco, que o mesmo E2E não aparece num pagamento e num reembolso de pedidos diferentes (2026-11-13). — CHECK: perna IN (\'pagamento\', \'reembolso\')'] {
-  e2e_id varchar(32) [pk]
-  compra_id uuid [not null, ref: > compra.id]
-  perna varchar(10) [not null]
-  criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    compra_id [name: 'idx_pix_e2e_usado_compra']
-  }
-}
-
 Table compra_devolucao_item [headercolor: #c0392b, note: 'Itens (e quantidades) escolhidos por quem compra em cada pedido de devolução. reembolsada_em NULL = pendente. — CHECK: quantidade > 0'] {
   id uuid [pk]
   compra_id uuid [not null, ref: > compra.id]
@@ -2284,5 +2285,61 @@ Table melhor_envio_conta [headercolor: #7F8C8D, note: 'Conta do Melhor Envio con
   indexes {
     grupo_id [unique, name: 'uq_melhor_envio_conta_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL']
     usuario_id [unique, name: 'uq_melhor_envio_conta_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL']
+  }
+}
+
+Table pix_e2e_usado [headercolor: #7F8C8D, note: 'Registro único de identificadores Pix (E2E) informados: um E2E vale para UM pedido e UMA perna (pagamento do comprador ou reembolso do vendedor). A chave primária é quem garante, no banco, que o mesmo E2E não aparece num pagamento e num reembolso de pedidos diferentes (2026-11-13). — CHECK: perna IN (\'pagamento\', \'reembolso\')'] {
+  e2e_id varchar(32) [pk]
+  compra_id uuid [not null, ref: > compra.id]
+  perna varchar(10) [not null]
+  criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  indexes {
+    compra_id [name: 'idx_pix_e2e_usado_compra']
+  }
+}
+
+Table feirinha_confiada [headercolor: #7F8C8D, note: 'Federação (D116): outras instalações da Feirinha cujo catálogo público esta busca. Lista de confiança manual. — CHECK: (teto_anuncios >= 1) AND (teto_anuncios <= 2000)'] {
+  id uuid [pk]
+  nome varchar(80) [not null]
+  url_site varchar(200) [not null, unique]
+  url_catalogo varchar(300) [not null]
+  teto_anuncios int [not null, default: 200]
+  ativa boolean [not null, default: true]
+  cortada_em timestamp(3)
+  cortada_por uuid
+  cortada_motivo varchar(300)
+  created_by uuid
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  ultima_busca_em timestamp(3)
+  ultimo_sucesso_em timestamp(3)
+  ultimo_erro varchar(300)
+  ultima_contagem int
+}
+
+Table anuncio_federado [headercolor: #7F8C8D, note: 'Federação (D116): cópia local dos anúncios do catálogo de uma feirinha da lista de confiança. A venda fica na origem. — CHECK: vendedor_tipo IN (\'pessoa\', \'grupo\')'] {
+  id uuid [pk]
+  feirinha_id uuid [not null, ref: > feirinha_confiada.id]
+  id_origem uuid [not null]
+  titulo varchar(200) [not null]
+  descricao text
+  preco_min decimal(12,2)
+  preco_max decimal(12,2)
+  unidade varchar(40)
+  imagens jsonb [not null, default: '[]']
+  etiquetas jsonb [not null, default: '[]']
+  vendedor_tipo varchar(10) [not null]
+  vendedor_nome varchar(120) [not null]
+  vendedor_slug varchar(80)
+  entrega jsonb [not null, default: '{}']
+  criado_em_origem timestamp(3) [not null]
+  visto_primeiro_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  data_ordenacao timestamp(3) [not null]
+  confirmado_em timestamp(3) [not null]
+  oculto_em timestamp(3)
+  oculto_por uuid
+  oculto_motivo varchar(300)
+  indexes {
+    (feirinha_id, id_origem) [unique, name: 'anuncio_federado_origem_key']
+    (feirinha_id, confirmado_em) [name: 'idx_anuncio_federado_feirinha_confirmado']
   }
 }

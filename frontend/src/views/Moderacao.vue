@@ -43,6 +43,7 @@
         <n-tab-pane name="usuarios"     :tab="usuariosTabLabel" />
         <n-tab-pane name="repasses"     :tab="repassesTabLabel" />
         <n-tab-pane name="convites"     tab="Convites" />
+        <n-tab-pane name="feirinhas"    tab="Feirinhas" />
       </n-tabs>
       <!-- Exportação fiscal por período (grant moderacao/gerenciar, mesmo da aba). -->
       <div class="csv-fiscal">
@@ -524,6 +525,14 @@
       </div>
     </template>
 
+    <!-- Federação (D116): a lista de confiança — outras feirinhas cujos
+         anúncios aparecem no Mercado daqui. -->
+    <template v-else-if="aba === 'feirinhas'">
+      <div class="container">
+        <FeirinhasConfiadas />
+      </div>
+    </template>
+
     <!-- Repasses atrasados: grupos há mais de um mês sem repassar o quinhão a
          quem produziu. A fila é derivada (nada a aprovar aqui) — a moderação
          vê quem deve, quanto e a quem, e o grupo já está sem anunciar. -->
@@ -926,6 +935,7 @@ import ComprovantesPix from '../components/ComprovantesPix.vue'
 import LinhaDoTempoModeracao from '../components/LinhaDoTempoModeracao.vue'
 import PedirDocumentoVendedor from '../components/PedirDocumentoVendedor.vue'
 import ConvitesTeste from '../components/ConvitesTeste.vue'
+import FeirinhasConfiadas from '../components/FeirinhasConfiadas.vue'
 import ContatosVendedor, { type ContatoVendedor } from '../components/ContatosVendedor.vue'
 import CpfCorrecoesModeracao from '../components/CpfCorrecoesModeracao.vue'
 import OQueASuspensaoFaz from '../components/OQueASuspensaoFaz.vue'
@@ -1053,8 +1063,8 @@ const message = useMessage()
 const router = useRouter()
 
 // Top-level tab — which moderation queue.
-type Aba = 'vendedores' | 'identidades' | 'grupos' | 'autorizacoes' | 'denuncias' | 'usuarios' | 'repasses' | 'convites'
-const ABAS: Aba[] = ['vendedores', 'identidades', 'grupos', 'autorizacoes', 'denuncias', 'usuarios', 'repasses', 'convites']
+type Aba = 'vendedores' | 'identidades' | 'grupos' | 'autorizacoes' | 'denuncias' | 'usuarios' | 'repasses' | 'convites' | 'feirinhas'
+const ABAS: Aba[] = ['vendedores', 'identidades', 'grupos', 'autorizacoes', 'denuncias', 'usuarios', 'repasses', 'convites', 'feirinhas']
 const route = useRoute()
 // `?aba=` abre a fila certa a partir de uma notificação (ex.: repasse atrasado).
 const abaInicial = ABAS.find((a) => a === String(route.query.aba ?? '')) ?? 'vendedores'

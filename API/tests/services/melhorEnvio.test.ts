@@ -7,15 +7,18 @@ import { MelhorEnvioService, cifrar, decifrar } from '../../src/services/marketp
 import { FreteService } from '../../src/services/marketplace/freteService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
+import { UserProfileService } from '../../src/services/user/userProfileService';
 
 // ── Sobre esta suíte ─────────────────────────────────────────────────────────
 // Integração com o Melhor Envio, com a API DELES simulada (axios mockado):
 // nada aqui prova que o Melhor Envio de verdade aceita estes pedidos — prova
 // que o nosso lado faz as chamadas certas, na ordem certa, e trata as falhas.
 //   - tokens cifrados no banco; `state` do OAuth assinado e amarrado à pessoa;
-//   - cotação: conta conectada → preço do Melhor Envio; falha → estimativa;
+//   - cotação: conta conectada → preço do Melhor Envio; sem conta ou com a
+//     API deles fora do ar → NÃO há despacho (D117: a estimativa saiu);
 //   - etiqueta: carrinho → pagamento → geração; uma por pedido; pagamento
-//     recusado desfaz a trava; baixa sem recibo de balcão; cancelamento.
+//     recusado desfaz a trava; baixa sem recibo de balcão; cancelamento;
+//   - sem etiqueta não há baixa, salvo pedido antigo (cotado antes da D117).
 
 jest.mock('axios');
 const ax = axios as any;
@@ -189,12 +192,43 @@ describe('Melhor Envio — guarda dos tokens e do state', () => {
 });
 
 describe('Melhor Envio — cotação', () => {
-    it('sem conta conectada o frete segue na estimativa e nada sai do servidor', async () => {
+    // D117 (2026-12-05): não há mais estimativa. Sem conta conectada o
+    // despacho não existe para este vendedor.
+    it('sem conta conectada não há opção de despacho, o item fica sem entrega e nada sai do servidor', async () => {
         const tipoId = await novoProduto();
         const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
-        const op = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
-        expect(op.estimado).toBe(true);
+        expect(grupos[0].opcoes.find((o) => o.metodo === 'correios')).toBeUndefined();
+        expect(grupos[0].itens_sem_entrega).toHaveLength(1);
         expect(chamadas).toHaveLength(0);
+        await expect(CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: destinoId, frete_metodo: 'correios' }))
+            .rejects.toThrow(/sem opção de entrega/);
+    });
+
+    it('ligar o despacho nas Configurações exige a conta conectada; desligar, não', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: false } });
+        await expect(UserProfileService.updateEntrega(vendedor.id, { envio_correios: true })).rejects.toThrow(/Conecte a sua conta do Melhor Envio/);
+        await conectar(vendedor.id);
+        expect((await UserProfileService.updateEntrega(vendedor.id, { envio_correios: true })).envio_correios).toBe(true);
+        await prisma.melhorEnvioConta.deleteMany({ where: { usuario_id: vendedor.id } });
+        await expect(UserProfileService.updateEntrega(vendedor.id, { envio_correios: false })).resolves.toBeTruthy();
+    });
+
+    it('o selo de despacho na vitrine só aparece com a conta conectada, mesmo com a chave ligada', async () => {
+        const tipoId = await novoProduto();
+        const selo = async () => ((await ProdutoVendaService.search({ q: 'Colar de Sementes', pageSize: 60 })).items as any[])
+            .find((i) => i.variantes?.some((v: any) => v.id === tipoId))?.entrega_correios_disponivel;
+        expect(await selo()).toBe(false);
+        await conectar(vendedor.id);
+        expect(await selo()).toBe(true);
+    });
+
+    it('marcar um anúncio como enviável só liga o despacho sozinho com a conta conectada', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: false } });
+        await novoProduto();
+        expect((await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { envio_correios: true } }))?.envio_correios).toBe(false);
+        await conectar(vendedor.id);
+        await novoProduto();
+        expect((await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { envio_correios: true } }))?.envio_correios).toBe(true);
     });
 
     it('com conta conectada cota no Melhor Envio: prefere o serviço com coleta, usa o preço da conta e ignora serviço com erro', async () => {
@@ -218,14 +252,19 @@ describe('Melhor Envio — cotação', () => {
         expect(op).toMatchObject({ valor: 21.37, servico: 'Correios PAC', coleta: false, me_servico_id: 1, prazo_dias: 8 });
     });
 
-    it('API deles fora do ar → cai para a estimativa, sem derrubar o checkout', async () => {
+    it('API deles fora do ar → o despacho some desta avaliação, sem erro e sem preço inventado', async () => {
         await conectar(vendedor.id);
         cotacaoFalha = true;
         const tipoId = await novoProduto();
+        jest.spyOn(console, 'error').mockImplementation(() => {});
         const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], destinoId);
-        const op = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
-        expect(op.estimado).toBe(true);
-        expect(op.me_servico_id).toBeUndefined();
+        expect(grupos[0].opcoes.find((o) => o.metodo === 'correios')).toBeUndefined();
+        // Com retirada ligada e o comprador na cidade, o carrinho segue pelos outros métodos.
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
+        const perto = await criarEndereco(comprador.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const local = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], perto);
+        expect(local.grupos[0].opcoes.map((o) => o.metodo)).toEqual(['retirada']);
+        expect(local.grupos[0].itens_sem_entrega).toHaveLength(0);
     });
 });
 
@@ -300,10 +339,13 @@ describe('Melhor Envio — etiqueta do pedido', () => {
         await expect(CompraService.cancelarEtiqueta(compra.id, vendedor.id)).rejects.toThrow();
     });
 
-    it('sem etiqueta a baixa pelo balcão continua exigindo rastreio, valor e recibo', async () => {
+    // D117: a postagem digitada não vale mais para pedido novo.
+    it('sem etiqueta não há baixa: nem com rastreio e valor digitados', async () => {
         await conectar(vendedor.id);
         const compra = await pedidoPago();
-        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/rastreio/);
+        expect(compra.frete.balcao).toBe(false);
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
     });
 
     it('cancelar devolve o pedido ao estado de antes da etiqueta', async () => {
@@ -317,12 +359,24 @@ describe('Melhor Envio — etiqueta do pedido', () => {
         expect(depois.frete.custo_real).toBeNull();
     });
 
-    it('pedido cotado pela estimativa (conta conectada depois da compra): escolhe o serviço na hora', async () => {
-        const compra = await pedidoPago();
-        expect(compra.frete.servico).toBe('estimado');
+    // Pedido ANTIGO: feito antes da D117, cotado pela estimativa que existia
+    // (sem serviço do Melhor Envio gravado). Não pode ficar preso.
+    it('pedido antigo, cotado pela estimativa: ainda aceita a postagem digitada, e também pode ganhar etiqueta', async () => {
         await conectar(vendedor.id);
+        const antigo = async () => {
+            const c = await pedidoPago();
+            await prisma.compra.update({ where: { id: c.id }, data: { frete_me_servico_id: null, frete_servico: 'estimado' } });
+            return c.id as string;
+        };
+        const balcao = await antigo();
+        expect(((await CompraService.getById(balcao, vendedor.id)) as any).frete.balcao).toBe(true);
+        // As regras da postagem digitada continuam as de antes: rastreio, valor e recibo.
+        await expect(CompraService.marcarEntregue(balcao, vendedor.id)).rejects.toThrow(/rastreio/);
+        await expect(CompraService.marcarEntregue(balcao, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/comprovante dos Correios/);
+
+        const comEtiqueta = await antigo();
         chamadas = [];
-        await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+        await CompraService.gerarEtiqueta(comEtiqueta, vendedor.id);
         expect(chamadas[0]).toBe('POST /api/v2/me/shipment/calculate');
         expect(corpoDoCarrinho.service).toBe(3);
     });

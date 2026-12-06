@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
+import { ligarMelhorEnvioDeTeste, desligarMelhorEnvioDeTeste, conectarMelhorEnvioDeTeste, desconectarMelhorEnvioDeTeste, cotacaoFixaDoMelhorEnvio } from '../helpers/melhorEnvioDeTeste';
 import { FiscalService } from '../../src/services/fiscal/fiscalService';
 import { VendedorAutorizacaoService } from '../../src/services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
@@ -228,6 +229,12 @@ describe('Os 4 gates (ligados localmente)', () => {
     });
 
     it('(4) despacho exige o cadastro respondido; quem vende só com CPF também liga (D112)', async () => {
+        // D117: ligar o despacho exige também a conta do Melhor Envio (coberto
+        // em melhorEnvio.test.ts); aqui ela já está conectada, para o teste
+        // olhar só o portão fiscal.
+        ligarMelhorEnvioDeTeste();
+        await conectarMelhorEnvioDeTeste({ usuarioId: u.id }, u.id);
+        await conectarMelhorEnvioDeTeste({ grupoId }, u.id);
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
             await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
             await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
@@ -245,7 +252,13 @@ describe('Os 4 gates (ligados localmente)', () => {
             await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
             const g = await GrupoService.update(grupoId, u.id, { envio_correios: true });
             expect((g as any).envio_correios).toBe(true);
+            // Sem a conta do grupo, a mesma chave é recusada.
+            await GrupoService.update(grupoId, u.id, { envio_correios: false });
+            await desconectarMelhorEnvioDeTeste({ grupoId });
+            await expect(GrupoService.update(grupoId, u.id, { envio_correios: true })).rejects.toThrow(/Melhor Envio/);
         });
+        await desconectarMelhorEnvioDeTeste({ usuarioId: u.id });
+        desligarMelhorEnvioDeTeste();
     });
 });
 

@@ -19,11 +19,11 @@
 
     <p class="mens-linha" data-test="mensalidade-texto">
       <template v-if="dto.situacao === 'fase_teste'">
-        Durante a fase de teste da Feirinha Top não há mensalidade: {{ grupoId ? 'o grupo vende' : 'você vende' }} sem pagar nada.
+        Durante a fase de teste da {{ NOME_DA_FEIRINHA }} não há mensalidade: {{ grupoId ? 'o grupo vende' : 'você vende' }} sem pagar nada.
         Quando a mensalidade passar a valer, avisamos antes, e o primeiro mês ainda será de teste, sem custo.
       </template>
       <template v-else-if="dto.situacao === 'sem_uso'">
-        <template v-if="!grupoId">Caso você queira vender pela Feirinha Top, tem que pagar uma mensalidade. </template>O primeiro mês é de teste, sem custo. Ele começa quando {{ grupoId ? 'o grupo publicar' : 'você publicar' }} o primeiro anúncio.
+        <template v-if="!grupoId">Caso você queira vender pela {{ NOME_DA_FEIRINHA }}, tem que pagar uma mensalidade. </template>O primeiro mês é de teste, sem custo. Ele começa quando {{ grupoId ? 'o grupo publicar' : 'você publicar' }} o primeiro anúncio.
       </template>
       <template v-else-if="dto.situacao === 'teste'">
         Mês de teste até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}). Depois dele a mensalidade passa a valer.
@@ -136,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NCollapse, NCollapseItem, NInput, NTag, useMessage } from 'naive-ui'

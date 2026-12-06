@@ -160,6 +160,7 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
       // pre-fill the "Sua nota" stars (upsert obviousness — see service).
       forUserId: userId,
       comprador: parseCompradorLocal(req),
+      comFederados: true,
     }));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -182,6 +183,7 @@ export const searchProdutosPublic = async (req: Request, res: Response): Promise
       vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
       grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
       etiqueta: typeof req.query.etiqueta === 'string' ? req.query.etiqueta.slice(0, 60) : null,
+      comFederados: true,
       forUserId: null,
       comprador: parseCompradorLocal(req),
     }));

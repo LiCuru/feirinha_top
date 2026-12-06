@@ -15,8 +15,9 @@ import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { MelhorEnvioService, DonoConta, PessoaEtiqueta } from './melhorEnvioService';
-import { UberDirectService, PontoUber, telefoneE164 } from './uberDirectService';
-import { PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './correiosFreteService';
+import { RotaService } from './rotaService';
+import { novoNonce, refDaCorrida, lerRef, refConfere, chaveDoAceite, chaveConfere, whatsappBr } from './motoboyService';
+import { PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './pacoteFrete';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { GrupoRepasseService } from './grupoRepasseService';
 import { MensalidadeService } from './mensalidadeService';
@@ -566,6 +567,7 @@ export class CompraService {
                     frete_prazo_dias: frete?.prazo_dias ?? null,
                     frete_me_servico_id: frete?.me_servico_id ?? null,
                     frete_coleta: frete?.coleta ?? null,
+                    frete_distancia_km: frete?.distancia_km ?? null,
                     ...emitente,
                     comprador_documento: cpfComprador,
                 },
@@ -1091,7 +1093,7 @@ export class CompraService {
             sellerId: string | null;
             grupoId: string | null;
             total: number;
-            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null } | null;
+            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null; distancia_km?: number | null } | null;
             itens: {
                 tipo: typeof tipos[number];
                 quantidade: number;
@@ -1202,6 +1204,7 @@ export class CompraService {
                         frete_prazo_dias: plan.frete?.prazo_dias ?? null,
                         frete_me_servico_id: plan.frete?.me_servico_id ?? null,
                         frete_coleta: plan.frete?.coleta ?? null,
+                        frete_distancia_km: plan.frete?.distancia_km ?? null,
                         ...plan.emitente,
                         // Comprador de registro em compra de grupo: snapshot do
                         // destinatário da nota (CNPJ + razão social).
@@ -1580,8 +1583,9 @@ export class CompraService {
                 frete_comprovante_imagem_id: true,
                 frete_servico: true,
                 frete_coleta: true,
-                frete_me_ordem_id: true,
-                frete_uber_entrega_id: true, frete_uber_status: true, frete_uber_rastreio_url: true,
+                frete_me_ordem_id: true, frete_me_servico_id: true, grupo_comprador_id: true,
+                frete_distancia_km: true, frete_motoboy_nonce: true, frete_motoboy_chamado_em: true,
+                frete_motoboy_nome: true, frete_motoboy_whatsapp: true, frete_motoboy_aceito_em: true, frete_motoboy_valor: true,
                 usuario_vendedor_id: true, grupo_vendedor_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_imagem_id: true, nota_fiscal_anexada_em: true,
@@ -1629,16 +1633,6 @@ export class CompraService {
             if (!dono || contaConectada.has(chave)) continue;
             contaConectada.set(chave, !!(await MelhorEnvioService.conectada(dono).catch(() => null)));
         }
-        // Uber Direct: idem, para os pedidos de Entrega na cidade (decide se
-        // a fila oferece "Chamar entregador da Uber").
-        const contaUber = new Map<string, boolean>();
-        for (const r of rows) {
-            if (r.frete_metodo !== 'local') continue;
-            const dono = CompraService.donoMelhorEnvio(r);
-            const chave = r.grupo_vendedor_id ?? r.usuario_vendedor_id ?? '';
-            if (!dono || contaUber.has(chave)) continue;
-            contaUber.set(chave, !!(await UberDirectService.conectada(dono).catch(() => null)));
-        }
         return rows.map((r) => ({
             id: r.id,
             // Nota fiscal: a baixa (entregue/postado) exige quando `exigida`.
@@ -1666,13 +1660,13 @@ export class CompraService {
             // já foi comprada, e a transportadora cotada (com ou sem coleta).
             melhor_envio: contaConectada.get(r.grupo_vendedor_id ?? r.usuario_vendedor_id ?? '') ?? false,
             etiqueta: !!r.frete_me_ordem_id,
-            // Uber Direct: a conta de quem vende está cadastrada, e o
-            // entregador já pedido para este pedido (com o link de
-            // acompanhamento da Uber).
-            uber_direct: r.frete_metodo === 'local' && (contaUber.get(r.grupo_vendedor_id ?? r.usuario_vendedor_id ?? '') ?? false),
-            uber: r.frete_uber_entrega_id
-                ? { status: r.frete_uber_status ?? null, rastreio_url: r.frete_uber_rastreio_url ?? null }
-                : null,
+            // D117: a postagem digitada só vale para pedido antigo (cotado
+            // antes da etiqueta obrigatória) ou compra em nome de grupo.
+            balcao: CompraService.postagemDeBalcaoPermitida(r),
+            // Delivery: km de rota medidos e o motoboy chamado pelo WhatsApp
+            // (null = ninguém chamado; `aceito_em` null = aguardando aceite).
+            frete_distancia_km: decToNum(r.frete_distancia_km),
+            motoboy: r.frete_metodo === 'local' ? CompraService.motoboyDto(r) : null,
             frete_servico: r.frete_servico ?? null,
             frete_coleta: r.frete_coleta ?? null,
             itens_count: r._count.itens,
@@ -1723,7 +1717,7 @@ export class CompraService {
                 frete_custo_pago_por: true,
                 frete_comprovante_imagem_id: true,
                 frete_comprovante_em: true,
-                frete_uber_entrega_id: true,
+                frete_motoboy_nome: true, frete_motoboy_aceito_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
                 itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
                 // Todos os passos do workflow, não só a baixa: o histórico
@@ -1782,10 +1776,8 @@ export class CompraService {
                 // caixa do grupo ('grupo').
                 frete_custo_real: decToNum(r.frete_custo_real),
                 frete_custo_pago_por: r.frete_custo_pago_por ?? null,
-                // Quem levou foi um entregador da Uber (pago na conta do
-                // Uber Direct de quem vende): o frete não é repasse de quem
-                // deu a baixa.
-                uber: !!r.frete_uber_entrega_id,
+                // Levado por motoboy chamado pelo WhatsApp (nome de quem aceitou).
+                motoboy: r.frete_motoboy_aceito_em ? r.frete_motoboy_nome : null,
                 frete_comprovante: r.frete_comprovante_imagem_id && mimePorImagem.has(r.frete_comprovante_imagem_id)
                     ? {
                           imagem_url: `/auth/compras/${r.id}/frete-comprovante/arquivo`,
@@ -1824,7 +1816,7 @@ export class CompraService {
             };
             atual.total += 1;
             if (e.frete_metodo) atual.por_metodo[e.frete_metodo] = (atual.por_metodo[e.frete_metodo] ?? 0) + 1;
-            if (e.frete_metodo === 'local' && !e.uber) {
+            if (e.frete_metodo === 'local') {
                 atual.a_receber = Math.round((atual.a_receber + (e.frete_valor ?? 0)) * 100) / 100;
             }
             porEntregador.set(key, atual);
@@ -1963,7 +1955,7 @@ export class CompraService {
             select: {
                 id: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
                 frete_metodo: true, frete_rastreio: true, frete_custo_real: true, frete_custo_pago_por: true, frete_comprovante_imagem_id: true,
-                frete_me_ordem_id: true,
+                frete_me_ordem_id: true, frete_me_servico_id: true, grupo_comprador_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_imagem_id: true,
             },
@@ -1998,6 +1990,16 @@ export class CompraService {
             });
             return motivo && !atual.nota_fiscal_chave && !atual.nota_fiscal_imagem_id ? motivo : null;
         })();
+        // D117 (2026-12-05): despacho só com etiqueta do Melhor Envio. A
+        // postagem "de balcão" (rastreio + valor + recibo digitados) fica só
+        // para o que não tem como ganhar etiqueta: pedido antigo, cotado pela
+        // estimativa que existia antes (sem serviço do Melhor Envio gravado),
+        // e compra em nome de grupo (a etiqueta ainda não a suporta). Desligar
+        // um caminho não pode prender pedido que já estava nele.
+        const balcaoPermitido = CompraService.postagemDeBalcaoPermitida(atual);
+        if (atual?.frete_metodo === 'correios' && !comEtiqueta && !balcaoPermitido) {
+            throw new ValidationError('Gere a etiqueta pelo Melhor Envio antes de registrar o despacho deste pedido');
+        }
         if (atual?.frete_metodo === 'correios' && !comEtiqueta) {
             if (!codigo && !atual.frete_rastreio) {
                 throw new ValidationError('Informe o código de rastreio dos Correios para registrar a postagem');
@@ -3713,7 +3715,7 @@ export class CompraService {
 
     private static async notify(
         recipientId: string | null | undefined,
-        actorId: string,
+        actorId: string | null,
         tipo: string,
         titulo: string,
         corpo: string,
@@ -3859,7 +3861,7 @@ export class CompraService {
                     nome: g?.razao_social ?? nome?.nome ?? null, telefone: zap?.whatsapp_number ?? null,
                     cpf: null as string | null, cnpj: somenteDigitos(g?.cnpj ?? '') || null, inscricaoEstadual: g?.inscricao_estadual ?? null,
                 },
-                // Na rua, o nome que o entregador procura é o do grupo, não a razão social.
+                // Na rua, o nome que o motoboy procura é o do grupo, não a razão social.
                 nomeDeBalcao: nome?.nome ?? g?.razao_social ?? null,
                 endereco: ends[0]?.endereco ?? null,
             };
@@ -3904,6 +3906,11 @@ export class CompraService {
      * baixa da entrega. O pedido precisa estar pago e ainda não despachado.
      * Uma etiqueta por pedido: tocar de novo devolve a que já existe.
      */
+    /** Postagem digitada (sem etiqueta) ainda vale para este pedido? Ver a baixa da entrega. */
+    static postagemDeBalcaoPermitida(c: { frete_metodo?: string | null; frete_me_servico_id?: number | null; grupo_comprador_id?: string | null }): boolean {
+        return c.frete_metodo === 'correios' && (c.frete_me_servico_id == null || !!c.grupo_comprador_id);
+    }
+
     static async gerarEtiqueta(id: string, userId: string) {
         if (!MelhorEnvioService.isConfigured()) throw new ValidationError('A etiqueta pelo Melhor Envio não está disponível neste servidor');
         await this.assertPodeEntregar(id, userId);
@@ -3926,7 +3933,7 @@ export class CompraService {
         if (c.frete_me_ordem_id) return this.getById(id, userId);
         if (c.frete_metodo !== 'correios') throw new ValidationError('Este pedido não é de despacho por transportadora');
         if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ValidationError('Só dá para gerar a etiqueta de um pedido pago que ainda não foi despachado');
-        if (c.grupo_comprador_id) throw new ValidationError('Etiqueta para compra em nome de grupo ainda não é suportada — despache pelo balcão');
+        if (c.grupo_comprador_id) throw new ValidationError('Etiqueta para compra em nome de grupo ainda não é suportada: registre a postagem à mão, com rastreio, valor e recibo');
         const dono = CompraService.donoMelhorEnvio(c);
         if (!dono || !(await MelhorEnvioService.conectada(dono))) {
             throw new ValidationError('Conecte a conta do Melhor Envio em Configurações para gerar a etiqueta');
@@ -3960,7 +3967,7 @@ export class CompraService {
             const s = MelhorEnvioService.escolher(
                 await MelhorEnvioService.cotar(dono, de.cep, para.cep, pacote).catch(() => []),
             );
-            if (!s) throw new ValidationError('O Melhor Envio não tem serviço para este trecho — despache pelo balcão');
+            if (!s) throw new ValidationError('O Melhor Envio não tem serviço para este trecho agora. Este pedido é anterior à etiqueta obrigatória: registre a postagem à mão, com rastreio, valor e recibo');
             servicoId = s.id;
         }
 
@@ -4068,197 +4075,205 @@ export class CompraService {
         return this.getById(id, userId);
     }
 
-    // ── Entregador do Uber Direct (2026-11-29) ───────────────────────────────
+    // ── Motoboy chamado pelo WhatsApp (2026-11-30, D114) ─────────────────────
     //
-    // Pedido de Entrega na cidade (`frete_metodo = 'local'`) de um
-    // vendedor/grupo com a conta do Uber Direct cadastrada: quem pode dar a
-    // baixa pede o entregador pelo pedido. A Uber cobra a corrida na conta
-    // cadastrada (a do grupo, numa venda de grupo); o valor vira o
-    // `frete_custo_real`. O que o comprador pagou de taxa de entrega não
-    // muda. A baixa continua manual.
+    // Pedido de Delivery (`frete_metodo = 'local'`) pago e ainda não entregue:
+    // quem pode dar a baixa "chama o motoboy". O site devolve o link da
+    // corrida e os dados da mensagem; a pessoa envia ao grupo de WhatsApp dos
+    // motoboys pelo WhatsApp dela (o site não manda mensagem nenhuma). O
+    // primeiro que aceitar pelo link leva. O pagamento do motoboy é por fora,
+    // de quem vende para ele; a baixa do pedido continua manual. Ver
+    // motoboyService.ts (assinaturas do link) e docs/FRETE_E_POSTAGEM.md §8.
 
-    private static pontoUber(
-        quem: string,
-        nome: string | null,
-        telefone: string | null,
-        e: { cep: string; logradouro: string | null; complemento: string | null; bairro: string | null; localidade: string | null; uf: string | null } | null,
-    ): PontoUber {
-        if (!nome) throw new ValidationError(`Falta o nome ${quem} para pedir o entregador`);
-        const tel = telefoneE164(telefone);
-        if (!tel) throw new ValidationError(`Falta o WhatsApp ${quem} — o entregador da Uber precisa de um telefone de contato`);
-        if (!e?.cep || !e.localidade || !e.uf) throw new ValidationError(`Falta o endereço ${quem} para pedir o entregador`);
-        const logradouro = (e.logradouro ?? '').trim() || (e.complemento ?? '').trim();
-        if (!logradouro) throw new ValidationError(`O endereço ${quem} não tem rua nem complemento — complete o endereço antes de pedir o entregador`);
+    private static readonly MOTOBOY_SELECT = {
+        id: true, status: true, frete_metodo: true, frete_valor: true, frete_distancia_km: true,
+        usuario_vendedor_id: true, grupo_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true,
+        frete_motoboy_nonce: true, frete_motoboy_chamado_em: true, frete_motoboy_valor: true,
+        frete_motoboy_nome: true, frete_motoboy_whatsapp: true, frete_motoboy_aceito_em: true,
+        endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } },
+        itens: { select: { titulo_snapshot: true, quantidade: true, nao_entregue: true } },
+    } as const;
+
+    /** O estado da chamada para quem vende (fila de Entregas). */
+    private static motoboyDto(c: {
+        frete_motoboy_nonce: string | null; frete_motoboy_chamado_em: Date | null; frete_motoboy_valor: unknown;
+        frete_motoboy_nome: string | null; frete_motoboy_whatsapp: string | null; frete_motoboy_aceito_em: Date | null;
+    }) {
+        if (!c.frete_motoboy_nonce) return null;
         return {
-            nome, telefone: tel,
-            logradouro: logradouro.slice(0, 120),
-            complemento: (e.logradouro ?? '').trim() ? (e.complemento ?? '').trim().slice(0, 120) || null : null,
+            chamado_em: c.frete_motoboy_chamado_em,
+            valor: decToNum(c.frete_motoboy_valor as any),
+            aceito_em: c.frete_motoboy_aceito_em,
+            nome: c.frete_motoboy_aceito_em ? c.frete_motoboy_nome : null,
+            whatsapp: c.frete_motoboy_aceito_em ? c.frete_motoboy_whatsapp : null,
+        };
+    }
+
+    private static pontoResumo(e: { bairro: string | null; localidade: string | null; uf: string | null } | null) {
+        return { bairro: (e?.bairro ?? '').trim() || null, cidade: e?.localidade ?? null, uf: e?.uf ?? null };
+    }
+
+    private static enderecoCompleto(e: { cep: string; logradouro: string | null; complemento: string | null; bairro: string | null; localidade: string | null; uf: string | null }) {
+        return {
+            logradouro: (e.logradouro ?? '').trim() || null,
+            complemento: (e.complemento ?? '').trim() || null,
             bairro: (e.bairro ?? '').trim() || null,
             cidade: e.localidade, uf: e.uf, cep: e.cep,
         };
     }
 
-    /** Tudo o que um pedido de entregador precisa, já conferido. Não fala com a Uber. */
-    private static async preparoUber(id: string, userId: string) {
-        if (!UberDirectService.isConfigured()) throw new ValidationError('O Uber Direct não está disponível neste servidor');
+    /** O que o grupo de motoboys pode ler antes de aceitar: bairros, distância e valor. Nada de rua, nome de quem compra ou telefone. */
+    private static async resumoDaCorrida(c: Prisma.CompraGetPayload<{ select: typeof CompraService.MOTOBOY_SELECT }>) {
+        const v = await this.dadosDeQuemVende(c);
+        return {
+            loja: v.nomeDeBalcao ?? v.base.nome,
+            retirada: this.pontoResumo(v.endereco),
+            entrega: this.pontoResumo(c.endereco),
+            distancia_km: decToNum(c.frete_distancia_km),
+            valor: decToNum(c.frete_motoboy_valor) ?? decToNum(c.frete_valor) ?? 0,
+            volumes: c.itens.filter((i) => !i.nao_entregue).reduce((s, i) => s + i.quantidade, 0),
+        };
+    }
+
+    /**
+     * Chama o motoboy (ou devolve a chamada que já existe, para enviar de
+     * novo). `valor` = quanto quem vende oferece pela corrida; sem ele, vale
+     * a taxa de Delivery que o comprador pagou. Só muda enquanto ninguém aceitou.
+     */
+    static async chamarMotoboy(id: string, userId: string, valor: number | null = null) {
         await this.assertPodeEntregar(id, userId);
-        const c = await prisma.compra.findUnique({
-            where: { id },
-            select: {
-                id: true, status: true, frete_metodo: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
-                usuario_comprador_id: true, grupo_comprador_id: true,
-                frete_uber_entrega_id: true, frete_uber_status: true, frete_uber_rastreio_url: true,
-                endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } },
-                itens: {
-                    select: {
-                        quantidade: true, preco_unitario_snapshot: true, titulo_snapshot: true, nao_entregue: true,
-                        tipo: { select: { produto: { select: { peso_gramas: true } } } },
-                    },
-                },
-            },
-        });
+        const c = await prisma.compra.findUnique({ where: { id }, select: CompraService.MOTOBOY_SELECT });
         if (!c) throw new NotFoundError('Pedido');
         if (c.frete_metodo !== 'local') throw new ValidationError('Este pedido não é de Delivery');
-        const dono = CompraService.donoMelhorEnvio(c);
-        if (!dono || !(await UberDirectService.conectada(dono))) {
-            throw new ValidationError('Cadastre a conta do Uber Direct em Configurações para pedir o entregador');
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ValidationError('Só dá para chamar o motoboy de um pedido pago que ainda não foi entregue');
+        if (c.grupo_comprador_id) throw new ValidationError('Motoboy para compra em nome de grupo ainda não é suportado — entregue por conta própria');
+        if (valor != null && (!Number.isFinite(valor) || valor < 0 || valor > 9999)) throw new ValidationError('Valor da corrida inválido');
+
+        // Confere, antes de chamar, o que o motoboy vai precisar ao aceitar.
+        const v = await this.dadosDeQuemVende(c);
+        if (!v.endereco?.localidade) throw new ValidationError(`Falta o endereço ${v.quem} — é de lá que o motoboy retira o pedido`);
+        if (!v.base.telefone) throw new ValidationError(`Falta o WhatsApp ${v.quem} — o motoboy precisa de um contato na retirada`);
+        if (!c.endereco) throw new ValidationError('O pedido não tem endereço de entrega');
+
+        let nonce = c.frete_motoboy_nonce;
+        if (!nonce) {
+            // Taxa fixa (ou mapa fora do ar no checkout): mede a rota agora,
+            // se der, para a mensagem dizer a distância.
+            let km = decToNum(c.frete_distancia_km);
+            if (km == null) km = await RotaService.distanciaKm(v.endereco, c.endereco);
+            nonce = novoNonce();
+            const oferta = Math.round((valor ?? decToNum(c.frete_valor) ?? 0) * 100) / 100;
+            const travou = await prisma.compra.updateMany({
+                where: { id, frete_motoboy_nonce: null, status: { in: [...CompraService.AGUARDANDO_ENTREGA] } },
+                data: { frete_motoboy_nonce: nonce, frete_motoboy_chamado_em: new Date(), frete_motoboy_valor: oferta, ...(km != null ? { frete_distancia_km: km } : {}) },
+            });
+            if (travou.count === 0) {
+                // Outra pessoa do grupo chamou no mesmo instante: vale a dela.
+                const atual = await prisma.compra.findUnique({ where: { id }, select: { frete_motoboy_nonce: true } });
+                if (!atual?.frete_motoboy_nonce) throw new ConflictError('O pedido mudou de estado — atualize a tela');
+                nonce = atual.frete_motoboy_nonce;
+            } else {
+                await this.logEvento(prisma, id, c.status, c.status, 'chamar_motoboy', userId, `R$ ${oferta.toFixed(2)}`);
+            }
+        } else if (valor != null && !c.frete_motoboy_aceito_em) {
+            await prisma.compra.updateMany({
+                where: { id, frete_motoboy_nonce: nonce, frete_motoboy_aceito_em: null },
+                data: { frete_motoboy_valor: Math.round(valor * 100) / 100 },
+            });
         }
-        return { c, dono };
+        const fresco = await prisma.compra.findUniqueOrThrow({ where: { id }, select: CompraService.MOTOBOY_SELECT });
+        return {
+            ref: refDaCorrida(id, fresco.frete_motoboy_nonce as string),
+            motoboy: this.motoboyDto(fresco),
+            resumo: await this.resumoDaCorrida(fresco),
+        };
     }
 
-    private static async pontosUber(c: Awaited<ReturnType<typeof CompraService.preparoUber>>['c']) {
-        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ValidationError('Só dá para pedir o entregador de um pedido pago que ainda não foi entregue');
-        if (c.grupo_comprador_id) throw new ValidationError('Entregador da Uber para compra em nome de grupo ainda não é suportado — entregue por conta própria');
+    /**
+     * Desfaz a chamada: o link deixa de valer e, se alguém já tinha aceitado,
+     * perde o acesso aos endereços. Serve para trocar de motoboy ou para
+     * entregar por conta própria.
+     */
+    static async cancelarMotoboy(id: string, userId: string) {
+        await this.assertPodeEntregar(id, userId);
+        const c = await prisma.compra.findUnique({ where: { id }, select: { status: true, frete_motoboy_nonce: true, frete_motoboy_nome: true } });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!c.frete_motoboy_nonce) return { motoboy: null };
+        await prisma.$transaction(async (tx) => {
+            await tx.compra.update({ where: { id }, data: CompraService.MOTOBOY_LIMPO });
+            await this.logEvento(tx, id, c.status, c.status, 'cancelar_motoboy', userId, c.frete_motoboy_nome ? `Tinha aceitado: ${c.frete_motoboy_nome}` : 'Ninguém tinha aceitado');
+        });
+        return { motoboy: null };
+    }
+
+    private static readonly MOTOBOY_LIMPO = {
+        frete_motoboy_nonce: null, frete_motoboy_chamado_em: null, frete_motoboy_valor: null,
+        frete_motoboy_nome: null, frete_motoboy_whatsapp: null, frete_motoboy_aceito_em: null,
+    } as const;
+
+    /** O pedido do link, se o link ainda vale. Link errado, cancelado ou de outro pedido: "não existe". */
+    private static async corridaPorRef(ref: unknown) {
+        const lido = lerRef(ref);
+        const c = lido ? await prisma.compra.findUnique({ where: { id: lido.compraId }, select: CompraService.MOTOBOY_SELECT }) : null;
+        if (!lido || !c || !refConfere(c.id, c.frete_motoboy_nonce, lido.assinatura)) {
+            throw new NotFoundError('Corrida');
+        }
+        return c;
+    }
+
+    /** Endereços completos e contatos: só para o motoboy que aceitou, enquanto o pedido aguarda entrega. */
+    private static async detalhesDaCorrida(c: Prisma.CompraGetPayload<{ select: typeof CompraService.MOTOBOY_SELECT }>) {
         const v = await this.dadosDeQuemVende(c);
-        const de = this.pontoUber(v.quem, v.nomeDeBalcao ?? v.base.nome, v.base.telefone, v.endereco);
         const [nomeComprador, zapComprador] = await Promise.all([
             prisma.usuarioNome.findFirst({ where: { usuario_id: c.usuario_comprador_id }, orderBy: { timestamp: 'desc' }, select: { nome: true } }),
-            prisma.usuarioWhatsapp.findFirst({ where: { usuario_id: c.usuario_comprador_id, deleted_at: null }, orderBy: { added_at: 'desc' }, select: { whatsapp_number: true } }),
+            prisma.usuarioWhatsapp.findFirst({ where: { usuario_id: c.usuario_comprador_id, deleted_at: null }, orderBy: { added_at: 'asc' }, select: { whatsapp_number: true } }),
         ]);
-        const para = this.pontoUber('de quem comprou', nomeComprador?.nome ?? null, zapComprador?.whatsapp_number ?? null, c.endereco);
-        const itens = c.itens.filter((i) => !i.nao_entregue);
-        if (itens.length === 0) throw new ValidationError('O pedido não tem itens a entregar');
-        return { de, para, itens };
-    }
-
-    /** Quanto a Uber cobra pela corrida deste pedido agora (nada é pedido ainda). */
-    static async cotarUber(id: string, userId: string) {
-        const { c, dono } = await this.preparoUber(id, userId);
-        if (c.frete_uber_entrega_id) throw new ValidationError('O entregador deste pedido já foi pedido');
-        const { de, para } = await this.pontosUber(c);
-        const q = await UberDirectService.cotar(dono, de, para);
-        return { quote_id: q.quoteId, valor: q.valor, expira_em: q.expiraEm, minutos: q.minutos };
+        return {
+            retirada: { nome: v.nomeDeBalcao ?? v.base.nome, whatsapp: v.base.telefone, endereco: v.endereco ? this.enderecoCompleto(v.endereco) : null },
+            entrega: { nome: nomeComprador?.nome ?? null, whatsapp: zapComprador?.whatsapp_number ?? null, endereco: c.endereco ? this.enderecoCompleto(c.endereco) : null },
+            itens: c.itens.filter((i) => !i.nao_entregue).map((i) => ({ titulo: i.titulo_snapshot, quantidade: i.quantidade })),
+        };
     }
 
     /**
-     * Pede o entregador da Uber para o pedido. Quem pode: quem pode dar a
-     * baixa da entrega. Um pedido de entregador por vez: tocar de novo
-     * devolve o que já existe.
+     * A página pública da corrida (sem login). `chave` = a do motoboy que
+     * aceitou, guardada no aparelho dele.
+     *   aberta    : ninguém aceitou — resumo (bairros, distância, valor).
+     *   sua       : quem pede é quem aceitou — resumo + endereços e contatos.
+     *   aceita    : outro motoboy aceitou — nenhum dado.
+     *   encerrada : o pedido já foi entregue ou cancelado — nenhum dado.
      */
-    static async pedirUber(id: string, userId: string, quoteId?: string | null) {
-        const { c, dono } = await this.preparoUber(id, userId);
-        if (c.frete_uber_entrega_id) return this.getById(id, userId);
-        const { de, para, itens } = await this.pontosUber(c);
-
-        // Trava: dois toques (ou duas pessoas do grupo) não pedem dois
-        // entregadores. A trava esquecida por uma queda do servidor vence sozinha.
-        const agora = new Date();
-        const travou = await prisma.compra.updateMany({
-            where: {
-                id, frete_uber_entrega_id: null, status: { in: [...CompraService.AGUARDANDO_ENTREGA] },
-                OR: [
-                    { frete_uber_status: null },
-                    { frete_uber_status: 'pedindo', frete_uber_pedido_em: { lt: new Date(agora.getTime() - CompraService.ETIQUETA_TRAVA_MS) } },
-                ],
-            },
-            data: { frete_uber_status: 'pedindo', frete_uber_pedido_em: agora },
-        });
-        if (travou.count === 0) throw new ConflictError('O entregador deste pedido já está sendo pedido — aguarde um instante');
-        let entrega;
-        try {
-            entrega = await UberDirectService.pedir(dono, {
-                quoteId: typeof quoteId === 'string' && /^[A-Za-z0-9_-]{4,80}$/.test(quoteId) ? quoteId : null,
-                de, para,
-                itens: itens.map((i) => ({
-                    nome: i.titulo_snapshot ?? 'Produto',
-                    quantidade: i.quantidade,
-                    pesoGramas: i.tipo.produto.peso_gramas ?? null,
-                    valorUnitario: decToNum(i.preco_unitario_snapshot) ?? 0,
-                })),
-                externalId: id,
-                // Muda a cada tentativa nova (depois de um cancelamento, por
-                // exemplo), mas é a mesma dentro de uma tentativa.
-                idempotencia: `${id}-${agora.getTime()}`,
-            });
-        } catch (e) {
-            await prisma.compra.updateMany({ where: { id, frete_uber_status: 'pedindo', frete_uber_entrega_id: null }, data: { frete_uber_status: null, frete_uber_pedido_em: null } });
-            throw e;
-        }
-        await prisma.$transaction(async (tx) => {
-            await tx.compra.update({
-                where: { id },
-                data: {
-                    frete_uber_entrega_id: entrega.id.slice(0, 60),
-                    frete_uber_status: entrega.status,
-                    frete_uber_rastreio_url: entrega.rastreioUrl,
-                    frete_uber_pedido_em: new Date(),
-                    ...(entrega.valor != null ? { frete_custo_real: entrega.valor } : {}),
-                    // Venda de grupo: a Uber cobra na conta DO GRUPO — ninguém a reembolsar.
-                    ...(c.grupo_vendedor_id ? { frete_custo_pago_por: 'grupo' } : {}),
-                },
-            });
-            await this.logEvento(tx, id, c.status, c.status, 'pedir_uber', userId, `Uber Direct${entrega.valor != null ? ` — R$ ${entrega.valor.toFixed(2)}` : ''}`);
-        });
-        return this.getById(id, userId);
+    static async verCorrida(ref: unknown, chave: unknown) {
+        const c = await this.corridaPorRef(ref);
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) return { situacao: 'encerrada' as const };
+        if (!c.frete_motoboy_aceito_em) return { situacao: 'aberta' as const, resumo: await this.resumoDaCorrida(c) };
+        if (!chaveConfere(c.id, c.frete_motoboy_nonce, c.frete_motoboy_aceito_em, chave)) return { situacao: 'aceita' as const };
+        return { situacao: 'sua' as const, resumo: await this.resumoDaCorrida(c), detalhes: await this.detalhesDaCorrida(c) };
     }
 
-    /** O pedido volta a ficar sem entregador da Uber (cancelado por quem vende ou pela própria Uber). */
-    private static async soltarUber(id: string, status: string, ator: string | null, nota: string) {
-        await prisma.$transaction(async (tx) => {
-            await tx.compra.update({
-                where: { id },
-                data: {
-                    frete_uber_entrega_id: null, frete_uber_status: null, frete_uber_rastreio_url: null, frete_uber_pedido_em: null,
-                    frete_custo_real: null, frete_custo_pago_por: null,
-                },
-            });
-            await this.logEvento(tx, id, status, status, 'cancelar_uber', ator, nota);
+    /** O motoboy aceita a corrida. O primeiro leva; os outros recebem "já aceita". */
+    static async aceitarCorrida(ref: unknown, entrada: { nome?: unknown; whatsapp?: unknown }) {
+        const c = await this.corridaPorRef(ref);
+        const nome = String(entrada?.nome ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (nome.length < 2) throw new ValidationError('Informe o seu nome');
+        const whatsapp = whatsappBr(entrada?.whatsapp);
+        if (!whatsapp) throw new ValidationError('Informe o seu WhatsApp com DDD');
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ConflictError('Esta corrida já foi encerrada');
+        const aceitoEm = new Date();
+        const levou = await prisma.compra.updateMany({
+            where: { id: c.id, frete_motoboy_nonce: c.frete_motoboy_nonce, frete_motoboy_aceito_em: null, status: { in: [...CompraService.AGUARDANDO_ENTREGA] } },
+            data: { frete_motoboy_nome: nome, frete_motoboy_whatsapp: whatsapp, frete_motoboy_aceito_em: aceitoEm },
         });
-    }
-
-    /**
-     * Como está a entrega na Uber agora (a Uber não nos avisa: perguntamos
-     * quando alguém abre). Entrega cancelada ou devolvida pela Uber solta o
-     * pedido, que pode ser entregue por conta própria ou pedir outro entregador.
-     */
-    static async statusUber(id: string, userId: string): Promise<{ status: string; rastreio_url: string | null; entregador: string | null; valor: number | null; ativa: boolean }> {
-        const { c, dono } = await this.preparoUber(id, userId);
-        if (!c.frete_uber_entrega_id) throw new NotFoundError('Entrega da Uber');
-        const e = await UberDirectService.consultar(dono, c.frete_uber_entrega_id);
-        const encerradaSemEntrega = e.status === 'canceled' || e.status === 'returned';
-        if (encerradaSemEntrega && CompraService.AGUARDANDO_ENTREGA.includes(c.status)) {
-            await this.soltarUber(id, c.status, null, e.status === 'returned' ? 'Uber Direct: o entregador devolveu o pedido a quem vende' : 'Uber Direct: entrega cancelada na Uber');
-        } else if (e.status !== c.frete_uber_status || (e.rastreioUrl && e.rastreioUrl !== c.frete_uber_rastreio_url)) {
-            await prisma.compra.update({
-                where: { id },
-                data: {
-                    frete_uber_status: e.status,
-                    ...(e.rastreioUrl ? { frete_uber_rastreio_url: e.rastreioUrl } : {}),
-                    ...(e.valor != null ? { frete_custo_real: e.valor } : {}),
-                },
-            });
-        }
-        return { status: e.status, rastreio_url: e.rastreioUrl ?? c.frete_uber_rastreio_url, entregador: e.entregador, valor: e.valor, ativa: !encerradaSemEntrega };
-    }
-
-    /** Cancela o entregador de um pedido ainda não entregue. A Uber pode cobrar taxa. */
-    static async cancelarUber(id: string, userId: string) {
-        const { c, dono } = await this.preparoUber(id, userId);
-        if (!c.frete_uber_entrega_id) throw new NotFoundError('Entrega da Uber');
-        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ValidationError('O pedido já foi entregue — a corrida não pode mais ser cancelada por aqui');
-        await UberDirectService.cancelar(dono, c.frete_uber_entrega_id);
-        await this.soltarUber(id, c.status, userId, 'Uber Direct');
-        return this.getById(id, userId);
+        if (levou.count === 0) throw new ConflictError('Esta corrida já foi aceita por outro motoboy');
+        await this.logEvento(prisma, c.id, c.status, c.status, 'motoboy_aceitou', null, nome);
+        await this.notifySellers(c.id, c.usuario_vendedor_id, null, 'motoboy_aceitou', 'Motoboy aceitou a corrida', `${nome} aceitou a entrega do pedido. O contato dele está no card do pedido, em Entregas.`, true);
+        const fresco = await prisma.compra.findUniqueOrThrow({ where: { id: c.id }, select: CompraService.MOTOBOY_SELECT });
+        return {
+            situacao: 'sua' as const,
+            chave: chaveDoAceite(c.id, c.frete_motoboy_nonce as string, fresco.frete_motoboy_aceito_em as Date),
+            resumo: await this.resumoDaCorrida(fresco),
+            detalhes: await this.detalhesDaCorrida(fresco),
+        };
     }
 
     private static async assertPodeEntregar(id: string, userId: string) {
@@ -4296,7 +4311,7 @@ export class CompraService {
     private static async notifySellers(
         compraId: string,
         vendedorId: string | null | undefined,
-        actorId: string,
+        actorId: string | null,
         tipo: string,
         titulo: string,
         corpo: string,

@@ -19,6 +19,185 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-05 — O repositório abre e o código volta a ser software livre (D115)
+
+- **A decisão:** a operadora abre o repositório, por causa de uma parceria
+  que quer aprender a programar com o sistema. Desfaz a D108.
+- **Conferência do histórico antes de abrir:** os 489 commits foram
+  varridos atrás de segredo e dado pessoal. Nenhuma chave real de
+  serviço; `privado/` nunca entrou no git. O primeiro commit tem um
+  arquivo de carga com uma senha antiga, o e-mail e o WhatsApp da
+  operadora. Uma cópia do histórico com só esses valores trocados chegou
+  a ser preparada e conferida; a operadora preferiu abrir como está.
+  Nada foi reescrito nem enviado.
+- **Cópia do histórico original:** guardada em
+  `privado/arquivo_historico/` (fora do git).
+- **Textos:** README, guia de contribuição, Termo de Participação,
+  Termos 2.1 e 11.1 e a licença do `package.json` voltaram a dizer
+  software livre, AGPL-3.0. Os Termos continuam sem publicar.
+- **Federação, parte 1 (D116), depois de fechar o desenho na conversa:**
+  - A aba **Usuários** saiu da parte deslogada (tela de entrada e barra
+    das páginas públicas), junto com o endereço que listava os perfis.
+  - **Catálogo público** (`GET /federacao/catalogo`): os anúncios que a
+    vitrine deslogada mostra, com quem vende, cidades atendidas, fotos e
+    etiquetas. Sem estoque, destaque, avaliação, contato nem id de
+    pessoa. Desligado por padrão (`FEDERACAO=true` liga).
+  - **Chave "Outras feirinhas"** nas Configurações da pessoa e do grupo
+    (coluna `anuncios_viajam`, migração de 05/12).
+  - **Etiquetas:** "doce" e "doces", "hortaliça" e "hortalicas" passam a
+    ser um botão só no filtro do Mercado e nas sugestões.
+  - **Conferido:** tipos da API e do app, 573 testes do app, as suítes de
+    etiquetas, catálogo, usuárias e marketplace da API, e o arquivo SQL
+    canônico igual ao banco. Não foi visto no celular.
+- **Federação, parte 2 (D116): a lista de confiança e a busca.**
+  - Saiu `GET /usuarios`, a outra lista pública de pessoas.
+  - Aba **Feirinhas** na moderação: adicionar uma feirinha pelo endereço
+    do site, teto de anúncios, "Buscar agora", cortar (com motivo),
+    religar, tirar da lista. Cada linha diz em palavras o estado: quantos
+    anúncios no ar, quando foi buscada, o erro da última tentativa.
+  - O servidor busca o catálogo de cada feirinha a cada 30 minutos,
+    confere, copia os anúncios e as fotos. Endereço de rede interna,
+    http, redirecionamento, resposta grande ou fora do formato são
+    recusados e o motivo fica na linha.
+  - **Conferido:** 21 testes novos na API (endereços, catálogo recebido,
+    busca de ponta a ponta contra uma "outra feirinha" de mentira), 6 na
+    tela; 579 testes do app; SQL canônico igual ao banco; endereços novos
+    e removidos respondendo certo na API da dev. Não foi visto no celular.
+  - **Ainda não aparece para quem compra:** os anúncios buscados ficam
+    guardados; os cartões no Mercado são o próximo passo.
+- **Federação, parte 3 (D116): os cartões no Mercado.**
+  - Os anúncios das outras feirinhas aparecem na mesma lista do Mercado
+    e da vitrine deslogada, na mesma ordem (data ou preço) e com os
+    mesmos filtros (busca, preço, etiqueta, cidade) dos de casa.
+  - O cartão de fora diz de qual feirinha é e leva para lá: sem
+    carrinho, sem estoque, sem avaliação. Nome de quem vende é link só
+    quando a vitrine de lá é pública.
+  - Quem modera esconde um anúncio de fora pelo cartão (com motivo) e
+    mostra de novo na aba Feirinhas.
+  - Termos 5.8 e 12.5 e Política 4.5, redigidos e não publicados.
+  - **Conferido:** 9 testes do feed na API e 249 nas suítes que tocam a
+    busca do Mercado; 585 testes do app. Não foi visto no celular: precisa
+    de `FEDERACAO=true` e de uma segunda feirinha no ar.
+- **Despacho só pelo Melhor Envio (D117).** A operadora decidiu tirar o
+  caminho dos Correios. Vender continua sem exigir Melhor Envio; o que
+  muda é o despacho.
+  - O carrinho só oferece despacho de quem tem a conta do Melhor Envio
+    conectada, com o preço cotado lá. Sem conta, ou com o Melhor Envio
+    fora do ar, a opção some e o resto do checkout segue.
+  - Nas Configurações da pessoa e do grupo, a conta do Melhor Envio vem
+    primeiro e a chave "Despacho por transportadora" só liga com ela
+    conectada. Desconectar desliga a chave.
+  - Na fila de Entregas, o despacho só fecha com a etiqueta gerada.
+    Pedido antigo, cotado pela estimativa, ainda aceita rastreio, valor e
+    recibo digitados.
+  - Saíram a tabela de estimativa, a cotação pelo contrato dos Correios,
+    o script de calibração e quatro variáveis de ambiente.
+  - Rótulos: "Despacho" e "Envio por transportadora" no lugar de
+    "Correios". Termos 7.1 a 7.3-A e 12.1 e Política 4.2 reescritos, sem
+    publicar.
+  - **Conferido:** as 116 suítes de serviço da API (1604 testes) depois
+    da mudança no servidor e, depois dos últimos ajustes, as 9 suítes de
+    frete e vizinhas (215); 587 testes do app. O Melhor Envio de verdade
+    não foi chamado: a API deles é simulada nos testes. Não foi visto no
+    celular.
+- **Limpeza dos registros de segurança, corrigida (achado ao olhar o log
+  da API):** tentativas de login antigas nunca eram apagadas. O histórico
+  de sessão cita a tentativa que deu início a ela, o banco proíbe apagar
+  tentativa citada, e a limpeza mandava apagar todas num comando só:
+  bastava uma citada para nenhuma sair. O histórico de sessão, por sua
+  vez, não tinha limpeza nenhuma. Agora, no prazo de 2 anos da Política
+  (item 5.2, mantido pela operadora): primeiro sai o histórico de sessão
+  vencido, de sessão já encerrada e sem atividade ainda no prazo; depois
+  as tentativas de login e os códigos de 2FA vencidos que ninguém mais
+  cita. A ligação sessão → tentativa continua existindo. Quinze testes.
+  - **Na dev:** o `API/.env.docker` está com 90 dias em vez de 2 anos, e
+    a API, ao reiniciar com o código novo, rodou a limpeza com esse
+    prazo: saíram 603 registros com mais de 90 dias (tentativas de login
+    e histórico de sessão de agosto e setembro). É o que a configuração
+    pedia e não volta. Fica com a operadora tirar a linha
+    `SECURITY_LOG_RETENTION_DAYS=90` (o padrão do código é 730) e conferir
+    o valor na produção.
+- **Falta, com a operadora:** enviar estes textos (o README que está no
+  GitHub ainda diz que não há licença para terceiros); trocar a senha
+  antiga; publicar os Termos; pôr `FEDERACAO=true` no `API/.env.docker` e
+  recriar o container da API para ver a chave e o catálogo.
+
+**Duas feirinhas na mesma máquina, num comando.** `scripts/federacao-dev.sh subir` soma o `compose.federacao.yaml` ao compose de sempre: liga a federação na feirinha de casa (sem mexer no `.env.docker`), sobe a "Feirinha B" (`database-b`, `api-b`, `frontend-b`, banco próprio criado do SQL canônico, imagens reaproveitadas), semeia contas e anúncios, cadastra uma na lista de confiança da outra e busca os catálogos. Rodado de ponta a ponta do zero: a A recebeu os 16 anúncios da B e a B os 21 da A (16 com foto copiada), com os links de anúncio e de perfil apontando para a origem. A B fica em `127.0.0.1` e a A em `localhost` para as sessões não se atropelarem. `parar` devolve tudo ao normal. A semeadura ganhou `--so-vitrine` (para depois dos anúncios), porque a fase de grupos do `seed-marketplace.ts` quebra na regra de 29/11 da produção sem foto; esse defeito da semeadura completa continua aberto. Não visto no navegador nem no celular.
+
+**Túneis e nome de cada feirinha.** `subir --tuneis` abre quatro túneis rápidos do Cloudflare, configura as duas para os endereços sorteados (camada `compose.federacao.tuneis.yaml`) e desliga a exceção insegura: a busca entre elas passa pelo caminho de produção. `--nome-a`/`--nome-b` dão nome a cada uma. Para isso o app ganhou `VITE_NOME_DA_FEIRINHA` (`utils/nomeDaFeirinha.ts`): aba do navegador e marca do topo (Login, navegação deslogada e Mercado); os demais textos seguem "Feirinha Top". A linha que o script põe na lista de confiança é atualizada, não duplicada, quando o endereço muda. Rodado com túneis e nomes de teste: 16 e 21 anúncios trocados pelos túneis, nomes certos nos dois lados.
+
+**O nome da instalação em todos os textos.** A pedido, o nome deixou de estar escrito à mão: os 21 textos das telas que diziam "Feirinha Top" usam `NOME_DA_FEIRINHA` (`VITE_NOME_DA_FEIRINHA`); o título do `index.html` e o manifesto do aplicativo instalado são trocados por um plugin no `vite.config.ts`; e na API a variável nova `NOME_DA_FEIRINHA` (`utils/nomeDaFeirinha.ts`) entra nos e-mails, na prévia de link, no 2FA, nas mensagens de mensalidade e de teste fechado e como reserva do `FEDERACAO_NOME`. Sem as variáveis, tudo continua "Feirinha Top". Ficaram de fora, de propósito: Termos e Política, logotipo e ícones, e o remetente padrão do e-mail. Modelo de ambiente com 87 variáveis. Conferido com as duas feirinhas no ar e nomes de teste (título, manifesto, prévia, mensagem do servidor); 587 testes do app e 10 suítes da API (97) passam. Não visto no navegador.
+
+**O seed completo voltou a rodar.** O `seed-marketplace.ts` parava na fase de grupos porque foi escrito antes de três regras: produção sem foto não se vincula a anúncio (29/11), comprar exige CPF (22/11) e despacho só pelo Melhor Envio (D117). Consertos, todos dentro do script: atividade sem foto ganha uma foto de enfeite; as duas compradoras ganham CPF; e um "despacho de mentira" que só vale dentro do processo do seed (toda conta conta como conectada, cotação fixa, e os pedidos de despacho são gravados como os de antes da D117, que aceitam postagem de balcão). No fim o seed desliga a chave de despacho de quem não tem conta de verdade. Rodado na Feirinha do Vale em banco novo, com `--reset` e uma segunda vez seguida (idempotente): 73 pedidos, 27 de despacho. O `federacao-dev.sh` passou a usar o seed completo e apaga os horários de pedido da segunda feirinha, senão fora da janela ela publicava só 5 anúncios; agora publica 26. A opção `--so-vitrine` ficou no seed, sem uso pelo script.
+
+**As fotos do seed viajam no catálogo.** As fotos de enfeite eram imagens embutidas no endereço (`data:`), e o catálogo só leva foto com endereço `https`. O seed ganhou `--fotos-no-acervo`: as fotos dos anúncios viram JPEG no bucket público, pasta `seed-enfeite/`, com nome fixo (sobrescreve, não acumula). O `federacao-dev.sh` usa a opção. Conferido: 23 dos 26 anúncios da Feirinha do Vale saem no catálogo com foto e chegam com foto à vitrine da feirinha de casa, copiados para `federacao/`.
+
+**2026-12-06, madrugada: o cartão de fora ganha o carrossel e a produção (D116, parte 4).** O catálogo leva até 3 produções vinculadas por anúncio (identificador + foto de capa); quem recebe copia a foto e monta o link `<site>/atividades/<id>`. O `CartaoFederado` vira carrossel quando há mais de uma foto ou alguma produção; o slide "Clique para ver a produção" abre a página dela na feirinha de origem. Conferido com as duas no ar: 11 dos 26 anúncios da Feirinha do Vale chegam com o slide, e a página da produção responde deslogada nas duas. Termos 5.8 e Política 4.5 redigidos, sem publicar. Testes: 37 nas 4 suítes da federação, 588 no app. Não visto no navegador nem no celular.
+
+**Os outros seeds também voltaram a rodar.** Rodados na Feirinha do Vale, em ordem: `seed-acessos-teste` (o CPF de teste dele colidia com o que dei à compradora do `seed-marketplace`; troquei o da compradora), `seed-migracao-grupo` (produção sem foto), `seed-security-data` (lia os Termos de `banco_de_dados/*.md`, que não existem mais; agora lê de `frontend/src/legal` e, onde a pasta não existe, publica um texto de teste), `seed-historico-alertas` (só dependia do anterior) e `seed-fiscal-smoke` (já passava). Com `--fotos-no-acervo` o seed manda ao bucket também as fotos das produções (uns 150 arquivos de nome fixo); o documento de identidade de mentira nunca vai. O `federacao-dev.sh` reinicia a API da segunda feirinha depois de semear: sem isso, um catálogo pedido no meio do seed ficava guardado pela metade por 5 minutos.
+
+**Voltar para o feed de quem chega de outra feirinha, e páginas na vitrine deslogada (D116, parte 5).** Os links do cartão de fora levam `?de=feirinha`; a página de destino mostra "← Voltar · <nome>" no topo esquerdo e o Voltar do navegador leva ao feed dela. A vitrine deslogada, que só mostrava os 24 primeiros anúncios, ganhou o paginador do Mercado. Também: sem `--tuneis`, o app da feirinha de casa passa a falar com a API local (o `frontend/.env.docker` apontava para um túnel manual que não estava mais no ar, e o app abria vazio). Visto no Chrome, pelos túneis: botão no topo esquerdo, Voltar do histórico e clique levando ao feed, paginador "1 / 2" e o cartão de fora com carrossel na página 2. Testes: 595 no app; suítes da federação na API. Não visto no celular.
+
+**O seed espalha as datas dos anúncios.** Criados no mesmo minuto, os anúncios de exemplo tomavam a primeira página inteira da vitrine por data, na própria feirinha e nas outras. Agora cada um ganha uma data entre 45 e 150 dias atrás (`espalharDatasDosAnuncios`), pela ordem dos identificadores; só é tocado quem ainda tem data recente, então rodar de novo não empurra nada. Conferido na Feirinha do Vale (27 anúncios em 27 dias diferentes, de 08/07 a 22/10, iguais depois de rodar duas vezes) e na vitrine da feirinha de casa, onde os de casa e os de fora passaram a aparecer intercalados nas duas páginas. Como a data de um anúncio de fora é congelada na primeira vez em que ele é visto, acertei à mão, no banco de dev, as 26 linhas que já estavam gravadas.
+
+## 2026-12-04 — Comprovante do gasto igual ao dos cards de compra e venda
+
+- **O que mudou:** na prestação de contas (Finanças), o comprovante de um
+  gasto era uma miniatura de 34 px com a palavra "comprovante". Agora usa
+  o mesmo visor dos cards de Minhas compras / Vendas feitas: linha
+  "Comprovante N" com a data do envio, a imagem inteira centrada e toque
+  para ampliar em tela cheia (fecha no botão voltar do celular).
+- **Como:** o visor (`ComprovantesPix`) ganhou o modo `publico` — a foto
+  do gasto é foto comum do app, não passa pelo proxy autenticado dos
+  comprovantes de Pix. O servidor passou a mandar a data em que cada foto
+  foi anexada ao gasto.
+- **Comprovante fora do carrossel:** a foto anexada a um gasto deixou de
+  entrar sozinha no carrossel de fotos do card de Finanças (atividade,
+  produto ou anúncio). Ela aparece só no próprio lançamento. Foto de
+  venda/ganho e as fotos do card continuam no carrossel.
+- **Não mudou:** o aviso "⚠ sem comprovante", o resumo de gastos sem
+  comprovante e o botão "+ comprovante".
+- **Falta:** conferir no celular. Foto anexada agora mostra a data só
+  depois de recarregar a tela.
+
+## 2026-12-03 — "Clique para ver a produção" não abria
+
+- **Causa:** uma produção excluída (na lixeira) continuava vinculada ao
+  anúncio. O card mostrava o slide, mas a página da produção recusava
+  quem não é a dona (403). Na base de desenvolvimento era um caso só: o
+  anúncio "Farinha de teste".
+- **Correção:** o servidor deixa de mandar produção excluída para o card
+  (`produtoVendaService.ts`). O vínculo fica guardado: se a produção for
+  recuperada, o slide volta sozinho.
+- **Teste novo** em `producaoDoAnuncio.test.ts`. Ainda não conferido no
+  celular.
+
+## 2026-11-30 — Sai a Uber, entra o motoboy pelo WhatsApp e o Delivery por km (D114)
+
+- **Uber Direct desfeito.** Código, telas, testes, tabela e textos legais
+  saíram. A tabela estava vazia e nenhum pedido tinha corrida. A entrada
+  de 29/11 abaixo fica como história.
+- **Valor por km no Delivery.** Em Configurações, abaixo da Taxa do
+  Delivery, um campo "Valor por km" com Salvar (pessoa e grupo). No
+  checkout o site mede o caminho até o endereço de quem compra e cobra
+  taxa + km. Se o mapa não responder, cobra só a taxa.
+- **Mapa:** LocationIQ, grátis, com a chave que o servidor já tinha.
+  Testado de verdade com dois endereços públicos de São Paulo (3,01 km).
+  Com `GOOGLE_MAPS_API_KEY` usa o Google no lugar; esse caminho não foi
+  testado.
+- **"Chamar motoboy" no card do pedido de Delivery.** Mostra o valor
+  oferecido, monta a mensagem (bairros, distância, valor e link) e abre o
+  WhatsApp para a pessoa escolher o grupo. O site não envia nada sozinho.
+- **Página da corrida, sem login.** O motoboy vê bairros e valor, informa
+  nome e WhatsApp e aceita. O primeiro leva e só ele vê endereços e
+  contatos. O card mostra quem aceitou; "Trocar de motoboy" mata o link.
+- **Quem comprou** vê "Entrega por motoboy" com o nome.
+- **Textos:** Política 3.6, 4.2 e 4.3 e Termos 7.1, 7.2 e 7.3-B, na versão
+  de 29/11, ainda não publicada.
+- **Testes:** 16 novos no servidor e 8 nas telas, passando; frete, Melhor
+  Envio e mercado (153) continuam passando. Nada conferido no celular
+  ainda: cinco linhas novas em JORNADAS.
+
 ## 2026-11-29 — Uber Direct: entregador chamado pelo pedido (D113)
 
 - **Conta do Uber Direct em Configurações.** Com o Delivery ligado, a

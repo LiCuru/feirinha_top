@@ -54,6 +54,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/termos-de-uso',   name: 'termos-de-uso',   component: () => import('./views/Privacidade.vue') },
   // Volta do OAuth do Melhor Envio (2026-11-29): entrega code+state ao servidor.
   { path: '/melhor-envio/retorno', name: 'melhor-envio-retorno', component: () => import('./views/MelhorEnvioRetorno.vue'), meta: { requiresAuth: true } },
+  // Pública (2026-11-30): o link da corrida enviado ao grupo de motoboys. Motoboy não tem conta.
+  { path: '/corrida/:ref', name: 'corrida', component: () => import('./views/Corrida.vue') },
   { path: '/perfil',          name: 'perfil',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   // "Meu perfil" (2026-10-22): a vitrine da própria pessoa como o comprador a
   // vê, sub-aba da aba Perfil (hospedada por AtualizarPerfil, que embute

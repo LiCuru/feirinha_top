@@ -1336,6 +1336,17 @@ describe('GastosResumo — renomear atividade: carrossel de fotos', () => {
         })
     }
 
+    // 2026-12-04: foto de gasto é comprovante — fica no lançamento, não sobe
+    // para o carrossel do card. A foto do ganho segue entrando.
+    it('card carousel skips gasto photos (comprovantes) and keeps ganho photos', async () => {
+        mockWith(COM_FOTOS)
+        const { state } = await mountResumo()
+        const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
+        const porTipo = (tipo: string) => feira.entries.filter((e: any) => e.tipo === tipo).flatMap((e: any) => e.imagens.map((f: any) => f.url))
+        expect(porTipo('gasto').length).toBeGreaterThan(0)
+        expect(feira.imagens).toEqual(porTipo('ganho'))
+    })
+
     it('opens seeded with the photos already on the atividade', async () => {
         mockWith(COM_FOTOS)
         const { state } = await mountResumo()

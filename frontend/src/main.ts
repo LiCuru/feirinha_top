@@ -8,6 +8,9 @@ import { initPostHog, capturePageview } from './posthog'
 import { setupDevConsole } from './utils/devConsole'
 import { installDropdownBackClose } from './utils/dropdownBackClose'
 import { instalarEnterDaEtiqueta } from './utils/etiquetaEnter'
+import { NOME_DA_FEIRINHA } from './utils/nomeDaFeirinha'
+
+document.title = NOME_DA_FEIRINHA
 const pinia = createPinia()
 const app = createApp(App);
 

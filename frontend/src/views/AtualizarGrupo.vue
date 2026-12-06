@@ -127,6 +127,25 @@
                                 ? 'Qualquer pessoa vê o grupo'
                                 : 'Só quem participa vê o grupo' }}
                         </span>
+                        <!-- 2026-12-05 (D116): anúncios do grupo no catálogo que
+                             outras feirinhas leem. Só com a federação ligada. -->
+                        <template v-if="federacao">
+                            <n-switch
+                                v-model:value="basicForm.anuncios_viajam"
+                                :disabled="basicSaving"
+                                size="small"
+                                data-test="grupo-anuncios-viajam"
+                                @update:value="(v: boolean) => gravarCampoGrupo({ anuncios_viajam: v }, ['anuncios_viajam'], () => { basicForm.anuncios_viajam = !v }, v ? 'Os anúncios do grupo podem aparecer em outras feirinhas' : 'Os anúncios do grupo ficam só nesta feirinha')"
+                            >
+                                <template #checked>Outras feirinhas</template>
+                                <template #unchecked>Outras feirinhas</template>
+                            </n-switch>
+                            <span class="privacidade-hint">
+                                {{ basicForm.anuncios_viajam
+                                    ? 'Os anúncios do grupo podem aparecer em outras feirinhas; a venda continua aqui'
+                                    : 'Os anúncios do grupo aparecem só nesta feirinha' }}
+                            </span>
+                        </template>
                     </template>
                 </PerfilHeader>
             </div>
@@ -543,6 +562,15 @@
                                 <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="basicSaving || (basicForm.entrega_local_valor ?? 0) === originalBasic.entrega_local_valor" data-test="grupo-entrega-taxa-salvar" @click="salvarTaxaEntregaGrupo">Salvar</n-button>
                             </div>
                         </n-form-item>
+                        <!-- Delivery por distância: R$ por km, somado à taxa. -->
+                        <DeliveryPorKm
+                            v-if="basicForm.entrega_local_ativa"
+                            :grupo-id="grupo.id"
+                            :inicial="grupo.entrega_local_km_valor ?? null"
+                            :taxa="originalBasic.entrega_local_valor"
+                            :pode-editar="!!grupo.can_manage"
+                            @salvo="(v: number | null) => { if (grupo) grupo.entrega_local_km_valor = v }"
+                        />
                         <n-form-item
                             v-if="basicForm.entrega_local_ativa"
                             label="Cidades onde o grupo entrega"
@@ -562,13 +590,21 @@
                             só vê o Delivery se estiver numa delas. As cidades
                             são salvas na hora, ao marcar ou tirar uma.
                         </p>
-                        <!-- Entregador pelo Uber Direct (conta do grupo): só com o Delivery ligado. -->
-                        <UberDirectConta v-if="basicForm.entrega_local_ativa" :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" />
 
-                        <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')">
-                            Despachamos pelos Correios (produtos não perecíveis)
+                        <!-- D117 (2026-12-05): o despacho só existe pela conta do
+                             Melhor Envio do grupo. A conta vem primeiro; a
+                             chave só liga com ela conectada. -->
+                        <div class="grupo-campo-titulo">Despacho por transportadora</div>
+                        <MelhorEnvioConta :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" @estado="onEstadoMelhorEnvio" />
+                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || (!melhorEnvio.conectada && !basicForm.envio_correios)" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho por transportadora ligado' : 'Despacho por transportadora desligado')">
+                            Despachamos por transportadora, com etiqueta do Melhor Envio (produtos não perecíveis)
                         </n-checkbox>
+                        <p v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" class="campo-explicacao" data-test="grupo-despacho-indisponivel">
+                            O despacho por transportadora não está disponível nesta feirinha.
+                        </p>
+                        <p v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" class="campo-explicacao" data-test="grupo-despacho-sem-conta">
+                            Conecte a conta do Melhor Envio do grupo acima para ligar o despacho.
+                        </p>
                         <!-- D112: grupo sem CNPJ pode despachar; a tela avisa do risco. -->
                         <p v-if="despachoSemNota" class="campo-explicacao" data-test="grupo-despacho-sem-nota">
                             O grupo não tem CNPJ no cadastro fiscal. O pacote vai com
@@ -578,8 +614,6 @@
                             e a transportadora pode recusar o pacote ou o fisco pode
                             retê-lo. A etiqueta pelo Melhor Envio exige o CNPJ do grupo.
                         </p>
-                        <!-- Etiqueta pelo Melhor Envio (conta do grupo): só com o despacho ligado. -->
-                        <MelhorEnvioConta v-if="basicForm.envio_correios" :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" />
 
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
                              (município do grupo + cidades declaradas) — cobre
@@ -815,7 +849,7 @@
                                 <!-- Teste fechado (D100): só grupos convidados pela
                                      moderação pedem a autorização; o servidor recusa os outros. -->
                                 <p v-if="vendaGrupoFechada" class="split-explicacao" style="margin-top: 6px;" data-test="venda-grupo-fechada">
-                                    A Feirinha Top está em fase de teste: por enquanto só vendem os
+                                    A {{ NOME_DA_FEIRINHA }} está em fase de teste: por enquanto só vendem os
                                     grupos convidados. As inscrições abrem para todos ao fim do teste.
                                     O grupo continua funcionando para todo o resto.
                                 </p>
@@ -906,9 +940,10 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
-import UberDirectConta from '../components/UberDirectConta.vue'
+import DeliveryPorKm from '../components/DeliveryPorKm.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import InputCpf from '../components/InputCpf.vue'
 import InputChavePix from '../components/InputChavePix.vue'
@@ -916,6 +951,8 @@ import CompradoresBloqueados from '../components/CompradoresBloqueados.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
+import { federacao, carregarRecursos } from '../utils/recursos'
+void carregarRecursos()
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { persistRef } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
@@ -947,6 +984,7 @@ interface GrupoData {
   pix_key: string | null
   pix_key_type: string | null
   entrega_local_valor: number | string | null
+  entrega_local_km_valor?: number | string | null
   envio_correios: boolean
   retirada_local: boolean
   is_vendedor: boolean
@@ -1075,6 +1113,8 @@ const basicForm = ref({
   is_vendedor: false,
   // Vitrine pública — o grupo nasce visível, então o default espelha o banco.
   perfil_publico: true,
+  // D116: anúncios do grupo no catálogo federado — nasce ligado.
+  anuncios_viajam: true,
   // Entrega: ativa + valor (null no backend = não oferece; 0 = grátis).
   // Desmarcada por default, espelhando o banco — o grupo declara a entrega
   // na cidade, ela não vem ligada de graça (mesma regra do perfil pessoal).
@@ -1122,6 +1162,13 @@ function onCicloRepasse(v: 'semanal' | 'mensal' | 'nenhum' | null) {
 // de um mais novo (duas mudanças em sequência).
 type ChaveBasic = keyof typeof basicForm.value
 let sequenciaCampo = 0
+// D117: o despacho do grupo só liga com a conta do Melhor Envio do grupo conectada.
+const melhorEnvio = ref({ carregado: false, disponivel: false, conectada: false })
+function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
+  melhorEnvio.value = { carregado: true, ...v }
+  // Desconectou: o servidor já desligou o despacho junto.
+  if (!v.conectada) basicForm.value.envio_correios = false
+}
 async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBasic[], reverter: () => void, okMsg: string) {
   const minha = ++sequenciaCampo
   try {
@@ -1390,7 +1437,7 @@ function explicacaoFuncionalidade(nome: string): string {
     case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, autorização de venda, e também produção, anúncios, finanças e entregas. Quem tem este acesso concede e remove; a última pessoa com ele não pode ser removida, para o grupo nunca ficar sem ninguém. Dê a quem coordena o grupo com você — e a pelo menos uma pessoa além de você.'
     case 'entrega_local': return 'Delivery: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
-    case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
+    case 'entrega_correios': return 'Despachos por transportadora: entregar gera a etiqueta e dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'entrega_retirada': return 'Retiradas no local: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'compras': return 'Compras do grupo: visualizar vê as compras feitas em nome do grupo (sob a lente); gerenciar fecha pedidos no CNPJ do grupo, anexa comprovante, contesta e pede nota. O grupo precisa ter CNPJ no cadastro fiscal.'
     default: return ''
@@ -1425,6 +1472,7 @@ async function loadGrupo() {
       pix_key_type: data.pix_key_type ?? null,
       is_vendedor:  Boolean(data.is_vendedor),
       perfil_publico: data.perfil_publico !== false,
+      anuncios_viajam: data.anuncios_viajam !== false,
       entrega_local_ativa: data.entrega_local_valor != null,
       entrega_local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
       envio_correios: Boolean(data.envio_correios),

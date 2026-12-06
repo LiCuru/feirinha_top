@@ -1,7 +1,9 @@
 # Frete e postagem — como o cálculo e o fluxo de envio funcionam
 
-> Revisado em 2026-11-29, mais tarde (D113): entrou o Uber Direct, opcional
-> e por vendedor, para o Delivery (§8). Na tela o método `local` se chama
+> Revisado em 2026-11-30 (D114): o Delivery pode cobrar por km de rota, e
+> o pedido de Delivery pode ser levado por motoboy chamado pelo WhatsApp
+> (§8). O Uber Direct, que entrou em 29/11 (D113), foi retirado no dia
+> seguinte, antes de ser usado. Na tela o método `local` se chama
 > "Delivery".
 
 > Revisado em 2026-11-29 (D111): entrou a integração com o Melhor Envio,
@@ -18,13 +20,26 @@
 > (tabela de preços), `compraService.ts` (split e workflow),
 > `API/scripts/calibrar-frete-correios.ts` (calibração).
 
+> **Revisado em 2026-12-05 (D117): o despacho passou a existir só pelo
+> Melhor Envio.** Saíram a estimativa por tabela dos Correios, a cotação pelo
+> contrato dos Correios, o script de calibração e as variáveis `CORREIOS_*` e
+> `FRETE_CORREIOS_MARGEM_PCT`. O que vale hoje para o despacho está na
+> **seção 7**. As seções 2 (cotação Correios), 4 (postagem no balcão) e 5 (era
+> do contrato) descrevem o caminho antigo e ficam como histórico: a postagem
+> digitada da seção 4 ainda roda, mas só para pedido feito antes desta data
+> (cotado pela estimativa) e para compra em nome de grupo.
+>
+> Em uma frase: sem a conta do Melhor Envio de quem vende conectada não há
+> opção de despacho no carrinho; sem etiqueta gerada não há baixa do
+> despacho.
+
 ## 1. Os três métodos de entrega
 
 Cada pedido tem no máximo um `frete_metodo`:
 
 | Método | O que é | Frete | Quem configura |
 |---|---|---|---|
-| `local` | Entrega feita pelo vendedor/grupo (na UI: "Entrega" / "Entrega na cidade") | Taxa fixa (`entrega_local_valor`; 0 = grátis, NULL = não oferece) | Vendedor ou grupo + lista de cidades atendidas (`entrega_local_cidade`) |
+| `local` | Entrega feita pelo vendedor/grupo (na UI: "Entrega" / "Entrega na cidade") | Taxa fixa (`entrega_local_valor`; 0 = grátis, NULL = não oferece) mais, opcionalmente, R$ por km de rota (`entrega_local_km_valor`; ver §8) | Vendedor ou grupo + lista de cidades atendidas (`entrega_local_cidade`) |
 | `correios` | Despacho postal (PAC) | Calculado por peso × distância (ver §2) | Opt-in `envio_correios` no perfil/grupo **e** `enviavel_correios` no anúncio |
 | `retirada` | Comprador busca no local | Sem frete (valor 0) | Opt-in `retirada_local` |
 
@@ -48,6 +63,8 @@ Regras estruturais:
   continua existindo (ver `NOTA_FISCAL.md`).
 
 ## 2. Cotação Correios — a arquitetura em camadas
+
+> **Histórico (D117, 2026-12-05).** Este caminho foi removido; ver o aviso no topo e a seção 7.
 
 `CorreiosFreteService.cotar()` nunca lança erro (cotação não pode derrubar
 o checkout) e resolve nesta ordem:
@@ -179,6 +196,8 @@ lugar, então a regra continua respeitada.
 
 ## 4. O fluxo de postagem (hoje, sem contrato)
 
+> **Histórico (D117, 2026-12-05).** Este caminho foi removido; ver o aviso no topo e a seção 7.
+
 Workflow de todo pedido: `pendente → pago → separado → conferido →
 entregue`, com auditoria append-only (`compra_status_evento`) e permissões
 por método (`entrega_local/correios/retirada × entregar/gerenciar`).
@@ -218,6 +237,8 @@ Superfícies de UI (aba Entregas, `Mercado.vue`): fila de pendentes
 "em Correios" (postagem) em vermelho (dinheiro que sai).
 
 ## 5. A era do contrato (desenhada, NÃO construída)
+
+> **Histórico (D117, 2026-12-05).** Este caminho foi removido; ver o aviso no topo e a seção 7.
 
 Formalização com CNPJ está no gate pré-lançamento (imposto é o motivo
 principal; o contrato dos Correios vem de carona — é só PJ). O código já
@@ -293,6 +314,29 @@ transportadoras (Correios, Jadlog, Loggi e outras). Quem vende conecta a
 
 O dinheiro do frete nunca passa pela plataforma: sai da compradora para
 quem vende (Pix) e de quem vende para o Melhor Envio (carteira dela).
+
+### É o único caminho do despacho (D117, 2026-12-05)
+
+- **No carrinho:** a opção de despacho só aparece quando quem vende ligou o
+  despacho, a conta do Melhor Envio dele (ou do grupo) está conectada e o
+  Melhor Envio devolveu um serviço para o trecho. Sem conta, sem serviço ou
+  com a API deles fora do ar, a opção não aparece; os outros métodos seguem
+  e o checkout não cai. Não há preço estimado.
+- **Nas Configurações:** a chave "Despacho por transportadora" só liga com a
+  conta conectada (`MelhorEnvioService.exigirConectada`). Desconectar a
+  conta desliga a chave. Marcar um anúncio como enviável só liga a chave
+  sozinho se a conta já estiver conectada.
+- **Na vitrine e no catálogo federado:** o selo de despacho só aparece para
+  quem tem a chave ligada E a conta conectada naquele momento
+  (`fetchEntregaConfigs`).
+- **Na baixa:** sem etiqueta gerada, o despacho não é registrado ("Gere a
+  etiqueta pelo Melhor Envio…"). Exceção, para nenhum pedido ficar preso:
+  `CompraService.postagemDeBalcaoPermitida`, verdadeiro para pedido sem
+  serviço do Melhor Envio gravado (feito antes da D117) e para compra em
+  nome de grupo, que a etiqueta ainda não suporta. O pedido leva isso em
+  `frete.balcao`, e a tela só mostra o formulário de rastreio, valor e
+  recibo nesses casos.
+- **Servidor sem as cinco variáveis:** não existe despacho na feirinha.
 
 ### O método continua `correios`
 
@@ -409,116 +453,152 @@ que foi cobrado.
   compra): a etiqueta escolhe o serviço na hora, e o valor pode diferir
   do frete cobrado.
 
-## 8. Uber Direct: entregador chamado pelo pedido (2026-11-29, D113)
+## 8. Delivery por km e motoboy pelo WhatsApp (2026-11-30, D114)
 
-Código: `API/src/services/marketplace/uberDirectService.ts` (cliente da
-API deles), `compraService.ts` (`cotarUber`, `pedirUber`, `statusUber`,
-`cancelarUber`), `uberDirect.controllers.ts`, e no site
-`UberDirectConta.vue` e `EntregaUber.vue`. Migração:
-`API/banco_de_dados/migracao_2026-11-29_uber_direct.sql`.
+Código: `API/src/services/marketplace/rotaService.ts` (distância de rota),
+`freteService.ts` (valor do Delivery), `motoboyService.ts` (assinatura do
+link), `compraService.ts` (`chamarMotoboy`, `cancelarMotoboy`, `verCorrida`,
+`aceitarCorrida`), `motoboy.controllers.ts`; no site, `DeliveryPorKm.vue`,
+`ChamarMotoboy.vue`, `Corrida.vue` e `utils/motoboy.ts`. Migração:
+`API/banco_de_dados/migracao_2026-11-30_motoboy.sql`.
 
-### O que é
+### O que é, em uma volta completa
 
-O Uber Direct é o serviço de entregas da Uber para quem vende: um
-entregador busca o pedido e leva ao comprador na mesma cidade. Quem vende
-cadastra a **própria** conta. A partir daí:
+1. Em Configurações, com o Delivery ligado, quem vende define a **Taxa do
+   Delivery** (como sempre) e, se quiser, um **Valor por km**.
+2. No checkout, o site mede o caminho entre o endereço de quem vende e o de
+   quem compra e cobra `taxa + km × valor por km`. A tela mostra o valor e
+   os km. O comprador paga tudo no Pix, para quem vende.
+3. Com o pedido pago, na fila de Entregas, quem entrega toca em **Chamar
+   motoboy**, confere o valor oferecido pela corrida e recebe a mensagem
+   pronta. Toca em **Enviar no WhatsApp**, escolhe o grupo dos motoboys e
+   envia.
+4. Um motoboy abre o link da mensagem, vê bairros, distância e valor,
+   informa nome e WhatsApp e toca em **Aceitar corrida**. O primeiro leva.
+   Só ele vê os endereços completos, os contatos e os itens.
+5. O card do pedido passa a mostrar quem aceitou, com o link para conversar
+   com ele. Quem vende paga o motoboy por fora (Pix ou dinheiro).
+6. Feita a entrega, a baixa é em **Registrar entrega**, como em qualquer
+   Delivery.
 
-1. O comprador escolhe Delivery e paga produto + taxa de Delivery no Pix,
-   como sempre. A taxa é a que a vendedora definiu em Configurações.
-2. Na fila de Entregas, quem entrega toca em **Chamar entregador da
-   Uber**. O site pergunta o preço à Uber e mostra: quanto custa a
-   corrida, o tempo estimado e, se a corrida custar mais que a taxa
-   cobrada, a diferença.
-3. Confirmando, a Uber manda o entregador. O card mostra o estado e o link
-   de acompanhamento; quem comprou vê o mesmo link em Minhas Compras.
-4. Quando a entrega acontece, a pessoa dá a baixa em **Registrar
-   entrega**, como em qualquer Delivery.
+O método continua `local`: cidades atendidas, permissões, baixa e
+tentativas sem sucesso são as mesmas. Chamar motoboy é uma escolha por
+pedido.
 
-A Uber cobra a corrida na conta cadastrada. O dinheiro não passa pela
-plataforma.
+### A distância (`RotaService`)
 
-### O método continua `local`
+| Variável | Provedor | Como mede |
+|---|---|---|
+| `GOOGLE_MAPS_API_KEY` | Google Routes API (`computeRoutes`, sucessora da Distance Matrix) | uma chamada, com os dois endereços em texto |
+| `LOCATIONIQ_API_KEY` | LocationIQ (a mesma chave do ZARC; plano grátis, sem cartão) | endereço → coordenada (`/search`) dos dois lados, depois a rota (`/directions/driving`) |
 
-`frete_metodo = 'local'` e todas as regras do Delivery (cidades atendidas,
-permissões, baixa, tentativas sem sucesso) são as mesmas. Chamar a Uber é
-uma escolha por pedido: a vendedora pode levar um pedido ela mesma e
-chamar a Uber no seguinte.
+- Com as duas chaves, o Google tem prioridade. Sem nenhuma, o campo "Valor
+  por km" não aparece e o servidor recusa gravá-lo.
+- **O que sai do servidor:** rua, bairro, cidade, UF e CEP dos dois
+  endereços. Nome, telefone e complemento não saem.
+- A rota medida fica em memória por um dia (até 2.000 trechos), e a
+  coordenada de cada endereço também: o endereço de quem vende se repete a
+  cada comprador.
+- O plano grátis do LocationIQ recusa chamadas muito juntas (erro 429). O
+  serviço espera 1,1 s e repete, até três tentativas. A primeira medição de
+  um trecho leva cerca de 2 segundos; as seguintes são imediatas.
+- Distância acima de 300 km é tratada como erro.
+- `GET /recursos` devolve `delivery_por_km: true` quando há provedor.
 
-### Ligar num servidor
+### O valor
 
-Uma variável: `UBER_DIRECT_TOKEN_KEY` (`openssl rand -hex 32`), e recriar o
-container da API. Sem ela a integração não existe. `UBER_DIRECT_ROBO=true`
-pede o entregador simulado da Uber, para teste.
+`valor = entrega_local_valor + entrega_local_km_valor × km`, arredondado ao
+centavo (`valorDelivery`). Sem valor por km o mapa nem é consultado.
 
-Não há aplicativo do site a cadastrar na Uber. Teste e produção usam o
-mesmo endereço (`api.uber.com`); o que muda são as credenciais, que o
-painel deles separa em modo de teste e modo real.
+**Mapa fora do ar ou endereço não localizado:** o checkout cobra só a taxa
+fixa (a opção volta com `estimado: true` e `distancia_km: null`). A
+diferença fica com quem vende, como no despacho estimado. O checkout nunca
+cai por causa do mapa.
 
-### A conta
+Os km medidos ficam em `compra.frete_distancia_km`.
 
-A documentação da Uber só descreve acesso por credenciais da própria conta
-(`client_credentials`). Não existe tela de "autorizar o site", como no
-Melhor Envio. Por isso a pessoa copia três valores da aba Developer do
-painel do Uber Direct e cola em Configurações, com o Delivery ligado:
-Customer ID, Client ID e Client Secret.
+### O link da corrida
 
-- Antes de gravar, o site pede um token à Uber: credencial errada é
-  recusada na hora.
-- Os três valores ficam na tabela `uber_direct_conta`, **cifrados**
-  (AES-256-GCM) com `UBER_DIRECT_TOKEN_KEY`. Nenhuma rota os devolve.
-- A conta de um **grupo** só é cadastrada por quem gerencia o grupo.
-- O token de acesso vale 30 dias e é pedido de novo sozinho.
+`/corrida/<id do pedido>.<assinatura>`. A assinatura é um HMAC-SHA256 de
+`motoboy:<id>:<nonce>` com o `EMAIL_VERIFY_SECRET`. O `nonce` é sorteado ao
+chamar e fica em `compra.frete_motoboy_nonce`.
+
+- O banco não guarda o link. Quem lê o banco não consegue montá-lo sem o
+  segredo do servidor.
+- "Enviar de novo" devolve o mesmo link.
+- Cancelar a chamada apaga o nonce: o link antigo deixa de existir.
+- Quem aceita recebe uma segunda assinatura, a **chave**, guardada no
+  navegador dele (`localStorage`). É ela que reabre os endereços. Depende
+  do instante do aceite, então não serve para outro aceite.
 
 ### Rotas
 
-| Rota | O que faz |
-|---|---|
-| `GET/POST/DELETE /auth/uber-direct` | Estado, cadastro e remoção da conta |
-| `POST /auth/compras/:id/frete-uber/cotacao` | Preço da corrida agora (vale 15 minutos); nada é pedido |
-| `POST /auth/compras/:id/frete-uber` | Chama o entregador |
-| `GET /auth/compras/:id/frete-uber` | Consulta o estado na Uber e atualiza o pedido |
-| `DELETE /auth/compras/:id/frete-uber` | Cancela o entregador |
+| Rota | Quem | O que faz |
+|---|---|---|
+| `POST /auth/compras/:id/motoboy` | quem pode dar a baixa | Chama (corpo `{ valor }`, opcional) ou devolve a chamada que já existe. Resposta: `ref`, `motoboy`, `resumo` |
+| `DELETE /auth/compras/:id/motoboy` | quem pode dar a baixa | Cancela a chamada ou troca de motoboy |
+| `POST /corrida/:ref/ver` | público | Corpo `{ chave }` opcional. Devolve a situação |
+| `POST /corrida/:ref/aceitar` | público | Corpo `{ nome, whatsapp }`. O primeiro leva; os outros recebem 409 |
 
-- **Quem pode:** quem pode dar a baixa da entrega daquele pedido.
-- **Quando:** pedido pago e ainda não entregue.
-- **Um entregador por pedido**, com a mesma trava da etiqueta (vence em 5
-  minutos se o servidor cair no meio).
-- **Dados conferidos antes de chamar:** nome, WhatsApp e endereço dos dois
-  lados. A Uber exige telefone de contato.
-- **Valor:** o que a Uber cobra vira `frete_custo_real` do pedido. Numa
-  venda de grupo fica marcado como pago pelo grupo, e o pedido **não gera
-  repasse de entrega** a quem deu a baixa.
-- **Ninguém em casa:** o entregador devolve o pedido a quem vende.
-- **Cancelada ou devolvida pela Uber:** ao consultar, o pedido volta a
-  ficar sem entregador e pode chamar outro ou ser levado por conta
-  própria.
-- Chamar e cancelar ficam no histórico do pedido (`pedir_uber`,
-  `cancelar_uber`).
+Situações da página pública:
+
+| Situação | Quando | O que mostra |
+|---|---|---|
+| `aberta` | ninguém aceitou | loja, bairros, distância, valor, volumes |
+| `sua` | quem abre tem a chave do aceite | o resumo, endereços completos, nome e WhatsApp dos dois lados, itens |
+| `aceita` | outro aceitou | nada |
+| `encerrada` | pedido entregue ou cancelado | nada |
+
+Link errado, adulterado, de outro pedido ou cancelado responde 404.
+
+- **Quando dá para chamar:** pedido de Delivery, pago e ainda não
+  entregue, com endereço e WhatsApp de quem vende cadastrados.
+- **Valor oferecido:** por padrão, a taxa que o comprador pagou. Quem vende
+  pode mudar antes de alguém aceitar (`compra.frete_motoboy_valor`).
+- **Pedido de taxa fixa:** ao chamar, o site tenta medir a rota para a
+  mensagem dizer a distância. Se não conseguir, a linha da distância some.
+- **Aceite:** uma atualização condicional no banco decide quem levou; dois
+  toques ao mesmo tempo não viram dois aceites.
+- **Limites por IP:** 60 consultas por minuto; 10 aceites a cada 10 minutos.
+- **Avisos:** quem vende recebe a notificação "Motoboy aceitou a corrida".
+- **Histórico do pedido:** `chamar_motoboy`, `motoboy_aceitou`,
+  `cancelar_motoboy`.
+- **Quem comprou** vê "Entrega por motoboy" com o nome de quem aceitou.
 
 ### O que NÃO existe
 
-- **Frete do checkout cotado na Uber.** O comprador paga a taxa fixa da
-  vendedora. Se a corrida custar mais, a diferença é dela; a tela mostra
-  isso antes de confirmar.
-- **Avisos automáticos (webhook).** O estado é consultado quando alguém
-  toca em "Atualizar".
-- **Baixa automática.** "Entregue" na Uber não fecha o pedido.
-- **Entregador para compra feita em nome de grupo.**
-- **Gorjeta, janela de horário, foto ou assinatura na entrega.**
+- **Mensagem enviada pelo site.** O site não tem número de WhatsApp nem
+  robô. Quem envia é a pessoa, pelo WhatsApp dela. O WhatsApp não deixa um
+  link escolher o grupo: a pessoa escolhe na hora.
+- **Cadastro de motoboys.** Qualquer pessoa com o link pode aceitar. Quem
+  vende vê o nome e o WhatsApp informados e pode trocar de motoboy.
+- **Pagamento do motoboy pelo site.** É por fora.
+- **Baixa pelo motoboy.** "Registrar entrega" é de quem vende.
+- **Motoboy para compra em nome de grupo.**
+- **Aviso automático de que alguém aceitou enquanto a tela está aberta.**
+  O card tem o botão "Atualizar"; o aviso chega pelo sino.
 
 ### Limites conhecidos
 
-- **Nada disto foi exercitado contra a Uber de verdade.** Os testes usam
-  respostas simuladas. A página de referência dos campos não abriu na
-  leitura de 2026-11-29; os nomes dos campos vêm dos exemplos das páginas
-  de guia.
-- **Disponibilidade no Brasil não confirmada.** A documentação diz que a
-  criação de conta existe "em regiões selecionadas".
-- **Endereço sem número.** O cadastro de endereço do site não tem campo de
-  número; rua e complemento vão em duas linhas. A Uber pode não localizar
-  o endereço e recusar.
-- **Taxa de cancelamento** da Uber não é registrada no pedido.
-- **Pedido cancelado ou devolvido** não cancela a corrida sozinho: é
-  preciso cancelar o entregador antes.
-- **Remover a conta** não cancela corridas em andamento.
+- **O link vale para quem o tiver.** Se a mensagem for repassada para fora
+  do grupo, quem abrir primeiro e aceitar vê o endereço e o WhatsApp de
+  quem comprou. O nome e o número informados no aceite não são conferidos.
+  A defesa é quem vende olhar quem aceitou e, se não reconhecer, tocar em
+  "Trocar de motoboy", que tira o acesso na hora.
+- **Google Routes não foi exercitado.** O servidor de desenvolvimento só
+  tem a chave do LocationIQ, que foi testada com dois endereços públicos de
+  São Paulo (Sé → Av. Paulista: 3,01 km).
+- **Endereço sem número.** O cadastro não tem campo de número (fica no
+  complemento, que não é enviado ao mapa). A rota é medida até a rua, não
+  até a porta. Em rua comprida a diferença pode passar de 1 km.
+- **Rua que o mapa não conhece:** o LocationIQ cai para bairro + cidade +
+  CEP. A distância fica aproximada.
+- **Venda de grupo:** o pedido levado por motoboy continua gerando o
+  repasse de entrega para quem deu a baixa, como qualquer Delivery. Se foi
+  o caixa do grupo que pagou o motoboy, o repasse precisa ser acertado à
+  mão.
+- **A chave do aceite mora no navegador do motoboy.** Se ele limpar os
+  dados ou trocar de aparelho, perde o acesso; quem vende troca de motoboy
+  e chama de novo.
+- **Memória por processo.** As rotas guardadas somem quando a API reinicia.
 

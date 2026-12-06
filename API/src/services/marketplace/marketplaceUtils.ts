@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { MelhorEnvioService } from './melhorEnvioService';
 import { ValidationError } from '../../middleware/errorHandler';
 import { userProfileSelect, toUserProfile, PublicUserProfile } from '../user/userProfileSelect';
 
@@ -335,17 +336,21 @@ export async function fetchEntregaConfigs(
         fetchOrigensGrupos(gIds),
         fetchCidadesCobertura(uIds, gIds),
     ]);
+    // D117 (2026-12-05): o despacho só existe pela conta do Melhor Envio de
+    // quem vende. O selo do card (e o catálogo federado) só promete despacho
+    // de quem ligou a chave E está com a conta conectada agora.
+    const comMelhorEnvio = await MelhorEnvioService.donosConectados(uIds, gIds);
     return {
         usuarios: new Map(usuarios.map((u) => [u.id, {
             entrega_local: u.entrega_local_valor != null,
-            envio_correios: u.envio_correios,
+            envio_correios: u.envio_correios && comMelhorEnvio.usuarios.has(u.id),
             retirada_local: u.retirada_local,
             origem: origensU.get(u.id) ?? null,
             cidades: cidades.usuarios.get(u.id) ?? [],
         }])),
         grupos: new Map(grupos.map((g) => [g.id, {
             entrega_local: g.entrega_local_valor != null,
-            envio_correios: g.envio_correios,
+            envio_correios: g.envio_correios && comMelhorEnvio.grupos.has(g.id),
             retirada_local: g.retirada_local,
             origem: origensG.get(g.id) ?? null,
             cidades: cidades.grupos.get(g.id) ?? [],

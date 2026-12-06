@@ -80,7 +80,7 @@
           <!-- View title — same shape AtualizarPlanta uses (centered .container -->
           <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
           <div class="container">
-            <TituloSticky texto="Feirinha Top" icone="mercado" />
+            <TituloSticky :texto="NOME_DA_FEIRINHA" icone="mercado" />
           </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
@@ -125,10 +125,22 @@
                 : 'Nenhum produto à venda'"
             />
             <div v-else class="grid">
-              <ProdutoCard
-                v-for="p in produtos"
+              <!-- Federação (D116): os anúncios de outras feirinhas vêm na
+                   MESMA lista e ordem; só o cartão é outro (sem carrinho, o
+                   toque leva à feirinha de origem). -->
+              <template v-for="p in produtos" :key="p.id">
+              <CartaoFederado
+                v-if="p.federado"
                 :data-produto-id="p.id"
-                :key="p.id"
+                :item="(p as unknown as ItemFederado)"
+                etiquetas-filtram
+                :pode-moderar="podeModerarEtiquetas"
+                @filtrar-etiqueta="filtrarPelaEtiquetaDoCard"
+                @ocultado="loadProdutos"
+              />
+              <ProdutoCard
+                v-else
+                :data-produto-id="p.id"
                 :produto="p"
                 :comprou="comprouProduto(p.id)"
                 :is-own="isOwnProduto(p)"
@@ -143,6 +155,7 @@
                 @go-vendedor="goToVendedor"
                 @go-grupo="goToGrupo"
               />
+              </template>
             </div>
             <p v-if="produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
               {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
@@ -313,19 +326,15 @@
                   <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
                   <div class="pedido-sub">{{ c.endereco.resumo }}</div>
                 </template>
-                <!-- Delivery levado por entregador da Uber: o link de
-                     acompanhamento que a própria Uber fornece. -->
-                <template v-if="c.frete?.uber && c.status !== 'entregue'">
-                  <div class="pedido-sub pedido-sub-titulo">Entrega pela Uber</div>
-                  <div class="pedido-sub" data-test="compra-uber">
-                    {{ rotuloStatusUber(c.frete.uber.status) }}<template v-if="c.frete.uber.rastreio_url"> ·
-                    <a :href="c.frete.uber.rastreio_url" target="_blank" rel="noopener noreferrer" class="rastreio-uber">Acompanhar na Uber ↗</a></template>
-                  </div>
+                <!-- Delivery levado por motoboy: quem comprou vê o nome de quem aceitou. -->
+                <template v-if="c.frete?.motoboy && c.status !== 'entregue'">
+                  <div class="pedido-sub pedido-sub-titulo">Entrega por motoboy</div>
+                  <div class="pedido-sub" data-test="compra-motoboy">{{ c.frete.motoboy.nome }}</div>
                 </template>
                 <!-- Código de rastreio informado por quem postou — a resposta
                      de "cadê meu pedido?" sem precisar perguntar ao vendedor. -->
                 <template v-if="c.frete?.rastreio">
-                  <div class="pedido-sub pedido-sub-titulo">Código de rastreio dos Correios</div>
+                  <div class="pedido-sub pedido-sub-titulo">Código de rastreio</div>
                   <!-- O código é o botão: azul (cor de ação), toque copia. -->
                   <div class="rastreio-linha">
                     <button type="button" class="rastreio-codigo" title="Copiar o código de rastreio" @click="copiarRastreio(c.frete.rastreio)">
@@ -1052,7 +1061,7 @@
                   </dd>
                   <dt>Perecível</dt>
                   <dd>{{ p.perecivel == null ? 'não informado' : (p.perecivel ? 'Sim — sem os 7 dias de arrependimento' : 'Não') }}</dd>
-                  <dt>Correios</dt>
+                  <dt>Despacho por transportadora</dt>
                   <dd>{{ p.enviavel_correios ? 'Sim' : 'Não' }}</dd>
                   <template v-if="p.enviavel_correios">
                     <dt>Peso</dt>
@@ -1287,16 +1296,28 @@
                       :coleta="e.frete_coleta"
                       @mudou="(v: boolean) => { e.etiqueta = v }"
                     />
+                    <!-- D117: despacho sem etiqueta e sem conta conectada (ela
+                         foi desconectada depois da venda): não há como dar a
+                         baixa até reconectar. -->
+                    <p
+                      v-else-if="precisaEtiqueta(e) && !e.melhor_envio && podeEntregarMetodo('correios')"
+                      class="confirm-hint" data-test="entrega-sem-conta-me"
+                    >
+                      A conta do Melhor Envio foi desconectada. Reconecte em
+                      Configurações → Formas de entrega para gerar a etiqueta
+                      deste pedido.
+                    </p>
 
-                    <!-- Entregador do Uber Direct (Delivery, conta cadastrada):
-                         chamar, acompanhar e cancelar aqui. A baixa continua
-                         no "Registrar entrega". -->
-                    <EntregaUber
-                      v-if="e.frete_metodo === 'local' && (e.uber_direct || e.uber) && podeEntregarMetodo('local')"
+                    <!-- Motoboy pelo WhatsApp (Delivery): chamar, ver quem
+                         aceitou e cancelar aqui. A baixa continua no
+                         "Registrar entrega". -->
+                    <ChamarMotoboy
+                      v-if="e.frete_metodo === 'local' && podeEntregarMetodo('local')"
                       :compra-id="e.id"
-                      :uber="e.uber ?? null"
+                      :motoboy="e.motoboy ?? null"
                       :frete-valor="e.frete_valor"
-                      @mudou="(v: UberEntrega | null) => { e.uber = v }"
+                      :distancia-km="e.frete_distancia_km ?? null"
+                      @mudou="(v: MotoboyChamada | null) => { e.motoboy = v }"
                     />
 
                     <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o
@@ -1588,7 +1609,7 @@
 
                   <!-- Código de rastreio informado na postagem (correios). -->
                   <template v-if="e.frete_rastreio">
-                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Código de rastreio dos Correios</div>
+                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Código de rastreio</div>
                     <div class="rastreio-linha">
                       <button type="button" class="rastreio-codigo" title="Copiar o código de rastreio" @click="copiarRastreio(e.frete_rastreio)">
                         <span>{{ e.frete_rastreio }}</span>
@@ -1620,7 +1641,7 @@
                     ☑ Conferido por {{ e.workflow.conferido.por ? nomeUser(e.workflow.conferido.por) : 'sistema' }}<template v-if="e.workflow.conferido.em"> · {{ formatDataHora(e.workflow.conferido.em) }}</template>
                   </div>
                   <div class="pedido-sub">
-                    ✔ {{ e.frete_metodo === 'correios' ? 'Postado' : 'Entregue' }} por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}<template v-if="e.uber"> · levado por entregador da Uber</template><template v-if="e.entregue_em"> · {{ formatDataHora(e.entregue_em) }}</template>
+                    ✔ {{ e.frete_metodo === 'correios' ? 'Postado' : 'Entregue' }} por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}<template v-if="e.motoboy"> · levado pelo motoboy {{ e.motoboy }}</template><template v-if="e.entregue_em"> · {{ formatDataHora(e.entregue_em) }}</template>
                   </div>
 
                   <!-- Recibo da postagem (correios): o mesmo visor dos
@@ -1940,7 +1961,7 @@
                   <div class="pedido-sub">{{ c.endereco.resumo }}</div>
                 </template>
                 <template v-if="c.frete?.rastreio">
-                  <div class="pedido-sub pedido-sub-titulo">Código de rastreio dos Correios</div>
+                  <div class="pedido-sub pedido-sub-titulo">Código de rastreio</div>
                   <!-- O código é o botão: azul (cor de ação), toque copia. -->
                   <div class="rastreio-linha">
                     <button type="button" class="rastreio-codigo" title="Copiar o código de rastreio" @click="copiarRastreio(c.frete.rastreio)">
@@ -3164,6 +3185,8 @@
                 <template v-if="op.metodo === 'local'">
                   <strong>Delivery</strong>
                   — {{ op.valor === 0 ? 'grátis' : `R$ ${op.valor.toFixed(2)}` }}
+                  <!-- Delivery por km: a distância que entrou na conta. -->
+                  <span v-if="op.distancia_km != null" data-test="frete-local-km"> · {{ kmTexto(op.distancia_km) }} de caminho</span>
                 </template>
                 <!-- Retirada: sem frete; o comprador busca no endereço abaixo. -->
                 <template v-else-if="op.metodo === 'retirada'">
@@ -4770,6 +4793,7 @@
 <script setup lang="ts">
 import EtiquetaInput from '../components/EtiquetaInput.vue'
 import { abrirCampoDeEtiqueta } from '../utils/etiquetaEnter'
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { useMessage, NTag, useThemeVars } from 'naive-ui'
 import { somenteDigitos } from '../utils/documentosFiscais'
@@ -4781,6 +4805,7 @@ import { useAuthStore } from '../stores/AuthStore'
 import { linkWhatsapp } from '../utils/contatoFormat'
 import { usePeriodoFiltro } from '../utils/usePeriodoFiltro'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import CartaoFederado, { type ItemFederado } from '../components/CartaoFederado.vue'
 import FiltroEtiquetas, { type EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
 import { useVoltarAoTopoDoFeed } from '../utils/voltarAoTopoDoFeed'
 import { abrirNaLente } from '../utils/lente'
@@ -4804,8 +4829,8 @@ import ComprovantesPix from '../components/ComprovantesPix.vue'
 import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import EtiquetaFrete from '../components/EtiquetaFrete.vue'
-import EntregaUber, { type UberEntrega } from '../components/EntregaUber.vue'
-import { rotuloStatusUber } from '../utils/uberDirect'
+import ChamarMotoboy from '../components/ChamarMotoboy.vue'
+import { km as kmTexto, type MotoboyChamada } from '../utils/motoboy'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { formatQuantidadeItem } from '../utils/quantidadeItem'
@@ -4844,6 +4869,8 @@ interface ProdutoVariante {
 }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null;
+  /** Federação (D116): presente só nos anúncios de outra feirinha (CartaoFederado). */
+  federado?: ItemFederado['federado'];
   /** D80: origem animal + registro da inspeção sanitária. */
   origem_animal?: boolean | null; registro_sanitario?: string | null;
   /** D42: de quem é o anúncio (pessoa do grupo). */
@@ -4979,7 +5006,7 @@ interface Compra {
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
-  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; etiqueta?: { status: string | null; em: string | null } | null; uber?: UberEntrega | null } | null;
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; etiqueta?: { status: string | null; em: string | null } | null; balcao?: boolean; distancia_km?: number | null; motoboy?: { nome: string } | null } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -5024,7 +5051,7 @@ function conversarEntrega(e: EntregaPendente) {
   if (!numero?.trim()) { message.info('Este pedido não tem o WhatsApp do comprador.'); return }
   const valor = e.total != null ? ` de ${formatBRL(e.total)}` : ''
   const data = e.criado_em ? ` (${formatData(e.criado_em)})` : ''
-  const texto = `Olá! Sobre a entrega do seu pedido${valor}${data} na Feirinha Top: `
+  const texto = `Olá! Sobre a entrega do seu pedido${valor}${data} na ${NOME_DA_FEIRINHA}: `
   window.open(`${linkWhatsapp(numero)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
 }
 function conversarPedido(c: Compra, lado: 'vendedor' | 'comprador') {
@@ -5036,8 +5063,8 @@ function conversarPedido(c: Compra, lado: 'vendedor' | 'comprador') {
     return
   }
   const texto = lado === 'vendedor'
-    ? `Olá! Sobre o meu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na Feirinha Top: `
-    : `Olá! Sobre o seu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na Feirinha Top: `
+    ? `Olá! Sobre o meu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na ${NOME_DA_FEIRINHA}: `
+    : `Olá! Sobre o seu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na ${NOME_DA_FEIRINHA}: `
   window.open(`${linkWhatsapp(numero)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
 }
 
@@ -5733,6 +5760,8 @@ const finalizandoVendedorKey = ref<string | null>(null)
 type FreteMetodo = 'local' | 'correios' | 'retirada'
 interface FreteOpcao {
   metodo: FreteMetodo; valor: number; prazo_dias?: number | null; servico?: string; estimado?: boolean
+  /** Só em 'local' com valor por km: os km de rota e o R$ por km. */
+  distancia_km?: number | null; por_km?: number | null
   /** Só em 'retirada': onde o comprador busca. */
   endereco?: string | null
 }
@@ -6426,6 +6455,9 @@ async function loadProdutos() {
     produtosTotal.value = data.total ?? 0
     produtosOcultos.value = data.ocultos_fora_da_area ?? 0
     etiquetasFeed.value = Array.isArray(data.etiquetas) ? data.etiquetas : []
+    // A chave do filtro é a do servidor (junta acento e plural): o toque no
+    // card manda o nome como foi escrito, e o botão marcado é o da chave.
+    if (res.ok && etiquetaFiltro.value && typeof data.etiqueta_chave === 'string') etiquetaFiltro.value = data.etiqueta_chave
     // A etiqueta escolhida deixou de existir no que se vê (trocou a cidade, a
     // busca, o anúncio esgotou): volta para "Todas" em vez de um feed vazio.
     if (res.ok && etiquetaFiltro.value && !etiquetasFeed.value.some((e) => e.chave === etiquetaFiltro.value)) {
@@ -7089,6 +7121,11 @@ function irParaEntregasPendentes() {
 /** Checkbox tick on the next step → ask before advancing. */
 function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
   if (acaoVendaPendente.value || !step.action || !isStepActionable(c, step.key)) return
+  // D117: despacho só fecha com a etiqueta do Melhor Envio (gerada na fila de Entregas).
+  if (step.action === 'entregar' && c.frete?.metodo === 'correios' && !c.frete.etiqueta && c.frete.balcao !== true) {
+    message.warning('Gere a etiqueta pelo Melhor Envio, na fila de Entregas, antes de registrar o despacho.')
+    return
+  }
   workflowPrompt.value = { kind: 'forward', compra: c, action: step.action, label: step.label }
   custoCorreiosWorkflow.value = null
   custoPagoPorWorkflow.value = null
@@ -7239,7 +7276,9 @@ const workflowPrecisaCustoCorreios = computed(() =>
   workflowPrompt.value.action === 'entregar' &&
   workflowPrompt.value.compra.frete?.metodo === 'correios' &&
   // Com etiqueta do Melhor Envio, rastreio e valor vêm dela (sem recibo).
-  !workflowPrompt.value.compra.frete?.etiqueta,
+  !workflowPrompt.value.compra.frete?.etiqueta &&
+  // D117: a postagem digitada só vale para pedido antigo ou compra de grupo.
+  workflowPrompt.value.compra.frete?.balcao === true,
 )
 /** Unchecking the current step → ask before stepping the status back one. */
 function pedirDesfazer(c: Compra) {
@@ -7959,11 +7998,13 @@ interface EntregaPendente {
    *  transportadora cotada e se ela busca no endereço de quem vende. */
   melhor_envio?: boolean
   etiqueta?: boolean
+  /** D117: a postagem digitada ainda vale para este pedido (antigo, ou compra de grupo). */
+  balcao?: boolean
   frete_servico?: string | null
   frete_coleta?: boolean | null
-  /** Uber Direct: conta de quem vende cadastrada; entregador já pedido. */
-  uber_direct?: boolean
-  uber?: UberEntrega | null
+  /** Delivery: km de rota medidos e a chamada do motoboy (null = ninguém chamado). */
+  frete_distancia_km?: number | null
+  motoboy?: MotoboyChamada | null
   /** Nota fiscal: quando exigida e ausente, a baixa é recusada pelo servidor. */
   nota_fiscal?: NotaFiscalDto | null
   /** Tentativas de entrega que não deram certo (mais recente primeiro). */
@@ -7982,8 +8023,8 @@ interface EntregaFeita {
   frete_custo_real: number | null
   /** Venda de grupo: quem pagou a postagem ('membro' = do bolso, 'grupo' = caixa do grupo). */
   frete_custo_pago_por?: 'membro' | 'grupo' | null
-  /** Levado por entregador do Uber Direct. */
-  uber?: boolean
+  /** Nome do motoboy que aceitou a corrida (chamado pelo WhatsApp). */
+  motoboy?: string | null
   frete_comprovante: FreteComprovante | null
   itens: { id: string; titulo: string | null; quantidade: number; unidade: string | null; quantidade_por_unidade?: number | null; rotulo?: string | null }[]
   entregue_em: string | null; entregador: UserRef | null
@@ -8004,7 +8045,7 @@ const entregasHistorico = ref<EntregaFeita[]>([])
 const loadingHistoricoEntregas = ref(false)
 
 const ENTREGA_METODO_LABEL: Record<string, string> = {
-  local: 'Delivery', correios: 'Correios', retirada: 'Retirada',
+  local: 'Delivery', correios: 'Despacho', retirada: 'Retirada',
 }
 const ENTREGA_METODO_ICONE: Record<string, string> = { local: '🛵', correios: '📦', retirada: '🏠' }
 function metodoLabel(m: string | null): string { return m ? (ENTREGA_METODO_LABEL[m] ?? m) : '—' }
@@ -8061,7 +8102,7 @@ function podeEntregarMetodo(metodo: string | null): boolean {
 const entregasFilterOptions = computed(() => ([
   { label: 'Todas', value: null as 'local' | 'correios' | 'retirada' | null, count: entregas.value.length },
   { label: 'Retirada', value: 'retirada' as const, count: entregas.value.filter((e) => e.frete_metodo === 'retirada').length },
-  { label: 'Correios', value: 'correios' as const, count: entregas.value.filter((e) => e.frete_metodo === 'correios').length },
+  { label: 'Despacho', value: 'correios' as const, count: entregas.value.filter((e) => e.frete_metodo === 'correios').length },
   { label: 'Delivery', value: 'local' as const, count: entregas.value.filter((e) => e.frete_metodo === 'local').length },
 ]))
 const entregasFiltradas = computed(() =>
@@ -8098,7 +8139,7 @@ const historicoPeriodo = computed(() => {
 const histFilterOptions = computed(() => ([
   { label: 'Todos os tipos de entrega', value: null as 'local' | 'correios' | 'retirada' | null, count: historicoPeriodo.value.length },
   { label: 'Retirada', value: 'retirada' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'retirada').length },
-  { label: 'Correios', value: 'correios' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'correios').length },
+  { label: 'Despacho', value: 'correios' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'correios').length },
   { label: 'Delivery', value: 'local' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'local').length },
 ]))
 const historicoPorMetodo = computed(() => {
@@ -8131,8 +8172,7 @@ const entregadoresResumo = computed<EntregadorResumo[]>(() => {
     }
     r.total += 1
     if (e.frete_metodo) r.por_metodo[e.frete_metodo] = (r.por_metodo[e.frete_metodo] ?? 0) + 1
-    // Levado por entregador da Uber: o frete não é repasse de quem deu a baixa.
-    if (e.frete_metodo === 'local' && !e.uber) r.a_receber = Math.round((r.a_receber + (e.frete_valor ?? 0)) * 100) / 100
+    if (e.frete_metodo === 'local') r.a_receber = Math.round((r.a_receber + (e.frete_valor ?? 0)) * 100) / 100
     // Postagem paga do bolso: o grupo deve a quem postou o que foi pago no balcão.
     if (e.frete_metodo === 'correios' && e.frete_custo_pago_por === 'membro') r.a_receber = Math.round((r.a_receber + (e.frete_custo_real ?? 0)) * 100) / 100
     por.set(chave, r)
@@ -8263,12 +8303,24 @@ const rastreioCheckoutOk = computed(() => RASTREIO_RE.test(rastreioCheckout.valu
 const custoCorreiosCheckout = ref<number | null>(null)
 // Venda de grupo pelos Correios: quem pagou a postagem (obrigatório sob a lente).
 const custoPagoPorCheckout = ref<'membro' | 'grupo' | null>(null)
-/** Despacho SEM etiqueta do Melhor Envio: a baixa pede o que veio do balcão. */
+/**
+ * Postagem digitada (rastreio, valor e recibo do balcão): desde a D117
+ * (2026-12-05) só para pedido ANTIGO, cotado antes da etiqueta obrigatória, ou
+ * compra em nome de grupo — o servidor diz qual em `balcao`.
+ */
 function precisaDadosDoBalcao(e: EntregaPendente | null | undefined): boolean {
-  return e?.frete_metodo === 'correios' && !e.etiqueta
+  return e?.frete_metodo === 'correios' && !e.etiqueta && e.balcao === true
+}
+/** Despacho que só fecha com a etiqueta do Melhor Envio, e ela ainda não foi gerada. */
+function precisaEtiqueta(e: EntregaPendente | null | undefined): boolean {
+  return e?.frete_metodo === 'correios' && !e.etiqueta && e.balcao !== true
 }
 function pedirCheckout(e: EntregaPendente) {
   if (!podeEntregarMetodo(e.frete_metodo) || checkoutPendente.value) return
+  if (precisaEtiqueta(e)) {
+    message.warning('Gere a etiqueta pelo Melhor Envio antes de registrar o despacho deste pedido.')
+    return
+  }
   rastreioCheckout.value = ''
   custoCorreiosCheckout.value = null
   custoPagoPorCheckout.value = null
@@ -8938,7 +8990,7 @@ const showTagsModal = ref(false)
 useBackButtonClose(showTagsModal)
 // O texto do cadastro, da edição e do modal do card: diz os DOIS lugares onde
 // a etiqueta aparece (antes só falava de Finanças, onde ela fica atrás de um botão).
-const EXPLICACAO_ETIQUETAS = 'Até 4 etiquetas por anúncio. A etiqueta aparece no anúncio e vira filtro no topo da Feirinha Top para quem compra. Em Finanças, o botão "Por etiqueta" soma ganhos e gastos de cada uma.'
+const EXPLICACAO_ETIQUETAS = `Até 4 etiquetas por anúncio. A etiqueta aparece no anúncio e vira filtro no topo da ${NOME_DA_FEIRINHA} para quem compra. Em Finanças, o botão "Por etiqueta" soma ganhos e gastos de cada uma.`
 const tagsAnuncio = ref<{ id: string | null; titulo: string | null; nomes: string[]; salvando: boolean; moderacao: boolean }>({ id: null, titulo: null, nomes: [], salvando: false, moderacao: false })
 function abrirTagsAnuncio(p: { id: string; titulo: string | null; tags?: { id: string; nome: string }[] }) {
   tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false, moderacao: false }
@@ -10659,10 +10711,6 @@ $tablet: 640px
   &:focus-visible
     outline: 2px solid rgba(255, 255, 255, 0.35)
     outline-offset: -2px
-
-.rastreio-uber
-  color: #70c0e8
-  text-decoration: underline
 
 .batch-chevron
   margin-left: 4px

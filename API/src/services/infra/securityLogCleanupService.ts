@@ -3,7 +3,7 @@
 // Without this, user_activity_log (one row PER touched table PER request),
 // suspicious_activity_log, auto_action_log, login_attempt, two_factor_attempt,
 // password_reset_attempt and expired ip_block rows grow forever. This service
-// prunes them on a daily interval. Retention windows are env-configurable so
+// prunes them on a daily interval (sessao_detail too, since 2026-12-05). Retention windows are env-configurable so
 // they can be tuned alongside the LGPD data-mapping work.
 import { prisma } from '../../prismaClient';
 import { ActivityLogService } from '../security/activityLogService';
@@ -63,11 +63,36 @@ export class SecurityLogCleanupService {
       DeviceSecurityService.cleanupOldSuspiciousActivity(days),
       SuspiciousActivityAutoActionService.cleanupExpiredIPBlocks(),
       prisma.autoActionLog.deleteMany({ where: { executed_at: { lt: cutoff } } }).then(r => r.count),
-      prisma.loginAttempt.deleteMany({ where: { attempt_time: { lt: cutoff } } }).then(r => r.count),
-      prisma.twoFactorAttempt.deleteMany({ where: { created_at: { lt: cutoff } } }).then(r => r.count),
       prisma.passwordResetAttempt.deleteMany({ where: { attempted_at: { lt: cutoff } } }).then(r => r.count),
       prisma.adminActionLog.deleteMany({ where: { created_at: { lt: auditCutoff } } }).then(r => r.count),
     ]);
+
+    // Segunda fase, EM ORDEM e depois da primeira (2026-12-05). O histórico
+    // de sessão (sessao_detail) anota a tentativa de login e o código de 2FA
+    // que deram início a ela, e o banco proíbe apagar uma tentativa ainda
+    // citada (RESTRICT). Antes, as tentativas eram apagadas num comando só,
+    // junto com o resto: bastava UMA citada para o banco recusar o comando
+    // inteiro, e nenhuma tentativa antiga saía. Agora:
+    //   1. sai o histórico de sessão vencido — sessão já encerrada (a linha
+    //      de `sessao` não existe mais) e sem registro de atividade dentro do
+    //      prazo (apagar o histórico apagaria esses registros em cascata);
+    //   2. saem as tentativas vencidas que ninguém mais cita. As citadas por
+    //      um histórico que ficou saem numa limpeza seguinte, junto com ele.
+    const semCitacao = { sessao_details: { none: {} }, suspicious_activity_logs: { none: {} }, auto_action_logs: { none: {} } };
+    const fases: Array<[string, () => Promise<number>]> = [
+      ['sessao_detail', () => prisma.sessaoDetail.deleteMany({
+        where: { created_at: { lt: cutoff }, sessao_id: null, user_activity_logs: { none: {} } },
+      }).then(r => r.count)],
+      ['login_attempt', () => prisma.loginAttempt.deleteMany({ where: { attempt_time: { lt: cutoff }, ...semCitacao } }).then(r => r.count)],
+      ['two_factor_attempt', () => prisma.twoFactorAttempt.deleteMany({ where: { created_at: { lt: cutoff }, ...semCitacao } }).then(r => r.count)],
+    ];
+    for (const [nome, apagar] of fases) {
+      try {
+        results.push({ status: 'fulfilled', value: await apagar() });
+      } catch (e) {
+        results.push({ status: 'rejected', reason: new Error(`${nome}: ${(e as Error)?.message}`) });
+      }
+    }
 
     const failed = results.filter(r => r.status === 'rejected');
     if (failed.length) {

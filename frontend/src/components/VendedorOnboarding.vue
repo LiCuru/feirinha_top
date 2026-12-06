@@ -24,7 +24,7 @@
       <n-alert type="info" :show-icon="false" data-test="inscricao-fechada">
         <div class="campo-label" style="margin-bottom: 4px;">Inscrições fechadas durante o teste</div>
         <p style="margin: 0;">
-          A Feirinha Top está em fase de teste: por enquanto só vende quem foi
+          A {{ NOME_DA_FEIRINHA }} está em fase de teste: por enquanto só vende quem foi
           convidado. As inscrições abrem para todo mundo ao fim do teste — até lá
           você pode comprar normalmente.
         </p>
@@ -33,7 +33,7 @@
     <template v-else-if="tier">
       <!-- ── Intro enxuta ── -->
       <div class="modal-intro">
-        <p>Para vender na Feirinha Top, você vai precisar:</p>
+        <p>Para vender na {{ NOME_DA_FEIRINHA }}, você vai precisar:</p>
       </div>
 
       <!-- ── Checklist único ──
@@ -141,7 +141,7 @@
           Quanto custa vender
         </div>
         <p v-if="faseDeTeste" class="modal-sub" style="margin-left: 30px;" data-test="custo-fase-teste">
-          Durante a fase de teste da Feirinha Top não há mensalidade. Quando ela
+          Durante a fase de teste da {{ NOME_DA_FEIRINHA }} não há mensalidade. Quando ela
           passar a valer, avisamos antes: o primeiro mês será de teste, sem custo,
           e depois há uma mensalidade fixa de quem vende, sem comissão por venda.
           Quem compra paga por Pix direto para você.
@@ -251,6 +251,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, watch } from 'vue'
 import InputCpf from './InputCpf.vue'
 import InputChavePix from './InputChavePix.vue'

@@ -33,6 +33,35 @@ describe('MelhorEnvioConta — Configurações', () => {
         expect(w.find('[data-test="melhor-envio-conta"]').exists()).toBe(false)
     })
 
+    // D117 (2026-12-05): o despacho só liga com a conta conectada — a caixa
+    // avisa a tela de fora do estado, e a tela trava a chave por ele.
+    it('avisa a tela de fora se a integração existe e se a conta está conectada', async () => {
+        const visto: unknown[] = []
+        apiMock.get.mockResolvedValue(ok({ disponivel: true, conectada: true, desde: '2026-11-29T12:00:00.000Z' }))
+        montar(MelhorEnvioConta, { onEstado: (v: unknown) => visto.push(v) })
+        await flushPromises()
+        expect(visto).toEqual([{ disponivel: true, conectada: true }])
+
+        apiMock.get.mockResolvedValue(ok({ disponivel: false, conectada: false, desde: null }))
+        montar(MelhorEnvioConta, { onEstado: (v: unknown) => visto.push(v) })
+        await flushPromises()
+        expect(visto[1]).toEqual({ disponivel: false, conectada: false })
+
+        // Falha ao consultar conta como "não conectada": a chave fica travada.
+        apiMock.get.mockRejectedValue(new Error('rede'))
+        montar(MelhorEnvioConta, { onEstado: (v: unknown) => visto.push(v) })
+        await flushPromises()
+        expect(visto[2]).toEqual({ disponivel: false, conectada: false })
+    })
+
+    it('sem conta: diz que o despacho depende dela e que desconectar desliga o despacho', async () => {
+        apiMock.get.mockResolvedValue(ok({ disponivel: true, conectada: false, desde: null }))
+        const w = montar(MelhorEnvioConta, {})
+        await flushPromises()
+        expect(w.text()).toContain('é preciso conectar a sua conta do Melhor Envio')
+        expect(w.text()).not.toMatch(/estimad|balcão/)
+    })
+
     it('sem conta: explica o que vai para o Melhor Envio e pede a URL de autorização (com o grupo, na conta do grupo)', async () => {
         apiMock.get.mockResolvedValue(ok({ disponivel: true, conectada: false, desde: null }))
         apiMock.post.mockResolvedValue(recusa('sem permissão'))

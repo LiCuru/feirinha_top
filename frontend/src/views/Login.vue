@@ -1,12 +1,12 @@
 <template>
   <div class="login-container" :class="{ 'tab-produtos': tab !== 'entrar' }">
-    <!-- Tabs: sign in, browse the public storefront (Feirinha), or browse the
-         public user directory before signing up. Same dark n-tabs strip used
+    <!-- Tabs: sign in or browse the public storefront (Feirinha) before
+         signing up (the public user directory tab was removed 2026-12-05). Same dark n-tabs strip used
          by TopMenu so the app reads consistently. -->
     <!--
       Full-bleed sticky bar so the strip stays pinned to the top of #app-scroll
-      (App.vue's single scroll surface) while the Feirinha / Usuários grids
-      scroll under it. Sticky rather than fixed for the same reason the
+      (App.vue's single scroll surface) while the Feirinha grid
+      scrolls under it. Sticky rather than fixed for the same reason the
       logged-in shell avoids fixed: mobile dynamic toolbars mis-pin fixed
       layers.
 
@@ -33,10 +33,9 @@
                   <template #tab>
                     <!-- Marca do app (a mesma da aba Mercado do TopMenu logado)
                          ao lado do nome — a vitrine é a cara da Feirinha Top. -->
-                    <span class="aba-marca"><IconeAba nome="mercado" /> Feirinha Top</span>
+                    <span class="aba-marca"><IconeAba nome="mercado" /> {{ NOME_DA_FEIRINHA }}</span>
                   </template>
                 </n-tab-pane>
-                <n-tab-pane name="usuarios" tab="Usuários" />
               </n-tabs>
             </div>
           </n-config-provider>
@@ -45,7 +44,6 @@
     </div>
 
     <PublicProdutos v-if="tab === 'produtos'" />
-    <PublicUsuarios v-if="tab === 'usuarios'" />
 
     <div v-show="tab === 'entrar'">
     <!-- Carrinho de visitante: o que a pessoa escolheu antes de entrar vai
@@ -615,6 +613,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
@@ -626,7 +625,6 @@ import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
 import PublicProdutos from '../components/PublicProdutos.vue'
-import PublicUsuarios from '../components/PublicUsuarios.vue'
 import IconeAba from '../components/IconeAba.vue'
 import GoogleLoginButton from '../components/GoogleLoginButton.vue'
 
@@ -671,16 +669,16 @@ const themeVars = useThemeVars()
 const estiloLinkInfo = computed(() => ({ color: themeVars.value.infoColor }))
 
 // Login screen tab: 'entrar' (the form), 'produtos' (public storefront —
-// labeled "Feirinha") or 'usuarios' (public user directory). The storefront is
+// labeled "Feirinha"). The storefront is
 // the landing tab — a logged-out visitor sees the Feirinha first; the form is
 // one tap away (and visits with sign-in intent land on it directly, see the
 // deep-link block below).
-type LoginTab = 'entrar' | 'produtos' | 'usuarios';
+type LoginTab = 'entrar' | 'produtos';
 const tab = ref<LoginTab>('produtos');
 // Carrinho de visitante (utils/carrinhoVisitante): o aviso na aba Entrar diz
 // quantos itens estão guardados e abre a prévia.
 const cartStore = useCartStore();
-// Barra Entrar / Feirinha / Usuários: recolhe com o scroll, como o TopMenu
+// Barra Entrar / Feirinha: recolhe com o scroll, como o TopMenu
 // logado; trocar de aba começa com ela à vista.
 const topbarEl = ref<HTMLElement | null>(null)
 const { recolhido: topbarRecolhida, mostrar: mostrarTopbar } = useMenuRecolhivel(topbarEl)
@@ -698,12 +696,12 @@ function rolarParaTopo() {
 }
 watch(tab, (t) => { if (t === 'entrar') rolarParaTopo() })
 
-// ── Swipe between the Entrar/Feirinha/Usuários tabs ────────────────────────
+// ── Swipe between the Entrar/Feirinha tabs ────────────────────────
 // Mirrors TopMenu's horizontal-swipe navigation so the logged-out screen feels
 // the same: drag left to advance to the next tab, right to go back. The tabs
-// lay out as a flat strip [entrar | produtos | usuarios]; each qualifying
+// lay out as a flat strip [entrar | produtos]; each qualifying
 // swipe steps ±1 along it.
-const LOGIN_TABS = ['entrar', 'produtos', 'usuarios'] as const;
+const LOGIN_TABS = ['entrar', 'produtos'] as const;
 let swipeStartX = 0;
 let swipeStartY = 0;
 let swipeBlocked = false;
@@ -842,12 +840,12 @@ const router = useRouter();
 // profile page). Visits with sign-in intent — a `redirect` bounce off a
 // protected route, or the forgot-password re-entry link — land on the form
 // even without an explicit ?tab.
-if (route.query.tab === 'entrar' || route.query.tab === 'produtos' || route.query.tab === 'usuarios') tab.value = route.query.tab;
+if (route.query.tab === 'entrar' || route.query.tab === 'produtos') tab.value = route.query.tab;
 else if (route.query.redirect || route.query.forgot) tab.value = 'entrar';
 
 // Espelha a aba ativa na URL (replace — não empilha histórico): é o que faz o
 // botão Voltar do celular FECHAR uma atividade (produção) aberta da
-// vitrine e devolver à MESMA aba (Feirinha/Usuários), em vez de aterrissar no
+// vitrine e devolver à MESMA aba (Feirinha), em vez de aterrissar no
 // formulário de login. Sem isso a aba vivia só num ref local e o histórico só
 // conhecia /login.
 //
@@ -865,7 +863,7 @@ watch(tab, (t) => {
 // card da vitrine, deslogado, manda para cá) tem que trocar a aba — o ref só é
 // lido da query no setup.
 watch(() => route.query.tab, (t) => {
-  if (t === 'entrar' || t === 'produtos' || t === 'usuarios') tab.value = t;
+  if (t === 'entrar' || t === 'produtos') tab.value = t;
 });
 
 // After login, send user to the consent gate (/termos) when they haven't
@@ -1579,7 +1577,7 @@ useBackButtonClose(showTwoFactor)
   justify-content: center
   background: #101014
   padding: 2rem
-  // On the browse tabs (Feirinha/Usuários) the grid can be taller than the
+  // On the browse tab (Feirinha) the grid can be taller than the
   // viewport, so top-align it (centering would clip the top and break
   // scrolling).
   &.tab-produtos
@@ -1622,7 +1620,7 @@ useBackButtonClose(showTwoFactor)
   padding: 0.75rem 2rem
   box-sizing: content-box
 
-  // Space the "Entrar" / "Feirinha Top" / "Usuários" tabs apart so they
+  // Space the "Entrar" / "Feirinha Top" tabs apart so they
   // don't read as crowded — mas sem estourar os 400px com o rótulo + ícone.
   :deep(.n-tabs-tab)
     padding-left: 18px

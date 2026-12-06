@@ -259,7 +259,9 @@ async function main() {
     else {
         const pa: { id: string } = await ProdutoArtesanalService.create(rosa, { nome: 'Farinha de mandioca do Sítio', descricao: 'Farinha torrada na casa de farinha do sítio.', imagem_ids: [await imagem(rosa, '🌾', '9c6644')] } as any);
         farinhaPaId = pa.id;
-        const fab = await AtividadeService.create(rosa, { tipo: 'producao', subtipo: 'fabricacao', produto_artesanal_id: pa.id, data: '2026-08-02', quantidade: 40, descricao: 'Ralar, prensar e torrar a mandioca da colheita de julho.' } as any);
+        const fab = await AtividadeService.create(rosa, { tipo: 'producao', subtipo: 'fabricacao', produto_artesanal_id: pa.id, data: '2026-08-02', quantidade: 40, descricao: 'Ralar, prensar e torrar a mandioca da colheita de julho.',
+            // Produção sem foto não se vincula a anúncio (2026-11-29).
+            imagem_ids: [await imagem(rosa, '🌾', '9c6644')] } as any);
         await gasto(rosa, pa.id, 'Lenha e gás', 70, '2026-08-02');
         await gasto(rosa, pa.id, 'Sacos de 500 g', 32, '2026-08-03');
         farinhaAtivs = [fab.id];

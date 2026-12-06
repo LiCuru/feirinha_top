@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import type { Plugin } from "vite";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 // O cliente de HMR do Vite, quando o websocket cai, espera o servidor
 // responder ao ping e faz `location.reload()`. No celular (Samsung/Android
@@ -138,6 +140,45 @@ function versaoDoCodigo(): Plugin {
   }
 }
 
+// Nome da instalação (2026-12-05). Par de src/utils/nomeDaFeirinha.ts, que
+// cuida dos textos das telas. Aqui ficam os dois lugares que o navegador lê
+// ANTES de o app rodar: o index.html (título e nome na tela inicial do iPhone)
+// e o manifesto (nome do aplicativo instalado). Sem VITE_NOME_DA_FEIRINHA,
+// nada muda: "Feirinha Top".
+function nomeDaFeirinhaNosArquivosFixos(): Plugin {
+  const PADRAO = 'Feirinha Top'
+  const nome = (process.env.VITE_NOME_DA_FEIRINHA ?? '').trim().slice(0, 40) || PADRAO
+  const emHtml = nome.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const manifesto = (bruto: string) => {
+    const m = JSON.parse(bruto)
+    m.name = nome
+    m.short_name = nome
+    return JSON.stringify(m, null, 2)
+  }
+  return {
+    name: 'feirinha:nome-da-feirinha',
+    transformIndexHtml(html) {
+      return nome === PADRAO ? html : html.split(PADRAO).join(emHtml)
+    },
+    configureServer(server) {
+      server.middlewares.use('/manifest.webmanifest', (_req, res, next) => {
+        if (nome === PADRAO) return next()
+        try {
+          const corpo = manifesto(readFileSync(resolve(server.config.publicDir, 'manifest.webmanifest'), 'utf8'))
+          res.setHeader('Content-Type', 'application/manifest+json')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(corpo)
+        } catch { next() }
+      })
+    },
+    writeBundle(opcoes) {
+      if (nome === PADRAO || !opcoes.dir) return
+      const arquivo = resolve(opcoes.dir, 'manifest.webmanifest')
+      if (existsSync(arquivo)) writeFileSync(arquivo, manifesto(readFileSync(arquivo, 'utf8')))
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // Debug: Show what environment variables are available during build
@@ -146,7 +187,7 @@ export default defineConfig(({ mode }) => {
   console.log('🔍 [Vite Config] VITE_API_URL:', process.env.VITE_API_URL || 'NOT SET');
   
   return {
-  plugins: [vue(), tailwindcss(), semReloadAoVoltarDoSegundoPlano(), versaoDoCodigo(), previaDeLinkParaRobos()],
+  plugins: [vue(), tailwindcss(), semReloadAoVoltarDoSegundoPlano(), versaoDoCodigo(), previaDeLinkParaRobos(), nomeDaFeirinhaNosArquivosFixos()],
   build: {
     // esbuild 0.28.0 trips on lowering native destructuring in the lazily-split
     // Mercado chunk under Vite's default 'modules' target; es2022 has native

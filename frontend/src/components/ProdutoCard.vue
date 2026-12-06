@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 // Shared marketplace product card. Single source of truth for the card visual
 // used by Mercado (the storefront grid), UserProfile (a seller's listings), and
 // ProdutoDetalhe (the dedicated product page). Self-contained for the card's own
@@ -181,7 +182,7 @@ async function compartilharProduto() {
   if (!url) return
   const quem = props.produto.grupo_vendedor?.nome ?? nomeUser(props.produto.vendedor ?? null)
   const titulo = props.produto.titulo ?? 'Anúncio'
-  const r = await compartilharLink({ titulo, texto: `${titulo}, de ${quem} na Feirinha Top:`, url })
+  const r = await compartilharLink({ titulo, texto: `${titulo}, de ${quem} na ${NOME_DA_FEIRINHA}:`, url })
   if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
   else if (r === 'falhou') message.info(url, { duration: 10000 })
 }
@@ -279,7 +280,7 @@ function falarComVendedor() {
   if (!numero) return
   const titulo = props.produto.titulo ?? 'seu anúncio'
   const link = `${window.location.origin}/produto/${encodeURIComponent(props.produto.id)}`
-  const texto = `Oi! Vi "${titulo}" na Feirinha Top e queria saber mais: ${link}`
+  const texto = `Oi! Vi "${titulo}" na ${NOME_DA_FEIRINHA} e queria saber mais: ${link}`
   window.open(`${linkWhatsapp(numero)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
 }
 
@@ -319,7 +320,8 @@ const entregaLocalConfirmada = computed(() => props.produto.entrega_local_confir
 // Frase do selo, montada a partir dos métodos realmente oferecidos.
 const entregaLabel = computed(() => {
   const partes: string[] = []
-  if (entregaCorreios.value) partes.push('Envio pelos Correios')
+  // D117: o despacho é por transportadora (Correios, Jadlog…), pela conta do Melhor Envio de quem vende.
+  if (entregaCorreios.value) partes.push('Envio por transportadora')
   if (entregaLocal.value) partes.push(partes.length ? 'entrega' : 'Entrega')
   if (entregaRetirada.value) partes.push(partes.length ? 'retirada no local' : 'Retirada no local')
   // Sem nenhum método: "a combinar" só é honesto enquanto NÃO se sabe a cidade

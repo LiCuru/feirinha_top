@@ -1733,14 +1733,18 @@ async function main() {
   // ── 12a. Terms of Use & Privacy Policy ───────────────────────────────────
   section('12a. Terms of Use & Privacy Policy');
 
-  const termosText = fs.readFileSync(
-    path.resolve(__dirname, '../banco_de_dados/termos_de_uso.md'),
-    'utf-8',
-  );
-  const politicaText = fs.readFileSync(
-    path.resolve(__dirname, '../banco_de_dados/politica_de_privacidade.md'),
-    'utf-8',
-  );
+  // Os textos moram em frontend/src/legal desde que saíram de banco_de_dados.
+  // Onde essa pasta não existe (dentro do contêiner da API, que não monta o
+  // frontend), o seed publica um texto curto de teste em vez de quebrar.
+  const lerDocumento = (arquivo: string, titulo: string): string => {
+    const caminho = path.resolve(__dirname, '../../frontend/src/legal', arquivo);
+    if (fs.existsSync(caminho)) return fs.readFileSync(caminho, 'utf-8');
+    log(`  (${arquivo} não encontrado em frontend/src/legal — publicando um texto de teste)`);
+    return `${titulo} — TEXTO DE TESTE (seed de desenvolvimento)\n\nEste documento existe só para as telas de aceite terem o que mostrar. ` +
+      'Ele não é o texto de verdade e não vale como contrato: o texto de verdade mora em frontend/src/legal e é publicado pela tela de administração dos documentos, depois de revisado. '.repeat(2);
+  };
+  const termosText = lerDocumento('termos-de-uso.txt', 'Termos de Uso');
+  const politicaText = lerDocumento('politica-de-privacidade.txt', 'Política de Privacidade');
 
   const termosDoc = await TermsService.publishTermos(termosText, alice);
   const politicaDoc = await TermsService.publishPolitica(politicaText, alice);

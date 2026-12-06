@@ -1899,7 +1899,7 @@ export class GastoService {
                 imagens: {
                     where: { deleted: false },
                     orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                    select: { id: true, imagem: { select: { imagem_url: true } } },
+                    select: { id: true, created_at: true, imagem: { select: { imagem_url: true } } },
                 },
                 atividade_id: true,
                 atividade: { select: { tipo: true, subtipo: true, data: true, responsavel: { select: responsavelEmbedSelect } } },
@@ -1944,7 +1944,7 @@ export class GastoService {
                 quantidade: a.quantidade == null ? null : Number(a.quantidade),
                 valor_unitario: a.valor_unitario == null ? null : Number(a.valor_unitario),
                 imagens: a.imagens
-                    .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '' }))
+                    .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '', enviado_em: i.created_at }))
                     .filter((i) => !!i.url),
                 created_at: a.created_at, creator: toUserProfile(a.creator), responsavel: toResponsavelEmbed(a.responsavel),
             };

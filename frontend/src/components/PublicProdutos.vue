@@ -6,11 +6,12 @@
 // selo, reviews. O stepper do card põe o produto no carrinho de visitante
 // (utils/carrinhoVisitante.ts) e "Ir para o carrinho" abre a prévia — a
 // pessoa só entra na hora de concluir a compra.
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { darkTheme } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
 import ProdutoCard from './ProdutoCard.vue'
+import CartaoFederado, { type ItemFederado } from './CartaoFederado.vue'
 import LocalizacaoComprador from './LocalizacaoComprador.vue'
 import FiltroEtiquetas, { type EtiquetaDaFeira } from './FiltroEtiquetas.vue'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
@@ -26,6 +27,8 @@ interface GrupoRef { id: string; nome: string | null; username_slug: string | nu
 interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; imagem_url?: string | null }
 interface PublicProduto {
   id: string
+  /** Federação (D116): presente só nos anúncios de outra feirinha. */
+  federado?: ItemFederado['federado']
   titulo: string | null
   descricao: string | null
   preco: number | null
@@ -56,11 +59,25 @@ const erro = ref(false)
 // Quantos anúncios o backend escondeu por não chegarem na cidade pinada —
 // muda a mensagem da lista vazia ("nenhum vendedor atende X ainda").
 const produtosOcultos = ref(0)
+// Páginas (2026-12-06): a API entrega 24 anúncios por vez. Sem isto a vitrine
+// deslogada mostrava só os 24 primeiros, e com os anúncios de outras
+// feirinhas na mesma lista os demais ficavam sem ter como ser vistos. Mesmo
+// paginador do Mercado logado.
+const PAGE_SIZE = 24
+const page = ref(1)
+const produtosTotal = ref(0)
+const totalPaginas = computed(() => Math.max(1, Math.ceil(produtosTotal.value / PAGE_SIZE)))
+function mudarPagina(delta: number) {
+  page.value = Math.min(Math.max(1, page.value + delta), totalPaginas.value)
+  void carregar().then(() => window.scrollTo({ top: 0 }))
+  document.getElementById('app-scroll')?.scrollTo({ top: 0 })
+}
 // Filtro por etiqueta (2026-11-19): os botões vêm do próprio feed.
 const etiquetas = ref<EtiquetaDaFeira[]>([])
 const etiqueta = ref<string | null>(null)
 function filtrarPorEtiqueta(chave: string | null) {
   etiqueta.value = chave
+  page.value = 1
   void carregar()
 }
 // Toque na etiqueta do card (2026-11-28): o card já perguntou; aqui só filtra
@@ -81,9 +98,9 @@ const localizacao = useLocalizacaoComprador()
 // de origem (sessionStorage: sobrevive ao teardown) e rola de volta até ele.
 const VOLTAR_KEY = 'feirinha-publica:voltarParaProduto'
 type ProvKind = 'producao'
-interface VoltarAlvo { id: string; kind?: ProvKind }
+interface VoltarAlvo { id: string; kind?: ProvKind; page?: number }
 function lembrar(produtoId: string, kind?: ProvKind) {
-  try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind })) } catch { /* sem storage — só não restaura */ }
+  try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind, page: page.value })) } catch { /* sem storage — só não restaura */ }
 }
 // Lido (e consumido) no SETUP, antes dos cards montarem: o slide inicial do
 // carrossel é um default-index, então o alvo precisa existir quando o card
@@ -96,6 +113,8 @@ const voltarAlvo: VoltarAlvo | null = (() => {
     return JSON.parse(raw) as VoltarAlvo
   } catch { return null }
 })()
+// O card de origem pode estar numa página adiante: reabre nela.
+if (voltarAlvo?.page && voltarAlvo.page > 1) page.value = Math.floor(voltarAlvo.page)
 
 /**
  * Slide inicial do card na volta: no card de origem, o slide de proveniência
@@ -162,12 +181,18 @@ async function carregar() {
     const params = new URLSearchParams()
     localizacao.aplicarParams(params)
     if (etiqueta.value) params.set('etiqueta', etiqueta.value)
+    params.set('page', String(page.value))
+    params.set('page_size', String(PAGE_SIZE))
     const r = await fetch(`${API_BASE}/produtos?${params.toString()}`)
     if (!r.ok) { erro.value = true; return }
     const d = await r.json()
     produtos.value = (d.items ?? d ?? []) as PublicProduto[]
     produtosOcultos.value = Number(d.ocultos_fora_da_area ?? 0)
+    produtosTotal.value = Number(d.total ?? produtos.value.length)
+    // A página pedida deixou de existir (anúncios saíram): volta para a última.
+    if (produtos.value.length === 0 && page.value > 1) { page.value = Math.min(page.value - 1, totalPaginas.value); void carregar(); return }
     etiquetas.value = Array.isArray(d.etiquetas) ? d.etiquetas : []
+    if (etiqueta.value && typeof d.etiqueta_chave === 'string') etiqueta.value = d.etiqueta_chave
     // A etiqueta escolhida deixou de existir nesta cidade (trocou o pin, o
     // anúncio esgotou): volta para "Todas" em vez de mostrar um feed vazio.
     if (etiqueta.value && !etiquetas.value.some((e) => e.chave === etiqueta.value)) { etiqueta.value = null; void carregar(); return }
@@ -196,9 +221,18 @@ onMounted(carregar)
             : 'Nenhum produto disponível no momento'"
       />
       <div v-else class="grid">
+        <!-- Federação (D116): anúncios de outras feirinhas na mesma lista e
+             ordem; o cartão leva à feirinha de origem. -->
+        <template v-for="p in produtos" :key="p.id">
+        <CartaoFederado
+          v-if="p.federado"
+          :data-produto-id="p.id"
+          :item="(p as unknown as ItemFederado)"
+          etiquetas-filtram
+          @filtrar-etiqueta="filtrarPelaEtiquetaDoCard"
+        />
         <ProdutoCard
-          v-for="p in produtos"
-          :key="p.id"
+          v-else
           :data-produto-id="p.id"
           :produto="p"
           :initial-slide="slideInicialDe(p)"
@@ -211,6 +245,12 @@ onMounted(carregar)
           @go-vendedor="(u) => verVendedor(u, p.id)"
           @go-grupo="(g) => verGrupo(g, p.id)"
         />
+        </template>
+      </div>
+      <div v-if="!loading && produtosTotal > PAGE_SIZE" class="pager" data-test="vitrine-pager">
+        <n-button size="small" :disabled="page <= 1" @click="mudarPagina(-1)">Anterior</n-button>
+        <span class="pager-info">{{ page }} / {{ totalPaginas }}</span>
+        <n-button size="small" :disabled="page >= totalPaginas" @click="mudarPagina(1)">Próxima</n-button>
       </div>
       <p v-if="!loading && produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
         {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
@@ -240,6 +280,16 @@ $tablet: 640px
   text-align: center
   font-size: 0.82rem
   color: rgba(255, 255, 255, 0.55)
+
+.pager
+  display: flex
+  align-items: center
+  justify-content: center
+  gap: 14px
+  margin-top: 14px
+.pager-info
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.6)
 
 .grid
   display: grid

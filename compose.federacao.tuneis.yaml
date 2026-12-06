@@ -1,0 +1,36 @@
+# ============================================================================
+#  AS DUAS FEIRINHAS DO TESTE DE FEDERAÇÃO, CADA UMA ATRÁS DE TÚNEIS. SÓ DEV.
+# ============================================================================
+#
+# Terceira camada, por cima de compose.yaml + compose.federacao.yaml. Quem a
+# usa é `scripts/federacao-dev.sh subir --tuneis`: o script abre quatro túneis
+# rápidos do Cloudflare (app e API de cada feirinha), lê os endereços que o
+# Cloudflare sorteou e os entrega aqui pelas variáveis TUNEL_*.
+#
+# Com túnel, cada feirinha tem endereço https público. Por isso aqui a exceção
+# FEDERACAO_DEV_INSEGURO fica DESLIGADA: uma busca o catálogo da outra pelo
+# túnel, passando pelas mesmas conferências de produção (só https, sem porta,
+# nome que não aponta para rede interna).
+#
+# Os endereços dos túneis rápidos mudam a cada vez que o túnel é aberto. O que
+# está no API/.env.docker e no frontend/.env.docker não é tocado: os valores
+# abaixo só valem enquanto os contêineres estiverem no ar com esta camada.
+# ============================================================================
+
+services:
+  server:
+    environment:
+      - FEDERACAO_DEV_INSEGURO=false
+      - FRONTEND_BASE_URL=${TUNEL_A_APP:?rode pelo scripts/federacao-dev.sh subir --tuneis}
+      - DEV_CORS_ALLOW_ORIGINS=${TUNEL_A_APP:?}
+  frontend:
+    environment:
+      - VITE_API_URL=${TUNEL_A_API:?}
+  server-b:
+    environment:
+      - FEDERACAO_DEV_INSEGURO=false
+      - FRONTEND_BASE_URL=${TUNEL_B_APP:?}
+      - DEV_CORS_ALLOW_ORIGINS=${TUNEL_B_APP:?}
+  frontend-b:
+    environment:
+      - VITE_API_URL=${TUNEL_B_API:?}

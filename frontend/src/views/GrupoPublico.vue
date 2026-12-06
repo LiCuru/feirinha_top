@@ -15,7 +15,7 @@
       same behaviour as the person's profile under the same tab. Logged in,
       TituloSticky below plays that role instead.
     -->
-    <NavVisitante v-if="!authStore.isAuthenticated" :aba="navTab" :cabecalho="cabecalhoEl">
+    <NavVisitante v-if="!authStore.isAuthenticated" aba="produtos" :cabecalho="cabecalhoEl">
       <template #faixa>
         <n-avatar v-if="grupo?.logo_url" round :size="24" :src="grupo.logo_url" object-fit="cover" />
         <n-avatar v-else round :size="24">{{ iniciaisGrupo }}</n-avatar>
@@ -253,9 +253,6 @@ const iniciaisGrupo = computed(() => {
   const partes = nome.value.trim().split(/\s+/).filter(Boolean)
   return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
 })
-// Logged-out nav: which tab this page is nested under (Usuários directory and
-// person profiles reached from it set ?from=usuarios; Feirinha otherwise).
-const navTab = computed<'produtos' | 'usuarios'>(() => route.query.from === 'usuarios' ? 'usuarios' : 'produtos')
 const cabecalhoEl = ref<HTMLElement | null>(null)
 const membros = computed<MembroPublico[]>(() => grupo.value?.membros ?? [])
 
@@ -268,8 +265,7 @@ function initialsMembro(m: MembroPublico): string {
 }
 function verMembro(m: MembroPublico) {
   if (!m.username_slug) return
-  // Carry the logged-out tab along so the person's page nests under the same one.
-  router.push({ name: 'user-profile', params: { slug: m.username_slug }, query: navTab.value === 'usuarios' ? { from: 'usuarios' } : {} })
+  router.push({ name: 'user-profile', params: { slug: m.username_slug } })
 }
 
 // Mesma regra do UserProfile: quem está logado vê qualquer grupo; visitante

@@ -16,7 +16,8 @@ import { api } from '../utils/api'
 // e vira um object URL local. Data-URIs (seed) continuam diretos.
 interface ComprovanteItem {
   imagem_url: string | null
-  enviado_em: string
+  /** Ausente em foto recém-anexada a um gasto (a data só vem na próxima carga). */
+  enviado_em?: string | null
   is_pdf?: boolean
   conferido?: boolean
   /** Repasses: o produtor recusou este comprovante (errado/ilegível).
@@ -86,9 +87,15 @@ const props = defineProps<{
    * usa assim (2026-11-23); sem a prop, valem as linhas rótulo/valor.
    */
   emLista?: boolean
+  /**
+   * As urls são públicas (foto comum do app, não documento bancário atrás do
+   * proxy autenticado): vão direto no <img>, sem baixar via api. É o caso do
+   * comprovante de um gasto na prestação de contas (2026-12-04).
+   */
+  publico?: boolean
 }>()
 
-function formatData(s: string): string {
+function formatData(s?: string | null): string {
   if (!s) return ''
   const d = new Date(s)
   const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -155,7 +162,7 @@ async function resolver() {
   await Promise.all(props.comprovantes.map(async (cp, i) => {
     const url = cp.imagem_url
     if (!url) return
-    if (url.startsWith('data:')) {
+    if (props.publico || url.startsWith('data:')) {
       if (g === geracao) resolvidas.value[i] = url
       return
     }
@@ -204,7 +211,7 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
         <div v-if="semDropdown && emLista" class="cp-linha" data-test="cp-linha">
           <span class="cp-linha-nome" data-test="cp-numero">Comprovante {{ numeroDe(i) }}</span>
           <span class="cp-linha-det">
-            enviado em {{ formatData(cp.enviado_em) }}<template v-if="cp.herdado_de"> · pagamento anterior<template v-if="cp.herdado_pago_em"> de {{ formatData(cp.herdado_pago_em) }}</template></template>
+            <template v-if="cp.enviado_em">enviado em {{ formatData(cp.enviado_em) }}</template><template v-if="cp.herdado_de"> · pagamento anterior<template v-if="cp.herdado_pago_em"> de {{ formatData(cp.herdado_pago_em) }}</template></template>
           </span>
           <span v-if="!semEstado && estadoDe(cp, i)" class="cp-linha-estado" data-test="cp-linha-estado">{{ estadoDe(cp, i) }}</span>
         </div>

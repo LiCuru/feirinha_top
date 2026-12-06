@@ -1,7 +1,9 @@
 import { prisma } from '../../prismaClient';
+import { MelhorEnvioService } from '../marketplace/melhorEnvioService';
 import { normalizarChavePix } from '../../utils/chavePix';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
+import { RotaService } from '../marketplace/rotaService';
 import { GrupoAuthService } from './grupoAuthService';
 import { ehGrupoPlataforma, grupoPlataformaId } from './plataforma';
 import { assertSlugAvailable } from '../../utils/slugValidation';
@@ -33,11 +35,15 @@ interface UpdateGrupoInput {
     pix_key_type?: string | null;
     is_vendedor?: boolean;
     perfil_publico?: boolean;
+    /** D116: anúncios do grupo no catálogo lido por outras feirinhas. */
+    anuncios_viajam?: boolean;
     // D53: dia do repasse — os dois juntos (null nos dois = sem ciclo).
     repasse_ciclo?: string | null;
     repasse_dia?: number | null;
     /** Taxa fixa da entrega local (null = não oferece; 0 = grátis). */
     entrega_local_valor?: number | null;
+    /** R$ por km de rota, somado à taxa (null ou 0 = só a taxa fixa). */
+    entrega_local_km_valor?: number | null;
     envio_correios?: boolean;
     /** Retirada no local: o comprador busca no endereço do grupo. */
     retirada_local?: boolean;
@@ -287,12 +293,14 @@ export class GrupoService {
                 pix_key: true,
                 pix_key_type: true,
                 entrega_local_valor: true,
+                entrega_local_km_valor: true,
                 envio_correios: true,
                 retirada_local: true,
                 is_vendedor: true,
                 perfil_fiscal: true,
                 perfil_fiscal_em: true,
                 perfil_publico: true,
+                anuncios_viajam: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
                 horario_pedidos_dias: true,
@@ -690,15 +698,29 @@ export class GrupoService {
         if (input.perfil_publico !== undefined) {
             data.perfil_publico = input.perfil_publico;
         }
+        if (input.anuncios_viajam !== undefined) {
+            data.anuncios_viajam = input.anuncios_viajam;
+        }
         if (input.entrega_local_valor !== undefined) {
             if (input.entrega_local_valor != null && (!Number.isFinite(input.entrega_local_valor) || input.entrega_local_valor < 0)) {
                 throw new ValidationError('Valor de entrega inválido');
             }
             data.entrega_local_valor = input.entrega_local_valor;
         }
+        if (input.entrega_local_km_valor !== undefined) {
+            const km = input.entrega_local_km_valor;
+            if (km != null && (!Number.isFinite(km) || km < 0 || km > 999)) throw new ValidationError('Valor por km inválido');
+            if (km != null && km > 0 && !RotaService.isConfigured()) {
+                throw new ValidationError('O Delivery por km não está disponível neste servidor (falta o serviço de mapas)');
+            }
+            // 0 = sem valor por km: volta a ser só a taxa fixa.
+            data.entrega_local_km_valor = km != null && km > 0 ? km : null;
+        }
         if (input.envio_correios !== undefined) {
             // Correios exige emitir nota: cadastro respondido e perfil ≠ nao_contribuinte.
             if (input.envio_correios) await FiscalService.exigirPerfilParaCorreios({ grupoId });
+            // D117: despacho só pela conta do Melhor Envio do grupo.
+            if (input.envio_correios) await MelhorEnvioService.exigirConectada({ grupoId });
             data.envio_correios = input.envio_correios;
         }
         if (input.retirada_local !== undefined) {

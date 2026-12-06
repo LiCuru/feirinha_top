@@ -2447,7 +2447,9 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   foi verificado se a API do Melhor Envio a emite sozinha.
 
 - **D113 — Uber Direct: entregador chamado pelo pedido de Delivery
-  (2026-11-29).** Pedido da operadora. **O que é:** quem vende (pessoa ou
+  (2026-11-29).** **RETIRADA em 2026-11-30 pela D114**, antes de ser usada:
+  código, tabela e textos saíram. O registro abaixo fica como história.
+  Pedido da operadora. **O que é:** quem vende (pessoa ou
   grupo) cadastra as credenciais da própria conta do Uber Direct; num
   pedido de Delivery, quem pode dar a baixa vê quanto a Uber cobra e chama
   o entregador pelo card da fila de Entregas. **O que não mudou:** a taxa
@@ -2481,3 +2483,170 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   corrida aparece na mesma linha do que foi "pago nos Correios". Entrou
   durante o congelamento, a pedido da operadora. Detalhes em
   `FRETE_E_POSTAGEM.md` §8.
+
+- **D114 — Sai o Uber Direct; entra o Delivery por km com motoboy chamado
+  pelo WhatsApp (2026-11-30).** Pedido da operadora, um dia depois da D113:
+  em vez de uma empresa de entregas, a entrega é de motoboys locais,
+  avisados num grupo de WhatsApp. **Decidido pela operadora:** (1) a
+  mensagem não é enviada por robô: um botão abre o WhatsApp de quem vende
+  com o texto pronto, e ela escolhe o grupo; (2) o motoboy aceita por um
+  link, e o primeiro que aceitar leva; (3) o valor por distância é cobrado
+  de quem compra, no checkout. **Escolhas do agente, para a operadora
+  confirmar:** o valor é `taxa do Delivery + R$ por km × km de rota`, e o
+  valor por km é opcional (sem ele, tudo como antes); a distância vem do
+  LocationIQ (grátis, chave que o servidor já tinha) ou do Google Routes,
+  se houver `GOOGLE_MAPS_API_KEY`; com o mapa fora do ar o checkout cobra
+  só a taxa fixa, em vez de recusar o Delivery; o serviço de mapas recebe
+  rua, bairro, cidade e CEP, sem complemento, nome nem telefone; a
+  mensagem ao grupo leva só bairros, distância e valor; o motoboy não tem
+  conta e informa nome e WhatsApp, que ficam no pedido; quem vende pode
+  oferecer ao motoboy um valor diferente da taxa cobrada; o link é
+  assinado com o `EMAIL_VERIFY_SECRET` e não fica no banco; o método
+  continua `local` e a baixa continua manual; numa venda de grupo o
+  repasse de entrega a quem deu a baixa não mudou. **Em aberto:** (1) o
+  link vale para quem o tiver, e o nome e o WhatsApp do aceite não são
+  conferidos: quem vende precisa olhar quem aceitou; (2) o motoboy é uma
+  pessoa sem conta cujos dados ficam no pedido, e o serviço de mapas pode
+  tratar endereços fora do Brasil: conferir Política 3.6 e 4.2 e Termos
+  7.3-B com advogada; (3) o Google Routes não foi testado (sem chave no
+  servidor de desenvolvimento); o LocationIQ foi; (4) sem número no
+  endereço, a rota é medida até a rua; (5) grupo que paga o motoboy pelo
+  caixa precisa acertar o repasse de entrega à mão; (6) a página
+  `/corrida/…` é a primeira porta pública (sem login) que mostra dado de
+  pedido: entra na lista do pentest. Entrou durante o
+  congelamento, a pedido da operadora. Detalhes em `FRETE_E_POSTAGEM.md`
+  §8.
+
+- **D115 — O repositório abre; o código volta a ser software livre
+  (2026-12-05).** Decisão da operadora. Desfaz a D108. **Motivo, nas
+  palavras dela:** encontrou uma parceria que quer aprender a programar
+  com o sistema. **Licença:** AGPL-3.0, a dos três arquivos `LICENSE`,
+  que nunca saíram do repositório. **Textos devolvidos à redação anterior
+  à D108:** Termos 2.1 e 11.1 ("software livre, licença AGPL"),
+  `README.md`, `docs/README.md`, `CONTRIBUTING.md`, Termo de Participação
+  2.1 e 6.1 (sem a palavra "gratuito", por causa da mensalidade da D93) e
+  `license` do `API/package.json`. **Histórico do git, conferido antes de
+  abrir:** nenhuma chave de serviço real; `privado/` nunca foi versionada;
+  o primeiro commit traz, num arquivo de carga apagado em seguida, uma
+  senha antiga em texto puro, o e-mail e o WhatsApp da operadora. Foi
+  oferecida a reescrita do histórico trocando só esses valores; a
+  operadora escolheu abrir o repositório como está, para manter o
+  histórico original como registro de autoria. **O risco que a D108
+  apontava continua:** o código mostra como o sistema avalia tentativas
+  de invasão; não há instância em produção até o deploy (D98), e o
+  pentest de caixa branca passa a ser feito com o código já aberto.
+  **Federação:** a operadora quer o sistema federado; fica como desenho
+  para depois do deploy (catálogo público somente leitura, puxado de
+  instâncias numa lista de confiança; a venda fica na instância de quem
+  vende). **Em aberto:** publicar os Termos em `/admin/termos`; trocar a
+  senha antiga onde ainda for usada; conferir se o CEP usado em
+  `API/tests/services/freteService.test.ts` é pessoal; registro do
+  programa no INPI, sugerido como prova de autoria.
+
+- **D116 — Federação entre feirinhas: a vitrine federa, a venda não
+  (2026-12-05).** Decisão da operadora, depois de abrir o código (D115):
+  várias instalações da Feirinha mostram os anúncios umas das outras.
+  **O desenho, combinado ponto a ponto com ela:** (1) cada feirinha
+  publica um catálogo público, somente leitura, com o que um visitante
+  deslogado já vê; (2) cada feirinha tem uma lista de confiança, cadastrada
+  à mão pela operadora, e BUSCA os catálogos dessa lista de tempos em
+  tempos, ninguém de fora empurra nada para dentro (por isso não é
+  ActivityPub, que exige caixa de entrada aberta); (3) os anúncios de fora
+  entram na MESMA lista do Mercado, com os mesmos filtros e a mesma
+  ordenação dos de casa, só com a marca da feirinha de origem; (4) o toque
+  no anúncio, e no nome de quem vende, abre a página na feirinha de origem;
+  pedido, Pix, comprovante, endereço e conversa ficam lá; (5) a operadora
+  esconde um anúncio de fora ou corta uma feirinha inteira. **Regras para
+  o tratamento igual não virar brecha:** destaque não viaja; a data vale a
+  da origem, travada na primeira vez que a feirinha viu o anúncio; teto de
+  anúncios por feirinha; quem recebe monta os links sozinho (endereço
+  cadastrado + identificador), nunca usa link vindo do catálogo; as fotos
+  são copiadas por quem recebe; avaliações e estoque não viajam.
+  **Escolhas dela:** a vendedora decide se o anúncio viaja (chave "Outras
+  feirinhas", ligada por padrão); mostrar anúncio de quem não paga
+  mensalidade aqui é aceito; só anúncios viajam, vitrines e grupos são
+  links; basta a operadora cadastrar o endereço, sem autorização da outra
+  parte; sem página de aviso ao sair; anúncios de fora também na vitrine
+  deslogada. **Etiquetas:** continuam livres, sem lista única; a junção
+  para quem compra passa a ignorar acento e singular/plural, e as de fora
+  entram nas sugestões. **A aba Usuários da parte deslogada saiu** e, com
+  ela, o endereço que listava os perfis públicos: não há mais lista
+  pública de pessoas. **Feito neste dia (parte 1):** a remoção da aba; o
+  catálogo (`GET /federacao/catalogo`, atrás de `FEDERACAO=true`); a chave
+  da pessoa e do grupo (`anuncios_viajam`); a junção de etiquetas.
+  **Feito no mesmo dia (parte 2):** saiu também `GET /usuarios` (listava
+  até 50 perfis públicos sem login; a operadora confirmou). A lista de
+  confiança (`feirinha_confiada`, aba "Feirinhas" da moderação, grant
+  `moderacao / gerenciar`): adicionar pelo endereço do site, teto por
+  feirinha, buscar agora, cortar com motivo, religar, tirar da lista. A
+  busca (a cada 30 minutos): só https, sem usuário/senha nem porta; o
+  nome é resolvido aqui e todo endereço que ele devolver precisa ser de
+  internet pública, e a conexão vai no endereço conferido;
+  redirecionamento não é seguido; tamanho e tempo têm teto. O catálogo
+  recebido é conferido campo a campo (o que não está no contrato é
+  ignorado, anúncio fora do formato é descartado, texto é limpo) e
+  copiado para `anuncio_federado`; as fotos são reencodadas e guardadas
+  no acervo daqui. **Validade:** um anúncio de fora só vale se veio na
+  última busca boa da feirinha dele e se essa busca tem menos de 6 horas;
+  o que não é confirmado há 30 dias é apagado com as fotos. **Escolhas
+  minhas, a confirmar:** os 30 minutos, as 6 horas, os 30 dias, o teto
+  padrão de 200 anúncios e o máximo de 120 fotos novas por busca; o
+  endereço padrão do catálogo é o do site seguido de
+  `/federacao/catalogo` (regra nova no Caddy); `FEDERACAO_DEV_INSEGURO`
+  para testar duas feirinhas na mesma máquina, ignorado em produção.
+  **Feito no mesmo dia (parte 3):** os anúncios de fora entram na busca
+  do Mercado (logado e vitrine deslogada) com os mesmos filtros e a mesma
+  ordenação dos de casa; não entram na prateleira de uma vendedora ou de
+  um grupo, nem no catálogo que esta feirinha publica (ela não repassa
+  adiante os anúncios das outras). O cartão de fora (`CartaoFederado`)
+  mostra "De outra feirinha: nome", não tem carrinho, estoque nem
+  avaliação, e o toque abre a origem em outra aba; os links são montados
+  no servidor daqui. Quem modera esconde um anúncio pelo próprio cartão,
+  com motivo, e o mostra de novo na aba Feirinhas. Termos 5.8 e 12.5 e
+  Política 4.5 redigidos, sem publicar. **Escolhas minhas, a confirmar:**
+  abrir a origem em outra aba (a pessoa não perde a feirinha daqui); a
+  etiqueta do cartão de fora filtra direto, sem a pergunta que o cartão
+  de casa faz; a frase fixa "A compra é feita lá, com conta de lá".
+  **Falta:** ver tudo no celular com uma segunda feirinha no ar; a
+  advogada ler 5.8, 12.5 e 4.5; publicar os textos. **Para o pentest:** a busca de endereço externo
+  é a primeira do sistema com destino escolhido por pessoa (SSRF), e o
+  catálogo é entrada de outro servidor. Entrou durante o congelamento, a
+  pedido da operadora.
+  - **Parte 4 (2026-12-06): o cartão de fora ganha o carrossel e o slide da produção.** A pedido. O catálogo passa a levar, por anúncio, até 3 produções vinculadas: o identificador da atividade e a foto de capa dela (campo opcional `producoes`, sem mudar a versão do contrato; feirinha mais antiga ignora). Quem recebe confere o identificador e a foto como confere as fotos do anúncio, copia a foto para o próprio acervo e monta o link aqui, com o endereço cadastrado: `<site>/atividades/<id>`, que é página pública na origem. Link pronto que venha no catálogo continua ignorado. No cartão, mais de uma foto ou alguma produção vira carrossel; a foto abre o anúncio lá e o slide "Clique para ver a produção" abre a produção lá, em outra aba. Escolhas minhas: teto de 3 produções; a foto da produção mora na mesma coluna `imagens` do anúncio copiado, com a marca `producao`, para que toda limpeza de fotos a alcance sem mudança de tabela; as fotos do anúncio continuam no teto de 4.
+  - **Parte 5 (2026-12-06): quem chega de outra feirinha tem para onde voltar; a vitrine deslogada ganha páginas.** A pedido. (a) O cartão de fora abre a página da origem numa aba nova, sem histórico. Os links do anúncio e da produção passam a levar a marca `?de=feirinha`; a página de destino (`ProdutoDetalhe`, `AtividadeDetail`) lê a marca, tira-a do endereço, mostra no topo esquerdo o botão "← Voltar · <nome da feirinha>" e faz o Voltar do navegador levar ao feed dela (`utils/chegadaDeOutraFeirinha.ts`, pelos dois caminhos de `voltarAoTopoDoFeed.ts`: marcador no histórico e CloseWatcher). A chegada fica lembrada na aba até a pessoa ir ao feed. Limite conhecido: no Chrome, sem nenhum toque na página, o Voltar do navegador pode pular a entrada criada pela página; o botão não depende disso. (b) A vitrine deslogada pedia só a primeira página (24 anúncios) e não tinha paginador; com os de fora na mesma lista, o resto ficava inalcançável. Ganhou o mesmo "Anterior / Próxima" do Mercado logado, e a volta de um anúncio reabre a página em que ele estava. Escolha minha: paginador igual ao do Mercado, em vez de rolagem sem fim.
+
+- **D117 — Despacho só pelo Melhor Envio; sai o caminho dos Correios
+  (2026-12-05).** Decisão da operadora. Vender NÃO exige Melhor Envio:
+  Delivery e retirada seguem como estão. O que muda é o despacho por
+  transportadora. **A regra:** (1) a opção de despacho só aparece no
+  carrinho quando quem vende ligou o despacho, a conta do Melhor Envio
+  dele (ou do grupo) está conectada e o Melhor Envio devolveu um serviço
+  para o trecho; sem conta, sem serviço ou com a API deles fora do ar, a
+  opção não aparece, os outros métodos seguem e o checkout não cai; (2) a
+  chave de despacho nas Configurações só liga com a conta conectada, e
+  desconectar a conta desliga a chave; (3) o selo de despacho na vitrine
+  e no catálogo federado só aparece com chave ligada e conta conectada;
+  (4) a baixa do despacho exige a etiqueta gerada pelo pedido. **O que
+  saiu:** a estimativa por tabela dos Correios, a cotação pelo contrato
+  dos Correios, o script de calibração da tabela e as variáveis
+  `CORREIOS_*` e `FRETE_CORREIOS_MARGEM_PCT`. **O que ficou, de
+  propósito:** a postagem digitada (rastreio, valor e recibo do balcão)
+  continua valendo para pedido feito antes desta data, cotado pela
+  estimativa, e para compra em nome de grupo, que a etiqueta ainda não
+  suporta; desligar um caminho não pode prender pedido que já estava
+  nele. O acerto de postagem dentro do grupo (quem pagou no balcão) fica
+  só para esses pedidos. **Antes de decidir, o que foi dito a ela:** o
+  Melhor Envio entrou em 29/11 (D111) e ainda não foi percorrido no
+  celular com uma etiqueta de verdade; quem instalar a feirinha sem
+  cadastrar um aplicativo no Melhor Envio fica sem despacho; a conta de
+  lá pede carteira com saldo e impressão da etiqueta. Ela decidiu cortar
+  mesmo assim. **Escolhas minhas, a confirmar:** a exceção dos pedidos
+  antigos e da compra por grupo; desconectar a conta desligar a chave;
+  marcar um anúncio como enviável só ligar o despacho sozinho com a conta
+  conectada; os rótulos "Despacho" e "Envio por transportadora" no lugar
+  de "Correios". **Textos:** Termos 7.1, 7.2, 7.3, 7.3-A e 12.1 e
+  Política 4.2, redigidos e não publicados. **Em aberto:** percorrer a
+  jornada com etiqueta no ambiente de teste do Melhor Envio; o link
+  "Site dos Correios" ao lado do rastreio continua, embora a
+  transportadora possa ser outra. Entrou durante o congelamento, a pedido
+  da operadora.

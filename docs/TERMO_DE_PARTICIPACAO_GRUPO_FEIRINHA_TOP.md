@@ -44,7 +44,8 @@ há empresa, associação nem cooperativa por trás do grupo.
 
 **2. Como você participa**
 
-2.1. Você participa porque quer, para colaborar com o projeto.
+2.1. Você participa porque quer, para colaborar com um projeto de código
+aberto.
 
 2.2. Ninguém define o seu horário, a quantidade de trabalho nem o jeito de
 fazer. Não há jornada, meta, escala, exclusividade nem obrigação de continuar.
@@ -91,9 +92,8 @@ reembolso, não remuneração. Ele também aparece na prestação de contas.
 
 **6. Código e conteúdo**
 
-6.1. O código do projeto não é público. O que você contribuir para o código
-segue o `CONTRIBUTING.md`: a responsável pode usar, modificar e licenciar a
-sua contribuição junto com o resto do projeto.
+6.1. O que você contribuir para o código segue a licença do projeto
+(AGPL-3.0) e o `CONTRIBUTING.md`.
 
 **7. Dados de outras pessoas**
 

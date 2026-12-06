@@ -87,13 +87,16 @@ funcionalidade **de grupo** (caixa, Pix e repasses do grupo).
   transportadora e coleta) e a etiqueta é comprada pelo pedido, com o saldo
   dele; a baixa deixa de pedir rastreio, valor e recibo. O método continua
   `correios`. Ver `docs/FRETE_E_POSTAGEM.md` §7.
-- **Uber Direct (D113, 2026-11-29, opcional)**: com `UBER_DIRECT_TOKEN_KEY`
-  no servidor, o vendedor/grupo pode cadastrar as credenciais da própria
-  conta do Uber Direct. Num pedido de Delivery (`local`), quem pode dar a
-  baixa vê o preço da corrida e chama o entregador pelo pedido; a Uber
-  cobra na conta dele. A taxa de Delivery cobrada do comprador não muda, e
-  a baixa continua manual. Numa venda de grupo, pedido levado pela Uber
-  não gera repasse de entrega. Ver `docs/FRETE_E_POSTAGEM.md` §8.
+- **Delivery por km e motoboy (D114, 2026-11-30, opcional)**: com serviço
+  de mapas no servidor (`GOOGLE_MAPS_API_KEY` ou `LOCATIONIQ_API_KEY`), o
+  vendedor/grupo pode somar à taxa do Delivery um valor por km de rota
+  (`entrega_local_km_valor`). O checkout mede o caminho e grava os km no
+  pedido; mapa fora do ar cobra só a taxa. Num pedido de Delivery pago,
+  quem pode dar a baixa "chama o motoboy": o site devolve um link assinado
+  e a pessoa o envia ao grupo de motoboys pelo WhatsApp dela. O primeiro
+  que aceitar pelo link (página pública `/corrida/…`) vê os endereços. O
+  motoboy é pago por fora, por quem vende; a baixa continua manual. Ver
+  `docs/FRETE_E_POSTAGEM.md` §8.
 - No checkout, `POST /auth/compras/frete` avalia o carrinho; itens perecíveis
   sem entrega local viram `itens_sem_entrega` → o front avisa num modal e os
   remove. A escolha (local × retirada × correios) vai no checkout e o servidor recalcula

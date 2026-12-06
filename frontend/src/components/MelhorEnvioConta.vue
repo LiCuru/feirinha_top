@@ -1,13 +1,17 @@
 <template>
   <!--
-    Conta do Melhor Envio (2026-11-29) — fica logo abaixo de "Despacho pelos
-    correios", em Configurações da pessoa e do grupo. Quem vende conecta a
-    PRÓPRIA conta: o frete passa a ser cotado lá e a etiqueta é comprada pelo
-    pedido, com o saldo da carteira dela. Some por inteiro quando o servidor
-    não tem a integração configurada (`disponivel: false`).
+    Conta do Melhor Envio (2026-11-29) — fica no bloco "Despacho por
+    transportadora", em Configurações da pessoa e do grupo. Quem vende conecta
+    a PRÓPRIA conta: o frete é cotado lá e a etiqueta é comprada pelo pedido,
+    com o saldo da carteira dela.
+
+    D117 (2026-12-05): é o ÚNICO caminho do despacho. Fica sempre à vista (não
+    só com o despacho ligado) e avisa a tela de fora, por `estado`, se a conta
+    está conectada: sem ela a chave de despacho não liga. Some por inteiro
+    quando o servidor não tem a integração configurada (`disponivel: false`).
   -->
   <div v-if="estado?.disponivel" class="me-conta" data-test="melhor-envio-conta">
-    <div class="grupo-campo-titulo">Etiqueta pelo Melhor Envio</div>
+    <div class="grupo-campo-titulo">Conta do Melhor Envio</div>
     <template v-if="estado.conectada">
       <p class="campo-explicacao" data-test="melhor-envio-conectada">
         ✓ Conta conectada<template v-if="estado.desde"> desde {{ dataCurta(estado.desde) }}</template>.
@@ -21,10 +25,11 @@
     </template>
     <template v-else>
       <p class="campo-explicacao">
-        Conecte a sua conta do Melhor Envio para o site calcular o frete de
-        verdade (várias transportadoras) e gerar a etiqueta do pedido. Você
-        paga a etiqueta com o saldo da sua carteira de lá; o dinheiro do frete
-        chega a você no Pix do pedido, como já é hoje.
+        Para despachar por transportadora (Correios, Jadlog e outras) é
+        preciso conectar a sua conta do Melhor Envio: é por ela que o site
+        calcula o frete e gera a etiqueta do pedido. Você paga a etiqueta com
+        o saldo da sua carteira de lá; o dinheiro do frete chega a você no Pix
+        do pedido. A conta no Melhor Envio é gratuita.
       </p>
       <p class="campo-explicacao">
         Para gerar a etiqueta, o site envia ao Melhor Envio o nome, o CPF, o
@@ -39,9 +44,10 @@
     <n-modal v-model:show="confirmarSaida" preset="card" title="Desconectar a conta?" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="confirm-form">
         <span class="confirm-hint">
-          O frete volta a ser estimado e a postagem volta a ser no balcão.
-          Etiquetas já compradas continuam valendo, mas deixam de ser
-          impressas e canceladas por aqui.
+          O despacho por transportadora é desligado: sem a conta não há como
+          calcular o frete nem gerar etiqueta, e os seus anúncios deixam de
+          ser oferecidos para envio. Etiquetas já compradas continuam valendo,
+          mas deixam de ser impressas e canceladas por aqui.
         </span>
         <div class="confirm-acoes">
           <n-button size="small" secondary :disabled="ocupado" @click="confirmarSaida = false">Voltar</n-button>
@@ -64,6 +70,7 @@ const props = withDefaults(defineProps<{
 }>(), { grupoId: null, podeEditar: true })
 
 interface Estado { disponivel: boolean; conectada: boolean; desde: string | null; sandbox?: boolean }
+const emit = defineEmits<{ (e: 'estado', v: { disponivel: boolean; conectada: boolean }): void }>()
 const estado = ref<Estado | null>(null)
 const ocupado = ref(false)
 const confirmarSaida = ref(false)
@@ -80,6 +87,7 @@ async function carregar() {
     const r = await api.get(`/auth/melhor-envio${sufixo()}`)
     estado.value = r.ok ? await r.json() : null
   } catch { estado.value = null }
+  emit('estado', { disponivel: estado.value?.disponivel === true, conectada: estado.value?.conectada === true })
 }
 
 async function conectar() {

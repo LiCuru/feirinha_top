@@ -26,11 +26,57 @@ export function chaveDaTag(nome: string): string {
     return nome.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-/** Etiqueta da feira: o mesmo nome (pela chave) somado entre todos os donos. */
+/**
+ * Chave de JUNÇÃO para quem compra (2026-12-05, D116): o filtro do Mercado e as
+ * sugestões juntam "Doce", "doces" e "DOCES", "hortaliça" e "hortalicas" numa
+ * categoria só — entre vendedoras e entre feirinhas. É um radical, não uma
+ * palavra: nunca é mostrada (o nome exibido é a grafia mais usada).
+ *
+ * NÃO substitui `chaveDaTag`: aquela é a igualdade das etiquetas de CADA dona
+ * (Finanças, "Por etiqueta"), e ali "doce" e "doces" continuam sendo o que a
+ * pessoa digitou.
+ *
+ * Por palavra: plural pelas regras seguras do português, depois sem acento,
+ * depois sem o "e" final (assim "doce"/"doces" e "árvore"/"árvores" caem
+ * juntos sem precisar saber qual é o singular). Regra em dúvida não junta.
+ */
+const SINGULAR_EM_S = new Set(['lapis', 'tenis', 'pires', 'onibus', 'cactus', 'virus', 'atlas', 'bonus', 'gratis', 'simples']);
+const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+function radicalDaPalavra(palavra: string): string {
+    const plano = semAcento(palavra);
+    if (plano.length <= 3 || SINGULAR_EM_S.has(plano)) return plano;
+    let w = palavra;
+    if (/(ões|ães|ãos)$/.test(w)) w = w.replace(/(ões|ães|ãos)$/, 'ão');
+    else if (/éis$/.test(w)) w = w.replace(/éis$/, 'el');
+    else if (/óis$/.test(w)) w = w.replace(/óis$/, 'ol');
+    else if (/ais$/.test(w) && w.length >= 5) w = w.replace(/ais$/, 'al');
+    else if (/ns$/.test(w)) w = w.replace(/ns$/, 'm');
+    else if (/zes$/.test(w)) w = w.replace(/zes$/, 'z');
+    else if (/es$/.test(w)) w = w.replace(/es$/, '');
+    else if (/[aeiouáéíóúâêôãõ]s$/.test(w)) w = w.slice(0, -1);
+    w = semAcento(w);
+    if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1);
+    return w;
+}
+
+export function chaveDeJuncao(nome: string): string {
+    let chave = chaveDaTag(nome);
+    // Até estabilizar: a chave volta do app como filtro e precisa cair nela mesma.
+    for (let i = 0; i < 4; i++) {
+        const proxima = chave.split(' ').map(radicalDaPalavra).join(' ');
+        if (proxima === chave) break;
+        chave = proxima;
+    }
+    return chave;
+}
+
+/** Etiqueta da feira: o mesmo nome (pela chave de junção) somado entre todos os donos. */
 export interface EtiquetaDaFeira { chave: string; nome: string; anuncios: number }
 
 /**
- * Junta as etiquetas de vários anúncios pelo NOME (chave), não pelo id: cada
+ * Junta as etiquetas de vários anúncios pelo NOME (chave de junção: sem
+ * acento, singular e plural juntos), não pelo id: cada
  * dono tem a sua linha "hortaliças", mas para quem compra é uma categoria só.
  * `porAnuncio` = a lista de nomes de cada anúncio. O nome mostrado é a grafia
  * mais usada; a ordem é do mais usado para o menos, depois alfabética.
@@ -40,7 +86,7 @@ export function etiquetasDaFeira(porAnuncio: string[][], limite: number): Etique
     for (const nomes of porAnuncio) {
         const vistas = new Set<string>();
         for (const nome of nomes) {
-            const chave = chaveDaTag(nome);
+            const chave = chaveDeJuncao(nome);
             if (!chave || vistas.has(chave)) continue;
             vistas.add(chave);
             const e = acc.get(chave) ?? { anuncios: 0, grafias: new Map<string, number>() };

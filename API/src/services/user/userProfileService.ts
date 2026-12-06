@@ -2,8 +2,10 @@ import { Prisma } from '@prisma/client';
 import { CpfCorrecaoService } from './cpfCorrecaoService';
 import { normalizarChavePix } from '../../utils/chavePix';
 import { prisma } from '../../prismaClient';
+import { MelhorEnvioService } from '../marketplace/melhorEnvioService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { RotaService } from '../marketplace/rotaService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 import { isValidCpf, parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
@@ -146,7 +148,10 @@ export class UserProfileService {
                 // faltava aqui (2026-11-09): gravava, mas a tela reabria sempre
                 // com ele desligado.
                 perfil_mostra_grupos: true,
+                // 2026-12-05 (D116): chave "aparecer em outras feirinhas".
+                anuncios_viajam: true,
                 entrega_local_valor: true,
+                entrega_local_km_valor: true,
                 envio_correios: true,
                 retirada_local: true,
                 horario_pedidos_inicio: true,
@@ -295,6 +300,8 @@ export class UserProfileService {
         usuarioId: string,
         input: {
             entrega_local_valor?: number | null;
+            /** R$ por km de rota, somado à taxa (null ou 0 = só a taxa fixa). */
+            entrega_local_km_valor?: number | null;
             envio_correios?: boolean;
             retirada_local?: boolean;
             entrega_cidades?: Array<{ cidade: string; uf: string; ibge_code?: string | null }>;
@@ -307,9 +314,20 @@ export class UserProfileService {
             }
             data.entrega_local_valor = input.entrega_local_valor;
         }
+        if (input.entrega_local_km_valor !== undefined) {
+            const km = input.entrega_local_km_valor;
+            if (km != null && (!Number.isFinite(km) || km < 0 || km > 999)) throw new ValidationError('Valor por km inválido');
+            if (km != null && km > 0 && !RotaService.isConfigured()) {
+                throw new ValidationError('O Delivery por km não está disponível neste servidor (falta o serviço de mapas)');
+            }
+            // 0 = sem valor por km: volta a ser só a taxa fixa.
+            data.entrega_local_km_valor = km != null && km > 0 ? km : null;
+        }
         if (input.envio_correios !== undefined) {
             // Correios exige emitir nota: cadastro respondido e perfil ≠ nao_contribuinte.
             if (input.envio_correios) await FiscalService.exigirPerfilParaCorreios({ usuarioId });
+            // D117: despacho só pela conta do Melhor Envio de quem vende.
+            if (input.envio_correios) await MelhorEnvioService.exigirConectada({ usuarioId });
             data.envio_correios = input.envio_correios;
         }
         if (input.retirada_local !== undefined) data.retirada_local = input.retirada_local;
@@ -320,7 +338,7 @@ export class UserProfileService {
         if (temCidades) {
             await replaceEntregaCidades({ usuarioId }, parseEntregaCidades(input.entrega_cidades));
         }
-        const selectEntrega = { entrega_local_valor: true, envio_correios: true, retirada_local: true } as const;
+        const selectEntrega = { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true } as const;
         const row = Object.keys(data).length > 0
             ? await prisma.usuario.update({ where: { id: usuarioId }, data, select: selectEntrega })
             : await prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: selectEntrega });

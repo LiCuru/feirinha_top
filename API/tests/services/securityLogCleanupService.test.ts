@@ -28,6 +28,13 @@ const ids = {
   ipBlock: { expired: '', expiredUnblocked: '', active: '' },
 };
 
+const citadas = {
+  encerrada: { login: '', tfa: '', sessao: '' },
+  comAtividade: { login: '', sessao: '', atividade: '' },
+  recente: { login: '', sessao: '' },
+  suspeita: { login: '', alerta: '' },
+};
+
 beforeAll(async () => {
   tag = `slc-${Date.now()}`;
   const u = await prisma.usuario.create({ data: { email: `${tag}@test.com` } });
@@ -99,6 +106,39 @@ beforeAll(async () => {
     data: { admin_id: userId, action: tag, created_at: old(1) },
   })).id;
 
+  // Histórico de sessão que cita a tentativa de login e o código de 2FA
+  // (2026-12-05). O banco proíbe apagar a tentativa enquanto for citada.
+  //   · encerrada  — sessão antiga, já encerrada, sem atividade: sai, e as tentativas dela saem depois;
+  //   · comAtividade — sessão antiga com um registro de atividade ainda no prazo: fica tudo;
+  //   · recente — sessão recente citando tentativa antiga: fica tudo;
+  //   · suspeita — tentativa antiga citada por um alerta ainda no prazo: fica.
+  const tentativa = async (dias: number) => (await prisma.loginAttempt.create({
+    data: { usuario_id: userId, email: u.email, success: true, failure_reason: tag, attempt_time: old(dias) },
+  })).id;
+  const codigo = async (dias: number) => (await prisma.twoFactorAttempt.create({
+    data: { usuario_id: userId, attempt_type: 'totp', success: true, failure_reason: tag, created_at: old(dias) },
+  })).id;
+  citadas.encerrada.login = await tentativa(LOG_DAYS + 9);
+  citadas.encerrada.tfa = await codigo(LOG_DAYS + 9);
+  citadas.encerrada.sessao = (await prisma.sessaoDetail.create({
+    data: { usuario_id: userId, login_attempt_id: citadas.encerrada.login, two_factor_attempt_id: citadas.encerrada.tfa, created_at: old(LOG_DAYS + 9) },
+  })).id;
+  citadas.comAtividade.login = await tentativa(LOG_DAYS + 9);
+  citadas.comAtividade.sessao = (await prisma.sessaoDetail.create({
+    data: { usuario_id: userId, login_attempt_id: citadas.comAtividade.login, created_at: old(LOG_DAYS + 9) },
+  })).id;
+  citadas.comAtividade.atividade = (await prisma.userActivityLog.create({
+    data: { usuario_id: userId, endpoint: `/${tag}`, timestamp: old(3), sessao_detail_id: citadas.comAtividade.sessao },
+  })).id;
+  citadas.recente.login = await tentativa(LOG_DAYS + 9);
+  citadas.recente.sessao = (await prisma.sessaoDetail.create({
+    data: { usuario_id: userId, login_attempt_id: citadas.recente.login, created_at: old(10) },
+  })).id;
+  citadas.suspeita.login = await tentativa(LOG_DAYS + 9);
+  citadas.suspeita.alerta = (await prisma.suspiciousActivityLog.create({
+    data: { device_detail_id: deviceId, reason: tag, risk_score: 10, created_at: old(5), login_attempt_id: citadas.suspeita.login },
+  })).id;
+
   // ip_block — expirado some, expirado-mas-desbloqueado-manualmente fica, ativo fica
   ids.ipBlock.expired = (await prisma.ipBlock.create({
     data: { ip_address: '203.0.113.1', reason: tag, expires_at: old(1) },
@@ -116,6 +156,8 @@ afterAll(async () => {
   await prisma.autoActionLog.deleteMany({ where: { threat_reason: tag } });
   await prisma.suspiciousActivityLog.deleteMany({ where: { reason: tag } });
   await prisma.adminActionLog.deleteMany({ where: { admin_id: userId } });
+  await prisma.userActivityLog.deleteMany({ where: { usuario_id: userId } });
+  await prisma.sessaoDetail.deleteMany({ where: { usuario_id: userId } });
   await prisma.passwordResetAttempt.deleteMany({ where: { usuario_id: userId } });
   await prisma.twoFactorAttempt.deleteMany({ where: { usuario_id: userId } });
   await prisma.loginAttempt.deleteMany({ where: { usuario_id: userId } });
@@ -163,6 +205,27 @@ describe('SecurityLogCleanupService.cleanup', () => {
   it('two_factor_attempt: remove > 730d, mantém recente', async () => {
     expect(await exists(prisma.twoFactorAttempt, ids.tfa.old)).toBe(false);
     expect(await exists(prisma.twoFactorAttempt, ids.tfa.recent)).toBe(true);
+  });
+
+  it('histórico de sessão vencido e encerrado sai, e leva junto a tentativa e o código que ele citava', async () => {
+    expect(await exists(prisma.sessaoDetail, citadas.encerrada.sessao)).toBe(false);
+    expect(await exists(prisma.loginAttempt, citadas.encerrada.login)).toBe(false);
+    expect(await exists(prisma.twoFactorAttempt, citadas.encerrada.tfa)).toBe(false);
+  });
+
+  it('histórico antigo com atividade ainda no prazo fica inteiro (apagar levaria a atividade em cascata)', async () => {
+    expect(await exists(prisma.sessaoDetail, citadas.comAtividade.sessao)).toBe(true);
+    expect(await exists(prisma.userActivityLog, citadas.comAtividade.atividade)).toBe(true);
+    expect(await exists(prisma.loginAttempt, citadas.comAtividade.login)).toBe(true);
+  });
+
+  it('tentativa antiga ainda citada (sessão recente ou alerta no prazo) fica, sem travar a limpeza das outras', async () => {
+    expect(await exists(prisma.sessaoDetail, citadas.recente.sessao)).toBe(true);
+    expect(await exists(prisma.loginAttempt, citadas.recente.login)).toBe(true);
+    expect(await exists(prisma.suspiciousActivityLog, citadas.suspeita.alerta)).toBe(true);
+    expect(await exists(prisma.loginAttempt, citadas.suspeita.login)).toBe(true);
+    // As não citadas saíram mesmo assim (era isto que falhava antes).
+    expect(await exists(prisma.loginAttempt, ids.login.old)).toBe(false);
   });
 
   it('password_reset_attempt: remove > 730d, mantém recente', async () => {

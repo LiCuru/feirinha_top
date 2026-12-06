@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import nodemailer, { type Transporter } from 'nodemailer';
+import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
 
 // ── Transport selection ────────────────────────────────────────────────────
 
@@ -59,7 +60,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<voi
 export async function sendVerificationEmail(to: string, verifyUrl: string) {
   await sendEmail(
     to,
-    'Verifique seu email - Feirinha Top',
+    `Verifique seu email - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
       <p>Para concluir seu cadastro, por favor <strong>verifique seu email</strong> clicando no botão abaixo:</p>
@@ -67,7 +68,7 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${verifyUrl}">${verifyUrl}</a></p>
       <p>Se você não solicitou este cadastro, ignore esta mensagem.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -88,15 +89,15 @@ export async function sendAvisoEmail(
 ) {
   await sendEmail(
     to,
-    `${aviso.titulo} - Feirinha Top`,
+    `${aviso.titulo} - ${nomeDaFeirinha()}`,
     `
       <p><strong>${esc(aviso.titulo)}</strong></p>
       ${aviso.corpo ? `<p>${esc(aviso.corpo)}</p>` : ''}
       ${aviso.url ? `<p><a href="${aviso.url}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Abrir no aplicativo</a></p>
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${aviso.url}">${aviso.url}</a></p>` : ''}
-      <p style="color:#666;font-size:12px">Você recebe este e-mail porque participa de um grupo que vende pela Feirinha Top. Os avisos de ${esc(aviso.categoriaRotulo)} continuam no sino do aplicativo. Para não receber mais e-mails sobre ${esc(aviso.categoriaRotulo)}: <a href="${aviso.descadastroUrl}">parar de receber</a>.</p>
-      <p>Equipe Feirinha Top</p>
+      <p style="color:#666;font-size:12px">Você recebe este e-mail porque participa de um grupo que vende pela ${nomeDaFeirinha()}. Os avisos de ${esc(aviso.categoriaRotulo)} continuam no sino do aplicativo. Para não receber mais e-mails sobre ${esc(aviso.categoriaRotulo)}: <a href="${aviso.descadastroUrl}">parar de receber</a>.</p>
+      <p>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -104,7 +105,7 @@ export async function sendAvisoEmail(
 export async function sendPasswordResetEmail(to: string, resetUrl: string) {
   await sendEmail(
     to,
-    'Redefinição de senha - Feirinha Top',
+    `Redefinição de senha - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>redefinir sua senha</strong>. Se foi você, clique no botão abaixo:</p>
@@ -112,7 +113,7 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${resetUrl}">${resetUrl}</a></p>
       <p>Se você não solicitou a redefinição, ignore este email.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -120,14 +121,14 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string) {
 export async function sendTwoFactorOtpEmail(to: string, code: string) {
   await sendEmail(
     to,
-    'Código de verificação - Feirinha Top',
+    `Código de verificação - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
       <p>Seu código de verificação em duas etapas é:</p>
       <p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#4f46e5">${code}</p>
       <p><strong>Este código é válido por 10 minutos e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou este código, ignore este email. Sua conta permanece segura.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -145,7 +146,7 @@ export async function sendLoginAlertEmail(
 
   await sendEmail(
     to,
-    'Novo acesso à sua conta - Feirinha Top',
+    `Novo acesso à sua conta - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
       <p>Detectamos um <strong>novo acesso</strong> à sua conta:</p>
@@ -156,7 +157,7 @@ export async function sendLoginAlertEmail(
       </table>
       <p>Se foi você, pode ignorar este email.</p>
       <p>Se <strong>não foi você</strong>, troque sua senha imediatamente e entre em contato com o suporte.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -182,7 +183,7 @@ export async function sendPasswordChangedEmail(
 
   await sendEmail(
     to,
-    'Sua senha foi alterada - Feirinha Top',
+    `Sua senha foi alterada - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
       <p>A senha da sua conta foi <strong>alterada</strong> ${como}:</p>
@@ -194,7 +195,7 @@ export async function sendPasswordChangedEmail(
       <p>Se foi você, pode ignorar este email.</p>
       <p>Se <strong>não foi você</strong>, redefina a senha agora mesmo pelo link abaixo — as outras sessões abertas já foram encerradas — e entre em contato com o suporte:</p>
       <p><a href="${info.recuperarUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Redefinir minha senha</a></p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -206,16 +207,16 @@ export async function sendPasswordChangedEmail(
 export async function sendAdminPasswordResetAlertEmail(to: string) {
   await sendEmail(
     to,
-    'Sua senha foi redefinida pelo suporte - Feirinha Top',
+    `Sua senha foi redefinida pelo suporte - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
-      <p>Um administrador do Feirinha Top redefiniu a senha da sua conta e
+      <p>Um administrador do ${nomeDaFeirinha()} redefiniu a senha da sua conta e
          gerou uma <strong>senha temporária</strong>. A verificação em duas
          etapas foi desativada e precisará ser reconfigurada por você.</p>
       <p>No próximo acesso, você será solicitado a criar uma nova senha.</p>
       <p>Se <strong>você não solicitou</strong> esta redefinição, entre em
          contato com o suporte imediatamente.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -223,7 +224,7 @@ export async function sendAdminPasswordResetAlertEmail(to: string) {
 export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string) {
   await sendEmail(
     to,
-    'Recuperação de acesso 2FA - Feirinha Top',
+    `Recuperação de acesso 2FA - ${nomeDaFeirinha()}`,
     `
       <p>Olá!</p>
       <p>Recebemos uma solicitação para <strong>desativar o 2FA</strong> da sua conta.</p>
@@ -233,7 +234,7 @@ export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string
       <p><a href="${recoveryUrl}">${recoveryUrl}</a></p>
       <p><strong>Este link é válido por 1 hora e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.</p>
-      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+      <p>Obrigado,<br/>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }
@@ -247,13 +248,13 @@ export async function sendExclusaoAgendadaEmail(to: string, info: { executaEm: D
   const data = info.executaEm.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   await sendEmail(
     to,
-    'Sua conta será apagada - Feirinha Top',
+    `Sua conta será apagada - ${nomeDaFeirinha()}`,
     `
       <p>Recebemos o seu pedido para apagar a conta.</p>
       <p>Ela será apagada em <strong>${data}</strong>. Até lá, seus anúncios ficam fora da vitrine e a conta não pode ser usada.</p>
       <p>Mudou de ideia? Entre de novo antes dessa data e escolha "Manter minha conta": <a href="${info.loginUrl}">${info.loginUrl}</a></p>
       <p>Depois do apagamento, os dados fiscais ficam guardados por 6 anos e os registros de acesso por 2 anos, por obrigação legal, como explica a Política de Privacidade.</p>
-      <p>Equipe Feirinha Top</p>
+      <p>Equipe ${nomeDaFeirinha()}</p>
     `,
   );
 }

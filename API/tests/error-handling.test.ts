@@ -352,7 +352,7 @@ describe('Error Handling and Edge Cases', () => {
     it('should not leak database connections', async () => {
       // Make many requests to test connection pooling
       const requests = Array(20).fill(null).map(() =>
-        request(app).get('/usuarios')
+        request(app).get('/recursos')
       );
 
       const responses = await Promise.all(requests);

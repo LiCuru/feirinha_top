@@ -1,0 +1,161 @@
+# ============================================================================
+#  DUAS FEIRINHAS NA MESMA MÁQUINA, PARA TESTAR A FEDERAÇÃO (D116). SÓ DEV.
+# ============================================================================
+#
+# Este arquivo NÃO se usa sozinho: ele se soma ao compose.yaml. Quem sobe e
+# desce tudo é o script, que também semeia a segunda feirinha e cadastra uma
+# na lista de confiança da outra:
+#
+#   scripts/federacao-dev.sh subir     # sobe as duas com a federação ligada
+#   scripts/federacao-dev.sh parar     # volta ao normal (só a sua, sem federação)
+#   scripts/federacao-dev.sh apagar    # parar + joga fora o banco da Feirinha B
+#
+# Opções do `subir`:
+#   --nome-a "…"  --nome-b "…"   o nome de cada uma (aba do navegador, marca do
+#                                topo e como ela aparece na outra)
+#   --tuneis                     abre túneis do Cloudflare para as duas; ver
+#                                compose.federacao.tuneis.yaml
+#
+# O que ele faz:
+#   · na SUA feirinha (a de sempre, "A"): liga FEDERACAO e FEDERACAO_DEV_INSEGURO
+#     só enquanto este arquivo estiver em uso, sem mexer no API/.env.docker;
+#   · cria a "Feirinha B": outro banco (vazio, criado do arquivo SQL canônico),
+#     outra API e outro app, com o MESMO código da sua pasta.
+#
+#                     no navegador               entre os contêineres
+#   Feirinha A   http://localhost:5173        http://api:3000
+#   Feirinha B   http://127.0.0.1:5174        http://api-b:3000
+#   API da B     http://127.0.0.1:3001
+#
+# A B usa 127.0.0.1 e a A usa localhost de propósito: o navegador guarda o
+# cookie de sessão por NOME de máquina, sem olhar a porta. Com nomes diferentes
+# dá para ficar logada nas duas ao mesmo tempo.
+#
+# A B reaproveita as imagens já construídas da A (não gasta disco com outra
+# cópia) e o mesmo API/.env.docker (mesmos segredos e mesmo acervo de fotos).
+# O banco dela tem senha fixa escrita aqui: é descartável, só existe dentro da
+# rede do Docker e não tem porta publicada. Nunca use este arquivo num servidor.
+# ============================================================================
+
+networks:
+  # Só as duas APIs se enxergam aqui. O banco de uma nunca fica ao alcance da outra.
+  network_federacao:
+    driver: bridge
+  network_postgres_b:
+    driver: bridge
+  network_frontend_b:
+    driver: bridge
+
+services:
+  # ── Feirinha A: a sua, só com a federação ligada ───────────────────────────
+  server:
+    environment:
+      - FEDERACAO=true
+      - FEDERACAO_DEV_INSEGURO=true
+      - FEDERACAO_NOME=${NOME_A:-Feirinha Top}
+      - NOME_DA_FEIRINHA=${NOME_A:-Feirinha Top}
+    networks:
+      - network_federacao
+
+  frontend:
+    environment:
+      - VITE_NOME_DA_FEIRINHA=${NOME_A:-Feirinha Top}
+      # Neste modo a A é aberta em http://localhost:5173, então o app dela fala
+      # com a API local. O frontend/.env.docker costuma apontar para um túnel
+      # aberto à mão; se esse túnel não estiver no ar, o app abre vazio.
+      # (Com --tuneis, compose.federacao.tuneis.yaml troca pelo túnel do script.)
+      - VITE_API_URL=http://localhost:3000
+
+  # ── Feirinha B ─────────────────────────────────────────────────────────────
+  db-b:
+    image: postgres:18
+    container_name: database-b
+    user: postgres
+    volumes:
+      - db-data-b:/var/lib/postgresql
+      # Banco vazio nasce com o esquema canônico (só roda na primeira subida).
+      - type: bind
+        source: ./API/banco_de_dados/criacao_das_tabelas.sql
+        target: /docker-entrypoint-initdb.d/01-criacao_das_tabelas.sql
+        read_only: true
+    environment:
+      - POSTGRES_USER=ecde_user
+      - POSTGRES_DB=ecde_db
+      - POSTGRES_PASSWORD=feirinha_b_dev
+    healthcheck:
+      # -h 127.0.0.1: só fica "pronto" depois que o esquema terminou de ser criado.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ecde_user -d ecde_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks:
+      - network_postgres_b
+
+  server-b:
+    image: ${COMPOSE_PROJECT_NAME}-server
+    pull_policy: never
+    container_name: api-b
+    ports:
+      - "127.0.0.1:3001:3000"
+    env_file:
+      - API/.env.docker
+    environment:
+      - NODE_ENV=development
+      - HOST=0.0.0.0
+      - RUNNING_IN_DOCKER=true
+      - DATABASE_URL=postgresql://ecde_user:feirinha_b_dev@database-b:5432/ecde_db?schema=public
+      - FRONTEND_BASE_URL=http://127.0.0.1:5174
+      - DEV_CORS_ALLOW_ORIGINS=http://127.0.0.1:5174
+      - FEDERACAO=true
+      - FEDERACAO_NOME=${NOME_B:-Feirinha do Vale}
+      - NOME_DA_FEIRINHA=${NOME_B:-Feirinha do Vale}
+      - FEDERACAO_DEV_INSEGURO=true
+      # O que é da SUA feirinha e não existe no banco da B:
+      - GRUPO_PLATAFORMA_ID=
+      - MODO_TESTE_FECHADO=
+    # Sem a pasta dist: a B compila a sua própria cópia dentro do contêiner,
+    # para as duas APIs não escreverem na mesma pasta.
+    volumes:
+      - type: bind
+        source: ./API/src
+        target: /repo/API/src
+      - type: bind
+        source: ./API/prisma
+        target: /repo/API/prisma
+      - type: bind
+        source: ./API/nodemon.json
+        target: /repo/API/nodemon.json
+      - type: bind
+        source: ./API/scripts
+        target: /repo/API/scripts
+        read_only: true
+    depends_on:
+      db-b:
+        condition: service_healthy
+    networks:
+      - network_federacao
+      - network_postgres_b
+      - network_frontend_b
+
+  frontend-b:
+    image: ${COMPOSE_PROJECT_NAME}-frontend
+    pull_policy: never
+    container_name: frontend-b
+    env_file:
+      - frontend/.env.docker
+    environment:
+      - VITE_API_URL=http://127.0.0.1:3001
+      - VITE_NOME_DA_FEIRINHA=${NOME_B:-Feirinha do Vale}
+      - PREVIA_API_INTERNA=http://server-b:3000
+    ports:
+      - "127.0.0.1:5174:5173"
+    volumes:
+      - type: bind
+        source: ./frontend
+        target: /repo/frontend
+      - /repo/frontend/node_modules
+    networks:
+      - network_frontend_b
+
+volumes:
+  db-data-b:

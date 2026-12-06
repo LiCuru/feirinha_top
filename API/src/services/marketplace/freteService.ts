@@ -1,30 +1,38 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { decToNum, areaCobreDestino, CidadeCobertura } from './marketplaceUtils';
-import { CorreiosFreteService, CotacaoFrete, PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './correiosFreteService';
+import { CotacaoFrete, PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './pacoteFrete';
 import { MelhorEnvioService } from './melhorEnvioService';
+import { RotaService, valorDelivery } from './rotaService';
 
 /**
  * Avaliação de entrega do carrinho — decide, por grupo de venda (vendedor ×
  * grupo), quais métodos de entrega existem e o que cada um custa:
  *
- *   local    : o vendedor entrega ele mesmo por uma taxa fixa
- *              (usuario/grupo.entrega_local_valor; NULL = não oferece).
+ *   local    : Delivery — o vendedor entrega (ele mesmo ou por motoboy).
+ *              Taxa fixa (usuario/grupo.entrega_local_valor; NULL = não
+ *              oferece) mais, desde 2026-11-30 (D114), um valor por km de
+ *              rota (entrega_local_km_valor; NULL = só a taxa). Os km vêm
+ *              do RotaService, medidos entre o endereço de quem vende e o
+ *              de quem compra. Se o mapa não responder, cobra-se só a taxa
+ *              fixa (`estimado: true`): a diferença fica com quem vende, e
+ *              o checkout não cai.
  *              Disponível quando o comprador está no MESMO município do
  *              vendedor (ibge_code do endereço, com fallback localidade+UF)
  *              OU numa das cidades que o vendedor declarou atender
  *              (entrega_local_cidade — configurável no perfil/grupo).
- *   correios : despacho pelos Correios — exige opt-in do vendedor
- *              (envio_correios) e vale só para os itens com
- *              produto_venda.enviavel_correios = TRUE (não perecíveis).
- *              Cotação via CorreiosFreteService (real ou estimada). Quando
- *              o vendedor/grupo conectou a conta do Melhor Envio
- *              (2026-11-29), a cotação vem de lá — preço da conta dele, que
- *              é o que ele paga ao comprar a etiqueta pelo pedido — e a
- *              opção diz a transportadora e se há coleta. O método continua
- *              'correios' (= despacho por transportadora): permissões,
- *              baixa e histórico são os mesmos. Falha na API deles cai para
- *              a estimativa; cotação nunca derruba o checkout.
+ *   correios : despacho por transportadora — SÓ pelo Melhor Envio desde
+ *              2026-12-05 (D117). Exige o opt-in do vendedor
+ *              (envio_correios), a conta do Melhor Envio dele (ou do grupo)
+ *              CONECTADA, e vale só para os itens com
+ *              produto_venda.enviavel_correios = TRUE (não perecíveis). A
+ *              cotação vem da conta dele — o preço que ele paga ao comprar a
+ *              etiqueta pelo pedido — e a opção diz a transportadora e se há
+ *              coleta. O nome do método ficou 'correios' por história:
+ *              permissões, baixa e histórico são os mesmos. NÃO há mais
+ *              estimativa: sem conta conectada, sem serviço para o trecho ou
+ *              com a API deles fora do ar, a opção de despacho simplesmente
+ *              não aparece (os outros métodos seguem; o checkout não cai).
  *   retirada : o COMPRADOR busca no endereço do vendedor (opt-in
  *              retirada_local). Frete 0, e vale para a MESMA área da entrega
  *              local (município do vendedor + cidades declaradas) — é a
@@ -51,8 +59,8 @@ interface EnderecoResumo {
     localidade: string | null;
     uf: string | null;
     ibge_code: string | null;
-    // Só preenchidos na ORIGEM (endereço do vendedor/grupo) — é o endereço
-    // que o comprador precisa ler para ir buscar na retirada.
+    // Na ORIGEM (endereço do vendedor/grupo) é o que o comprador lê para ir
+    // buscar na retirada; nos dois lados, o que mede a rota do Delivery por km.
     logradouro?: string | null;
     bairro?: string | null;
 }
@@ -103,6 +111,8 @@ async function enderecoDoGrupo(grupoId: string): Promise<EnderecoResumo | null> 
 
 interface EntregaConfig {
     entrega_local_valor: number | null;
+    /** R$ por km de rota, somado à taxa. NULL = só a taxa fixa. */
+    entrega_local_km_valor: number | null;
     envio_correios: boolean;
     /** Opt-in de retirada no local (o comprador busca no endereço do vendedor). */
     retirada_local: boolean;
@@ -117,7 +127,7 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
         const [g, cidades] = await Promise.all([
             prisma.grupo.findUnique({
                 where: { id: grupoId },
-                select: { entrega_local_valor: true, envio_correios: true, retirada_local: true },
+                select: { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true },
             }),
             prisma.entregaLocalCidade.findMany({
                 where: { grupo_id: grupoId },
@@ -126,6 +136,7 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
         ]);
         return {
             entrega_local_valor: g ? decToNum(g.entrega_local_valor) : null,
+            entrega_local_km_valor: g ? decToNum(g.entrega_local_km_valor) : null,
             envio_correios: g?.envio_correios ?? false,
             retirada_local: g?.retirada_local ?? false,
             origem: await enderecoDoGrupo(grupoId),
@@ -136,7 +147,7 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
         const [u, cidades] = await Promise.all([
             prisma.usuario.findUnique({
                 where: { id: sellerId },
-                select: { entrega_local_valor: true, envio_correios: true, retirada_local: true },
+                select: { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true },
             }),
             prisma.entregaLocalCidade.findMany({
                 where: { usuario_id: sellerId },
@@ -145,13 +156,14 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
         ]);
         return {
             entrega_local_valor: u ? decToNum(u.entrega_local_valor) : null,
+            entrega_local_km_valor: u ? decToNum(u.entrega_local_km_valor) : null,
             envio_correios: u?.envio_correios ?? false,
             retirada_local: u?.retirada_local ?? false,
             origem: await enderecoAtualDoUsuario(sellerId),
             cidades,
         };
     }
-    return { entrega_local_valor: null, envio_correios: false, retirada_local: false, origem: null, cidades: [] };
+    return { entrega_local_valor: null, entrega_local_km_valor: null, envio_correios: false, retirada_local: false, origem: null, cidades: [] };
 }
 
 interface ItemAvaliado {
@@ -169,7 +181,9 @@ export interface GrupoFreteAvaliado {
     usuario_vendedor_id: string | null;
     grupo_vendedor_id: string | null;
     opcoes: Array<
-        | { metodo: 'local'; valor: number }
+        // Com valor por km: `distancia_km` medida e `por_km` cobrado.
+        // `estimado` = o mapa não respondeu e o valor é só a taxa fixa.
+        | { metodo: 'local'; valor: number; distancia_km?: number | null; por_km?: number | null; estimado?: boolean }
         | ({ metodo: 'correios' } & CotacaoFrete)
         // `endereco` = onde buscar (para o comprador ler antes de escolher).
         | { metodo: 'retirada'; valor: 0; endereco: string | null }
@@ -270,31 +284,39 @@ export class FreteService {
         const retiradaDisponivel = cfg.retirada_local && cobreDestino;
         const enviaveis = itens.filter((i) => i.enviavel_correios);
         const naoEnviaveis = itens.filter((i) => !i.enviavel_correios);
-        const correiosDisponivel = cfg.envio_correios && enviaveis.length > 0 && Boolean(cfg.origem?.cep) && Boolean(destino.cep);
+        const despachoPossivel = cfg.envio_correios && enviaveis.length > 0 && Boolean(cfg.origem?.cep) && Boolean(destino.cep);
+        // D117: o despacho só existe com cotação do Melhor Envio. Calculada
+        // aqui em cima porque decide também quem fica sem entrega.
+        let cotacaoDespacho: CotacaoFrete | null = null;
+        if (despachoPossivel) {
+            // Peso = Σ qty × peso; dimensões = máximo por eixo (aproximação de
+            // um volume só).
+            const pacote = {
+                pesoGramas: enviaveis.reduce((s, i) => s + i.peso_gramas * i.quantidade, 0),
+                alturaCm: Math.max(...enviaveis.map((i) => i.altura_cm)),
+                larguraCm: Math.max(...enviaveis.map((i) => i.largura_cm)),
+                comprimentoCm: Math.max(...enviaveis.map((i) => i.comprimento_cm)),
+            };
+            cotacaoDespacho = await this.cotarMelhorEnvio(sellerId, grupoId, cfg.origem!.cep!, destino.cep!, pacote);
+        }
+        const correiosDisponivel = cotacaoDespacho != null;
 
         const opcoes: GrupoFreteAvaliado['opcoes'] = [];
         if (localDisponivel) {
-            opcoes.push({ metodo: 'local', valor: Math.round((cfg.entrega_local_valor ?? 0) * 100) / 100 });
+            const taxa = cfg.entrega_local_valor ?? 0;
+            const porKm = cfg.entrega_local_km_valor != null && cfg.entrega_local_km_valor > 0 ? cfg.entrega_local_km_valor : null;
+            if (porKm == null) {
+                opcoes.push({ metodo: 'local', valor: valorDelivery(taxa, null, null) });
+            } else {
+                const km = cfg.origem ? await RotaService.distanciaKm(cfg.origem, destino) : null;
+                opcoes.push({ metodo: 'local', valor: valorDelivery(taxa, porKm, km), distancia_km: km, por_km: porKm, estimado: km == null });
+            }
         }
         // Retirada: sem custo, na mesma área da entrega local.
         if (retiradaDisponivel) {
             opcoes.push({ metodo: 'retirada', valor: 0, endereco: enderecoLegivel(cfg.origem) });
         }
-        if (correiosDisponivel) {
-            // Peso = Σ qty × peso; dimensões = máximo por eixo (aproximação de
-            // um volume só — bom o bastante para o MVP).
-            const peso = enviaveis.reduce((s, i) => s + i.peso_gramas * i.quantidade, 0);
-            const pacote = {
-                pesoGramas: peso,
-                alturaCm: Math.max(...enviaveis.map((i) => i.altura_cm)),
-                larguraCm: Math.max(...enviaveis.map((i) => i.largura_cm)),
-                comprimentoCm: Math.max(...enviaveis.map((i) => i.comprimento_cm)),
-            };
-            const cot =
-                (await this.cotarMelhorEnvio(sellerId, grupoId, cfg.origem!.cep!, destino.cep!, pacote)) ??
-                (await CorreiosFreteService.cotar({ cepOrigem: cfg.origem!.cep!, cepDestino: destino.cep!, ...pacote }));
-            opcoes.push({ metodo: 'correios', ...cot });
-        }
+        if (cotacaoDespacho) opcoes.push({ metodo: 'correios', ...cotacaoDespacho });
 
         // Retirada disponível cobre tudo (o comprador busca no local), então
         // nada fica órfão. Sem entrega local nem retirada: perecíveis
@@ -327,9 +349,10 @@ export class FreteService {
 
     /**
      * Cotação pela conta do Melhor Envio de quem vende, ou null quando não há
-     * conta conectada, nenhum serviço atende o trecho ou a API falhou (quem
-     * chama usa a estimativa). A cotação vem do mesmo canal que vai receber o
-     * pagamento da etiqueta — a invariante do FRETE_E_POSTAGEM.md.
+     * conta conectada, nenhum serviço atende o trecho ou a API falhou — e
+     * então NÃO HÁ despacho para este carrinho (D117: sem estimativa). A
+     * cotação vem do mesmo canal que vai receber o pagamento da etiqueta — a
+     * invariante do FRETE_E_POSTAGEM.md.
      */
     private static async cotarMelhorEnvio(
         sellerId: string | null,
@@ -353,7 +376,7 @@ export class FreteService {
                 me_servico_id: s.id,
             };
         } catch (e) {
-            console.error('FreteService: cotação do Melhor Envio falhou; usando estimativa', (e as Error)?.message);
+            console.error('FreteService: cotação do Melhor Envio falhou; despacho indisponível neste carrinho', (e as Error)?.message);
             return null;
         }
     }
@@ -369,7 +392,7 @@ export class FreteService {
         itens: ItemAvaliado[],
         destino: EnderecoResumo,
         metodo: FreteMetodo,
-    ): Promise<{ metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null }> {
+    ): Promise<{ metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null; distancia_km?: number | null }> {
         const aval = await this.avaliarGrupo(sellerId, grupoId, itens, destino);
         if (aval.itens_sem_entrega.length > 0) {
             const nomes = aval.itens_sem_entrega.map((i) => i.titulo ?? i.produto_unidade_tipo_id).join(', ');
@@ -378,7 +401,7 @@ export class FreteService {
         const opcao = aval.opcoes.find((o) => o.metodo === metodo);
         if (!opcao) throw new ValidationError(`Método de entrega "${metodo}" indisponível para este vendedor`);
         if (opcao.metodo === 'local') {
-            return { metodo: 'local', valor: opcao.valor, servico: 'local', prazo_dias: null };
+            return { metodo: 'local', valor: opcao.valor, servico: 'local', prazo_dias: null, distancia_km: opcao.distancia_km ?? null };
         }
         // Retirada não tem frete nem prazo: o comprador busca quando combinar.
         if (opcao.metodo === 'retirada') {
@@ -422,7 +445,7 @@ export class FreteService {
      * quem chama (checkout).
      */
     static async destinoDoComprador(userId: string, enderecoId: string, grupoCompradorId: string | null = null): Promise<EnderecoResumo> {
-        const sel = { select: { cep: true, localidade: true, uf: true, ibge_code: true } };
+        const sel = { select: { cep: true, localidade: true, uf: true, ibge_code: true, logradouro: true, bairro: true } };
         if (grupoCompradorId) {
             const link = await prisma.grupoEndereco.findFirst({
                 where: { grupo_id: grupoCompradorId, endereco_id: enderecoId, deleted: false },

@@ -1,6 +1,6 @@
 # Feirinha Top
 
-Um aplicativo para produtores venderem sem atravessador: 
+Um aplicativo de código aberto para produtores venderem sem atravessador: 
 
 - O consumidor dá de cara com uma vitrine de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
 - Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
@@ -21,4 +21,10 @@ Um aplicativo para produtores venderem sem atravessador:
 
 Servidor em Node.js, TypeScript, Express e Prisma sobre PostgreSQL; app em Vue 3, TypeScript, Vite e Naive UI. Tudo sobe com `docker compose up`.
 
-O código não é público (decisão D108, 2026-11-28): este repositório é privado e de uso da responsável pelo projeto. Não há licença de uso para terceiros.
+## Licença
+
+[AGPL-3.0](LICENSE). O repositório é público desde 2026-12-05 (decisão D115).
+
+Em palavras simples: você pode usar, estudar, copiar e modificar este código, inclusive para rodar a sua própria feirinha. Em troca, se distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
+
+Este resumo só ajuda a entender. O que vale é o texto da licença, em inglês, no arquivo [`LICENSE`](LICENSE).

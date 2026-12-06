@@ -42,6 +42,9 @@ CREATE TABLE usuario (
     -- Sem DEFAULT: nasce NULL, isto é, não oferece — os três métodos de
     -- entrega são igualmente opt-in.
     entrega_local_valor DECIMAL(14,2),
+    -- Delivery por distância (migracao_2026-11-30_motoboy.sql): R$ por km de
+    -- rota, somado à taxa acima. NULL = só a taxa fixa.
+    entrega_local_km_valor DECIMAL(10,2),
     envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
     -- Retirada no local: o comprador busca no endereço do vendedor (frete 0).
     -- Vale na MESMA área da entrega local — o município de origem mais as
@@ -86,6 +89,10 @@ CREATE TABLE usuario (
     -- pessoa faz pelo grupo e os grupos de que participa. Sem ela, /u/<slug>
     -- lista só anúncios pessoais e nenhum grupo (a associação é dado pessoal).
     perfil_mostra_grupos BOOLEAN NOT NULL DEFAULT FALSE,
+    -- 2026-12-05 (D116): os anúncios desta pessoa entram no catálogo público
+    -- que outras feirinhas leem. Nasce TRUE (o anúncio já é público); a pessoa
+    -- desliga em Configurações.
+    anuncios_viajam BOOLEAN NOT NULL DEFAULT TRUE,
     -- Seller working hours ('HH:MM', América/São Paulo). 'horário dos pedidos'
     -- gates the feirinha: listings only show while the current time is inside
     -- [inicio, fim] (inicio > fim = window crosses midnight) on an allowed day.
@@ -214,6 +221,9 @@ CREATE TABLE grupo (
     -- Configuração de entrega — mesma semântica das colunas do usuario
     -- (sem DEFAULT: nasce NULL = não oferece).
     entrega_local_valor DECIMAL(14,2),
+    -- Delivery por distância (migracao_2026-11-30_motoboy.sql): R$ por km de
+    -- rota, somado à taxa acima. NULL = só a taxa fixa.
+    entrega_local_km_valor DECIMAL(10,2),
     envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
     -- Retirada no local — mesma semântica da coluna do usuario.
     retirada_local BOOLEAN NOT NULL DEFAULT FALSE,
@@ -222,6 +232,8 @@ CREATE TABLE grupo (
     -- usuario.perfil_publico, que nasce FALSE): a página do grupo sempre foi
     -- pública, e um grupo é uma entidade coletiva que se anuncia.
     perfil_publico BOOLEAN NOT NULL DEFAULT TRUE,
+    -- 2026-12-05 (D116): idem usuario.anuncios_viajam, para os anúncios do grupo.
+    anuncios_viajam BOOLEAN NOT NULL DEFAULT TRUE,
     -- Seller working hours — same semantics as usuario's columns: 'horário
     -- dos pedidos' (hours + weekday CSV) gates the grupo's listings in the
     -- feirinha (all NULL = always visible), 'horário das entregas' is
@@ -1642,6 +1654,76 @@ CREATE UNIQUE INDEX uq_convite_teste_grupo_ativo ON convite_teste (grupo_id) WHE
 
 COMMENT ON TABLE convite_teste IS 'Teste fechado (MODO_TESTE_FECHADO): quem a moderação convidou a pedir autorização de venda — pessoa por e-mail, grupo por id. removido_em NULL = convite valendo.';
 
+-- feirinha_confiada
+-- Federação (D116, 2026-12-05): a lista de confiança. Cada linha é outra
+-- instalação da Feirinha cujo catálogo público esta feirinha BUSCA de tempos
+-- em tempos. Cadastrada à mão por quem tem `moderacao / gerenciar`.
+-- url_site é o endereço do app de lá: todo link para anúncio e vitrine é
+-- montado a partir dele, nunca vem do catálogo. ativa = FALSE é a feirinha
+-- "cortada": continua na lista, não é buscada e nada dela aparece.
+CREATE TABLE feirinha_confiada (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(80) NOT NULL,
+    url_site VARCHAR(200) NOT NULL,
+    url_catalogo VARCHAR(300) NOT NULL,
+    -- Teto de anúncios aceitos desta feirinha (o que passar é ignorado).
+    teto_anuncios INTEGER NOT NULL DEFAULT 200 CHECK (teto_anuncios BETWEEN 1 AND 2000),
+    ativa BOOLEAN NOT NULL DEFAULT TRUE,
+    cortada_em TIMESTAMP(3),
+    cortada_por UUID,
+    cortada_motivo VARCHAR(300),
+    created_by UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Última tentativa, último sucesso (é ele que dá validade aos anúncios),
+    -- o erro da última tentativa e quantos anúncios vieram.
+    ultima_busca_em TIMESTAMP(3),
+    ultimo_sucesso_em TIMESTAMP(3),
+    ultimo_erro VARCHAR(300),
+    ultima_contagem INTEGER,
+    CONSTRAINT feirinha_confiada_url_site_key UNIQUE (url_site)
+);
+
+COMMENT ON TABLE feirinha_confiada IS 'Federação (D116): outras instalações da Feirinha cujo catálogo público esta busca. Lista de confiança manual.';
+
+-- anuncio_federado
+-- Cópia local de um anúncio do catálogo de outra feirinha. Só o que o
+-- catálogo traz: nada de estoque, destaque, avaliação ou contato. A venda
+-- acontece na feirinha de origem.
+-- data_ordenacao = a data da origem, limitada pela primeira vez que esta
+-- feirinha viu o anúncio, e nunca mais muda (a origem não "renova" a data).
+-- confirmado_em = a última busca bem-sucedida em que o anúncio veio; ele só
+-- aparece se veio na última busca boa da feirinha dele.
+-- imagens = [{origem, url, key}]: as fotos são copiadas para o nosso acervo.
+CREATE TABLE anuncio_federado (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    feirinha_id UUID NOT NULL REFERENCES feirinha_confiada(id) ON DELETE CASCADE,
+    id_origem UUID NOT NULL,
+    titulo VARCHAR(200) NOT NULL,
+    descricao TEXT,
+    preco_min DECIMAL(12,2),
+    preco_max DECIMAL(12,2),
+    unidade VARCHAR(40),
+    imagens JSONB NOT NULL DEFAULT '[]',
+    etiquetas JSONB NOT NULL DEFAULT '[]',
+    vendedor_tipo VARCHAR(10) NOT NULL CHECK (vendedor_tipo IN ('pessoa', 'grupo')),
+    vendedor_nome VARCHAR(120) NOT NULL,
+    vendedor_slug VARCHAR(80),
+    entrega JSONB NOT NULL DEFAULT '{}',
+    criado_em_origem TIMESTAMP(3) NOT NULL,
+    visto_primeiro_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_ordenacao TIMESTAMP(3) NOT NULL,
+    confirmado_em TIMESTAMP(3) NOT NULL,
+    -- Moderação daqui: esconder este anúncio de fora.
+    oculto_em TIMESTAMP(3),
+    oculto_por UUID,
+    oculto_motivo VARCHAR(300),
+    CONSTRAINT anuncio_federado_origem_key UNIQUE (feirinha_id, id_origem)
+);
+
+CREATE INDEX idx_anuncio_federado_feirinha_confirmado ON anuncio_federado (feirinha_id, confirmado_em);
+
+COMMENT ON TABLE anuncio_federado IS 'Federação (D116): cópia local dos anúncios do catálogo de uma feirinha da lista de confiança. A venda fica na origem.';
+
 -- vendedor_documento_imagem
 -- Documentos (imagens) anexados a uma solicitação de aprovação de vendedor —
 -- mesmo pipeline de upload (`imagem`) e mesmo shape da documento_imagem da
@@ -2118,13 +2200,19 @@ CREATE TABLE compra (
     frete_me_protocolo VARCHAR(40),
     frete_me_status VARCHAR(20),
     frete_me_etiqueta_em TIMESTAMP(3),
-    -- Uber Direct (migracao_2026-11-29_uber_direct.sql): o entregador pedido
-    -- pelo pedido de Entrega na cidade. NULL sem pedido, e de novo após
-    -- cancelar. status 'pedindo' = trava de pedido em andamento.
-    frete_uber_entrega_id VARCHAR(60),
-    frete_uber_status VARCHAR(30),
-    frete_uber_rastreio_url VARCHAR(500),
-    frete_uber_pedido_em TIMESTAMP(3),
+    -- Delivery por distância e motoboy (migracao_2026-11-30_motoboy.sql).
+    -- frete_distancia_km = km de rota medidos no checkout (NULL = taxa fixa ou
+    -- mapa fora do ar). frete_motoboy_nonce = sorteado ao chamar o motoboy; o
+    -- link da corrida é um HMAC dele (NULL = ninguém chamado). nome/whatsapp/
+    -- aceito_em = o motoboy que aceitou (NULL = aguardando aceite).
+    frete_distancia_km DECIMAL(7,2),
+    frete_motoboy_nonce VARCHAR(32),
+    frete_motoboy_chamado_em TIMESTAMP(3),
+    -- Quanto quem vende ofereceu pela corrida (padrão: a taxa cobrada).
+    frete_motoboy_valor DECIMAL(10,2),
+    frete_motoboy_nome VARCHAR(80),
+    frete_motoboy_whatsapp VARCHAR(20),
+    frete_motoboy_aceito_em TIMESTAMP(3),
     -- Reembolso por fora (modo manual): comprovante do vendedor + confirmação
     -- do comprador (ver compraService.anexarComprovanteReembolso).
     reembolso_comprovante_imagem_id UUID,
@@ -3997,52 +4085,6 @@ ADD CONSTRAINT fk_melhor_envio_conta_conectado_por
     FOREIGN KEY (conectado_por)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
-
--- uber_direct_conta
--- Conta do Uber Direct de um vendedor (pessoa) ou grupo; credenciais
--- cifradas. Ver migracao_2026-11-29_uber_direct.sql.
-CREATE TABLE uber_direct_conta (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    -- Dono da conta: a pessoa OU o grupo (nunca os dois).
-    usuario_id UUID,
-    grupo_id UUID,
-    -- JSON {customer_id, client_id, client_secret}, cifrado.
-    credenciais_cifradas TEXT NOT NULL,
-    -- Token de acesso (client_credentials, vale 30 dias), cifrado.
-    access_token_cifrado TEXT,
-    access_expira_em TIMESTAMP(3),
-    conectado_por UUID,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uber_direct_conta_dono_check CHECK (
-        (usuario_id IS NOT NULL AND grupo_id IS NULL)
-        OR (usuario_id IS NULL AND grupo_id IS NOT NULL)
-    )
-);
-
-CREATE UNIQUE INDEX uq_uber_direct_conta_usuario ON uber_direct_conta (usuario_id) WHERE usuario_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_uber_direct_conta_grupo ON uber_direct_conta (grupo_id) WHERE grupo_id IS NOT NULL;
-
-COMMENT ON TABLE uber_direct_conta IS 'Conta do Uber Direct cadastrada por um vendedor (pessoa) ou grupo. Credenciais e token cifrados com UBER_DIRECT_TOKEN_KEY.';
-
-ALTER TABLE uber_direct_conta
-ADD CONSTRAINT fk_uber_direct_conta_usuario_id
-    FOREIGN KEY (usuario_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE uber_direct_conta
-ADD CONSTRAINT fk_uber_direct_conta_grupo_id
-    FOREIGN KEY (grupo_id)
-    REFERENCES grupo(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE uber_direct_conta
-ADD CONSTRAINT fk_uber_direct_conta_conectado_por
-    FOREIGN KEY (conectado_por)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
 
 
 

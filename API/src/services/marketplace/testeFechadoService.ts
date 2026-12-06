@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchGrupoRefs, fetchUserProfiles } from './marketplaceUtils';
+import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
 
 /**
  * Teste fechado (D100, 2026-11-25).
@@ -23,9 +24,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const MSG_FECHADO_PESSOA =
-    'A Feirinha Top está em fase de teste: por enquanto só vende quem foi convidado. As inscrições abrem para todo mundo ao fim do teste.';
+    `A ${nomeDaFeirinha()} está em fase de teste: por enquanto só vende quem foi convidado. As inscrições abrem para todo mundo ao fim do teste.`;
 export const MSG_FECHADO_GRUPO =
-    'A Feirinha Top está em fase de teste: por enquanto só vendem os grupos convidados. As inscrições abrem para todos ao fim do teste.';
+    `A ${nomeDaFeirinha()} está em fase de teste: por enquanto só vendem os grupos convidados. As inscrições abrem para todos ao fim do teste.`;
 
 export interface TesteFechadoEstado {
     /** O modo de teste fechado está ligado nesta instância? */

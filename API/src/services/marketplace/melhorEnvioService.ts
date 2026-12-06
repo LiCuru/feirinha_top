@@ -11,9 +11,9 @@ import { ValidationError } from '../../middleware/errorHandler';
  * passa pela plataforma: o comprador paga o frete no Pix para quem vende, e
  * quem vende compra a etiqueta na conta dele.
  *
- * Env-gated, como o CorreiosFreteService: sem as cinco variáveis abaixo a
+ * Env-gated: sem as cinco variáveis abaixo a
  * integração não existe (nenhuma tela a oferece, nenhuma chamada sai) e o
- * frete segue na estimativa + balcão.
+ * despacho por transportadora não existe neste servidor (D117).
  *
  *   MELHOR_ENVIO_CLIENT_ID / MELHOR_ENVIO_CLIENT_SECRET
  *       do aplicativo cadastrado no painel do Melhor Envio (Integrações >
@@ -283,8 +283,38 @@ export class MelhorEnvioService {
         });
     }
 
+    /**
+     * Desconecta a conta. D117: sem conta não há despacho, então a chave de
+     * despacho do dono é desligada junto (ligar de novo exige reconectar).
+     */
     static async desconectar(dono: DonoConta): Promise<void> {
         await prisma.melhorEnvioConta.deleteMany({ where: whereDono(dono) });
+        if ('grupoId' in dono) await prisma.grupo.updateMany({ where: { id: dono.grupoId }, data: { envio_correios: false } });
+        else await prisma.usuario.updateMany({ where: { id: dono.usuarioId }, data: { envio_correios: false } });
+    }
+
+    /**
+     * D117 (2026-12-05): o despacho só existe pelo Melhor Envio. Ligar a
+     * chave de despacho nas Configurações exige a conta conectada.
+     */
+    static async exigirConectada(dono: DonoConta): Promise<void> {
+        if (!this.isConfigured()) throw new ValidationError('O despacho por transportadora não está disponível neste servidor (falta a integração com o Melhor Envio)');
+        if (!(await this.conectada(dono))) throw new ValidationError('Conecte a sua conta do Melhor Envio antes de ligar o despacho: é por ela que o frete é cotado e a etiqueta é gerada');
+    }
+
+    /** Em lote, para a vitrine: quais destes donos têm conta conectada e válida agora. */
+    static async donosConectados(usuarioIds: string[], grupoIds: string[]): Promise<{ usuarios: Set<string>; grupos: Set<string> }> {
+        const out = { usuarios: new Set<string>(), grupos: new Set<string>() };
+        if (!this.isConfigured() || (usuarioIds.length === 0 && grupoIds.length === 0)) return out;
+        const contas = await prisma.melhorEnvioConta.findMany({
+            where: { refresh_expira_em: { gt: new Date() }, OR: [{ usuario_id: { in: usuarioIds } }, { grupo_id: { in: grupoIds } }] },
+            select: { usuario_id: true, grupo_id: true },
+        });
+        for (const c of contas) {
+            if (c.grupo_id) out.grupos.add(c.grupo_id);
+            else if (c.usuario_id) out.usuarios.add(c.usuario_id);
+        }
+        return out;
     }
 
     /** A conta está conectada e ainda dá para renovar (sem falar com a API). */

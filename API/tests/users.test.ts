@@ -38,47 +38,8 @@ describe('User Management Endpoints', () => {
   });
 
   describe('GET /usuarios', () => {
-    it('should return only PUBLIC profiles, without passwords or e-mail', async () => {
-      // Rota sem login: só aparece quem tornou o perfil público.
-      await prisma.usuario.update({ where: { id: testData.users[0].id }, data: { perfil_publico: true } });
-
-      const response = await request(app)
-        .get('/usuarios')
-        .expect(200);
-
-      expect(Array.isArray(response.body)).toBe(true);
-      const slugs = response.body.map((u: any) => u.username_slug);
-      expect(slugs).toContain('test-user');
-      // O outro usuário de teste segue privado: não é listado.
-      expect(slugs).not.toContain('test-user-2');
-
-      // Check that no user has password or id field
-      response.body.forEach((user: any) => {
-        expect(user).not.toHaveProperty('id');
-        expect(user).toHaveProperty('nome');
-        expect(user).not.toHaveProperty('email');
-        expect(user).not.toHaveProperty('senha');
-      });
-
-      // Verify our test users are included by nome
-      const nomes = response.body.map((user: any) => user.nome);
-      expect(nomes.length).toBeGreaterThan(0);
-    });
-
-    it('should return only test users after clearing test data', async () => {
-      // clearDatabase now only removes test-owned rows (@example.com / @test.com).
-      // Seed users still exist — the endpoint should still return an array.
-      await TestSetup.clearDatabase();
-
-      const response = await request(app)
-        .get('/usuarios')
-        .expect(200);
-
-      expect(Array.isArray(response.body)).toBe(true);
-      // The public endpoint does not expose email; verify the response is a valid array.
-      (response.body as any[]).forEach((u: any) => {
-        expect(u).not.toHaveProperty('email');
-      });
+    it('não lista pessoas: a rota saiu em 2026-12-05 (D116)', async () => {
+      await request(app).get('/usuarios').expect(404);
     });
   });
 

@@ -1,3 +1,4 @@
+import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 import bcrypt from 'bcrypt';
@@ -58,8 +59,8 @@ export class TwoFactorService {
 
         // Generate secret
         const secret = speakeasy.generateSecret({
-            name: `Feirinha Top (${email})`,
-            issuer: 'Feirinha Top',
+            name: `${nomeDaFeirinha()} (${email})`,
+            issuer: nomeDaFeirinha(),
             length: 32
         });
 

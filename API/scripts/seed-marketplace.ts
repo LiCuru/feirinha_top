@@ -165,6 +165,9 @@ import { GastoService } from '../src/services/gasto/gastoService';
 import { GrupoService } from '../src/services/grupo/grupoService';
 import { GrupoRepasseService, ATRASO_DIAS } from '../src/services/marketplace/grupoRepasseService';
 import { DenunciaService } from '../src/services/social/denunciaService';
+import { MelhorEnvioService } from '../src/services/marketplace/melhorEnvioService';
+import { SpacesService } from '../src/services/infra/spacesService';
+import sharp from 'sharp';
 
 const RESET = process.argv.includes('--reset');
 // Por padrão o --reset PRESERVA as fotos enviadas de verdade pelo app (upload
@@ -176,6 +179,19 @@ const DROP_IMAGES = process.argv.includes('--drop-images');
 // meio semeado: nada é apagado, então fotos, anúncios e histórico de login
 // ficam intactos. Os pedidos antigos continuam lá — a matriz é somada.
 const FORCE_ORDERS = process.argv.includes('--force-orders');
+// --so-vitrine: para depois das contas, dos anúncios e da produção das pessoas.
+// Sem grupos, pedidos nem avaliações. É o que a Feirinha B do teste de
+// federação precisa (scripts/federacao-dev.sh): ter o que mostrar no catálogo.
+const SO_VITRINE = process.argv.includes('--so-vitrine');
+// --fotos-no-acervo: as fotos de enfeite dos ANÚNCIOS e das PRODUÇÕES viram arquivos JPEG de
+// verdade no bucket público (pasta seed-enfeite/), em vez de imagens embutidas
+// no próprio endereço (data:). Só foto com endereço https viaja no catálogo da
+// federação, então é isto que faz os anúncios do seed chegarem com foto às
+// outras feirinhas. Precisa do acervo configurado (SPACES_*); sem ele, ou se
+// o envio falhar, cai na imagem embutida. Os nomes dos arquivos são fixos:
+// rodar de novo sobrescreve os mesmos arquivos (uns 150), não acumula.
+const FOTOS_NO_ACERVO = process.argv.includes('--fotos-no-acervo');
+const PASTA_FOTOS_SEED = 'seed-enfeite';
 const PASS = 'Senha123!';
 
 // ─── Cast — well-known accounts kept stable across re-runs ────────────────────
@@ -297,7 +313,7 @@ const GRUPO_HORARIOS: Record<string, SeedHorarios> = {
 // Tracks every entity the seed created so the final summary can be honest about
 // "created" vs "skipped (already existed)".
 const counters = {
-    usuarios: 0, cortesias: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0, horarios: 0,
+    usuarios: 0, cortesias: 0, fotos_no_acervo: 0, datas_espalhadas: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0, horarios: 0,
     produtos_producao: 0, atividades: 0, gastos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
@@ -765,7 +781,7 @@ async function ensureIdentidadeAprovada(userId: string): Promise<void> {
     const ident = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: userId }, select: { status: true } });
     if (ident?.status === 'aprovada') return;
     if (!ident) {
-        const [imagemId] = await seedImagens(userId, ['receipt'], 9900 + counters.usuarios);
+        const [imagemId] = await seedImagens(userId, ['receipt'], 9900 + counters.usuarios, false);
         await prisma.usuarioIdentidade.create({ data: { usuario_id: userId, imagem_id: imagemId, status: 'aprovada', reviewed_at: new Date() } });
     } else {
         await prisma.usuarioIdentidade.update({ where: { usuario_id: userId }, data: { status: 'aprovada', reviewed_at: new Date(), rejection_reason: null } });
@@ -833,7 +849,7 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
         const imagemIds: string[] = [];
         for (let i = 0; i < l.fotoKeywords.length; i++) {
             const kw = l.fotoKeywords[i];
-            const url = placeholderDataUri(kw, i + 1);
+            const url = await fotoDeAnuncio(kw, i + 1);
             const img = await prisma.imagem.create({
                 data: { imagem_url: url, uploaded_by: sellerId },
             });
@@ -882,10 +898,15 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
  * `lock=<n>` values distinct so each shot in a gallery resolves to a different
  * photo and re-runs stay stable. Returns the created imagem ids in order.
  */
-async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1): Promise<string[]> {
+async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1, podeIrAoAcervo = true): Promise<string[]> {
     const ids: string[] = [];
     for (let i = 0; i < keywords.length; i++) {
-        const url = placeholderDataUri(keywords[i], lockBase + i);
+        // Com --fotos-no-acervo as fotos das PRODUÇÕES também vão para o bucket:
+        // a produção vinculada a um anúncio viaja no catálogo com a foto dela
+        // (o slide "Clique para ver a produção"), e só foto https viaja.
+        // `podeIrAoAcervo = false` é para o que não é foto de vitrine (o
+        // documento de identidade de mentira): nunca vai ao bucket público.
+        const url = podeIrAoAcervo ? await fotoDeAnuncio(keywords[i], lockBase + i) : placeholderDataUri(keywords[i], lockBase + i);
         const img = await prisma.imagem.create({ data: { imagem_url: url, uploaded_by: uploaderId } });
         ids.push(img.id);
         counters.imagens++;
@@ -940,6 +961,11 @@ async function seedGastos(
     }
 }
 
+/** Palavra-chave da foto de enfeite de uma atividade que veio sem fotos. */
+const FOTO_POR_SUBTIPO: Record<string, string> = {
+    plantio: 'seedling', colheita: 'harvest', farinha: 'flour', secagem: 'drying', beneficiamento: 'seeds',
+};
+
 /**
  * Uma atividade de produção (plantio / colheita / secagem…) pendurada num
  * produto de produção. Tipo único 'producao' (D60); o `subtipo` é o rótulo
@@ -952,11 +978,17 @@ async function atividade(
     campos: { data: string; descricao?: string; quantidade?: number | null; lote?: string | null; taxa?: number | null; imagem_ids?: string[] },
     grupoId: string | null = null,
 ): Promise<string> {
+    // Desde 2026-11-29 uma produção sem foto não pode ser vinculada a anúncio
+    // (ProdutoVendaService.linkProvenance). Quem chama sem fotos ganha uma,
+    // para toda atividade do seed poder ser vinculada.
+    const fotos = campos.imagem_ids?.length
+        ? campos.imagem_ids
+        : await seedImagens(userId, [FOTO_POR_SUBTIPO[subtipo] ?? 'farm'], 9000 + counters.atividades);
     const a: { id: string } = await AtividadeService.create(userId, {
         tipo: 'producao', subtipo, produto_artesanal_id: produtoProducaoId,
         data: campos.data, descricao: campos.descricao ?? null,
         quantidade: campos.quantidade ?? null, lote: campos.lote ?? null, taxa_germinacao: campos.taxa ?? null,
-        imagem_ids: campos.imagem_ids ?? [],
+        imagem_ids: fotos,
     }, grupoId);
     counters.atividades++;
     return a.id;
@@ -2310,6 +2342,39 @@ const PLACEHOLDER_EMOJI: Record<string, string> = {
     seedling: '🌱', plant: '🪴', sprout: '🌱', drying: '🌾', harvest: '🌾',
     garden: '🏡', field: '🌾', storage: '🧺', vegetable: '🥦', receipt: '🧾',
 };
+/**
+ * Foto de enfeite de um ANÚNCIO. Com --fotos-no-acervo é um JPEG enviado ao
+ * bucket público (formas coloridas, sem texto: a imagem do contêiner não tem
+ * fonte de emoji); sem a opção, a imagem embutida de sempre.
+ */
+const fotosEnviadas = new Map<string, string>();
+async function fotoDeAnuncio(kw: string, lock: number): Promise<string> {
+    if (!FOTOS_NO_ACERVO || !SpacesService.isConfigured()) return placeholderDataUri(kw, lock);
+    const nome = `${kw.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${lock}.jpg`;
+    const ja = fotosEnviadas.get(nome);
+    if (ja) return ja;
+    try {
+        const n = kw.length * 31 + lock;
+        const fundo = PLACEHOLDER_CORES[n % PLACEHOLDER_CORES.length];
+        const forma = PLACEHOLDER_CORES[(n + 3) % PLACEHOLDER_CORES.length];
+        const cx = 180 + (n * 37) % 240, cy = 150 + (n * 53) % 100, r = 90 + (n * 17) % 60;
+        const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400'>`
+            + `<rect width='600' height='400' fill='#${fundo}'/>`
+            + `<circle cx='${cx}' cy='${cy}' r='${r}' fill='#${forma}' stroke='#ffffff' stroke-opacity='0.55' stroke-width='10'/>`
+            + `<circle cx='${600 - cx}' cy='${400 - cy}' r='${Math.round(r / 2)}' fill='#ffffff' fill-opacity='0.35'/>`
+            + `</svg>`;
+        const buffer = await sharp(Buffer.from(svg)).jpeg({ quality: 82 }).toBuffer();
+        const info = await SpacesService.uploadFile({ buffer, filename: nome, mimetype: 'image/jpeg', folder: PASTA_FOTOS_SEED });
+        const url = info.cdnUrl ?? info.url;
+        fotosEnviadas.set(nome, url);
+        counters.fotos_no_acervo++;
+        return url;
+    } catch (e) {
+        console.warn(`[seed-marketplace] foto ${nome} não foi para o acervo (${(e as Error)?.message}); usando a imagem embutida`);
+        return placeholderDataUri(kw, lock);
+    }
+}
+
 function placeholderDataUri(kw: string, lock: number): string {
     const cor = PLACEHOLDER_CORES[(kw.length * 31 + lock) % PLACEHOLDER_CORES.length];
     const emoji = PLACEHOLDER_EMOJI[kw] ?? '🧺';
@@ -2324,7 +2389,7 @@ async function snapshotFotosReais(userIds: string[]): Promise<FotoPreservada[]> 
             uploaded_by: { in: userIds },
             deleted: false,
             // Placeholder = LoremFlickr (seeds antigos) ou SVG data-URI (atual).
-            NOT: { OR: [{ imagem_url: { contains: PLACEHOLDER_HOST } }, { imagem_url: { startsWith: 'data:' } }, { imagem_url: { startsWith: 'comprovantes/seed/' } }] },
+            NOT: { OR: [{ imagem_url: { contains: PLACEHOLDER_HOST } }, { imagem_url: { startsWith: 'data:' } }, { imagem_url: { startsWith: 'comprovantes/seed/' } }, { imagem_url: { contains: `/${PASTA_FOTOS_SEED}/` } }] },
         },
         select: { id: true, imagem_url: true, video_url: true, uploader: { select: { email: true } } },
     });
@@ -2588,7 +2653,92 @@ async function cortesiaDoSeed(): Promise<number> {
     return criadas;
 }
 
+/**
+ * Despacho de mentira (D117, 2026-12-05). Desde a D117 o despacho só existe
+ * com a conta do Melhor Envio de quem vende conectada e com uma cotação viva
+ * da API deles, e a baixa exige a etiqueta comprada lá. O seed não tem conta
+ * nem rede, então, SÓ dentro deste processo:
+ *
+ *   · toda conta conta como conectada e a cotação é fixa (PAC, R$ 22,50);
+ *   · cada pedido de despacho criado aqui é gravado como os de antes da D117
+ *     (sem serviço do Melhor Envio), que é o caso em que a postagem de balcão
+ *     (rastreio, valor e recibo digitados) continua valendo.
+ *
+ * Nada disso toca o código do servidor nem grava conta falsa no banco. No fim
+ * (`desligarDespachoSemConta`) a chave de despacho de quem não tem conta de
+ * verdade é desligada, que é o estado que a D117 garante no app.
+ */
+const INICIO_DO_SEED = new Date();
+function ligarDespachoDeMentira(): void {
+    const me = MelhorEnvioService as any;
+    me.isConfigured = () => true;
+    me.conectada = async () => ({ desde: INICIO_DO_SEED });
+    me.exigirConectada = async () => undefined;
+    me.donosConectados = async (usuarioIds: string[], grupoIds: string[]) => ({ usuarios: new Set(usuarioIds), grupos: new Set(grupoIds) });
+    me.cotar = async () => [{ id: 1, nome: 'PAC', transportadora: 'Correios', valor: 22.5, prazo_dias: 7, coleta: false }];
+
+    const cs = CompraService as any;
+    for (const nome of ['create', 'createFromCart']) {
+        const original = cs[nome].bind(CompraService);
+        cs[nome] = async (...args: unknown[]) => {
+            const r = await original(...args);
+            await prisma.compra.updateMany({
+                where: { timestamp: { gte: new Date(INICIO_DO_SEED.getTime() - 60_000) }, frete_metodo: 'correios', frete_me_ordem_id: null, frete_me_servico_id: { not: null } },
+                data: { frete_me_servico_id: null },
+            });
+            return r;
+        };
+    }
+}
+
+/**
+ * Espalha as datas de criação dos anúncios do seed (2026-12-06). Criados todos
+ * no mesmo minuto, eles ficavam juntos no topo de qualquer lista por data: na
+ * vitrine da própria feirinha e, pela federação, na das outras, onde tomavam a
+ * primeira página inteira. Aqui cada anúncio ganha uma data entre 45 e 150
+ * dias atrás (antes do pedido semeado mais antigo, que tem ~40 dias).
+ *
+ * Determinístico e idempotente: a posição de cada anúncio vem da ordem dos
+ * identificadores, e só é tocado quem ainda tem data recente (menos de 44
+ * dias), então rodar de novo não empurra as datas.
+ */
+const ANUNCIO_MAIS_NOVO_DIAS = 45;
+const ANUNCIO_MAIS_VELHO_DIAS = 150;
+async function espalharDatasDosAnuncios(userIds: string[]): Promise<number> {
+    const grupos = await prisma.grupo.findMany({ where: { created_by: { in: userIds } }, select: { id: true } });
+    const anuncios = await prisma.produtoVenda.findMany({
+        where: { OR: [{ usuario_vendedor_id: { in: userIds } }, { grupo_vendedor_id: { in: grupos.map((g) => g.id) } }] },
+        select: { id: true, created_at: true },
+        orderBy: { id: 'asc' },
+    });
+    const DIA = 24 * 60 * 60 * 1000;
+    const agora = Date.now();
+    const recente = agora - (ANUNCIO_MAIS_NOVO_DIAS - 1) * DIA;
+    const passo = anuncios.length > 1 ? (ANUNCIO_MAIS_VELHO_DIAS - ANUNCIO_MAIS_NOVO_DIAS) / (anuncios.length - 1) : 0;
+    let mudados = 0;
+    for (let i = 0; i < anuncios.length; i++) {
+        const a = anuncios[i];
+        if (a.created_at.getTime() < recente) continue;
+        // Dias inteiros + alguns minutos diferentes por anúncio, para não empatar.
+        const dias = Math.round(ANUNCIO_MAIS_NOVO_DIAS + i * passo);
+        const data = new Date(agora - dias * DIA - ((i * 37) % 600) * 60 * 1000);
+        await prisma.produtoVenda.update({ where: { id: a.id }, data: { created_at: data } });
+        mudados++;
+    }
+    return mudados;
+}
+
+/** Desliga a chave de despacho do elenco e dos grupos do seed que não têm conta de verdade no Melhor Envio. */
+async function desligarDespachoSemConta(userIds: string[]): Promise<void> {
+    const grupos = await prisma.grupo.findMany({ where: { created_by: { in: userIds } }, select: { id: true } });
+    const contas = await prisma.melhorEnvioConta.findMany({ select: { usuario_id: true, grupo_id: true } });
+    const comConta = new Set(contas.flatMap((c) => [c.usuario_id, c.grupo_id]).filter(Boolean) as string[]);
+    await prisma.usuario.updateMany({ where: { id: { in: userIds.filter((id) => !comConta.has(id)) }, envio_correios: true }, data: { envio_correios: false } });
+    await prisma.grupo.updateMany({ where: { id: { in: grupos.map((g) => g.id).filter((id) => !comConta.has(id)) }, envio_correios: true }, data: { envio_correios: false } });
+}
+
 async function main(): Promise<void> {
+    ligarDespachoDeMentira();
     // Fail fast with a clear message if the DB isn't reachable instead of
     // hanging mid-seed. Prisma's first query otherwise blocks indefinitely
     // on a black-holed URL (stale staging, closed firewall, wrong host).
@@ -2638,6 +2788,12 @@ async function main(): Promise<void> {
     for (const sellerId of [maria, jose, ana]) {
         await ensureVendedorHabilitado(sellerId, CPFS_SELLER[sellerId]);
     }
+    // Comprar exige CPF desde 2026-11-22 (ele vai no pedido). CPFs de teste
+    // com dígitos verificadores válidos, diferentes dos usados pelos outros
+    // seeds (o CPF é único no banco; seed-acessos-teste usa 390.533.447-05).
+    for (const [compradorId, cpf] of [[pedro, '71428793860'], [lia, '86288366757']] as const) {
+        await prisma.usuario.updateMany({ where: { id: compradorId, cpf: null }, data: { cpf } });
+    }
     // Identidade aprovada para TODO o elenco: quem age por um grupo (gestoras,
     // membros, entregadores) precisa dela; compradores ganham também, para
     // que qualquer conta do seed sirva para testar a lente de grupo.
@@ -2676,6 +2832,12 @@ async function main(): Promise<void> {
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
     step(`Cadeias de proveniência (${PROVENANCE_CHAINS.length} produtos de produção)…`);
     await ensureProvenanceChains(byEmail);
+    if (SO_VITRINE) {
+        step('--so-vitrine: parando aqui (sem grupos, pedidos nem avaliações).');
+        await desligarDespachoSemConta(Object.values(byEmail));
+        counters.datas_espalhadas = await espalharDatasDosAnuncios(Object.values(byEmail));
+        return;
+    }
     // Quantas compras JÁ existiam antes desta execução. Medido AQUI, e não
     // junto do bail lá embaixo, porque a fase da lente (logo abaixo) cria
     // pedidos nos anúncios do grupo: contar depois dela fazia o `jaTem` nascer
@@ -2872,6 +3034,8 @@ async function main(): Promise<void> {
         // Mesmo saindo cedo, as fotos reais guardadas pelo --reset voltam.
         await restaurarFotosReais(fotosPreservadas);
         counters.cortesias = await cortesiaDoSeed();
+        await desligarDespachoSemConta(Object.values(byEmail));
+        counters.datas_espalhadas = await espalharDatasDosAnuncios(Object.values(byEmail));
         printSummary();
         return;
     }
@@ -3161,6 +3325,8 @@ async function main(): Promise<void> {
 
     step('Concluído — gerando resumo.');
     counters.cortesias = await cortesiaDoSeed();
+    await desligarDespachoSemConta(Object.values(byEmail));
+        counters.datas_espalhadas = await espalharDatasDosAnuncios(Object.values(byEmail));
     printSummary();
 }
 

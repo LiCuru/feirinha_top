@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import VoltarParaOFeed from '../components/VoltarParaOFeed.vue'
+import { useChegadaDeOutraFeirinha } from '../utils/chegadaDeOutraFeirinha'
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 // Dedicated, shareable page for a single marketplace listing (/produto/:id).
 // The card visual (seller header, carousel + provenance slides, title, price,
 // description, rating + reviews) is the shared ProdutoCard so it looks exactly
@@ -194,7 +197,7 @@ function textoParaCompartilhar(): string | null {
   }
   const quem = p.grupo_vendedor?.nome ?? p.vendedor?.nome ?? null
   const partes = [p.titulo ?? 'Anúncio', preco, quem ? `de ${quem}` : null].filter(Boolean)
-  return `${partes.join(', ')}. Veja na Feirinha Top:`
+  return `${partes.join(', ')}. Veja na ${NOME_DA_FEIRINHA}:`
 }
 
 async function compartilhar() {
@@ -203,6 +206,8 @@ async function compartilhar() {
   if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
   else if (r === 'falhou') message.info(url, { duration: 10000 }) // não deu para copiar — mostra para copiar na mão
 }
+
+const { chegou: chegouDeFora, irAoFeed } = useChegadaDeOutraFeirinha()
 
 onMounted(() => { void carregar(String(route.params.id)) })
 // Support client-side navigation between two product pages.
@@ -241,6 +246,9 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
         </n-tab-pane>
       </n-tabs>
     </Teleport>
+
+    <!-- Chegou por um cartão "De outra feirinha": Voltar leva ao feed daqui. -->
+    <VoltarParaOFeed v-if="chegouDeFora" @voltar="irAoFeed" />
 
     <n-spin v-if="loading" />
     <n-empty v-else-if="notFound || !produto" description="Produto não encontrado — o anúncio pode ter sido removido" />

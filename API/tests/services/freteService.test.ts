@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@je
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
-import { CorreiosFreteService } from '../../src/services/marketplace/correiosFreteService';
+import { ligarMelhorEnvioDeTeste, desligarMelhorEnvioDeTeste, conectarMelhorEnvioDeTeste, desconectarMelhorEnvioDeTeste, cotacaoFixaDoMelhorEnvio } from '../helpers/melhorEnvioDeTeste';
 import { FreteService } from '../../src/services/marketplace/freteService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
@@ -10,7 +10,8 @@ import { GrupoService } from '../../src/services/grupo/grupoService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Frete + comissão da plataforma:
-//   - CorreiosFreteService.estimar (fallback sem contrato): faixas de CEP × peso;
+//   - (a estimativa dos Correios saiu em 2026-12-05, D117: o despacho só
+//     existe com a conta do Melhor Envio de quem vende conectada);
 //   - FreteService.avaliar: local (mesmo município) × correios (enviável +
 //     opt-in) × itens sem entrega (perecível fora do município);
 //   - checkout com frete: total = subtotal + frete, frete 100% do produtor
@@ -70,10 +71,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await limpar([vendedor.id, comprador.id]);
+    await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
     await prisma.usuario.deleteMany({ where: { id: { in: [vendedor.id, comprador.id] } } });
+    desligarMelhorEnvioDeTeste();
 });
 
 beforeEach(async () => {
+    ligarMelhorEnvioDeTeste();
+    await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
     await limpar([vendedor.id, comprador.id]);
     // Config default do vendedor: entrega local grátis, sem Correios, sem
     // retirada (cada teste liga o que precisa — sem o reset, o opt-in de um
@@ -81,36 +86,6 @@ beforeEach(async () => {
     await prisma.usuario.update({
         where: { id: vendedor.id },
         data: { entrega_local_valor: 0, envio_correios: false, retirada_local: false },
-    });
-});
-
-describe('CorreiosFreteService.estimar (fallback sem contrato)', () => {
-    it('escala por distância (cidade < estado < estado vizinho < resto) e marca estimado', () => {
-        const base = { pesoGramas: 500, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 };
-        const local = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH });
-        const mesmaCidade = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH2 });
-        const estadual = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_UDI });
-        const regional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_SP });
-        const nacional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_REC });
-        expect(local.estimado).toBe(true);
-        expect(local.servico).toBe('estimado');
-        expect(mesmaCidade.valor).toBe(local.valor);
-        expect(local.valor).toBeLessThan(estadual.valor);
-        expect(estadual.valor).toBeLessThan(regional.valor);
-        expect(regional.valor).toBeLessThan(nacional.valor);
-        expect(nacional.prazo_dias).toBeGreaterThan(local.prazo_dias!);
-        // 2026-10-26: um brinco de 500 g Guarujá → Londrina custava R$ 43 ("nacional"
-        // porque o 1º dígito do CEP difere); SP e PR são vizinhos → regional.
-        expect(CorreiosFreteService.faixaDistancia('11432-080', '86058-470')).toBe('regional');
-        expect(CorreiosFreteService.faixaDistancia('11432-080', '11421-030')).toBe('local');
-        expect(CorreiosFreteService.faixaDistancia('01001-000', '13010-000')).toBe('estadual'); // SP capital → Campinas
-        expect(CorreiosFreteService.estimar({ ...base, cepOrigem: '11432080', cepDestino: '86058470' }).valor).toBeLessThanOrEqual(25);
-    });
-
-    it('cobra adicional por kg acima de 1 kg', () => {
-        const leve = CorreiosFreteService.estimar({ cepOrigem: CEP_BH, cepDestino: CEP_SP, pesoGramas: 800, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 });
-        const pesado = CorreiosFreteService.estimar({ cepOrigem: CEP_BH, cepDestino: CEP_SP, pesoGramas: 5000, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 });
-        expect(pesado.valor).toBeGreaterThan(leve.valor);
     });
 });
 
@@ -138,7 +113,20 @@ describe('FreteService.avaliar', () => {
         expect(grupos[0].itens_sem_entrega[0].motivo).toMatch(/perecível/i);
     });
 
-    it('outro município + enviável + opt-in Correios → cotação correios; perecível do mesmo grupo fica órfão', async () => {
+    it('outro município + enviável + despacho ligado, SEM conta do Melhor Envio → não há despacho: tudo fica sem entrega', async () => {
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
+        await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
+        const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
+        const enviavel = await novoProduto({ titulo: 'Doce de Leite', enviavel_correios: true, peso_gramas: 800 });
+        const { grupos } = await FreteService.avaliar(comprador.id, [{ produto_unidade_tipo_id: enviavel.tipoId, quantidade: 1 }], destinoId);
+        expect(grupos[0].opcoes).toEqual([]);
+        expect(grupos[0].itens_sem_entrega.map((i) => i.titulo)).toEqual(['Doce de Leite']);
+        expect(grupos[0].itens_so_correios).toEqual([]);
+    });
+
+    it('outro município + enviável + despacho ligado + conta do Melhor Envio → cotação de lá; perecível do mesmo grupo fica órfão', async () => {
+        await conectarMelhorEnvioDeTeste({ usuarioId: vendedor.id }, vendedor.id);
+        const cotar = cotacaoFixaDoMelhorEnvio();
         await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
         await criarEndereco(vendedor.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
         const destinoId = await criarEndereco(comprador.id, CEP_SP, 'São Paulo', 'SP', '3550308');
@@ -151,9 +139,9 @@ describe('FreteService.avaliar', () => {
         ], destinoId);
         expect(grupos).toHaveLength(1);
         const correios = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
-        expect(correios).toBeTruthy();
-        expect(correios.estimado).toBe(true);
-        expect(correios.valor).toBeGreaterThan(0);
+        expect(correios).toMatchObject({ estimado: false, valor: 22.5, servico: 'Correios PAC', me_servico_id: 1 });
+        // 2 × 800 g, do CEP de quem vende ao de quem compra.
+        expect(cotar).toHaveBeenCalledWith({ usuarioId: vendedor.id }, CEP_BH, CEP_SP, expect.objectContaining({ pesoGramas: 1600 }));
         expect(grupos[0].itens_sem_entrega.map((i) => i.titulo)).toEqual(['Queijo Fresco']);
         expect(grupos[0].itens_so_correios).toContain(enviavel.tipoId);
     });
@@ -182,7 +170,7 @@ describe('Checkout com frete', () => {
             frete_metodo: 'local',
         });
         expect((compra as any).total).toBeCloseTo(60, 2);       // 50 + 10 frete
-        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null, coleta: null, etiqueta: null, uber: null });
+        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, balcao: false, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null, coleta: null, etiqueta: null, distancia_km: null, motoboy: null });
 
         const pag = await prisma.pagamentoPix.findFirst({
             where: { compra: { usuario_comprador_id: comprador.id } },

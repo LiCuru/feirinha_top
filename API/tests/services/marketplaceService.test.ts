@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@je
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword, comFoto } from '../helpers/testHelpers';
+import { ligarMelhorEnvioDeTeste, desligarMelhorEnvioDeTeste, conectarMelhorEnvioDeTeste, desconectarMelhorEnvioDeTeste, cotacaoFixaDoMelhorEnvio } from '../helpers/melhorEnvioDeTeste';
 import { TestSetup } from '../setup';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { AtividadeService } from '../../src/services/atividade/atividadeService';
@@ -366,9 +367,17 @@ describe('ProdutoVendaService', () => {
             expect(semPin.ocultos_fora_da_area).toBe(0);
         });
 
-        it('Correios mantém o anúncio visível fora da área', async () => {
+        // D117 (2026-12-05): despacho só com a conta do Melhor Envio conectada.
+        it('despacho mantém o anúncio visível fora da área — com a conta do Melhor Envio conectada', async () => {
+            ligarMelhorEnvioDeTeste();
+            await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
             // Peso obrigatório em anúncio enviável — o frete é cotado por ele.
             const p = await novoProduto({ enviavel_correios: true, peso_gramas: 350 });
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
+            // Chave ligada mas sem conta: não há despacho, o anúncio some fora da área.
+            const semConta = await ProdutoVendaService.search({ comprador: { localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' } });
+            expect(semConta.items.find((x) => x.id === p.id)).toBeUndefined();
+            await conectarMelhorEnvioDeTeste({ usuarioId: vendedor.id }, vendedor.id);
             await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: true } });
 
             const outraCidade = await ProdutoVendaService.search({
@@ -378,12 +387,16 @@ describe('ProdutoVendaService', () => {
             expect(achado).toBeTruthy();
             expect(achado.entrega_correios_disponivel).toBe(true);
             expect(achado.entrega_retirada_disponivel).toBe(false);
+            await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
+            desligarMelhorEnvioDeTeste();
         });
 
         // 2026-10-23: um produto que vai pelos Correios aparece para o Brasil
         // inteiro — marcar o anúncio como enviável liga o Correios do dono
         // sozinho, sem depender da "Forma de entrega" estar ligada antes.
-        it('anúncio enviável liga o Correios do vendedor e aparece em outra cidade sem mexer na Forma de entrega', async () => {
+        it('anúncio enviável liga o despacho do vendedor (com a conta do Melhor Envio) e aparece em outra cidade sem mexer na Forma de entrega', async () => {
+            ligarMelhorEnvioDeTeste();
+            await conectarMelhorEnvioDeTeste({ usuarioId: vendedor.id }, vendedor.id);
             await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: false } });
             const p = await novoProduto({ enviavel_correios: true, peso_gramas: 350 });
             expect((await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { envio_correios: true } }))?.envio_correios).toBe(true);
@@ -399,6 +412,8 @@ describe('ProdutoVendaService', () => {
             const q = await novoProduto();
             await ProdutoVendaService.update(q.id, vendedor.id, { enviavel_correios: true, peso_gramas: 200 } as any);
             expect((await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { envio_correios: true } }))?.envio_correios).toBe(true);
+            await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
+            desligarMelhorEnvioDeTeste();
         });
 
         it('cidade declarada na entrega local também libera a retirada', async () => {

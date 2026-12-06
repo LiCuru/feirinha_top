@@ -1,6 +1,8 @@
 <template>
   <div class="detail-page">
-    <n-button text size="small" class="back-btn" @click="goBack">← Voltar</n-button>
+    <!-- Chegou por um cartão "De outra feirinha": Voltar leva ao feed daqui. -->
+    <VoltarParaOFeed v-if="chegouDeFora" @voltar="irAoFeed" />
+    <n-button v-else text size="small" class="back-btn" @click="goBack">← Voltar</n-button>
 
     <!-- Página compartilhável de uma atividade (produção).
          Mesmo card do modal de MinhasPlantas; logado, o dono edita aqui também.
@@ -24,10 +26,14 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
+import VoltarParaOFeed from '../components/VoltarParaOFeed.vue'
+import { useChegadaDeOutraFeirinha } from '../utils/chegadaDeOutraFeirinha'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+
+const { chegou: chegouDeFora, irAoFeed } = useChegadaDeOutraFeirinha()
 
 const atividadeId = computed(() => {
   const id = route.params.atividadeId

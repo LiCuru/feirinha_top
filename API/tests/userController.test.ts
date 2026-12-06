@@ -16,19 +16,16 @@ describe('Basic API Integration', () => {
     await TestSetup.clearDatabase();
   });
 
-  it('GET /usuarios should return a list of usuarios', async () => {
-    // Rota sem login: lista só perfis públicos (revisão de segurança 2026-10-06, MED-20).
-    const { prisma } = require('../src/prismaClient');
-    await prisma.usuario.updateMany({ where: { email: 'test@example.com' }, data: { perfil_publico: true } });
+  it('GET /usuarios não existe mais: não há lista pública de pessoas (D116, 2026-12-05)', async () => {
     const response = await request(app).get('/usuarios');
-    expect(response.status).toBe(200);
-    expect(Array.isArray(response.body)).toBe(true);
-    expect(response.body.length).toBeGreaterThan(0);
+    expect(response.status).toBe(404);
+    const publicos = await request(app).get('/usuarios/publicos');
+    expect(publicos.status).not.toBe(200);
   });
 
   it('should have proper CORS headers', async () => {
     const response = await request(app)
-      .get('/usuarios')
+      .get('/recursos')
       .set('Origin', 'http://localhost:5173'); // Need to send Origin to get CORS headers
     expect(response.headers).toHaveProperty('access-control-allow-origin');
   });

@@ -7,6 +7,7 @@ import { ProducaoDoAnuncioService } from '../../src/services/atividade/producaoD
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
 import { GastoService } from '../../src/services/gasto/gastoService';
 import { AtividadeImagemService } from '../../src/services/atividade/atividadeImagemService';
+import { AtividadeService } from '../../src/services/atividade/atividadeService';
 
 // D65 (2026-10-16): "+ produção" direto no anúncio sem produção. A produção
 // nasce pendurada num produto artesanal com o nome do anúncio (criado na hora),
@@ -156,6 +157,23 @@ describe('ProducaoDoAnuncioService', () => {
         // Sem foto, não volta: o "Vincular produção" recusa.
         await expect(ProdutoVendaService.update(anuncio.id, vendedor.id, { atividade_ids: [r.atividade.id] } as any))
             .rejects.toThrow('está sem foto');
+    });
+
+    // 2026-12-03: produção na lixeira seguia no card ("Clique para ver a
+    // produção") e a página dela respondia 403 para quem compra.
+    it('produção excluída some do card do anúncio e volta quando é recuperada (2026-12-03)', async () => {
+        const anuncio = await novoAnuncio('Compota de figo');
+        const r = await ProducaoDoAnuncioService.criar(vendedor.id, anuncio.id, { tipo: 'producao', imagem_ids: [await foto()] } as any, null);
+        const ids = async () => ((await ProdutoVendaService.getById(anuncio.id, outra.id)) as any).atividades.map((a: any) => a.id);
+        expect(await ids()).toEqual([r.atividade.id]);
+
+        await AtividadeService.remove(r.atividade.id, vendedor.id);
+        expect(await ids()).toEqual([]);
+        // O vínculo fica guardado: recuperar a produção devolve o slide.
+        expect(await prisma.produtoVendaAtividade.count({ where: { produto_id: anuncio.id } })).toBe(1);
+
+        await AtividadeService.restore(r.atividade.id, vendedor.id);
+        expect(await ids()).toEqual([r.atividade.id]);
     });
 
     it('quem não gerencia o anúncio não cria produção nele; lente errada é recusada', async () => {

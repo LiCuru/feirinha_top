@@ -42,6 +42,13 @@
 	handle /previa/imagem/* {
 		reverse_proxy api:3000
 	}
+	# Federacao (D116): o catalogo publico que outras feirinhas leem tambem
+	# abre pelo endereco do SITE (https://<site>/federacao/catalogo). E o
+	# endereco padrao que a outra operadora cadastra: ela so precisa saber o
+	# do site. So este caminho; o resto da API continua no dominio dela.
+	handle /federacao/catalogo {
+		reverse_proxy api:3000
+	}
 
 	handle {
 		# Cabecalhos de seguranca no DOCUMENTO do frontend — e aqui que um XSS

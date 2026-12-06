@@ -46,6 +46,7 @@ import { PixManualService } from './pixManualService';
 import { grupoPlataformaId, ehGrupoPlataforma } from '../grupo/plataforma';
 import { GastoService } from '../gasto/gastoService';
 import { TesteFechadoService } from './testeFechadoService';
+import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
 
 /** Funcionalidade de PLATAFORMA que faz de alguém operadora das mensalidades (com o acesso `gerenciar`). */
 export const FUNCIONALIDADE_MENSALIDADES = 'mensalidades';
@@ -397,7 +398,7 @@ export class MensalidadeService {
         if (valor === 0) return fora('A mensalidade está em R$ 0,00: não há o que pagar.');
         const g = await prisma.grupo.findUnique({ where: { id: plataforma }, select: { pix_key: true } });
         if (!g?.pix_key) return fora('O pagamento da mensalidade ainda não está disponível.');
-        const recebedor = (await fetchGrupoRefs([plataforma])).get(plataforma)?.nome ?? 'Feirinha Top';
+        const recebedor = (await fetchGrupoRefs([plataforma])).get(plataforma)?.nome ?? nomeDaFeirinha();
         const copia = PixManualService.montarCopiaCola({ chave: g.pix_key, valor: valor / 100, nome: recebedor, ref: 'MENSALIDADE' });
         return { disponivel: true, motivo: null, valor_centavos: valor, copia_cola: copia, qr_code_base64: await PixManualService.montarQrCodeBase64(copia), recebedor, em_dia: false };
     }
@@ -445,7 +446,7 @@ export class MensalidadeService {
         await this.assertPodeAgir(input.alvo, input.atorId);
         const w = this.where(input.alvo);
         if (ehGrupoPlataforma(w.grupo_id)) throw new ValidationError('O grupo da plataforma é isento de mensalidade');
-        if (this.semCobranca()) throw new ValidationError('Durante a fase de teste da Feirinha Top não há mensalidade: não é preciso pagar nem enviar comprovante.');
+        if (this.semCobranca()) throw new ValidationError(`Durante a fase de teste da ${nomeDaFeirinha()} não há mensalidade: não é preciso pagar nem enviar comprovante.`);
         const pagamento = await this.pagamento(w, await this.statusDe(input.alvo));
         if (!pagamento.disponivel) throw new ValidationError(pagamento.motivo ?? 'O pagamento da mensalidade não está disponível');
         if (await this.temPendente(w)) throw new ValidationError('Já existe um comprovante aguardando conferência. Assim que ele for conferido você recebe um aviso.');

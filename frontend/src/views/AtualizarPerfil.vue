@@ -190,6 +190,28 @@
                             ? 'Seu perfil mostra seus grupos e os anúncios que você faz por eles'
                             : 'Seu perfil não mostra seus grupos nem os anúncios feitos por eles' }}
                     </span>
+                    <!-- 2026-12-05 (D116): os anúncios pessoais entram no catálogo
+                         que outras feirinhas leem. Nasce ligado; só aparece com a
+                         federação ligada no servidor. Interruptor: salva na hora. -->
+                    <template v-if="federacao">
+                        <n-switch
+                            :value="anunciosViajam"
+                            :loading="togglingViajam"
+                            :disabled="togglingViajam"
+                            size="small"
+                            class="mostra-grupos-switch"
+                            data-test="anuncios-viajam"
+                            @update:value="toggleAnunciosViajam"
+                        >
+                            <template #checked>Outras feirinhas</template>
+                            <template #unchecked>Outras feirinhas</template>
+                        </n-switch>
+                        <span class="privacidade-hint" data-test="anuncios-viajam-hint">
+                            {{ anunciosViajam
+                                ? 'Seus anúncios podem aparecer em outras feirinhas; a venda continua aqui'
+                                : 'Seus anúncios aparecem só nesta feirinha' }}
+                        </span>
+                    </template>
                 </template>
             </PerfilHeader>
         </div>
@@ -234,6 +256,8 @@
                             <n-button strong size="small" type="primary" :disabled="(entregaForm.local_valor ?? 0) === taxaSalva" data-test="entrega-taxa-salvar" @click="salvarTaxaEntrega">Salvar</n-button>
                         </div>
                     </n-form-item>
+                    <!-- Delivery por distância: R$ por km, somado à taxa. -->
+                    <DeliveryPorKm v-if="entregaForm.local_ativa" :inicial="kmValorSalvo" :taxa="taxaSalva" @salvo="(v: number | null) => { kmValorSalvo = v }" />
                     <!-- As cidades gravam NA HORA, a cada tag marcada ou tirada
                          (onCidadesEntrega) — não dependem do botão lá embaixo. -->
                     <n-form-item v-if="entregaForm.local_ativa" label="Cidades onde eu entrego" :show-feedback="false">
@@ -248,13 +272,21 @@
                         o Delivery se estiver numa delas. As cidades são salvas
                         na hora, ao marcar ou tirar uma.
                     </p>
-                    <!-- Entregador pelo Uber Direct: só com o Delivery ligado. -->
-                    <UberDirectConta v-if="entregaForm.local_ativa" />
 
-                    <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado" data-test="entrega-correios" @update:checked="onCorreios">
-                        Despacho pelos Correios (produtos não perecíveis)
+                    <!-- D117 (2026-12-05): o despacho só existe pela conta do
+                         Melhor Envio. A conta vem primeiro; a chave só liga
+                         com ela conectada (desligar é sempre possível). -->
+                    <div class="grupo-campo-titulo">Despacho por transportadora</div>
+                    <MelhorEnvioConta @estado="onEstadoMelhorEnvio" />
+                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado || (!melhorEnvio.conectada && !entregaForm.correios)" data-test="entrega-correios" @update:checked="onCorreios">
+                        Despacho por transportadora, com etiqueta do Melhor Envio (produtos não perecíveis)
                     </n-checkbox>
+                    <p v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" class="campo-explicacao" data-test="despacho-indisponivel">
+                        O despacho por transportadora não está disponível nesta feirinha.
+                    </p>
+                    <p v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" class="campo-explicacao" data-test="despacho-sem-conta">
+                        Conecte a conta do Melhor Envio acima para ligar o despacho.
+                    </p>
                     <!-- D112: quem vende só com CPF pode despachar; a tela avisa do risco. -->
                     <p v-if="correiosBloqueado" class="campo-explicacao">
                         Responda antes o bloco "Cadastro fiscal" (quais documentos você tem).
@@ -268,8 +300,6 @@
                         declaração é sua, e a transportadora pode recusar o pacote
                         ou o fisco pode retê-lo.
                     </p>
-                    <!-- Etiqueta pelo Melhor Envio: só com o despacho ligado. -->
-                    <MelhorEnvioConta v-if="entregaForm.correios" />
 
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
                          (seu município + as cidades declaradas). -->
@@ -396,7 +426,7 @@
                          até quando (grace). Sem jargão ("cadastro fiscal" sozinho não
                          diz nada) e sem listar travas que não existem. -->
                     <strong>Falta uma resposta: qual documento você tem?</strong>
-                    Sem ela, você não consegue publicar anúncio novo nem ligar o envio pelos Correios.
+                    Sem ela, você não consegue publicar anúncio novo nem ligar o despacho por transportadora.
                     <template v-if="graceAteTexto">
                         Seus anúncios atuais continuam no ar e você tem até <strong>{{ graceAteTexto }}</strong> para responder.
                     </template>
@@ -1055,6 +1085,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
@@ -1065,6 +1096,8 @@ import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto } from '../stores/GrupoContexto'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { api, getDeviceInfo } from '../utils/api'
+import { federacao, carregarRecursos } from '../utils/recursos'
+void carregarRecursos()
 // MeusGrupos lives in its own file but is hosted here as a sub-tab so the
 // "Perfil" top-tab in TopMenu covers both this view *and* the user's
 // groups list. Vue Router reuses AtualizarPerfil across `/perfil` and
@@ -1074,7 +1107,6 @@ import MeusGrupos from './MeusGrupos.vue'
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
-import UberDirectConta from '../components/UberDirectConta.vue'
 import DocumentoLegalBotao from '../components/DocumentoLegalBotao.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import NotificacoesConfig from '../components/NotificacoesConfig.vue'
@@ -1082,6 +1114,7 @@ import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import InputDecimalMascara from '../components/InputDecimalMascara.vue'
+import DeliveryPorKm from '../components/DeliveryPorKm.vue'
 import CpfCorrecao from '../components/CpfCorrecao.vue'
 import InputCpf from '../components/InputCpf.vue'
 import InputChavePix from '../components/InputChavePix.vue'
@@ -1372,7 +1405,7 @@ const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection
 /** Frase de estado sob o switch — o que está acontecendo e o que fazer. */
 const vendedorStatusTexto = computed(() => {
   if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
-  if (vendedorInscricaoFechada.value) return 'A Feirinha Top está em fase de teste: por enquanto só vende quem foi convidado. As inscrições abrem para todo mundo ao fim do teste.'
+  if (vendedorInscricaoFechada.value) return `A ${NOME_DA_FEIRINHA} está em fase de teste: por enquanto só vende quem foi convidado. As inscrições abrem para todo mundo ao fim do teste.`
   if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
   if (vendedorFaltaDocumento.value) return `A moderação pediu um documento: ${vendedorSolicitacao.value?.documento_pedido ?? 'veja a mensagem'}. Ligue para ler a mensagem e enviar a foto.`
   if (vendedorRecusado.value) {
@@ -1528,6 +1561,8 @@ async function onLocalAtiva(v: boolean) {
 // passa por 0,05 e 0,50, e uma pausa gravaria o valor pela metade.
 // taxaSalva = o que está no banco.
 const taxaSalva = ref<number | null>(0)
+// R$ por km do Delivery gravado (null = só a taxa). O campo vive em DeliveryPorKm.
+const kmValorSalvo = ref<number | null>(null)
 let salvandoTaxa = false
 async function salvarTaxaEntrega() {
   // Sair do campo clicando em "Salvar" dispara blur + click: grava uma vez só.
@@ -1543,8 +1578,15 @@ async function salvarTaxaEntrega() {
     salvandoTaxa = false
   }
 }
+// D117: o despacho só liga com a conta do Melhor Envio conectada.
+const melhorEnvio = ref({ carregado: false, disponivel: false, conectada: false })
+function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
+  melhorEnvio.value = { carregado: true, ...v }
+  // Desconectou: o servidor já desligou o despacho junto.
+  if (!v.conectada) entregaForm.value.correios = false
+}
 function onCorreios(v: boolean) {
-  void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')
+  void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Despacho por transportadora ligado' : 'Despacho por transportadora desligado')
 }
 function onRetirada(v: boolean) {
   void gravarEntrega({ retirada_local: v }, () => { entregaForm.value.retirada = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')
@@ -1570,6 +1612,25 @@ const togglingPublico = ref(false)
 // (2026-10-31). Sem ela, /u/<slug> lista só anúncios pessoais e nenhum grupo.
 const perfilMostraGrupos   = ref(false)
 const togglingMostraGrupos = ref(false)
+// D116: anúncios pessoais no catálogo lido por outras feirinhas. Nasce ligado.
+const anunciosViajam = ref(true)
+const togglingViajam = ref(false)
+async function toggleAnunciosViajam(v: boolean) {
+  togglingViajam.value = true
+  try {
+    const r = await api.patch('/usuarios/me/anuncios-viajam', { viajam: v })
+    if (r.ok) {
+      anunciosViajam.value = v
+      message.success(v ? 'Seus anúncios podem aparecer em outras feirinhas' : 'Seus anúncios ficam só nesta feirinha')
+    } else {
+      message.error('Não foi possível alterar')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    togglingViajam.value = false
+  }
+}
 
 async function togglePerfilMostraGrupos(v: boolean) {
   togglingMostraGrupos.value = true
@@ -1702,6 +1763,7 @@ async function loadProfile() {
     horarioEntregas.value = parseJanela(data.horario_entregas_inicio, data.horario_entregas_fim, data.horario_entregas_dias)
     perfilPublico.value = data.perfil_publico === true
     perfilMostraGrupos.value = data.perfil_mostra_grupos === true
+    anunciosViajam.value = data.anuncios_viajam !== false
     cadastroFiscal.value = data.cadastro_fiscal ?? null
     recebForm.value = {
       cpf: data.cpf ?? '',
@@ -1712,6 +1774,7 @@ async function loadProfile() {
     cpfSalvo.value = somenteDigitos(recebForm.value.cpf)
     pixKeySalva.value = recebForm.value.pix_key.trim()
     taxaSalva.value = data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0
+    kmValorSalvo.value = data.entrega_local_km_valor != null ? Number(data.entrega_local_km_valor) : null
     entregaForm.value = {
       local_ativa: data.entrega_local_valor != null,
       local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,

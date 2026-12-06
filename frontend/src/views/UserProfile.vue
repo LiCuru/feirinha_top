@@ -3,7 +3,7 @@
     <!-- Logged-out nav (Entrar / Feirinha / Usuários) + the compact seller
          strip that fades in once the full header scrolls away. See
          NavVisitante for why it is one sticky block. -->
-    <NavVisitante :aba="navTab" :cabecalho="headerRef">
+    <NavVisitante aba="produtos" :cabecalho="headerRef">
       <template #faixa>
         <n-avatar v-if="avatarUrl" round :size="24" :src="avatarUrl" object-fit="cover" />
         <n-avatar v-else-if="perfilPrivado" round :size="24"><svg viewBox="0 0 24 24" style="width: 14px; height: 14px;"><path fill="currentColor" :d="LOCK_PATH" /></svg></n-avatar>
@@ -193,6 +193,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
@@ -349,7 +350,7 @@ async function compartilhar() {
   }
   const url = `${window.location.origin}/u/${encodeURIComponent(slug.value)}`
   const quem = nome.value && nome.value !== 'Perfil Privado' ? nome.value : `@${slug.value}`
-  const r = await compartilharLink({ titulo: quem, texto: `Vitrine de ${quem} na Feirinha Top:`, url })
+  const r = await compartilharLink({ titulo: quem, texto: `Vitrine de ${quem} na ${NOME_DA_FEIRINHA}:`, url })
   if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
   else if (r === 'falhou') message.info(url, { duration: 10000 })
 }
@@ -422,8 +423,7 @@ const themeVars = useThemeVars()
 const estiloLink = computed(() => ({ color: themeVars.value.infoColor }))
 function goToGrupo(g: GrupoRef | null) {
   if (!g?.username_slug) return
-  // Carry the logged-out tab along so the grupo page nests under the same one.
-  router.push({ name: 'grupo-publico', params: { slug: g.username_slug }, query: navTab.value === 'usuarios' ? { from: 'usuarios' } : {} })
+  router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
 
 async function init() {
@@ -453,10 +453,6 @@ async function init() {
 function abrirNoMercado(produtoId: string) {
   router.push({ name: 'produto', params: { id: produtoId } })
 }
-
-// Logged-out nav: which tab the visitor came from (Usuários directory sets
-// ?from=usuarios; seller links on Feirinha cards leave it unset → Feirinha).
-const navTab = computed<'produtos' | 'usuarios'>(() => route.query.from === 'usuarios' ? 'usuarios' : 'produtos')
 
 // The card's provenance slide opens the atividade page (one route for every tipo).
 function onVerProvenancia(payload: { kind: 'producao'; id: string }) {

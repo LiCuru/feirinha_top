@@ -110,9 +110,15 @@ export const updateGrupo = async (req: Request, res: Response): Promise<void> =>
         if (typeof is_vendedor === 'boolean') update.is_vendedor = is_vendedor;
         const { perfil_publico } = req.body ?? {};
         if (typeof perfil_publico === 'boolean') update.perfil_publico = perfil_publico;
+        const { anuncios_viajam } = req.body ?? {};
+        if (typeof anuncios_viajam === 'boolean') update.anuncios_viajam = anuncios_viajam;
         const { entrega_local_valor, envio_correios, retirada_local, entrega_cidades } = req.body ?? {};
         if (entrega_local_valor !== undefined) {
             update.entrega_local_valor = entrega_local_valor === null ? null : Number(entrega_local_valor);
+        }
+        const { entrega_local_km_valor } = req.body ?? {};
+        if (entrega_local_km_valor !== undefined) {
+            update.entrega_local_km_valor = entrega_local_km_valor === null ? null : Number(entrega_local_km_valor);
         }
         if (typeof envio_correios === 'boolean') update.envio_correios = envio_correios;
         if (typeof retirada_local === 'boolean') update.retirada_local = retirada_local;

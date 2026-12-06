@@ -13,11 +13,9 @@ import cookieParser from 'cookie-parser'; // Import cookie parser
 
 // Import user management controllers
 import {
-    getUsuarios,
-    getUsuariosPublicos,
     getUsuarioById,
     getUsuarioByUsernameSlug,
-    setMeuPerfilPublico, setMeuPerfilMostraGrupos
+    setMeuPerfilPublico, setMeuPerfilMostraGrupos, setMeusAnunciosViajam
     // CEP functions not yet implemented - commented out
     // addCep,
     // getCep,
@@ -27,7 +25,14 @@ import {
 // Import authentication controllers
 import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, resetPasswordEtapa, resetPasswordRequestEmailOtp, requestEmailOtpAutenticado, deleteMyAccount, cancelMyAccountDeletion, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { melhorEnvioStatus, melhorEnvioConectar, melhorEnvioRetorno, melhorEnvioDesconectar, gerarEtiquetaFrete, imprimirEtiquetaFrete, cancelarEtiquetaFrete } from './controllers/melhorEnvio.controllers';
-import { uberDirectStatus, uberDirectConectar, uberDirectDesconectar, cotarEntregaUber, pedirEntregaUber, statusEntregaUber, cancelarEntregaUber } from './controllers/uberDirect.controllers';
+import { chamarMotoboy, cancelarMotoboy, verCorrida, aceitarCorrida } from './controllers/motoboy.controllers';
+import {
+    getCatalogoFederado, listarFeirinhasConfiadas, adicionarFeirinhaConfiada, atualizarFeirinhaConfiada,
+    cortarFeirinhaConfiada, religarFeirinhaConfiada, removerFeirinhaConfiada, buscarFeirinhaConfiadaAgora,
+    listarAnunciosDeForaOcultos, ocultarAnuncioDeFora, mostrarAnuncioDeFora,
+} from './controllers/federacao.controllers';
+import { anuncioDeForaIdParams, feirinhaConfiadaIdParams, feirinhaConfiadaBody, feirinhaConfiadaPatchBody, feirinhaConfiadaCorteBody } from './middleware/validationPerfil';
+import { federacaoBuscaService } from './services/federacao/federacaoBuscaService';
 import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar, getCpfCorrecao, pedirCpfCorrecao, cancelarCpfCorrecao, listarCpfCorrecoes, aprovarCpfCorrecao, recusarCpfCorrecao } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco, setEnderecoPublico } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile, setSocialProfilePublico } from './controllers/userSocialProfile.controllers';
@@ -51,7 +56,7 @@ import {
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
     avaliarFreteBody, updateEntregaBody,
     melhorEnvioConectarBody, melhorEnvioRetornoBody,
-    uberDirectConectarBody, uberDirectPedirBody,
+    chamarMotoboyBody, corridaRefParams, verCorridaBody, aceitarCorridaBody,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
     grupoPessoaParams, grupoMembroParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody, migracaoGrupoBody, produtoResponsavelBody,
@@ -575,7 +580,9 @@ const registerLimiter = createIPRateLimiter(15 * 60 * 1000, 5, 'Máximo 5 regist
 // contatos. Sem teto próprio um IP sozinho vira pressão no Postgres sem
 // tocar em login. A feirinha tem teto mais alto: a tela busca a cada filtro.
 const catalogoPublicoLimiter = createIPRateLimiter(60 * 1000, 120, 'Muitas buscas deste IP; tente em um minuto');
+const federacaoCatalogoLimiter = createIPRateLimiter(60 * 1000, 12, 'Muitas leituras do catálogo deste IP; tente em um minuto');
 const leituraPublicaLimiter = createIPRateLimiter(60 * 1000, 60, 'Muitas consultas deste IP; tente em um minuto');
+const aceitarCorridaLimiter = createIPRateLimiter(10 * 60 * 1000, 10, 'Muitas tentativas de aceitar corrida deste IP; tente em alguns minutos');
 // Failures only: a group onboarding from one shared IP (CGNAT / one hall
 // router) must not lock itself out with successful logins.
 const loginLimiter = createIPRateLimiter(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos', { countOnlyFailures: true });
@@ -913,6 +920,10 @@ taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,               
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get   ('/produtos',                       catalogoPublicoLimiter, searchProdutosPublic);
+// Federação (D116): o catálogo público que outras feirinhas leem. Sem login,
+// somente leitura, 404 com FEDERACAO desligada. Limite próprio e baixo: quem
+// busca é servidor, de tempos em tempos, não gente navegando.
+taskRouter.get   ('/federacao/catalogo',             federacaoCatalogoLimiter, getCatalogoFederado);
 // Página pública do anúncio (card deslogado com "Entrar para comprar").
 taskRouter.get   ('/produtos/:produtoId',            catalogoPublicoLimiter, validateParams(produtoIdParams), getProdutoPublico);
 // Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
@@ -1026,6 +1037,20 @@ taskRouter.get   ('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ..
 taskRouter.get   ('/auth/moderacao/teste-fechado',                     ...A, requireGrant('moderacao', 'gerenciar'), listConvitesTeste);
 taskRouter.post  ('/auth/moderacao/teste-fechado/convites',            ...A, requireGrant('moderacao', 'gerenciar'), validateBody(conviteTesteBody), criarConviteTeste);
 taskRouter.delete('/auth/moderacao/teste-fechado/convites/:conviteId', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(conviteTesteIdParams), removerConviteTeste);
+// Federação (D116): a lista de confiança — as outras feirinhas cujo catálogo
+// esta busca. Só quem tem `moderacao / gerenciar` na plataforma.
+const F = [...A, requireGrant('moderacao', 'gerenciar')] as const;
+taskRouter.get   ('/auth/moderacao/feirinhas',                      ...F, listarFeirinhasConfiadas);
+taskRouter.post  ('/auth/moderacao/feirinhas',                      ...F, validateBody(feirinhaConfiadaBody), adicionarFeirinhaConfiada);
+taskRouter.patch ('/auth/moderacao/feirinhas/:feirinhaId',          ...F, validateParams(feirinhaConfiadaIdParams), validateBody(feirinhaConfiadaPatchBody), atualizarFeirinhaConfiada);
+taskRouter.post  ('/auth/moderacao/feirinhas/:feirinhaId/cortar',   ...F, validateParams(feirinhaConfiadaIdParams), validateBody(feirinhaConfiadaCorteBody), cortarFeirinhaConfiada);
+taskRouter.post  ('/auth/moderacao/feirinhas/:feirinhaId/religar',  ...F, validateParams(feirinhaConfiadaIdParams), religarFeirinhaConfiada);
+taskRouter.post  ('/auth/moderacao/feirinhas/:feirinhaId/buscar',   ...F, validateParams(feirinhaConfiadaIdParams), buscarFeirinhaConfiadaAgora);
+taskRouter.delete('/auth/moderacao/feirinhas/:feirinhaId',          ...F, validateParams(feirinhaConfiadaIdParams), removerFeirinhaConfiada);
+// Esconder UM anúncio de fora (o corte tira a feirinha inteira). O motivo fica gravado.
+taskRouter.get   ('/auth/moderacao/feirinhas/:feirinhaId/ocultos',  ...F, validateParams(feirinhaConfiadaIdParams), listarAnunciosDeForaOcultos);
+taskRouter.post  ('/auth/moderacao/anuncios-de-fora/:anuncioId/ocultar', ...F, validateParams(anuncioDeForaIdParams), validateBody(feirinhaConfiadaCorteBody), ocultarAnuncioDeFora);
+taskRouter.post  ('/auth/moderacao/anuncios-de-fora/:anuncioId/mostrar', ...F, validateParams(anuncioDeForaIdParams), mostrarAnuncioDeFora);
 // D102: conhecer quem vende antes de aprovar — conversa, vídeo ou visita registrada pela moderação.
 taskRouter.get   ('/auth/moderacao/cpf-correcoes',                     ...A, requireGrant('moderacao', 'gerenciar'), listarCpfCorrecoes);
 taskRouter.post  ('/auth/moderacao/cpf-correcoes/:correcaoId/aprovar', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(cpfCorrecaoIdParams), aprovarCpfCorrecao);
@@ -1156,16 +1181,15 @@ taskRouter.delete('/auth/melhor-envio',                  ...A, melhorEnvioDescon
 taskRouter.post  ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    gerarEtiquetaFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    imprimirEtiquetaFrete);
 taskRouter.delete('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    cancelarEtiquetaFrete);
-// Uber Direct (2026-11-29): quem vende (pessoa ou grupo) cadastra as
-// credenciais da própria conta; o entregador é pedido pelo pedido de Entrega
-// na cidade. Sem UBER_DIRECT_TOKEN_KEY o status responde `disponivel: false`.
-taskRouter.get   ('/auth/uber-direct',                   ...A, uberDirectStatus);
-taskRouter.post  ('/auth/uber-direct',                   ...A, validateBody(uberDirectConectarBody),                 uberDirectConectar);
-taskRouter.delete('/auth/uber-direct',                   ...A, uberDirectDesconectar);
-taskRouter.post  ('/auth/compras/:compraId/frete-uber/cotacao', ...A, validateParams(compraIdParams),                cotarEntregaUber);
-taskRouter.post  ('/auth/compras/:compraId/frete-uber',  ...A, validateParams(compraIdParams), validateBody(uberDirectPedirBody), pedirEntregaUber);
-taskRouter.get   ('/auth/compras/:compraId/frete-uber',  ...A, validateParams(compraIdParams),                       statusEntregaUber);
-taskRouter.delete('/auth/compras/:compraId/frete-uber',  ...A, validateParams(compraIdParams),                       cancelarEntregaUber);
+// Motoboy pelo WhatsApp (2026-11-30, D114): quem entrega chama (recebe o link
+// da corrida para enviar ao grupo de motoboys) e cancela a chamada.
+taskRouter.post  ('/auth/compras/:compraId/motoboy',     ...A, validateParams(compraIdParams), validateBody(chamarMotoboyBody), chamarMotoboy);
+taskRouter.delete('/auth/compras/:compraId/motoboy',     ...A, validateParams(compraIdParams),                       cancelarMotoboy);
+// PÚBLICAS: o motoboy não tem conta. Só o link assinado do pedido abre; o
+// aceite tem limite próprio por IP (é o passo que revela endereços).
+// `ver` é POST porque a chave de quem aceitou vai no corpo (nunca na URL).
+taskRouter.post  ('/corrida/:ref/ver',     leituraPublicaLimiter, validateParams(corridaRefParams), monitorThreats, validateBody(verCorridaBody), verCorrida);
+taskRouter.post  ('/corrida/:ref/aceitar', aceitarCorridaLimiter, validateParams(corridaRefParams), monitorThreats, validateBody(aceitarCorridaBody), aceitarCorrida);
 // Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
 // (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
 // dispensado). A trava de entregue/postado está em marcarEntregue.
@@ -1504,18 +1528,12 @@ taskRouter.delete('/auth/sessions/:sessionId',
 // Contas só nascem por POST /register (limitador por IP, verificação de
 // e-mail, aceite dos termos). A antiga POST /usuarios criava conta sem nada
 // disso e só não estava aberta porque o limitador "por usuária" respondia 401.
-taskRouter.get('/usuarios', 
-    leituraPublicaLimiter,
-    monitorThreats,
-    getUsuarios
-);
-// Public directory of opted-in public profiles (logged-out "Usuários" tab).
-// Registered before /usuarios/:id so "publicos" isn't captured as an :id.
-taskRouter.get('/usuarios/publicos',
-    leituraPublicaLimiter,
-    monitorThreats,
-    getUsuariosPublicos
-);
+// GET /usuarios (lista de até 50 perfis públicos, sem login) saiu em
+// 2026-12-05 (D116), junto com o diretório abaixo: o app não a chamava e ela
+// era, na prática, uma lista pública de pessoas.
+// O diretório público de perfis (GET /usuarios/publicos, aba "Usuários" da
+// tela deslogada) foi removido em 2026-12-05 (D116): não há mais lista pública
+// de pessoas; cada vitrine continua acessível pelo seu próprio endereço.
 taskRouter.get('/usuarios/:id',
     leituraPublicaLimiter,
     validateParams(uuidSchema),
@@ -1553,6 +1571,8 @@ taskRouter.get('/auth/vitrines/:tipo/:slug/visitas/serie', ...A, getSerieVisitas
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, setMeuPerfilPublico);
 // Owner-only (2026-10-31): autorizar o perfil a mostrar grupos e anúncios feitos pelo grupo.
 taskRouter.patch('/usuarios/me/perfil-mostra-grupos', ...A, setMeuPerfilMostraGrupos);
+// D116: a pessoa decide se os anúncios dela entram no catálogo federado.
+taskRouter.patch('/usuarios/me/anuncios-viajam', ...A, setMeusAnunciosViajam);
 // Prévia de link (Open Graph) para robôs do WhatsApp/Telegram/Facebook. O
 // proxy na frente do app (plugin do Vite na dev, Caddy no VPS) reescreve
 // /produto/X, /u/X e /g/X para cá quando o User-Agent é de robô. Mesmo
@@ -2049,6 +2069,7 @@ if (process.env.NODE_ENV !== 'test') {
     comprovanteRecusadoService.start();
     // Pedidos que nunca foram pagos devolvem o estoque reservado.
     reservaExpiracaoService.start();
+    federacaoBuscaService.start(); // D116: só liga com FEDERACAO=true
 
     // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
     baixaLembreteService.start();
@@ -2078,6 +2099,7 @@ process.on('SIGTERM', () => {
   reembolsoEncerramentoService.stop();
   comprovanteRecusadoService.stop();
   reservaExpiracaoService.stop();
+  federacaoBuscaService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
   mensalidadeLembreteService.stop();
@@ -2094,6 +2116,7 @@ process.on('SIGINT', () => {
   reembolsoEncerramentoService.stop();
   comprovanteRecusadoService.stop();
   reservaExpiracaoService.stop();
+  federacaoBuscaService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
   mensalidadeLembreteService.stop();

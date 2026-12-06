@@ -303,7 +303,7 @@ $desktop: 900px
   flex-direction: column
   gap: 16px
 
-// Member cards — same look as PublicUsuarios' one-per-line cards.
+// Member cards — one-per-line cards.
 .membro-lista
   max-width: 600px
   margin: 0 auto

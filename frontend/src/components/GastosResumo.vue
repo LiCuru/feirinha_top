@@ -83,7 +83,7 @@
              doação da D82: o site agora se mantém pela mensalidade. -->
         <div v-if="somenteConsulta" class="prestacao-aviso" data-test="prestacao-aviso">
             <p class="prestacao-texto">
-                <strong>Prestação de contas.</strong> Estas são as contas da Feirinha Top: o que entrou e o que foi gasto.
+                <strong>Prestação de contas.</strong> Estas são as contas da {{ NOME_DA_FEIRINHA }}: o que entrou e o que foi gasto.
                 O site se mantém pela mensalidade de quem vende. Aqui aparecem valores e datas, sem o nome de quem pagou.
             </p>
         </div>
@@ -966,12 +966,22 @@
                                                     </div>
                                                 </div>
                                                 <div v-if="a.tipo === 'gasto' && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
-                                                    <template v-if="a.imagens?.length">
-                                                        <n-image v-for="f in a.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
-                                                        <span>comprovante</span>
-                                                    </template>
-                                                    <span v-else-if="grupoContexto">⚠ sem comprovante</span>
+                                                    <span v-if="!a.imagens?.length && grupoContexto">⚠ sem comprovante</span>
                                                 </div>
+                                                <!-- Mesmo desenho do comprovante nos cards de compra e venda
+                                                     (2026-12-04): aberto, centrado, "Comprovante N" + data, a
+                                                     imagem inteira e toque para ampliar. -->
+                                                <ComprovantesPix
+                                                    v-if="a.tipo === 'gasto' && a.imagens?.length"
+                                                    :comprovantes="comprovantesDoGasto(a)"
+                                                    :pago="false"
+                                                    sem-dropdown
+                                                    centralizado
+                                                    em-lista
+                                                    sem-estado
+                                                    publico
+                                                    data-test="comprovante-fotos"
+                                                />
                                                 <BotaoAdicionarFoto v-if="podeGerirLanc(a)" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarAtividade(a)" />
                                                 <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                     <span>Cadastrado por</span>
@@ -1228,12 +1238,22 @@
                                                     </div>
                                                 </div>
                                                 <div v-if="a.tipo === 'gasto' && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
-                                                    <template v-if="a.imagens?.length">
-                                                        <n-image v-for="f in a.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
-                                                        <span>comprovante</span>
-                                                    </template>
-                                                    <span v-else-if="grupoContexto">⚠ sem comprovante</span>
+                                                    <span v-if="!a.imagens?.length && grupoContexto">⚠ sem comprovante</span>
                                                 </div>
+                                                <!-- Mesmo desenho do comprovante nos cards de compra e venda
+                                                     (2026-12-04): aberto, centrado, "Comprovante N" + data, a
+                                                     imagem inteira e toque para ampliar. -->
+                                                <ComprovantesPix
+                                                    v-if="a.tipo === 'gasto' && a.imagens?.length"
+                                                    :comprovantes="comprovantesDoGasto(a)"
+                                                    :pago="false"
+                                                    sem-dropdown
+                                                    centralizado
+                                                    em-lista
+                                                    sem-estado
+                                                    publico
+                                                    data-test="comprovante-fotos"
+                                                />
                                                 <BotaoAdicionarFoto v-if="podeGerirLanc(a)" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarAtividade(a)" />
                                                 <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                     <span>Cadastrado por</span>
@@ -2037,6 +2057,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import EtiquetaInput from './EtiquetaInput.vue'
 import { abrirCampoDeEtiqueta } from '../utils/etiquetaEnter'
@@ -2060,6 +2081,7 @@ import InputDecimalMascara from './InputDecimalMascara.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
 import HorasDoDiaBarras, { type RegistroHoras as RegistroHorasGrafico } from './HorasDoDiaBarras.vue'
 import BotaoAdicionarFoto from './BotaoAdicionarFoto.vue'
+import ComprovantesPix from './ComprovantesPix.vue'
 import CardHistoricoBotao from './CardHistoricoBotao.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { inicioDoDia } from '../utils/dia'
@@ -2129,7 +2151,7 @@ interface AtividadeManual {
     processo_rotulo: string | null
     /** Photos on this entry ({link id, url}) — cards aggregate the urls;
      *  the edit modal removes by link id. */
-    imagens?: { id: string; url: string }[]
+    imagens?: { id: string; url: string; enviado_em?: string | null }[]
     processo_data: string | null
     valor: number
     data_atividade: string | null
@@ -2365,6 +2387,9 @@ async function adicionarFotosLinha(e: PorEspecie, ev: Event) {
 function fotosDaLinha(e: PorEspecie): string[] {
     const urls: string[] = [...(e.imagens ?? [])]
     for (const a of e.atividades ?? []) {
+        // Foto de gasto é comprovante (nota, recibo): fica só no lançamento,
+        // não entra no carrossel do card (2026-12-04).
+        if (a.tipo === 'gasto') continue
         for (const foto of a.imagens ?? []) {
             if (foto.url && urls.length < 8 && !urls.includes(foto.url)) urls.push(foto.url)
         }
@@ -2406,7 +2431,8 @@ const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
         if (a.responsavel && !c.responsaveis.some((r) => r.id === a.responsavel!.id)) c.responsaveis.push(a.responsavel)
         if (a.tipo === 'gasto') c.gasto += a.valor
         else c.ganho += a.valor
-        for (const foto of a.imagens ?? []) {
+        // Comprovante de gasto não vai para o carrossel do card (2026-12-04).
+        for (const foto of a.tipo === 'gasto' ? [] : a.imagens ?? []) {
             if (foto.url && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
         }
         c.entries.push(a)
@@ -3132,6 +3158,20 @@ const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor:
 /** Editing a venda manual: the form edits units × price, valor is derived. */
 const editandoVenda = computed(() => atividadeForm.value.tipo === 'ganho' && atividadeForm.value.quantidade != null)
 const editVendaTotal = computed(() => (editandoVenda.value && atividadeForm.value.valor) || 0)
+
+// Fotos do gasto no formato do visor de comprovantes (ComprovantesPix). O
+// cache por lista evita entregar um array novo a cada render — o visor
+// recarregaria as imagens toda vez.
+const comprovantesCache = new WeakMap<object, { imagem_url: string; enviado_em: string | null }[]>()
+function comprovantesDoGasto(a: AtividadeManual) {
+    const fotos = a.imagens ?? []
+    let lista = comprovantesCache.get(fotos)
+    if (!lista) {
+        lista = fotos.map((f) => ({ imagem_url: f.url, enviado_em: f.enviado_em ?? null }))
+        comprovantesCache.set(fotos, lista)
+    }
+    return lista
+}
 
 // "✎ editar" on a manual lançamento — prefilled, submit PUTs.
 function abrirEditarAtividade(a: AtividadeManual) {
@@ -4513,7 +4553,6 @@ onMounted(load)
 /* Comprovante do gasto: miniaturas + "comprovante", ou o aviso âmbar. */
 .comprovante-linha { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: rgba(255, 255, 255, 0.6); }
 .comprovante-linha.sem-comprovante { color: #e8a24a; }
-.comprovante-thumb { border-radius: 4px; overflow: hidden; }
 .sem-comprovante-resumo {
     display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
     margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px;

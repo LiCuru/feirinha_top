@@ -39,6 +39,16 @@ describe('ComprovantesPix — modo lista', () => {
         expect(w.find('[data-test="cp-linha-estado"]').exists()).toBe(false)
     })
 
+    // Comprovante de gasto (prestação de contas): foto pública, sem proxy.
+    it('publico: a url vai direto no <img>, sem baixar via api; sem data não escreve "enviado em"', async () => {
+        const { api } = await import('../../utils/api')
+        const w = await montar({ emLista: true, semEstado: true, publico: true, comprovantes: [{ imagem_url: 'https://x/nota.jpg' }] })
+        expect(api.get).not.toHaveBeenCalled()
+        expect(w.find('img.cp-img').attributes('src')).toBe('https://x/nota.jpg')
+        expect(w.find('[data-test="cp-numero"]').text()).toBe('Comprovante 1')
+        expect(w.find('[data-test="cp-linha"]').text()).not.toContain('enviado em')
+    })
+
     it('sem emLista o modo aberto continua com as linhas rótulo/valor', async () => {
         const w = await montar({})
         expect(w.find('[data-test="cp-linha"]').exists()).toBe(false)

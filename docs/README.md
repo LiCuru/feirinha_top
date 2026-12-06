@@ -1,10 +1,10 @@
 # Feirinha Top — guia do repositório
 
-> Revisado em 2026-11-02, quando o repositório passou a ser preparado para ficar público, e em 2026-11-28, quando a operadora decidiu mantê-lo privado (D108). Substitui o índice de julho de 2026.
+> Revisado em 2026-11-02, quando o repositório passou a ser preparado para ficar público, em 2026-11-28, quando a operadora decidiu mantê-lo privado (D108), e em 2026-12-05, quando ela o abriu (D115). Substitui o índice de julho de 2026.
 
 A Feirinha Top é um aplicativo para **pequenas produtoras rurais e artesãs venderem o que produzem sem atravessador**: um caderno de produção e finanças (plantas, produtos, atividades, horas, gastos, receitas) e uma vitrine regional onde quem produz anuncia e quem mora perto compra. O dinheiro nunca passa pela plataforma: quem compra paga por Pix direto a quem vende e anexa o comprovante. Grupos (associações, coletivos, cooperativas) vendem em nome próprio e dividem o resultado entre as produtoras dentro do sistema.
 
-O serviço é mantido por uma **mensalidade de quem vende** (D93: Pix + comprovante, conferido à mão; quem compra não paga), operado por uma pessoa física. O código **não é público** (D108, 2026-11-28): o repositório é privado e não há licença de uso para terceiros. Este guia mostra como rodar o sistema para quem trabalha nele.
+O serviço é mantido por uma **mensalidade de quem vende** (D93: Pix + comprovante, conferido à mão; quem compra não paga), operado por uma pessoa física. O código é **software livre** (licença AGPL-3.0, arquivo `LICENSE`; repositório público desde 2026-12-05, D115). Qualquer pessoa pode rodar a própria instância; este guia mostra como.
 
 ## Comece por aqui
 
@@ -191,6 +191,91 @@ cd frontend && npx vitest run
 ```
 
 Para rodar a API e o app fora do Docker (`pnpm dev`), o [`../ONBOARDING.md`](../ONBOARDING.md) explica o `corepack enable` e o `pnpm run setup`.
+
+### 11. Federação: mostrar anúncios de outras feirinhas (opcional)
+
+Várias instalações da Feirinha podem mostrar os anúncios umas das outras (decisão D116). **A vitrine federa, a venda não:** cada feirinha publica um catálogo público dos anúncios, as outras o buscam de tempos em tempos, e o toque num anúncio de fora leva à feirinha de quem vende. Pedido, Pix e comprovante nunca saem da feirinha de origem. Nasce desligada.
+
+**Ligar nesta instalação.** Em `API/.env.docker`:
+
+```bash
+FEDERACAO=true
+FEDERACAO_NOME=Feirinha Top   # como esta feirinha se apresenta às outras
+```
+
+Depois recrie o contêiner da API. `docker restart` não relê o arquivo de ambiente:
+
+```bash
+docker compose up -d server
+```
+
+Com isso ligado:
+
+- o catálogo passa a responder em `http://localhost:3000/federacao/catalogo` (com a federação desligada, responde 404);
+- a chave **Outras feirinhas** aparece nas Configurações da pessoa e do grupo, ao lado de Público/Privado. Quem desliga sai do catálogo;
+- a aba **Feirinhas** de `/moderacao` passa a buscar de verdade. Ela exige a permissão `moderacao / gerenciar` da plataforma (passo 9).
+
+**Cadastrar outra feirinha.** Em `/moderacao` → Feirinhas → "Adicionar uma feirinha": o nome que vai aparecer no cartão e o endereço do **site** dela (`https://…`, sem nada depois da barra). O catálogo é procurado em `<site>/federacao/catalogo`; se a API de lá fica em outro endereço, preencha o campo do catálogo. Toque em "Buscar agora" para trazer os anúncios na hora; depois disso a busca roda sozinha a cada 30 minutos. Os anúncios aparecem no Mercado e na vitrine deslogada, misturados aos de casa, com a marca "De outra feirinha".
+
+**O que a busca exige do endereço.** Só `https`, sem usuário e senha, sem porta, e o nome não pode apontar para rede interna. Isso vale no cadastro e de novo em cada busca, para o catálogo e para cada foto. Uma feirinha cujo catálogo não é buscado com sucesso há mais de 6 horas some do Mercado sozinha.
+
+**Testar com duas feirinhas no mesmo computador.** Um comando sobe a sua feirinha com a federação ligada e, ao lado dela, uma segunda feirinha de teste (a "Feirinha B"), com banco de dados próprio:
+
+```bash
+scripts/federacao-dev.sh subir
+```
+
+Ele não mexe no `API/.env.docker`. O que faz, nesta ordem: sobe os contêineres da B (`database-b`, `api-b`, `frontend-b`) com o mesmo código da sua pasta; cria o banco dela do arquivo SQL canônico; semeia contas, anúncios, grupos e pedidos de exemplo (o `seed-marketplace.ts` completo, uns dois minutos na primeira vez); cadastra cada feirinha na lista de confiança da outra; e busca os dois catálogos na hora. Pode rodar de novo quantas vezes quiser.
+
+| | No navegador | Conta |
+|---|---|---|
+| Feirinha A (a sua) | `http://localhost:5173` | a sua |
+| Feirinha do Vale | `http://127.0.0.1:5174` | `maria.seller@example.com` / `Senha123!` (vende e modera na B) |
+
+Na B use sempre `127.0.0.1`, não `localhost`: o navegador guarda a sessão por nome de máquina, sem olhar a porta, e é a diferença de nome que deixa as duas sessões abertas ao mesmo tempo.
+
+Os outros comandos:
+
+```bash
+scripts/federacao-dev.sh buscar   # busca os catálogos de novo, sem esperar os 30 minutos
+scripts/federacao-dev.sh estado   # contêineres e a lista de confiança de cada uma
+scripts/federacao-dev.sh parar    # tira a B do ar e devolve a sua ao normal; o banco da B fica guardado
+scripts/federacao-dev.sh apagar   # parar + apaga o banco da B
+```
+
+**Dar nome a cada uma.** `--nome-a` e `--nome-b` trocam o nome em todos os textos das telas, na aba do navegador, no aplicativo instalado, nos e-mails, na prévia de link e no cartão "De outra feirinha" que a outra mostra:
+
+```bash
+scripts/federacao-dev.sh subir --nome-a "Feirinha do Norte" --nome-b "Feirinha do Sul"
+```
+
+Numa instalação de verdade, o nome se configura em duas variáveis, com o mesmo valor: `VITE_NOME_DA_FEIRINHA` no `frontend/.env.docker` (tudo o que o app mostra) e `NOME_DA_FEIRINHA` no `API/.env.docker` (o que o servidor escreve: e-mails, prévia de link, nome no aplicativo de códigos do 2FA e algumas mensagens). Sem valor, as duas valem "Feirinha Top". Três coisas não mudam com elas: os Termos e a Política, que são documentos publicados à parte; o logotipo e os ícones; e o endereço de remetente padrão dos e-mails (`SMTP_FROM`). Os textos foram escritos para um nome feminino ("na …", "da …").
+
+**Com túneis do Cloudflare.** Para abrir as duas no celular ou mostrá-las a outra pessoa:
+
+```bash
+scripts/federacao-dev.sh subir --tuneis
+```
+
+O script abre quatro túneis rápidos (app e API de cada feirinha), lê os endereços que o Cloudflare sorteou, configura as duas para eles e mostra os endereços no fim. Não é preciso abrir túnel à mão nem editar arquivo de ambiente. Neste modo `FEDERACAO_DEV_INSEGURO` fica desligada: uma feirinha busca o catálogo da outra pelo túnel, em `https`, passando pelas mesmas conferências de produção. Os endereços mudam a cada vez que os túneis são abertos; o `parar` fecha os túneis. O login do Google e a conexão com o Melhor Envio não funcionam nesses endereços, porque os dois só aceitam endereço cadastrado no painel deles. Atenção: com túnel, a Feirinha B fica pública com uma conta de moderação de senha conhecida (`Senha123!`) e ligada ao seu acervo de fotos; feche com `parar` quando terminar.
+
+O que saber antes de usar:
+
+- Sem `--tuneis`, o app da sua feirinha passa a falar com a API em `http://localhost:3000`, qualquer que seja o endereço no `frontend/.env.docker`: abra-a em `http://localhost:5173`, no próprio computador. Pelo celular ou por um túnel aberto à mão ela não funciona neste modo; para isso use `--tuneis`.
+- Sem `--tuneis`, enquanto as duas estão no ar, a sua feirinha roda com `FEDERACAO=true` e `FEDERACAO_DEV_INSEGURO=true`, que libera `http`, porta e endereço local na busca dos catálogos. Essa exceção é ignorada com `NODE_ENV=production` e nunca deve ser ligada num servidor exposto: a busca passaria a alcançar a rede interna dele. O `parar` desfaz.
+- Na B os horários de pedido das vendedoras de exemplo são apagados, para o catálogo dela ter o que mostrar a qualquer hora (fora da janela de pedidos, um anúncio sai da vitrine e do catálogo).
+- As fotos dos anúncios de exemplo da B são figuras coloridas de enfeite, enviadas ao seu bucket na pasta `seed-enfeite/` (uns 150 arquivos pequenos, de anúncios e de produções, com nome fixo: rodar de novo sobrescreve, não acumula). É o que faz os anúncios da B chegarem à sua feirinha com foto; os três anúncios de grupo do seed não têm foto.
+- A B usa o mesmo `API/.env.docker` da sua (mesmos segredos e mesmo acervo de fotos). As fotos que ela copia vão para a pasta `federacao/` do seu bucket.
+- A linha "Feirinha do Vale" fica na lista de confiança da sua feirinha depois do `parar`; remova em `/moderacao` → Feirinhas quando não quiser mais.
+- O desenho (redes, portas, o que cada contêiner enxerga) está comentado em `compose.federacao.yaml`.
+
+**Em produção.** O `deploy/vps/Caddyfile` já encaminha `https://<site>/federacao/catalogo` para a API, então a outra operadora só precisa saber o endereço do seu site. As fotos dos anúncios de fora são copiadas para o seu próprio acervo (pasta `federacao/` do bucket).
+
+**Testes da federação:**
+
+```bash
+cd API && PGPASSWORD="$(cat secrets/db-password.txt)" pnpm test -- tests/services/federacaoCatalogo.test.ts tests/services/federacaoEntrada.test.ts tests/services/federacaoBusca.test.ts tests/services/federacaoFeed.test.ts
+```
 
 ## Como colaborar
 

@@ -66,7 +66,6 @@
     "seed:marketplace:docker": "ts-node --transpile-only scripts/seed-marketplace.ts --env docker",
     "seed:acessos:docker": "ts-node --transpile-only scripts/seed-acessos-teste.ts --env docker",
     "seed:migracao:docker": "ts-node --transpile-only scripts/seed-migracao-grupo.ts --env docker",
-    "calibrar:frete": "ts-node scripts/calibrar-frete-correios.ts",
     "conferir:financas": "ts-node --transpile-only scripts/conferir-financas.ts"
   },
   "devDependencies": {
@@ -107,7 +106,7 @@
     "prisma",
     "typescript"
   ],
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-or-later",
   "overrides": {
     "are-we-there-yet": "^4.0.2",
     "rimraf": "^5.0.0",

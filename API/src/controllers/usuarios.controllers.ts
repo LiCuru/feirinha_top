@@ -53,55 +53,6 @@ export const createUsuario = async (req: Request, res: Response): Promise<void> 
 };
 
 /**
- * Get all users (exclude deleted and banned)
- */
-export const getUsuarios = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const parseBoolean = (value: string | string[] | undefined): boolean | undefined => {
-            if (Array.isArray(value)) {
-                if (value.length === 0) return undefined;
-                return parseBoolean(value[0]);
-            }
-            if (typeof value !== 'string') return undefined;
-            const normalized = value.trim().toLowerCase();
-            if (['true', '1', 'yes', 'y'].includes(normalized)) return true;
-            if (['false', '0', 'no', 'n'].includes(normalized)) return false;
-            return undefined;
-        };
-
-        // Rota sem login: só quem tornou o perfil PÚBLICO aparece, e nunca um
-        // pedaço do e-mail (o "nome" caía no prefixo do e-mail de quem não
-        // tinha @ — um vazamento parcial de e-mail de perfis privados).
-        const usuarios = await UserService.getAllUsers(0, 50, { apenasPublicos: true });
-        
-        const publicUsuarios = usuarios.map(user => ({
-            nome: user.username_slug,
-            username_slug: user.username_slug,
-            email_validado: user.email_validado,
-            created_at: user.created_at
-        }));
-        
-        res.status(200).json(publicUsuarios);
-    } catch (error) {
-        handleServiceError(error, res);
-    }
-};
-
-/**
- * Public directory of users who made their profile/storefront public.
- * Unauthenticated — feeds the logged-out "Usuários" tab on the login screen.
- */
-export const getUsuariosPublicos = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const rawQ = typeof req.query.q === 'string' ? sanitizeString(req.query.q).trim() : '';
-        const usuarios = await UserService.getPublicUsers(0, 50, rawQ || undefined);
-        res.status(200).json(usuarios);
-    } catch (error) {
-        handleServiceError(error, res);
-    }
-};
-
-/**
  * Get user by ID
  */
 export const getUsuarioById = async (req: Request, res: Response): Promise<void> => {
@@ -143,6 +94,21 @@ export const setMeuPerfilMostraGrupos = async (req: Request, res: Response): Pro
             return;
         }
         res.status(200).json(await UserService.setPerfilMostraGrupos(String(req.user.id), mostra));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Owner-only (D116): { viajam: boolean } — anúncios pessoais no catálogo federado. */
+export const setMeusAnunciosViajam = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Não autenticado' }); return; }
+        const viajam = (req.body ?? {}).viajam;
+        if (typeof viajam !== 'boolean') {
+            res.status(400).json({ error: 'Campo "viajam" (boolean) é obrigatório' });
+            return;
+        }
+        res.status(200).json(await UserService.setAnunciosViajam(String(req.user.id), viajam));
     } catch (error) {
         handleServiceError(error, res);
     }

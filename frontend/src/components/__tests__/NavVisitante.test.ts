@@ -5,7 +5,7 @@ import naive from 'naive-ui'
 import NavVisitante from '../NavVisitante.vue'
 import { LIMIAR_PX, TRAVA_MS } from '../../utils/menuRecolhivel'
 
-// Deslogado, a barra Entrar / Feirinha / Usuários se recolhe ao rolar o
+// Deslogado, a barra Entrar / Feirinha se recolhe ao rolar o
 // conteúdo (#app-scroll) para baixo e volta ao rolar para cima — o mesmo
 // gesto do TopMenu logado (useMenuRecolhivel sobre decidirMenu).
 

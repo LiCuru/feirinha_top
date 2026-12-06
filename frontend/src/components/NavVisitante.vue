@@ -3,10 +3,9 @@
     Pinned top block of a public page (/u/:slug, /g/:slug). Sticky to the top
     of #app-scroll (the app's only scroll surface), it holds:
 
-      · logged out — the Entrar / Feirinha / Usuários nav, so the page reads as
-        part of the tab the visitor came from (`?from=usuarios`, set by the
-        Usuários directory and carried between profiles, highlights that tab;
-        everything else reads as Feirinha);
+      · logged out — the Entrar / Feirinha nav, so the page reads as
+        part of the Feirinha tab (the Usuários directory tab was removed
+        2026-12-05);
       · always — a compact identity strip (the `faixa` slot: avatar + name),
         absolutely positioned at this block's BOTTOM edge and only shown once
         the page's full header (`cabecalho`) has scrolled away. Tapping it
@@ -42,10 +41,9 @@
                   <!-- Num perfil de pessoa ou de grupo esta aba já é a ativa, e o
                        n-tabs não emite nada ao tocar na aba ativa — o toque não
                        levava a lugar nenhum. O click direto manda à feirinha geral. -->
-                  <span class="aba-marca" @click="irParaAba('produtos')"><IconeAba nome="mercado" /> Feirinha Top</span>
+                  <span class="aba-marca" @click="irParaAba('produtos')"><IconeAba nome="mercado" /> {{ NOME_DA_FEIRINHA }}</span>
                 </template>
               </n-tab-pane>
-              <n-tab-pane name="usuarios" tab="Usuários" />
             </n-tabs>
           </div>
         </n-config-provider>
@@ -65,11 +63,12 @@ import { useRouter } from 'vue-router'
 import { darkTheme } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import IconeAba from './IconeAba.vue'
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 
 const props = defineProps<{
   /** Which logged-out tab this page is nested under. */
-  aba: 'produtos' | 'usuarios'
+  aba: 'produtos'
   /** The page's full header; the strip shows once it has scrolled out of view. */
   cabecalho?: HTMLElement | null
 }>()
@@ -82,7 +81,7 @@ const abasEl = ref<HTMLElement | null>(null)
 const { recolhido } = useMenuRecolhivel(abasEl, () => !authStore.isAuthenticated)
 
 // Returns to the login screen with the right tab selected, so the public page
-// reads as part of the Feirinha/Usuários browsing experience.
+// reads as part of the Feirinha browsing experience.
 function irParaAba(v: string | number) {
   router.push({ name: 'login', query: { tab: v } })
 }
@@ -118,10 +117,9 @@ watch(() => props.cabecalho, observar)
 // ── Swipe between the logged-out nav tabs ──────────────────────────────────
 // TopMenu owns document-level swipe navigation, but it only mounts for
 // authenticated users — so public pages need their own handlers when logged
-// out. Mirrors Login.vue: the tabs lay out as a flat strip [entrar | produtos
-// | usuarios]; a qualifying swipe steps ±1 from the tab this page is nested
+// out. Mirrors Login.vue: the tabs lay out as a flat strip [entrar | produtos]; a qualifying swipe steps ±1 from the tab this page is nested
 // under (`aba`), landing back on the login screen with that tab selected.
-const NAV_TABS = ['entrar', 'produtos', 'usuarios'] as const
+const NAV_TABS = ['entrar', 'produtos'] as const
 let swipeStartX = 0
 let swipeStartY = 0
 let swipeBlocked = false

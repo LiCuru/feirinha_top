@@ -200,9 +200,12 @@ export const updateGrupoBody = Joi.object({
     is_vendedor: Joi.boolean().optional(),
     // Vitrine pública em /g/<slug> (opt-out: o grupo nasce visível).
     perfil_publico: Joi.boolean().optional(),
+    anuncios_viajam: Joi.boolean().optional(),
     // Entrega: taxa fixa da entrega local (null = não oferece; 0 = grátis) e
     // opt-in de despacho pelos Correios.
     entrega_local_valor: Joi.number().min(0).max(999999).allow(null).optional(),
+    // Delivery por km (D114): R$ por km de rota, somado à taxa (null/0 = só a taxa).
+    entrega_local_km_valor: Joi.number().min(0).max(999).allow(null).optional(),
     envio_correios: Joi.boolean().optional(),
     retirada_local: Joi.boolean().optional(),
     entrega_cidades: Joi.array().items(entregaCidadeItem).max(100).optional(),
@@ -961,6 +964,8 @@ export const solicitarDevolucaoBody = Joi.object({
 // entrega_local_valor = não oferece entrega local; 0 = grátis.
 export const updateEntregaBody = Joi.object({
     entrega_local_valor: Joi.number().min(0).max(999999).allow(null),
+    // Delivery por km (D114): R$ por km de rota, somado à taxa (null/0 = só a taxa).
+    entrega_local_km_valor: Joi.number().min(0).max(999).allow(null),
     envio_correios: Joi.boolean(),
     // Retirada no local: o comprador busca no endereço do vendedor.
     retirada_local: Joi.boolean(),
@@ -1086,6 +1091,28 @@ export const conviteTesteBody = Joi.object({
     grupo: Joi.when('tipo', { is: 'grupo', then: Joi.string().trim().min(1).max(200).required(), otherwise: Joi.forbidden() }),
 });
 
+// Federação (D116, 2026-12-05): lista de confiança. A forma fina dos
+// endereços (https, sem porta, sem rede interna) é conferida no serviço.
+export const feirinhaConfiadaIdParams = Joi.object({
+    feirinhaId: Joi.string().uuid().required(),
+});
+export const anuncioDeForaIdParams = Joi.object({
+    anuncioId: Joi.string().uuid().required(),
+});
+export const feirinhaConfiadaBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(80).required(),
+    url_site: Joi.string().trim().max(200).required(),
+    url_catalogo: Joi.string().trim().max(300).allow('', null).optional(),
+    teto_anuncios: Joi.number().integer().min(1).max(2000).optional(),
+});
+export const feirinhaConfiadaPatchBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(80).optional(),
+    teto_anuncios: Joi.number().integer().min(1).max(2000).optional(),
+}).min(1);
+export const feirinhaConfiadaCorteBody = Joi.object({
+    motivo: Joi.string().trim().min(3).max(300).required(),
+});
+
 // Melhor Envio (2026-11-29): conectar a conta (da pessoa, ou do grupo com
 // `grupo_id`) e a volta do OAuth (`code` + `state` assinado).
 export const melhorEnvioConectarBody = Joi.object({
@@ -1096,13 +1123,17 @@ export const melhorEnvioRetornoBody = Joi.object({
     state: Joi.string().min(20).max(1000).required(),
 });
 
-// Uber Direct (2026-11-29): as três credenciais do painel deles.
-export const uberDirectConectarBody = Joi.object({
-    grupo_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    customer_id: Joi.string().trim().min(32).max(36).required(),
-    client_id: Joi.string().trim().min(8).max(200).required(),
-    client_secret: Joi.string().trim().min(8).max(300).required(),
+// Motoboy pelo WhatsApp (2026-11-30). `ref` = <id do pedido>.<assinatura>.
+export const chamarMotoboyBody = Joi.object({
+    valor: Joi.number().min(0).max(9999).precision(2).optional().allow(null),
 });
-export const uberDirectPedirBody = Joi.object({
-    quote_id: Joi.string().pattern(/^[A-Za-z0-9_-]{4,80}$/).optional().allow(null),
+export const corridaRefParams = Joi.object({
+    ref: Joi.string().pattern(/^[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{43}$/).required(),
+});
+export const verCorridaBody = Joi.object({
+    chave: Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/).optional().allow(null),
+});
+export const aceitarCorridaBody = Joi.object({
+    nome: Joi.string().trim().min(2).max(80).required(),
+    whatsapp: Joi.string().trim().min(10).max(20).required(),
 });

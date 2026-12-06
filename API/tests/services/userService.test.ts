@@ -294,39 +294,6 @@ describe('UserService — read / update / delete', () => {
     });
   });
 
-  describe('getPublicUsers', () => {
-    // The logged-out Usuários directory shows each person's grupos on their
-    // card — the same affiliation list the public profile (/u/<slug>) shows,
-    // sourced by the same helper. Everyone listed opted public, so membership
-    // + created grupos both apply.
-    it('attaches each listed person\'s public grupos to their directory entry', async () => {
-      const slug = `dir-grupos-${Date.now()}`;
-      const user = await track(
-        UserService.createUser({ email: uniqueEmail('dir'), senha: 'TestPass123@', username_slug: slug }),
-      );
-      const grupo = await prisma.grupo.create({ data: { created_by: user.id, username_slug: `g-dir-${Date.now()}` } });
-      await prisma.grupoNome.create({ data: { grupo_id: grupo.id, nome: 'Diretório', created_by: user.id } });
-      grupoIds.push(grupo.id);
-
-      // Private → not in the directory at all.
-      expect((await UserService.getPublicUsers(0, 50, slug)).map((u) => u.username_slug)).not.toContain(slug);
-
-      await UserService.setPerfilPublico(user.id, true);
-      // Public but without the grupos authorization: listed, no grupos.
-      const semGrupos = (await UserService.getPublicUsers(0, 50, slug)).find((u) => u.username_slug === slug);
-      expect(semGrupos).toBeDefined();
-      expect(semGrupos!.grupos).toHaveLength(0);
-
-      await UserService.setPerfilMostraGrupos(user.id, true);
-      const entry = (await UserService.getPublicUsers(0, 50, slug)).find((u) => u.username_slug === slug);
-      expect(entry).toBeDefined();
-      expect(entry!.grupos.map((g) => g.nome)).toEqual(['Diretório']);
-      expect(entry!.grupos[0]!.username_slug).toBe(grupo.username_slug);
-      // Same list the profile page shows.
-      expect((await UserService.getUserByUsernameSlug(slug)).grupos.map((g) => g.id)).toEqual([grupo.id]);
-    });
-  });
-
   describe('setPerfilPublico', () => {
     it('toggles the public-profile flag on and off, persisting each change', async () => {
       const user = await track(UserService.createUser({

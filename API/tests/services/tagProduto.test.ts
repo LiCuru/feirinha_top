@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
-import { TagProdutoService, chaveDaTag, etiquetasDaFeira, MAX_POR_ANUNCIO } from '../../src/services/marketplace/tagProdutoService';
+import { TagProdutoService, chaveDaTag, chaveDeJuncao, etiquetasDaFeira, MAX_POR_ANUNCIO } from '../../src/services/marketplace/tagProdutoService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
@@ -109,21 +109,72 @@ describe('TagProdutoService', () => {
     it('etiquetasDaFeira soma pelo NOME entre donos, mostra a grafia mais usada e ordena do mais usado', () => {
         const r = etiquetasDaFeira([['Hortaliças', 'Orgânico'], ['hortaliças'], ['hortaliças', 'HORTALIÇAS'], ['Doces']], 10);
         expect(r).toEqual([
-            { chave: 'hortaliças', nome: 'hortaliças', anuncios: 3 },
-            { chave: 'doces', nome: 'Doces', anuncios: 1 },
-            { chave: 'orgânico', nome: 'Orgânico', anuncios: 1 },
+            { chave: 'hortalica', nome: 'hortaliças', anuncios: 3 },
+            { chave: 'doc', nome: 'Doces', anuncios: 1 },
+            { chave: 'organico', nome: 'Orgânico', anuncios: 1 },
         ]);
         expect(etiquetasDaFeira([['a'], ['b'], ['b']], 1)).toEqual([{ chave: 'b', nome: 'b', anuncios: 2 }]);
+    });
+
+    // 2026-12-05 (D116): a junção para quem compra ignora acento e singular/plural.
+    it('chaveDeJuncao junta acento e singular/plural, palavra por palavra', () => {
+        const juntos: string[][] = [
+            ['Doce', 'doces', 'DOCES'],
+            ['bolo', 'Bolos'],
+            ['flor', 'flores'],
+            ['pão', 'pães', 'pao'],
+            ['limão', 'limões'],
+            ['grão', 'grãos'],
+            ['raiz', 'raízes'],
+            ['natural', 'naturais'],
+            ['pastel', 'pastéis'],
+            ['bombom', 'bombons'],
+            ['hortaliça', 'hortaliças', 'hortalicas'],
+            ['árvore', 'árvores'],
+            ['semente', 'sementes'],
+            ['legume', 'legumes'],
+            ['geleia', 'geleias'],
+            ['chá', 'chás', 'cha'],
+            ['doce caseiro', 'Doces  caseiros'],
+            ['pão de queijo', 'pães de queijo'],
+            ['mês', 'meses'],
+        ];
+        for (const grupo of juntos) {
+            const chaves = new Set(grupo.map(chaveDeJuncao));
+            expect([grupo, [...chaves]]).toEqual([grupo, [chaveDeJuncao(grupo[0])]]);
+        }
+        // Não junta o que é diferente.
+        const separados = ['doce', 'bolo', 'flor', 'pão', 'mel', 'queijo', 'artesanato', 'horta', 'hortaliça', 'lápis', 'tênis'];
+        expect(new Set(separados.map(chaveDeJuncao)).size).toBe(separados.length);
+        // Palavras que terminam em "s" no singular ficam inteiras.
+        expect(chaveDeJuncao('Lápis')).toBe('lapis');
+        expect(chaveDeJuncao('ônibus')).toBe('onibus');
+        expect(chaveDeJuncao('gás')).toBe('gas');
+        // A chave volta do app como filtro: tem de cair nela mesma.
+        for (const nome of [...juntos.flat(), ...separados, 'países', 'país', 'cereais', 'jardins']) {
+            const k = chaveDeJuncao(nome);
+            expect(chaveDeJuncao(k)).toBe(k);
+        }
+        // O que a dona digitou continua igual nas etiquetas DELA.
+        expect(chaveDaTag('Doces')).toBe('doces');
+    });
+
+    it('etiquetasDaFeira junta singular, plural e acento numa categoria só', () => {
+        const r = etiquetasDaFeira([['Doces'], ['doce'], ['Doces'], ['hortalicas'], ['Hortaliças'], ['Hortaliças']], 10);
+        expect(r).toEqual([
+            { chave: 'doc', nome: 'Doces', anuncios: 3 },
+            { chave: 'hortalica', nome: 'Hortaliças', anuncios: 3 },
+        ]);
     });
 
     it('sugestões juntam a mesma palavra da pessoa e do grupo; anúncio inativo não conta', async () => {
         const unica = `Feira ${randomUUID().slice(0, 8)}`;
         await TagProdutoService.definirDoAnuncio(anuncioA, ['Doces', unica], dona.id);
         await TagProdutoService.definirDoAnuncio(anuncioGrupo, ['Doces', unica.toUpperCase()], dona.id);
-        let s = (await TagProdutoService.sugestoes(1000)).find((e) => e.chave === chaveDaTag(unica));
+        let s = (await TagProdutoService.sugestoes(1000)).find((e) => e.chave === chaveDeJuncao(unica));
         expect(s?.anuncios).toBe(2);
         await prisma.produtoVenda.update({ where: { id: anuncioGrupo }, data: { ativo: false } });
-        s = (await TagProdutoService.sugestoes(1000)).find((e) => e.chave === chaveDaTag(unica));
+        s = (await TagProdutoService.sugestoes(1000)).find((e) => e.chave === chaveDeJuncao(unica));
         expect(s?.anuncios).toBe(1);
         await prisma.produtoVenda.update({ where: { id: anuncioGrupo }, data: { ativo: true } });
     });

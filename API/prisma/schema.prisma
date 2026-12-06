@@ -43,6 +43,8 @@ model Usuario {
   // Sem default: entrega na cidade é opt-in, como os outros dois métodos —
   // nascer em 0 fazia todo vendedor novo prometer entrega que nunca declarou.
   entrega_local_valor          Decimal?  @db.Decimal(14, 2)
+  // Delivery por distância (2026-11-30): R$ por km de rota, somado à taxa. NULL = só a taxa fixa.
+  entrega_local_km_valor       Decimal?  @db.Decimal(10, 2)
   envio_correios               Boolean   @default(false)
   retirada_local               Boolean   @default(false)
   banned                       Boolean   @default(false)
@@ -75,6 +77,9 @@ model Usuario {
   // pessoa faz PELO GRUPO e os grupos de que participa. Nasce FALSE: a
   // associação pessoa↔grupo é dado pessoal e sai só com o sim da pessoa.
   perfil_mostra_grupos         Boolean   @default(false)
+  // 2026-12-05 (D116): os anúncios desta pessoa entram no catálogo público
+  // lido por outras feirinhas. Nasce TRUE; desliga em Configurações.
+  anuncios_viajam              Boolean   @default(true)
   // 'HH:MM' pairs + weekday CSV '0-6' (América/São Paulo, 0 = domingo, null =
   // every day). The pedidos window gates the feirinha (all null = listings
   // always visible); entregas is informational.
@@ -981,6 +986,8 @@ model Grupo {
   pix_key_type            String?   @db.VarChar(20)
   // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
   entrega_local_valor     Decimal?  @db.Decimal(14, 2)
+  // Delivery por distância (2026-11-30): R$ por km de rota, somado à taxa. NULL = só a taxa fixa.
+  entrega_local_km_valor       Decimal?  @db.Decimal(10, 2)
   envio_correios          Boolean   @default(false)
   retirada_local          Boolean   @default(false)
   is_vendedor             Boolean   @default(false)
@@ -990,6 +997,8 @@ model Grupo {
   // existente. Um grupo é uma entidade coletiva que se anuncia; a pessoa é
   // quem começa fechada.
   perfil_publico          Boolean   @default(true)
+  // 2026-12-05 (D116): idem Usuario.anuncios_viajam, para os anúncios do grupo.
+  anuncios_viajam         Boolean   @default(true)
   // Same semantics as Usuario's horario_* columns.
   horario_pedidos_inicio  String?   @db.VarChar(5)
   horario_pedidos_fim     String?   @db.VarChar(5)
@@ -2067,13 +2076,15 @@ model Compra {
   frete_me_protocolo              String?   @db.VarChar(40)
   frete_me_status                 String?   @db.VarChar(20)
   frete_me_etiqueta_em            DateTime? @db.Timestamp(3)
-  // Uber Direct (2026-11-29): entregador pedido pelo pedido de Entrega na
-  // cidade. NULL sem pedido, e de novo após cancelar; status 'pedindo' =
-  // trava de pedido em andamento.
-  frete_uber_entrega_id           String?   @db.VarChar(60)
-  frete_uber_status               String?   @db.VarChar(30)
-  frete_uber_rastreio_url         String?   @db.VarChar(500)
-  frete_uber_pedido_em            DateTime? @db.Timestamp(3)
+  // Delivery por distância e motoboy (2026-11-30): km de rota medidos no
+  // checkout; nonce do link da corrida (NULL = ninguém chamado); quem aceitou.
+  frete_distancia_km              Decimal?  @db.Decimal(7, 2)
+  frete_motoboy_nonce             String?   @db.VarChar(32)
+  frete_motoboy_chamado_em        DateTime? @db.Timestamp(3)
+  frete_motoboy_valor             Decimal?  @db.Decimal(10, 2)
+  frete_motoboy_nome              String?   @db.VarChar(80)
+  frete_motoboy_whatsapp          String?   @db.VarChar(20)
+  frete_motoboy_aceito_em         DateTime? @db.Timestamp(3)
   // Comprovante do REEMBOLSO (Pix devolvido por fora, modo manual / sem PSP):
   // o vendedor anexa o comprovante da transferência — bucket PRIVADO, proxy
   // autenticado (/auth/compras/:id/reembolso-comprovante/arquivo) — e o
@@ -3693,19 +3704,57 @@ model MelhorEnvioConta {
   @@map("melhor_envio_conta")
 }
 
-// Conta do Uber Direct de um vendedor (pessoa) OU grupo (2026-11-29).
-// Credenciais e token cifrados com UBER_DIRECT_TOKEN_KEY. FKs no banco
-// (CASCADE no dono, SET NULL em conectado_por), sem relação Prisma.
-model UberDirectConta {
-  id                   String    @id @default(uuid()) @db.Uuid
-  usuario_id           String?   @db.Uuid
-  grupo_id             String?   @db.Uuid
-  credenciais_cifradas String    @db.Text
-  access_token_cifrado String?   @db.Text
-  access_expira_em     DateTime? @db.Timestamp(3)
-  conectado_por        String?   @db.Uuid
-  created_at           DateTime  @default(now()) @db.Timestamp(3)
-  updated_at           DateTime  @default(now()) @db.Timestamp(3)
+// Federação (D116, 2026-12-05): lista de confiança — outras instalações da
+// Feirinha cujo catálogo público esta feirinha busca. Ver criacao_das_tabelas.sql.
+model FeirinhaConfiada {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nome              String    @db.VarChar(80)
+  url_site          String    @unique(map: "feirinha_confiada_url_site_key") @db.VarChar(200)
+  url_catalogo      String    @db.VarChar(300)
+  teto_anuncios     Int       @default(200)
+  ativa             Boolean   @default(true)
+  cortada_em        DateTime? @db.Timestamp(3)
+  cortada_por       String?   @db.Uuid
+  cortada_motivo    String?   @db.VarChar(300)
+  created_by        String?   @db.Uuid
+  created_at        DateTime  @default(now()) @db.Timestamp(3)
+  ultima_busca_em   DateTime? @db.Timestamp(3)
+  ultimo_sucesso_em DateTime? @db.Timestamp(3)
+  ultimo_erro       String?   @db.VarChar(300)
+  ultima_contagem   Int?
 
-  @@map("uber_direct_conta")
+  anuncios AnuncioFederado[]
+
+  @@map("feirinha_confiada")
+}
+
+// Cópia local de um anúncio do catálogo de outra feirinha (D116).
+model AnuncioFederado {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  feirinha_id       String    @db.Uuid
+  id_origem         String    @db.Uuid
+  titulo            String    @db.VarChar(200)
+  descricao         String?
+  preco_min         Decimal?  @db.Decimal(12, 2)
+  preco_max         Decimal?  @db.Decimal(12, 2)
+  unidade           String?   @db.VarChar(40)
+  imagens           Json      @default("[]")
+  etiquetas         Json      @default("[]")
+  vendedor_tipo     String    @db.VarChar(10)
+  vendedor_nome     String    @db.VarChar(120)
+  vendedor_slug     String?   @db.VarChar(80)
+  entrega           Json      @default("{}")
+  criado_em_origem  DateTime  @db.Timestamp(3)
+  visto_primeiro_em DateTime  @default(now()) @db.Timestamp(3)
+  data_ordenacao    DateTime  @db.Timestamp(3)
+  confirmado_em     DateTime  @db.Timestamp(3)
+  oculto_em         DateTime? @db.Timestamp(3)
+  oculto_por        String?   @db.Uuid
+  oculto_motivo     String?   @db.VarChar(300)
+
+  feirinha FeirinhaConfiada @relation(fields: [feirinha_id], references: [id], onDelete: Cascade)
+
+  @@unique([feirinha_id, id_origem], map: "anuncio_federado_origem_key")
+  @@index([feirinha_id, confirmado_em], map: "idx_anuncio_federado_feirinha_confirmado")
+  @@map("anuncio_federado")
 }

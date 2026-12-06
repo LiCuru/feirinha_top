@@ -4,6 +4,7 @@ import { UserService } from '../user/userService';
 import { GrupoService } from '../grupo/grupoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
+import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
 
 /**
  * Prévia de link (Open Graph) das três páginas que se compartilham no boca a
@@ -33,7 +34,7 @@ export interface PreviaLink {
     caminho: string;
 }
 
-export const NOME_DO_SITE = 'Feirinha Top';
+export const NOME_DO_SITE = nomeDaFeirinha();
 
 const moedaBRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 

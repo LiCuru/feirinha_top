@@ -36,11 +36,11 @@ describe('IP Spoofing Detection - Integration', () => {
     });
   });
 
-  describe('GET /usuarios (public endpoint)', () => {
+  describe('GET /recursos (public endpoint)', () => {
     it('should detect and log IP spoofing when X-Forwarded-For is sent from non-Cloudflare IP', async () => {
       // Make request with spoofed header
       const response = await request(app)
-        .get('/usuarios')
+        .get('/recursos')
         .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Forwarded-For', '8.8.8.8')
         .set('User-Agent', 'SpoofingBot/1.0');
@@ -73,7 +73,7 @@ describe('IP Spoofing Detection - Integration', () => {
     it('should NOT log when request comes from localhost without spoofing', async () => {
       // Make normal request
       const response = await request(app)
-        .get('/usuarios')
+        .get('/recursos')
         .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('User-Agent', 'LegitClient/1.0');
 
@@ -99,7 +99,7 @@ describe('IP Spoofing Detection - Integration', () => {
 
     it('should detect spoofing with X-Real-IP header', async () => {
       const response = await request(app)
-        .get('/usuarios')
+        .get('/recursos')
         .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Real-IP', '1.1.1.1')
         .set('User-Agent', 'SpoofingBot/2.0');
@@ -127,7 +127,7 @@ describe('IP Spoofing Detection - Integration', () => {
 
     it('should detect spoofing with CF-Connecting-IP header (without CF-Ray)', async () => {
       const response = await request(app)
-        .get('/usuarios')
+        .get('/recursos')
         .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('CF-Connecting-IP', '9.9.9.9')
         .set('User-Agent', 'SpoofingBot/3.0');
@@ -155,7 +155,7 @@ describe('IP Spoofing Detection - Integration', () => {
 
     it('should detect multiple spoofed headers', async () => {
       const response = await request(app)
-        .get('/usuarios')
+        .get('/recursos')
         .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Forwarded-For', '8.8.8.8')
         .set('X-Real-IP', '1.1.1.1')
@@ -189,7 +189,7 @@ describe('IP Spoofing Detection - Integration', () => {
     it('should be able to query logged IP spoofing attempts', async () => {
       // First, trigger spoofing detection
       await request(app)
-        .get('/usuarios')
+        .get('/recursos')
         .set('X-Test-Socket-IP', EXTERNAL_IP)
         .set('X-Forwarded-For', '203.0.113.5')
         .set('User-Agent', 'TestBot/1.0');

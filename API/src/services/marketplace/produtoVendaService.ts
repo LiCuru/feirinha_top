@@ -2,7 +2,9 @@ import { Prisma } from '@prisma/client';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
-import { TagProdutoService, chaveDaTag, etiquetasDaFeira } from './tagProdutoService';
+import { TagProdutoService, chaveDeJuncao, etiquetasDaFeira } from './tagProdutoService';
+import { AnuncioFederadoService } from '../federacao/anuncioFederadoService';
+import { MelhorEnvioService } from './melhorEnvioService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { prisma } from '../../prismaClient';
@@ -207,6 +209,11 @@ const listingSelect = {
     // Provenance links (N:N) — id + tipo + date so the card can render
     // readable "Ver produção" slides without a second query.
     atividades: {
+        // Produção excluída (lixeira) não vai para o card (2026-12-03): o
+        // vínculo fica guardado, mas o "Clique para ver a produção" abria um
+        // registro que a API recusa (403) — o link parecia quebrado. Se a
+        // produção for recuperada, o slide volta sozinho.
+        where: { atividade: { deleted: false } },
         orderBy: { vinculado_em: 'asc' as const },
         select: {
             atividade: {
@@ -775,8 +782,15 @@ export class ProdutoVendaService {
      * checkout recusava — um produto que vai pelos Correios tem de aparecer
      * para o Brasil inteiro. A Forma de entrega continua sendo onde se
      * desliga, se for o caso.
+     *
+     * D117 (2026-12-05): o despacho só existe pela conta do Melhor Envio. Sem
+     * a conta conectada a chave NÃO liga sozinha — o anúncio fica marcado
+     * como enviável e passa a ser despachado quando o dono conectar a conta
+     * e ligar o despacho nas Configurações.
      */
     private static async ligarCorreiosDoDono(usuarioId: string | null, grupoId: string | null): Promise<void> {
+        const dono = grupoId ? { grupoId } : usuarioId ? { usuarioId } : null;
+        if (!dono || !(await MelhorEnvioService.conectada(dono))) return;
         if (grupoId) {
             await prisma.grupo.updateMany({ where: { id: grupoId, NOT: { envio_correios: true } }, data: { envio_correios: true } });
         } else if (usuarioId) {
@@ -1121,6 +1135,14 @@ export class ProdutoVendaService {
         comprador?: LocalRef | null;
         /** Filtro do topo do feed (2026-11-19): só anúncios com esta etiqueta, pelo nome (qualquer grafia). */
         etiqueta?: string | null;
+        /**
+         * Federação (D116): junta à lista os anúncios das feirinhas da lista
+         * de confiança, com os mesmos filtros e a mesma ordem. Só o FEED geral
+         * pede (as duas rotas de busca); prateleira de vendedora ou de grupo
+         * nunca recebe, e o catálogo que esta feirinha publica também não —
+         * senão ela repassaria adiante os anúncios das outras.
+         */
+        comFederados?: boolean;
     }) {
         let vendedorId: string | null = null;
         let grupoId: string | null = null;
@@ -1264,6 +1286,20 @@ export class ProdutoVendaService {
         if (args.precoMin != null) items = items.filter((p) => (p.preco_min ?? 0) >= args.precoMin!);
         if (args.precoMax != null) items = items.filter((p) => (p.preco_min ?? Infinity) <= args.precoMax!);
 
+        if (args.comFederados && !vendedorId && !grupoId) {
+            let deFora = await AnuncioFederadoService.paraOFeed(args.comprador ?? null);
+            if (args.unidade) deFora = deFora.filter((p) => p.unidade === args.unidade);
+            if (q.length >= 2) {
+                deFora = deFora.filter((p) => p.titulo.toLowerCase().includes(q) || (p.descricao ?? '').toLowerCase().includes(q));
+            }
+            if (args.precoMin != null) deFora = deFora.filter((p) => (p.preco_min ?? 0) >= args.precoMin!);
+            if (args.precoMax != null) deFora = deFora.filter((p) => (p.preco_min ?? Infinity) <= args.precoMax!);
+            // Os de fora entram como itens do feed; o que só existe nos de
+            // casa (variantes, estoque, avaliação) eles simplesmente não têm.
+            if (deFora.length) items = AnuncioFederadoService.mesclar(items, deFora) as unknown as typeof items;
+        }
+        const ehDeFora = (i: unknown): boolean => !!(i as { federado?: unknown }).federado;
+
         if (args.ordenar === 'preco_asc') items.sort((a, b) => (a.preco_min ?? Infinity) - (b.preco_min ?? Infinity));
         else if (args.ordenar === 'preco_desc') items.sort((a, b) => (b.preco_min ?? -1) - (a.preco_min ?? -1));
 
@@ -1277,7 +1313,8 @@ export class ProdutoVendaService {
         // Roda ANTES da paginação: é o que mantém `total` e o número de páginas
         // coerentes com o que a vitrine de fato exibe. Custa as mesmas queries
         // — fetchEntregaConfigs é batch por dono, não por anúncio.
-        await attachEntregaDisponivel(items, args.comprador ?? null);
+        // Os de fora já chegam com os selos calculados pela mesma regra.
+        await attachEntregaDisponivel(items.filter((i) => !ehDeFora(i)), args.comprador ?? null);
         let ocultos_fora_da_area = 0;
         if (municipioResolvivel(args.comprador)) {
             const visiveis = items.filter(alcancaComprador);
@@ -1290,22 +1327,27 @@ export class ProdutoVendaService {
         // do filtro de etiqueta — escolher uma não faz as outras sumirem.
         const todasEtiquetas = etiquetasDaFeira(items.map((i) => (i.tags ?? []).map((t) => t.nome)), Number.MAX_SAFE_INTEGER);
         const etiquetas = todasEtiquetas.slice(0, 20);
-        const etiquetaChave = chaveDaTag(args.etiqueta ?? '');
+        const etiquetaChave = chaveDeJuncao(args.etiqueta ?? '');
         // 2026-11-28: a etiqueta escolhida pode ter vindo de um toque no card e
         // não estar entre as 20 mais usadas — entra na lista mesmo assim, senão
         // a tela não acha o botão dela e desfaz o filtro.
         const escolhida = etiquetaChave ? todasEtiquetas.find((e) => e.chave === etiquetaChave) : undefined;
         if (escolhida && !etiquetas.includes(escolhida)) etiquetas.push(escolhida);
-        if (etiquetaChave) items = items.filter((i) => (i.tags ?? []).some((t) => chaveDaTag(t.nome) === etiquetaChave));
+        if (etiquetaChave) items = items.filter((i) => (i.tags ?? []).some((t) => chaveDeJuncao(t.nome) === etiquetaChave));
 
         const total = items.length;
         const page = Math.max(1, args.page ?? 1);
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
         const start = (page - 1) * pageSize;
-        const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
-        await attachContatoWhatsapp(pageItems);
-        await attachMinhaNota(pageItems, args.forUserId ?? null);
-        return { items: pageItems, total, page, pageSize, ocultos_fora_da_area, etiquetas };
+        const pageItems = items.slice(start, start + pageSize);
+        // Avaliação, contato e "minha nota" são dos anúncios de casa.
+        const daCasaNaPagina = pageItems.filter((i) => !ehDeFora(i));
+        await attachVendedorRatings(daCasaNaPagina);
+        await attachContatoWhatsapp(daCasaNaPagina);
+        await attachMinhaNota(daCasaNaPagina, args.forUserId ?? null);
+        // `etiqueta_chave`: a chave de junção do filtro pedido — o app marca o
+        // botão por ela (o toque num card manda o nome como foi escrito).
+        return { items: pageItems, total, page, pageSize, ocultos_fora_da_area, etiquetas, etiqueta_chave: etiquetaChave || null };
     }
 
     /**

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@je
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
+import { ligarMelhorEnvioDeTeste, desligarMelhorEnvioDeTeste, conectarMelhorEnvioDeTeste, desconectarMelhorEnvioDeTeste, cotacaoFixaDoMelhorEnvio } from '../helpers/melhorEnvioDeTeste';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { FiscalService } from '../../src/services/fiscal/fiscalService';
@@ -250,12 +251,21 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         const evPedida = await prisma.compraStatusEvento.findFirst({ where: { compra_id: idPedida, acao: 'entregue_sem_nota' } });
         expect(evPedida?.nota).toMatch(/aviso: solicitada/);
 
+        // D117: o despacho só existe com a conta do Melhor Envio conectada.
+        ligarMelhorEnvioDeTeste();
+        await conectarMelhorEnvioDeTeste({ usuarioId: vendedor.id }, vendedor.id);
+        cotacaoFixaDoMelhorEnvio();
         const idCorreios = await pedidoPago(await novoProduto({ enviavel: true }), 'correios');
         const dto: any = await CompraService.getById(idCorreios, vendedor.id);
         expect(dto.nota_fiscal.motivo).toBe('correios');
         expect(dto.nota_fiscal.mensagem).toMatch(/Correios: a lei exige nota fiscal/);
-        // A postagem em si continua exigindo rastreio, custo e recibo — só a nota deixou de travar.
+        // A nota não trava a baixa; o que a baixa do despacho exige é a etiqueta.
+        await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
+        // Pedido antigo (cotado antes da D117): a postagem digitada segue exigindo rastreio, custo e recibo.
+        await prisma.compra.update({ where: { id: idCorreios }, data: { frete_me_servico_id: null } });
         await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/comprovante dos Correios/);
+        await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
+        desligarMelhorEnvioDeTeste();
     });
 
     it('produtor com IE: exigida por padrão; com FISCAL_PRODUTOR_IE_DISPENSA_PF=true vira "pode pedir"', async () => {

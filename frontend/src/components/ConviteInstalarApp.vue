@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 // Convite de instalação do app (PWA), mostrado quando a Feirinha abre num
 // NAVEGADOR instalável e ainda não instalado.
 //
@@ -99,7 +100,7 @@ function avisarInstalado() {
   if (esperaInstalado) { clearTimeout(esperaInstalado); esperaInstalado = null }
   if (avisouInstalado) return
   avisouInstalado = true
-  message.success('Feirinha Top instalado! O ícone já está na sua tela inicial.', { duration: 6000 })
+  message.success(`${NOME_DA_FEIRINHA} instalado! O ícone já está na sua tela inicial.`, { duration: 6000 })
 }
 
 function onAppInstalled() {
@@ -215,7 +216,7 @@ onBeforeUnmount(() => {
     </template>
     <template v-else>
       <p class="convite-texto">
-        Instale o aplicativo Feirinha Top para receber notificações e enviar
+        Instale o aplicativo {{ NOME_DA_FEIRINHA }} para receber notificações e enviar
         comprovante Pix.
       </p>
       <n-button block type="primary" style="margin-top: 8px;" :loading="instalando" @click="instalar">

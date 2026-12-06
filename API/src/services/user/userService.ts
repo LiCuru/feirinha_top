@@ -323,6 +323,16 @@ export class UserService {
         });
     }
 
+    /** Owner-only (2026-12-05, D116): os anúncios pessoais entram (ou não) no
+     *  catálogo público que outras feirinhas leem. */
+    static async setAnunciosViajam(userId: string, viajam: boolean) {
+        return prisma.usuario.update({
+            where: { id: userId },
+            data: { anuncios_viajam: viajam },
+            select: { id: true, anuncios_viajam: true },
+        });
+    }
+
     /**
      * Create new user with password
      */
@@ -1151,7 +1161,6 @@ export class UserService {
             await tx.pushSubscription.deleteMany({ where: { usuario_id: userId } });
             // Autorização da conta do Melhor Envio (tokens cifrados) — Política 5.6.
             await tx.melhorEnvioConta.deleteMany({ where: { usuario_id: userId } });
-            await tx.uberDirectConta.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorAttempt.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorEmailOtp.deleteMany({ where: { usuario_id: userId } });
             await tx.twoFactorRecovery.deleteMany({ where: { usuario_id: userId } });
@@ -1289,7 +1298,7 @@ export class UserService {
                 cnpj: true, razao_social: true, mei: true,
                 inscricao_estadual: true, inscricao_estadual_uf: true,
                 perfil_fiscal: true, perfil_fiscal_em: true,
-                entrega_local_valor: true, envio_correios: true, retirada_local: true,
+                entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true,
                 perfil_publico: true, perfil_mostra_grupos: true,
                 horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true,
                 horario_entregas_inicio: true, horario_entregas_fim: true, horario_entregas_dias: true,
@@ -1438,81 +1447,4 @@ export class UserService {
     /**
      * Follow a user
      */
-
-    /**
-     * Get all users (paginated)
-     */
-    static async getAllUsers(skip = 0, take = 50, opts: { apenasPublicos?: boolean } = {}) {
-        const usuarios = await prisma.usuario.findMany({
-            where: {
-                deleted_at: null,
-                ...(opts.apenasPublicos ? { perfil_publico: true, banned: false } : {}),
-            },
-            select: {
-                id: true,
-                username_slug: true,
-                email: true,
-                email_validado: true,
-                created_at: true
-            },
-            skip,
-            take,
-            orderBy: {
-                created_at: 'desc'
-            }
-        });
-
-        return usuarios;
-    }
-
-    /**
-     * Alias for getAllUsers
-     */
-    static async getUsuarios() {
-        return UserService.getAllUsers();
-    }
-
-    /**
-     * Public directory: users who opted into a public profile/storefront
-     * (perfil_publico = true). Safe for unauthenticated consumption — only
-     * the minimal profile shape (slug, display name, avatar, bio) leaves.
-     * `q` narrows by username slug or display name (case-insensitive).
-     */
-    static async getPublicUsers(skip = 0, take = 50, q?: string) {
-        const usuarios = await prisma.usuario.findMany({
-            where: {
-                deleted_at: null,
-                perfil_publico: true,
-                username_slug: { not: null },
-                ...(q ? {
-                    OR: [
-                        { username_slug: { contains: q, mode: 'insensitive' as const } },
-                        { usuario_nomes: { some: { nome: { contains: q, mode: 'insensitive' as const } } } },
-                    ],
-                } : {}),
-            },
-            select: {
-                ...userProfileSelect,
-                created_at: true,
-                perfil_mostra_grupos: true,
-                usuario_bios: { orderBy: { created_at: 'desc' as const }, take: 1, select: { bio: true } },
-            },
-            skip,
-            take,
-            orderBy: { created_at: 'desc' },
-        });
-
-        // Same affiliation list the public profile shows (all of these opted
-        // public; each one's `perfil_mostra_grupos` decides if grupos appear).
-        const grupos = await UserService.gruposPublicosPorUsuario(
-            usuarios.map((u) => ({ id: u.id, perfil_publico: true, perfil_mostra_grupos: u.perfil_mostra_grupos })),
-        );
-
-        return usuarios.map(u => ({
-            ...toUserProfile(u)!,
-            bio: (u as any).usuario_bios?.[0]?.bio ?? null,
-            created_at: u.created_at,
-            grupos: grupos.get(u.id) ?? [],
-        }));
-    }
 }

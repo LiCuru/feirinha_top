@@ -179,9 +179,29 @@ cp API/exemplo.env.docker API/.env.docker
 cp frontend/exemplo.env.docker frontend/.env.docker
 ```
 
-### 3. Preencher os arquivos de configuração (pode ficar para depois)
+### 3. Preencher os dois arquivos de ambiente
 
-Para só ver o sistema abrir, não preencha nada: o script do passo 4 cuida do mínimo. Para criar conta, enviar fotos e usar o resto, abra `API/.env.docker` e `frontend/.env.docker` num editor de texto: cada variável tem, em cima dela, o que faz e o endereço do site onde o valor é gerado. Preencher tudo leva mais de uma hora, porque quase todo valor exige criar conta num site.
+Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variável tem, em cima dela, o que ela faz, de onde vem o valor e o endereço do site onde ele é gerado.
+
+**Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site (Cloudflare, Google, SightEngine, LocationIQ, Melhor Envio), e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
+
+| Para | Preencha | Onde está |
+|---|---|---|
+| Ver o sistema abrir e olhar as telas | Nada. O script do passo 4 põe a senha do banco no lugar e sorteia os segredos. | — |
+| Criar conta e entrar | E-mail (uma senha de app do Gmail) **ou** o "Entrar com Google" | `API/.env.docker`, seções 7 e 4; `frontend/.env.docker`, seção 2 |
+| Enviar fotos | O armazenamento de arquivos (Cloudflare R2) | `API/.env.docker`, seção 8 |
+| Avisos no celular | Um par de chaves gerado na sua máquina | `API/.env.docker`, seção 9 |
+| Filtro de imagens impróprias | SightEngine | `API/.env.docker`, seção 10 |
+| Cidade pelo GPS e Delivery por km | LocationIQ | `API/.env.docker`, seção 11 |
+| Despacho por transportadora | O cadastro do seu site no Melhor Envio | `API/.env.docker`, seção 13 |
+
+Três avisos:
+
+- **Sem a seção 8 nenhuma foto sobe**, e a segunda feirinha de exemplo aparece sem fotos.
+- **O "Entrar com Google" e o Melhor Envio não funcionam em túnel de endereço sorteado**: os dois só aceitam endereços cadastrados no painel deles. No túnel, entre com e-mail e senha.
+- **Guarde uma cópia do `API/.env.docker` fora do computador** depois de pronto. Sem o `PASSWORD_PEPPER` que estiver nele, nenhuma conta consegue mais entrar.
+
+Sempre que editar um desses arquivos com o sistema no ar, rode o script do passo 4 de novo: ele recria os contêineres, que só leem os arquivos ao nascer.
 
 ### 4. Rodar o script
 
@@ -209,8 +229,10 @@ docker compose down              # desliga a sua (os dados ficam guardados)
 ```
 
 
-## Para entender melhor o sistema:
-- **Guia do repositório e como rodar em casa:** [`docs/README.md`](docs/README.md)
+## Relatório gerados por IA que podem ajudar:
+Esses arquivos são um pouco bagunçados, mas se quiser entender melhor o sistema, pode parar para ler por cima. Recomendo rodar o sistema na própria máquina, pegar o celular e usar o sistema para entender como ele funciona. Eles servem como um bom guia para a própria IA entender e explicar o sistema, então eu mantenho esses arquivos. Criarei guias que explicam cada parte do sistema.
+
+
 - **O sistema explicado de fora para dentro:** [`docs/EXPLICADOR_GERAL_DO_SISTEMA.md`](docs/EXPLICADOR_GERAL_DO_SISTEMA.md)
 - **Por que cada coisa é como é:** [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md)
 - **O que foi entregue, dia a dia:** [`DIARIO_DE_BORDO.md`](DIARIO_DE_BORDO.md)

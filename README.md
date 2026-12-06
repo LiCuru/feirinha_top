@@ -7,7 +7,7 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4
 
-Diagrama gerado pelo arquivo 'API/banco_de_dados/tabelas_para_diagramas' no site do DBdiagram.
+Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site do DBdiagram.
 
 ## Telas do sistema
 

@@ -83,7 +83,7 @@ Fotos tiradas no celular, com dados de exemplo.
 
 ## Como rodar na sua máquina
 
-Do zero até o sistema aberto no navegador. O guia completo, com o que fazer depois, está em [`docs/README.md`](docs/README.md).
+Do zero até o sistema aberto no navegador ou no celular.
 
 ### 1. Instalar o git, o Docker e o cloudflared
 

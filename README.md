@@ -3,6 +3,37 @@
 Mercado online (marketplace) federado em software livre.
 Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
+## Licença
+
+[AGPL-3.0](LICENSE).
+
+Em palavras simples: você pode usar, estudar, copiar e modificar este código, inclusive para rodar a sua própria feirinha. Em troca, se distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
+
+Este resumo só ajuda a entender. O que vale é o texto da licença, em inglês, no arquivo [`LICENSE`](LICENSE).
+
+## Como o repositório é organizado
+
+```
+feirinha_top/
+├── compose.yaml              # sobe os três contêineres (app, API, banco)
+├── compose.federacao.yaml    # soma a segunda feirinha de teste (usado pelo scripts/federacao-dev.sh)
+├── API/                      # servidor: Node.js + TypeScript + Express + Prisma
+│   ├── src/                  #   controllers, services, middleware
+│   ├── tests/                #   testes (Jest) — rodam contra um banco de teste
+│   ├── prisma/schema.prisma  #   modelo do banco para o Prisma
+│   ├── banco_de_dados/       #   criacao_das_tabelas.sql (canônico), migracao_*.sql, tabelas_para_diagramas.sql
+│   ├── scripts/              #   backup, rebuild do banco, conceder acessos, seeds
+│   └── exemplo.env.docker    #   modelo do .env.docker da API
+├── frontend/                 # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
+│   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
+│   └── exemplo.env.docker    #   modelo do .env.docker do app
+├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
+├── scripts/                  # primeira-vez.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
+├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
+├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
+└── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
+```
+
 ## Diagrama do banco de dados
 
 https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4
@@ -185,11 +216,3 @@ docker compose down              # desliga a sua (os dados ficam guardados)
 - **O que foi entregue, dia a dia:** [`DIARIO_DE_BORDO.md`](DIARIO_DE_BORDO.md)
 
 Servidor em Node.js, TypeScript, Express e Prisma sobre PostgreSQL; app em Vue 3, TypeScript, Vite e Naive UI. Tudo sobe com `docker compose up`.
-
-## Licença
-
-[AGPL-3.0](LICENSE). O repositório é público desde 2026-12-05 (decisão D115).
-
-Em palavras simples: você pode usar, estudar, copiar e modificar este código, inclusive para rodar a sua própria feirinha. Em troca, se distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
-
-Este resumo só ajuda a entender. O que vale é o texto da licença, em inglês, no arquivo [`LICENSE`](LICENSE).

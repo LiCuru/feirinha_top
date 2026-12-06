@@ -230,7 +230,7 @@ docker compose down              # desliga a sua (os dados ficam guardados)
 
 
 ## Relatório gerados por IA que podem ajudar:
-Esses arquivos são um pouco bagunçados, mas se quiser entender melhor o sistema, pode parar para ler por cima. Recomendo rodar o sistema na própria máquina, pegar o celular e usar o sistema para entender como ele funciona. Eles servem como um bom guia para a própria IA entender e explicar o sistema, então eu mantenho esses arquivos. Criarei guias que explicam cada parte do sistema.
+Esses arquivos são um pouco bagunçados, mas se quiser entender melhor o sistema, pode parar para ler por cima. Recomendo rodar o sistema na própria máquina, pegar o celular e usar o sistema para entender como ele funciona. Eles servem como um bom guia para a própria IA entender e explicar o sistema, então eu mantenho esses arquivos. Criarei guias que explicam as diversas partes do sistema, mas por enquanto ficam esses arquivos gerados por IA.
 
 
 - **O sistema explicado de fora para dentro:** [`docs/EXPLICADOR_GERAL_DO_SISTEMA.md`](docs/EXPLICADOR_GERAL_DO_SISTEMA.md)

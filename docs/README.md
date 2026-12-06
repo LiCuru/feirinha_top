@@ -22,6 +22,7 @@ O serviço é mantido por uma **mensalidade de quem vende** (D93: Pix + comprova
 ```
 feirinha_top/
 ├── compose.yaml              # sobe os três contêineres (app, API, banco)
+├── compose.federacao.yaml    # soma a segunda feirinha de teste (usado pelo scripts/federacao-dev.sh)
 ├── API/                      # servidor: Node.js + TypeScript + Express + Prisma
 │   ├── src/                  #   controllers, services, middleware
 │   ├── tests/                #   testes (Jest) — rodam contra um banco de teste
@@ -33,6 +34,7 @@ feirinha_top/
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
+├── scripts/                  # primeira-vez.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 ├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
@@ -65,60 +67,123 @@ As tabelas que já estavam no arquivo mantêm a ordem e a cor; as novas entram n
 
 ## Como fazer funcionar em casa
 
-Você precisa de **Docker** com o Docker Compose (https://docs.docker.com/get-docker/) e de **git**. Nada mais é instalado na sua máquina: Node, pnpm e Postgres rodam dentro dos contêineres.
+O caminho é este: instalar o Docker, clonar, gravar a senha do banco, copiar os dois arquivos de ambiente, preenchê-los e rodar um script. O script sobe a sua feirinha e uma segunda feirinha de exemplo, já ligadas uma à outra pela federação, cada uma com endereço público por túnel.
 
-### 1. Clonar
+### 1. Instalar o que precisa (uma vez só)
+
+| Programa | Para quê | Como instalar |
+|---|---|---|
+| **Docker**, com o Docker Compose | Roda o banco, a API e o app dentro de contêineres. Node, pnpm e Postgres **não** são instalados na sua máquina. | https://docs.docker.com/get-started/get-docker/ (Windows e Mac: Docker Desktop; Linux: https://docs.docker.com/engine/install/) |
+| **git** | Baixar o código. | https://git-scm.com/downloads |
+| **cloudflared** | Os túneis que dão endereço público às feirinhas. Dispensável se você for usar só no próprio computador. | https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/ |
+
+No Linux, depois de instalar o Docker, faça o passo que deixa usá-lo sem `sudo`: https://docs.docker.com/engine/install/linux-postinstall/. Para conferir que está tudo no lugar:
 
 ```bash
+docker --version          # mostra a versão do Docker
+docker compose version    # mostra a versão do Compose
+docker run --rm hello-world   # baixa e roda um contêiner de teste; imprime "Hello from Docker!"
+```
+
+No Windows, use o terminal do WSL (o Docker Desktop instala): os comandos abaixo são de Linux.
+
+### 2. Do clone até os arquivos de ambiente
+
+Rode os comandos na ordem, um por vez. O que vem depois do `#` explica a linha.
+
+```bash
+# Baixa o código para uma pasta chamada feirinha_top.
 git clone <endereço-do-repositório> feirinha_top
+
+# Entra na pasta. Todos os comandos deste guia são dados daqui.
 cd feirinha_top
-```
 
-### 2. Senha do banco
-
-```bash
+# Cria a pasta onde fica a senha do banco de dados (ela não vai para o git).
 mkdir -p API/secrets
-echo 'uma-senha-forte' > API/secrets/db-password.txt
-```
 
-### 3. Arquivos de ambiente
+# Grava a senha do banco. Troque o texto entre aspas por uma senha sua,
+# longa, de preferência só com letras e números. Ela é escolhida AGORA e vale
+# para sempre: o banco é criado com ela.
+echo 'troque-por-uma-senha-longa' > API/secrets/db-password.txt
 
-Copie os modelos e edite:
-
-```bash
+# Copia o modelo de configuração da API (o servidor) para o arquivo de verdade.
 cp API/exemplo.env.docker API/.env.docker
-cp API/exemplo.env.test   API/.env.test
+
+# Copia o modelo de configuração do app (as telas).
 cp frontend/exemplo.env.docker frontend/.env.docker
+
+# Copia o modelo de configuração dos testes automáticos (só é usado se você
+# for rodar os testes; pode pular).
+cp API/exemplo.env.test API/.env.test
 ```
 
-Cada variável está explicada dentro dos próprios arquivos. Para rodar só no computador, basta:
+### 3. Preencher os dois arquivos de ambiente
 
-- em `API/.env.docker`: `EMAIL_VERIFY_SECRET` e os demais segredos com valores aleatórios longos (`openssl rand -hex 32` gera um); `FRONTEND_BASE_URL=http://localhost:5173`.
-- em `frontend/.env.docker`: `VITE_API_URL=http://localhost:3000`.
+Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variável tem, em cima dela, o que ela faz, de onde vem o valor e o endereço do site onde ele é gerado.
 
-**E-mail.** O cadastro por senha exige confirmar o e-mail, e o link de confirmação sai por e-mail. Sem um transporte configurado a API só registra no log que pulou o envio. Duas saídas: configurar o `SMTP_*` do `API/.env.docker` (o modelo mostra como usar uma senha de app do Gmail) ou entrar com o Google (passo 7), que já cria a conta com o e-mail confirmado.
+**Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site (Cloudflare, Google, SightEngine, LocationIQ, Melhor Envio), e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
 
-### 4. Subir
+| Para | Preencha | Onde está |
+|---|---|---|
+| Ver o sistema abrir e olhar as telas | Nada. O script do passo 4 põe a senha do banco no lugar e sorteia os segredos. | — |
+| Criar conta e entrar | E-mail (uma senha de app do Gmail) **ou** o "Entrar com Google" | `API/.env.docker`, seções 7 e 4; `frontend/.env.docker`, seção 2 |
+| Enviar fotos | O armazenamento de arquivos (Cloudflare R2) | `API/.env.docker`, seção 8 |
+| Avisos no celular | Um par de chaves gerado na sua máquina | `API/.env.docker`, seção 9 |
+| Filtro de imagens impróprias | SightEngine | `API/.env.docker`, seção 10 |
+| Cidade pelo GPS e Delivery por km | LocationIQ | `API/.env.docker`, seção 11 |
+| Despacho por transportadora | O cadastro do seu site no Melhor Envio | `API/.env.docker`, seção 13 |
+
+Três avisos:
+
+- **Sem a seção 8 nenhuma foto sobe**, e a segunda feirinha de exemplo aparece sem fotos.
+- **O "Entrar com Google" e o Melhor Envio não funcionam em túnel de endereço sorteado**: os dois só aceitam endereços cadastrados no painel deles. No túnel, entre com e-mail e senha.
+- **Guarde uma cópia do `API/.env.docker` fora do computador** depois de pronto. Sem o `PASSWORD_PEPPER` que estiver nele, nenhuma conta consegue mais entrar.
+
+Sempre que editar um desses arquivos com o sistema no ar, rode o script do passo 4 de novo: ele recria os contêineres, que só leem os arquivos ao nascer.
+
+### 4. Rodar o script
 
 ```bash
-docker compose up
+# Sobe tudo: a sua feirinha, a Feirinha do Vale (de exemplo) e os túneis.
+scripts/primeira-vez.sh
 ```
 
-Três contêineres sobem: `frontend` (app, porta 5173), `api` (servidor, porta 3000, serviço `server` no compose) e `database` (Postgres, porta 5432). As portas ficam só em `127.0.0.1`.
+Na primeira vez ele baixa e constrói as imagens e semeia a segunda feirinha: conte de 10 a 20 minutos. O que ele faz, nesta ordem:
 
-### 5. Criar as tabelas (só na primeira vez)
+1. confere se o Docker está instalado e ligado (e o `cloudflared`, para os túneis);
+2. confere a senha do banco e os dois arquivos de ambiente;
+3. põe a senha do banco no `DATABASE_URL` do `API/.env.docker`, se ali ainda estiver o texto do modelo;
+4. sobe o banco de dados;
+5. numa instalação nova, sorteia os segredos que ainda estão em branco e cria as tabelas (a partir de `API/banco_de_dados/criacao_das_tabelas.sql`);
+6. chama o `scripts/federacao-dev.sh subir --tuneis`, que sobe a sua feirinha e a **Feirinha do Vale** (contas, anúncios, grupos e pedidos de exemplo), cadastra uma na lista de confiança da outra e abre quatro túneis do Cloudflare.
 
-Com os contêineres de pé, em outro terminal, da pasta `feirinha_top`:
+No fim ele imprime os dois endereços `https://….trycloudflare.com` e a conta de exemplo da Feirinha do Vale (`maria.seller@example.com` / `Senha123!`). A seção 11 explica a federação e os outros comandos (`buscar`, `estado`, `parar`, `apagar`).
+
+Variações:
 
 ```bash
-API/scripts/rebuild-db-from-schema.sh
+scripts/primeira-vez.sh --sem-tuneis     # só no seu computador: http://localhost:5173 e http://127.0.0.1:5174
+scripts/primeira-vez.sh --nome-a "Feira da Serra" --nome-b "Feira do Vale"   # dá nome às duas
 ```
 
-Num banco vazio o script só aplica o `criacao_das_tabelas.sql` (o pré-voo nota que não há nada a perder). Num banco que já tem dados ele também funciona, porque preserva os dados; o que vale em todos os casos é a seção "O banco de dados" acima e, para mudar o banco de uma instância com dados reais, o ritual da seção 12.1 do `EXPLICADOR_GERAL_DO_SISTEMA.md`.
+Pode rodar de novo quantas vezes quiser. Num banco que já tem tabelas, o script não toca em segredo nem em tabela. Os endereços dos túneis mudam cada vez que os túneis são abertos.
 
-### 5b. Dados de exemplo (opcional)
+Para desligar tudo:
 
-Para ver o sistema cheio sem clicar em tudo à mão — oito contas, duas dezenas de anúncios, dois grupos em Londrina/PR com produção, finanças, pedidos em todos os status, entregas, repasses e avaliações:
+```bash
+scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar
+docker compose down              # desliga a sua (os dados ficam guardados)
+```
+
+### 5. Criar a sua conta
+
+Abra o endereço da **sua** feirinha, impresso pelo script, e crie uma conta. Para a conta ser confirmada é preciso e-mail configurado (seção 7 do `API/.env.docker`) ou o "Entrar com Google" (passo 7 deste guia). Depois, dê a si mesma os acessos de administração (passo 9).
+
+Para ver a federação funcionando, abra o Mercado: os anúncios da Feirinha do Vale aparecem misturados aos seus, com a marca "De outra feirinha".
+
+### 5b. Dados de exemplo na sua feirinha (opcional)
+
+A Feirinha do Vale já nasce com dados de exemplo. Para ver a **sua** também cheia sem clicar em tudo à mão — oito contas, duas dezenas de anúncios, dois grupos em Londrina/PR com produção, finanças, pedidos em todos os status, entregas, repasses e avaliações:
 
 ```bash
 docker exec -w /repo/API api npm run seed:marketplace
@@ -126,9 +191,16 @@ docker exec -w /repo/API api npm run seed:marketplace
 
 Entre com qualquer um dos e-mails que o script imprime no fim (`maria.seller@example.com`, `pedro.buyer@example.com`…), senha `Senha123!`. É idempotente (rodar de novo não duplica) e `--reset` apaga só o que ele criou. Detalhes em [`../API/docs/MARKETPLACE_SEED.md`](../API/docs/MARKETPLACE_SEED.md). Os comprovantes de Pix do seed são linhas sem arquivo no bucket — o visor deles devolve 404, de propósito.
 
-### 6. Abrir
+### 6. Sem o script: só a sua feirinha, à mão
 
-http://localhost:5173. Crie uma conta e confirme o e-mail (ou entre com o Google).
+Se você não quer a segunda feirinha nem os túneis, o caminho manual é curto. Com os passos 1 a 3 feitos, e o `DATABASE_URL` do `API/.env.docker` com a sua senha no lugar de `SENHA_DO_BANCO_DE_DADOS`:
+
+```bash
+docker compose up -d                     # sobe os três contêineres: frontend (porta 5173), api (3000) e database (5432)
+API/scripts/rebuild-db-from-schema.sh    # só na primeira vez: cria as tabelas
+```
+
+As portas ficam só em `127.0.0.1`. Abra http://localhost:5173. Num banco vazio o `rebuild-db-from-schema.sh` só aplica o `criacao_das_tabelas.sql`; num banco com dados ele também funciona, porque preserva os dados (seção "O banco de dados" acima).
 
 ### 7. Entrar com o Google (opcional, mas o caminho mais simples)
 
@@ -140,7 +212,9 @@ O botão só aparece quando o ID do cliente OAuth está nos dois lados: `VITE_GO
 4. Copie o ID do cliente para os dois arquivos e recrie os contêineres: `docker compose up -d --force-recreate server frontend` (um `restart` não relê o `.env`).
 5. O Google exige um link de política de privacidade: publique a Política em `/admin/termos` (passo 9).
 
-### 8. Pôr online de graça, com túneis da Cloudflare
+### 8. Túneis abertos à mão (sem o script)
+
+O `scripts/primeira-vez.sh` já abre os túneis e configura tudo. Esta seção é para quem quer abrir os túneis por conta própria, só para a sua feirinha.
 
 O app no seu computador pode ser aberto de qualquer celular sem servidor pago, com dois **túneis rápidos** da Cloudflare. Instale o `cloudflared` (https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/) e abra **dois terminais**, um para cada túnel:
 

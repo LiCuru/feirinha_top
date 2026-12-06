@@ -3,13 +3,12 @@
 Mercado online (marketplace) federado em software livre.
 Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
-## Licença
+## Licença e usos
 
 [AGPL-3.0](LICENSE).
 
-Em palavras simples: você pode usar, estudar, copiar e modificar este código, inclusive para rodar a sua própria feirinha. Em troca, se distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
+Em palavras simples: você pode usar, estudar, copiar e modificar este código, inclusive para rodar a sua própria feirinha e exibir os anúncios da sua própria feirinha na feirinha que outra pessoa fez o deploy, pois a rede é federada. Em troca, se distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
 
-Este resumo só ajuda a entender. O que vale é o texto da licença, em inglês, no arquivo [`LICENSE`](LICENSE).
 
 ## Como o repositório é organizado
 

@@ -67,7 +67,11 @@ abrir_tunel() {
     local apelido="$1" porta="$2" reg="$TUNEIS_DIR/$1.log" pidf="$TUNEIS_DIR/$1.pid" url="" i
     if ! { [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; }; then
         : > "$reg"
-        setsid nohup cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$porta" >> "$reg" 2>&1 < /dev/null &
+        # setsid solta o túnel do terminal (um Ctrl+C no script não o derruba).
+        # O macOS não tem setsid; lá o nohup sozinho resolve.
+        local solta=()
+        command -v setsid >/dev/null && solta=(setsid)
+        ${solta[@]+"${solta[@]}"} nohup cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$porta" >> "$reg" 2>&1 < /dev/null &
         echo $! > "$pidf"
     fi
     for i in $(seq 1 45); do
@@ -94,7 +98,10 @@ fechar_tuneis() {
 # (created_by vazio; as cadastradas pela tela sempre têm). Atualizar em vez de
 # criar outra mantém uma linha só quando o endereço muda (túnel novo).
 cadastrar() {
-    local banco="$1" nome="${2//\'/\'\'}" site="$3" catalogo="$4"
+    # Apóstrofo no nome vira dois, como o SQL pede (com sed: o bash 3.2 do macOS
+    # trata aspas dentro de ${var//…} de outro jeito).
+    local banco="$1" nome site="$3" catalogo="$4"
+    nome="$(printf '%s' "$2" | sed "s/'/''/g")"
     "$banco" <<SQL
 WITH minha AS (SELECT id FROM feirinha_confiada WHERE created_by IS NULL ORDER BY created_at LIMIT 1),
      atualizada AS (UPDATE feirinha_confiada f SET nome = '$nome', url_site = '$site', url_catalogo = '$catalogo'
@@ -248,7 +255,8 @@ case "${1:-}" in
     parar)  parar ;;
     apagar)
         parar
-        docker volume ls -q | grep -E '_db-data-b$' | xargs -r docker volume rm
+        # Sem `xargs -r`, que o macOS antigo não tem.
+        for v in $(docker volume ls -q | grep -E '_db-data-b$' || true); do docker volume rm "$v"; done
         echo "Banco da B apagado."
         ;;
     *) sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;

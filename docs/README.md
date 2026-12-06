@@ -87,6 +87,8 @@ docker run --rm hello-world   # baixa e roda um contêiner de teste; imprime "He
 
 No Windows, use o terminal do WSL (o Docker Desktop instala): os comandos abaixo são de Linux.
 
+No Mac, os comandos são os mesmos, no Terminal, com o Docker Desktop aberto; o `cloudflared` instala com `brew install cloudflared`. O guia e os scripts foram escritos e testados no Linux. Para Mac com processador Apple (M1 em diante), o `API/Dockerfile` baixa os dois motores do Prisma, o de Intel e o de ARM; isso foi conferido num computador Intel, mas a subida completa num Mac desses ainda não foi testada por ninguém. Se a API não subir, `docker logs api` mostra o motivo.
+
 ### 2. Do clone até os arquivos de ambiente
 
 Rode os comandos na ordem, um por vez. O que vem depois do `#` explica a linha.

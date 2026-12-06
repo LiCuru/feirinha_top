@@ -34,7 +34,11 @@ COPY API/public ./public
 COPY API/tests ./tests
 COPY API/data ./data
 # Generate Prisma client with explicit OpenSSL engine
-ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
+# Os dois motores do Prisma: o de processador Intel/AMD (x64) e o de ARM
+# (Mac com processador Apple, Raspberry Pi, servidores ARM). Sem o segundo, a
+# imagem construída num Mac M1 em diante não acha o motor e a API não sobe. O
+# Prisma escolhe sozinho, na hora de rodar, o que serve para a máquina.
+ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x,linux-musl-arm64-openssl-3.0.x
 RUN pnpm exec prisma generate
 # Rebuild native modules that were skipped due to ignore-scripts=true.
 RUN pnpm rebuild bcrypt argon2
@@ -76,7 +80,11 @@ COPY API/tsconfig.json ./tsconfig.json
 COPY API/public ./public
 COPY API/data ./data
 # Generate Prisma client with explicit OpenSSL engine
-ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
+# Os dois motores do Prisma: o de processador Intel/AMD (x64) e o de ARM
+# (Mac com processador Apple, Raspberry Pi, servidores ARM). Sem o segundo, a
+# imagem construída num Mac M1 em diante não acha o motor e a API não sobe. O
+# Prisma escolhe sozinho, na hora de rodar, o que serve para a máquina.
+ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x,linux-musl-arm64-openssl-3.0.x
 RUN pnpm exec prisma generate
 RUN pnpm rebuild bcrypt argon2
 RUN pnpm run build

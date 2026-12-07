@@ -105,10 +105,10 @@ Fotos tiradas no celular, com dados de exemplo.
 - Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
 - Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
 - Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
-- O sistema provê a estrutura para a intermediação dos diferentes tipos de entrega: delivery, correios ou retirada na loja.
-- Tem espaço para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
-- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site.
-- O pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores. A intermediação financeira é da conta do cliente para a conta do produtor via código Pix direto, não existe conta intermediária. O recebedor do Pix confere o recebimento e a validade do comprovante enviado manualmente.
+- Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
+- Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
+- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
+- O pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e o código Pix da venda. Não existe conta intermediária. O recebedor do Pix confere o recebimento e a validade do comprovante enviado manualmente.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código Pix 100% do valor cobrado do cliente que comprou pelo site. 
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
 - Usuários ou grupos vendedores são aprovados por uma moderação depois de apresentarem documento e se identificar devidamente.

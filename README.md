@@ -111,7 +111,7 @@ Fotos tiradas no celular, com dados de exemplo.
 - O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. No site, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante recebido do cliente.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site. 
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
-- Usuários ou grupos vendedores são aprovados por uma moderação depois de apresentarem documento e se identificar devidamente.
+- Para poder vender no site, os usuários ou grupos que pretender vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
 
 ## Como rodar na sua máquina
 

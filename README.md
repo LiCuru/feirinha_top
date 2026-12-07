@@ -108,7 +108,7 @@ Fotos tiradas no celular, com dados de exemplo.
 - Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
 - Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
 - O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
-- O pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e o código Pix da venda. Não existe conta intermediária. O recebedor do Pix confere o recebimento e a validade do comprovante enviado manualmente.
+- O pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e o código Pix da venda. Não existe conta intermediária. No site, o recebedor do Pix confere manualmente o recebimento do valor e a validade do comprovante enviado.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código Pix 100% do valor cobrado do cliente que comprou pelo site. 
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
 - Usuários ou grupos vendedores são aprovados por uma moderação depois de apresentarem documento e se identificar devidamente.

@@ -102,7 +102,8 @@ Fotos tiradas no celular, com dados de exemplo.
 
 ## O que o sistema faz
 
-- O consumidor dá de cara com uma vitrine de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
+- Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
+- Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
 - Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
 - O sistema provê a estrutura para a intermediação dos diferentes tipos de entrega: delivery, correios ou retirada na loja.
 - Tem espaço para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.

@@ -216,16 +216,10 @@ scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha 
 ```
 
 
-## Relatório gerados por IA que podem ajudar:
-Esses arquivos são um pouco bagunçados, mas se quiser entender melhor o sistema, pode parar para ler por cima.  Eles servem como um bom guia para a própria IA entender e explicar o sistema, então eu mantenho esses arquivos. Criarei guias que explicam as diversas partes do sistema, mas por enquanto ficam esses arquivos gerados por IA. De qualquer forma, recomendo rodar o sistema na própria máquina, pegar o celular e usar o sistema para entender como ele funciona.
-
+## Para entender a arquitetura do sistema:
+Recomendo ler o arquivo abaixo. Nesse documento, eu listei para o Claude os conceitos e as definições que eu considero importantes para entender como está construído e como funciona esse sistema. Pedi para o Claude explicar esses conceitos para que um iniciante em TI possa entender. Apesar dele ter sido gerado com IA, eu li ele e achei que está bom:
 
 - **Arquitetura explicada para quem está começando (escrito para iniciantes em TI):** [`docs/ARQUITETURA_E_EXPLICAÇÕES.md`](docs/ARQUITETURA_E_EXPLICAÇÕES.md)
-- **O sistema explicado de fora para dentro:** [`docs/EXPLICADOR_GERAL_DO_SISTEMA.md`](docs/EXPLICADOR_GERAL_DO_SISTEMA.md)
-- **Por que cada coisa é como é:** [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md)
-- **O que foi entregue, dia a dia:** [`DIARIO_DE_BORDO.md`](DIARIO_DE_BORDO.md)
-
-Servidor em Node.js, TypeScript, Express e Prisma sobre PostgreSQL; app em Vue 3, TypeScript, Vite e Naive UI. Tudo sobe com `docker compose up`.
 
 
 ## Telas do sistema

@@ -217,7 +217,7 @@ scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha 
 
 
 ## Para entender a arquitetura do sistema:
-Recomendo ler o arquivo abaixo. Nesse documento, eu listei para o Claude os conceitos e as definições que eu considero importantes para entender como está construído e como funciona esse sistema. Pedi para o Claude explicar esses conceitos para que um iniciante em TI possa entender. Apesar dele ter sido gerado com IA, eu li ele e achei que está bom:
+Recomendo ler o arquivo abaixo. Nesse documento, eu listei para o Claude os conceitos e as definições que considero importantes para entender como está construído e como funciona esse sistema. Pedi para o Claude explicar esses conceitos para que um iniciante em TI possa entender. Apesar dele ter sido gerado com IA, eu li ele e achei que está bom:
 
 - **Arquitetura explicada para quem está começando (escrito para iniciantes em TI):** [`docs/ARQUITETURA_E_EXPLICAÇÕES.md`](docs/ARQUITETURA_E_EXPLICAÇÕES.md)
 

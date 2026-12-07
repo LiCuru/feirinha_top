@@ -220,6 +220,7 @@ scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha 
 Esses arquivos são um pouco bagunçados, mas se quiser entender melhor o sistema, pode parar para ler por cima.  Eles servem como um bom guia para a própria IA entender e explicar o sistema, então eu mantenho esses arquivos. Criarei guias que explicam as diversas partes do sistema, mas por enquanto ficam esses arquivos gerados por IA. De qualquer forma, recomendo rodar o sistema na própria máquina, pegar o celular e usar o sistema para entender como ele funciona.
 
 
+- **Arquitetura explicada para quem está começando (escrito para iniciantes em TI):** [`docs/ARQUITETURA_E_EXPLICAÇÕES.md`](docs/ARQUITETURA_E_EXPLICAÇÕES.md)
 - **O sistema explicado de fora para dentro:** [`docs/EXPLICADOR_GERAL_DO_SISTEMA.md`](docs/EXPLICADOR_GERAL_DO_SISTEMA.md)
 - **Por que cada coisa é como é:** [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md)
 - **O que foi entregue, dia a dia:** [`DIARIO_DE_BORDO.md`](DIARIO_DE_BORDO.md)

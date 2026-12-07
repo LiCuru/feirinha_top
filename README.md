@@ -40,65 +40,6 @@ https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4
 
 Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site do DBdiagram.
 
-## Telas do sistema
-
-Fotos tiradas no celular, com dados de exemplo.
-
-### Quem compra
-
-<p align="center"><img src="docs/telas/01-vitrine-visitante.jpeg" alt="A vitrine, sem precisar de conta" width="270"><br><sub>A vitrine, sem precisar de conta</sub></p>
-
-<p align="center"><img src="docs/telas/02-vitrine-busca.jpeg" alt="Busca, cidade, preço e etiquetas" width="270"><br><sub>Busca, cidade, preço e etiquetas</sub></p>
-
-<p align="center"><img src="docs/telas/03-vitrine-logada.jpeg" alt="A vitrine de quem já entrou" width="270"><br><sub>A vitrine de quem já entrou</sub></p>
-
-<p align="center"><img src="docs/telas/04-anuncio.jpeg" alt="Um anúncio: preço, entrega e avaliações" width="270"><br><sub>Um anúncio: preço, entrega e avaliações</sub></p>
-
-<p align="center"><img src="docs/telas/05-anuncio-carrinho.jpeg" alt="Comprar e ir para o carrinho" width="270"><br><sub>Comprar e ir para o carrinho</sub></p>
-
-<p align="center"><img src="docs/telas/06-anuncio-de-grupo.jpeg" alt="Anúncio vendido por um grupo" width="270"><br><sub>Anúncio vendido por um grupo</sub></p>
-
-<p align="center"><img src="docs/telas/07-outra-feirinha.jpeg" alt="Anúncio de outra feirinha da rede (federação)" width="270"><br><sub>Anúncio de outra feirinha da rede (federação)</sub></p>
-
-### Quem vende
-
-<p align="center"><img src="docs/telas/08-vendas-colher-separar.jpeg" alt="O que colher e separar hoje" width="270"><br><sub>O que colher e separar hoje</sub></p>
-
-<p align="center"><img src="docs/telas/09-vendas-pendentes.jpeg" alt="Pedidos pendentes e entregues" width="270"><br><sub>Pedidos pendentes e entregues</sub></p>
-
-<p align="center"><img src="docs/telas/10-vendas-estados.jpeg" alt="Estados da compra e planilha das vendas" width="270"><br><sub>Estados da compra e planilha das vendas</sub></p>
-
-<p align="center"><img src="docs/telas/11-despacho-melhor-envio.jpeg" alt="Despacho por transportadora (Melhor Envio)" width="270"><br><sub>Despacho por transportadora (Melhor Envio)</sub></p>
-
-### Produção e finanças
-
-<p align="center"><img src="docs/telas/12-producao-produto.jpeg" alt="Uma produção, com foto e etiquetas" width="270"><br><sub>Uma produção, com foto e etiquetas</sub></p>
-
-<p align="center"><img src="docs/telas/13-financas-produto.jpeg" alt="Gasto, saldo e ganho de um produto" width="270"><br><sub>Gasto, saldo e ganho de um produto</sub></p>
-
-<p align="center"><img src="docs/telas/14-financas-lancamentos.jpeg" alt="Lançamentos: gastos, vendas e horas" width="270"><br><sub>Lançamentos: gastos, vendas e horas</sub></p>
-
-<p align="center"><img src="docs/telas/15-financas-ranking.jpeg" alt="Ranking por gasto, saldo ou ganho" width="270"><br><sub>Ranking por gasto, saldo ou ganho</sub></p>
-
-<p align="center"><img src="docs/telas/16-financas-horas.jpeg" alt="Horas trabalhadas na semana" width="270"><br><sub>Horas trabalhadas na semana</sub></p>
-
-<p align="center"><img src="docs/telas/17-financas-periodo.jpeg" alt="Finanças por período" width="270"><br><sub>Finanças por período</sub></p>
-
-<p align="center"><img src="docs/telas/18-risco-zarc.jpeg" alt="Risco ZARC: o que plantar e quando" width="270"><br><sub>Risco ZARC: o que plantar e quando</sub></p>
-
-### Grupos (associações, coletivos, cooperativas)
-
-<p align="center"><img src="docs/telas/19-grupo-pagina.jpeg" alt="A página pública do grupo" width="270"><br><sub>A página pública do grupo</sub></p>
-
-<p align="center"><img src="docs/telas/20-grupo-anuncios.jpeg" alt="Os anúncios do grupo" width="270"><br><sub>Os anúncios do grupo</sub></p>
-
-<p align="center"><img src="docs/telas/21-grupo-vendas.jpeg" alt="As vendas do grupo" width="270"><br><sub>As vendas do grupo</sub></p>
-
-<p align="center"><img src="docs/telas/22-grupo-entregas-pendentes.jpeg" alt="Entregas pendentes do grupo" width="270"><br><sub>Entregas pendentes do grupo</sub></p>
-
-<p align="center"><img src="docs/telas/23-grupo-historico-entregas.jpeg" alt="Histórico de entregas e repasses" width="270"><br><sub>Histórico de entregas e repasses</sub></p>
-
-<p align="center"><img src="docs/telas/24-grupo-repasses.jpeg" alt="Quanto repassar a cada pessoa" width="270"><br><sub>Quanto repassar a cada pessoa</sub></p>
 
 ## O que o sistema faz
 
@@ -239,3 +180,64 @@ Esses arquivos são um pouco bagunçados, mas se quiser entender melhor o sistem
 - **O que foi entregue, dia a dia:** [`DIARIO_DE_BORDO.md`](DIARIO_DE_BORDO.md)
 
 Servidor em Node.js, TypeScript, Express e Prisma sobre PostgreSQL; app em Vue 3, TypeScript, Vite e Naive UI. Tudo sobe com `docker compose up`.
+
+
+## Telas do sistema
+
+Fotos tiradas no celular, com dados de exemplo.
+
+### Quem compra
+
+<p align="center"><img src="docs/telas/01-vitrine-visitante.jpeg" alt="A vitrine, sem precisar de conta" width="270"><br><sub>A vitrine, sem precisar de conta</sub></p>
+
+<p align="center"><img src="docs/telas/02-vitrine-busca.jpeg" alt="Busca, cidade, preço e etiquetas" width="270"><br><sub>Busca, cidade, preço e etiquetas</sub></p>
+
+<p align="center"><img src="docs/telas/03-vitrine-logada.jpeg" alt="A vitrine de quem já entrou" width="270"><br><sub>A vitrine de quem já entrou</sub></p>
+
+<p align="center"><img src="docs/telas/04-anuncio.jpeg" alt="Um anúncio: preço, entrega e avaliações" width="270"><br><sub>Um anúncio: preço, entrega e avaliações</sub></p>
+
+<p align="center"><img src="docs/telas/05-anuncio-carrinho.jpeg" alt="Comprar e ir para o carrinho" width="270"><br><sub>Comprar e ir para o carrinho</sub></p>
+
+<p align="center"><img src="docs/telas/06-anuncio-de-grupo.jpeg" alt="Anúncio vendido por um grupo" width="270"><br><sub>Anúncio vendido por um grupo</sub></p>
+
+<p align="center"><img src="docs/telas/07-outra-feirinha.jpeg" alt="Anúncio de outra feirinha da rede (federação)" width="270"><br><sub>Anúncio de outra feirinha da rede (federação)</sub></p>
+
+### Quem vende
+
+<p align="center"><img src="docs/telas/08-vendas-colher-separar.jpeg" alt="O que colher e separar hoje" width="270"><br><sub>O que colher e separar hoje</sub></p>
+
+<p align="center"><img src="docs/telas/09-vendas-pendentes.jpeg" alt="Pedidos pendentes e entregues" width="270"><br><sub>Pedidos pendentes e entregues</sub></p>
+
+<p align="center"><img src="docs/telas/10-vendas-estados.jpeg" alt="Estados da compra e planilha das vendas" width="270"><br><sub>Estados da compra e planilha das vendas</sub></p>
+
+<p align="center"><img src="docs/telas/11-despacho-melhor-envio.jpeg" alt="Despacho por transportadora (Melhor Envio)" width="270"><br><sub>Despacho por transportadora (Melhor Envio)</sub></p>
+
+### Produção e finanças
+
+<p align="center"><img src="docs/telas/12-producao-produto.jpeg" alt="Uma produção, com foto e etiquetas" width="270"><br><sub>Uma produção, com foto e etiquetas</sub></p>
+
+<p align="center"><img src="docs/telas/13-financas-produto.jpeg" alt="Gasto, saldo e ganho de um produto" width="270"><br><sub>Gasto, saldo e ganho de um produto</sub></p>
+
+<p align="center"><img src="docs/telas/14-financas-lancamentos.jpeg" alt="Lançamentos: gastos, vendas e horas" width="270"><br><sub>Lançamentos: gastos, vendas e horas</sub></p>
+
+<p align="center"><img src="docs/telas/15-financas-ranking.jpeg" alt="Ranking por gasto, saldo ou ganho" width="270"><br><sub>Ranking por gasto, saldo ou ganho</sub></p>
+
+<p align="center"><img src="docs/telas/16-financas-horas.jpeg" alt="Horas trabalhadas na semana" width="270"><br><sub>Horas trabalhadas na semana</sub></p>
+
+<p align="center"><img src="docs/telas/17-financas-periodo.jpeg" alt="Finanças por período" width="270"><br><sub>Finanças por período</sub></p>
+
+<p align="center"><img src="docs/telas/18-risco-zarc.jpeg" alt="Risco ZARC: o que plantar e quando" width="270"><br><sub>Risco ZARC: o que plantar e quando</sub></p>
+
+### Grupos (associações, coletivos, cooperativas)
+
+<p align="center"><img src="docs/telas/19-grupo-pagina.jpeg" alt="A página pública do grupo" width="270"><br><sub>A página pública do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/20-grupo-anuncios.jpeg" alt="Os anúncios do grupo" width="270"><br><sub>Os anúncios do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/21-grupo-vendas.jpeg" alt="As vendas do grupo" width="270"><br><sub>As vendas do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/22-grupo-entregas-pendentes.jpeg" alt="Entregas pendentes do grupo" width="270"><br><sub>Entregas pendentes do grupo</sub></p>
+
+<p align="center"><img src="docs/telas/23-grupo-historico-entregas.jpeg" alt="Histórico de entregas e repasses" width="270"><br><sub>Histórico de entregas e repasses</sub></p>
+
+<p align="center"><img src="docs/telas/24-grupo-repasses.jpeg" alt="Quanto repassar a cada pessoa" width="270"><br><sub>Quanto repassar a cada pessoa</sub></p>

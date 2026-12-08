@@ -33,8 +33,19 @@ for (const [rede, bits] of [
     ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
     ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
 ] as Array<[string, number]>) BLOQUEADOS.addSubnet(rede, bits, 'ipv4');
+// IPv6: em vez de listar o que é proibido (e esquecer uma faixa), só passa o
+// que está na faixa de internet pública (2000::/3) e, dentro dela, fora das
+// faixas "de tradução", que embrulham um endereço IPv4 — por elas um
+// endereço interno (10.x, 127.x…) passaria disfarçado:
+//   2001::/23     protocolos especiais (inclui Teredo, 2001::/32)
+//   2001:db8::/32 e 3fff::/20  documentação
+//   2002::/16     6to4
+// O que fica fora de 2000::/3 (::1, ::/96, 64:ff9b::/96 e 64:ff9b:1::/48 do
+// NAT64, fc00::/7, fe80::/10, ff00::/8…) já cai por não ser público.
+const PUBLICO_V6 = new net.BlockList();
+PUBLICO_V6.addSubnet('2000::', 3, 'ipv6');
 for (const [rede, bits] of [
-    ['::', 128], ['::1', 128], ['64:ff9b::', 96], ['2001:db8::', 32], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
+    ['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20],
 ] as Array<[string, number]>) BLOQUEADOS.addSubnet(rede, bits, 'ipv6');
 
 /** O IP é de internet pública? (privado, loopback, link-local, reservado → false) */
@@ -44,12 +55,14 @@ export function enderecoPublico(ip: string): boolean {
     if (mapeado) v = mapeado[1];
     const familia = net.isIP(v);
     if (familia === 4) return !BLOQUEADOS.check(v, 'ipv4');
-    if (familia === 6) return !BLOQUEADOS.check(v, 'ipv6');
+    if (familia === 6) return PUBLICO_V6.check(v, 'ipv6') && !BLOQUEADOS.check(v, 'ipv6');
     return false;
 }
 
 export function modoInseguroDev(): boolean {
-    return process.env.FEDERACAO_DEV_INSEGURO === 'true' && process.env.NODE_ENV !== 'production';
+    // Nunca num ambiente exposto: production E staging (a mesma dupla da trava de boot, configGuard).
+    const exposto = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    return process.env.FEDERACAO_DEV_INSEGURO === 'true' && !exposto;
 }
 
 /** Confere a FORMA da URL (protocolo, credenciais, porta, tamanho). Não resolve nome. */

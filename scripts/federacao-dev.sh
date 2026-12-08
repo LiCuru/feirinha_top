@@ -111,6 +111,77 @@ SELECT '$nome', '$site', '$catalogo' WHERE NOT EXISTS (SELECT 1 FROM atualizada)
 SQL
 }
 
+# senha_das_contas_de_exemplo <senha> : troca a senha de TODAS as contas de
+# exemplo (*@example.com, criadas pelo seed) nas duas feirinhas e encerra as
+# sessões abertas delas. O seed cria essas contas com uma senha fixa, escrita
+# no código: com túnel as feirinhas ficam abertas à internet, e qualquer
+# pessoa que leia o repositório entraria nelas (na B, como moderadora). Por
+# isso, com --tuneis a senha é sorteada a cada `subir`; sem túnel volta a ser
+# a fixa, que só serve dentro deste computador.
+SENHA_FIXA='Senha123!'
+SENHA_EXEMPLO="$SENHA_FIXA"
+senha_das_contas_de_exemplo() {
+    local senha="$1" hash banco
+    hash="$(docker exec -e SENHA="$senha" api node -e "require('bcryptjs').hash(process.env.SENHA,10).then(h=>console.log(h))")"
+    case "$hash" in '$2'*) ;; *) echo "Não consegui gerar a senha das contas de exemplo." >&2; exit 1 ;; esac
+    for banco in sql_a sql_b; do
+        "$banco" <<SQL
+UPDATE usuario_password SET senha_hash = '$hash' WHERE usuario_id IN (SELECT id FROM usuario WHERE email LIKE '%@example.com');
+DELETE FROM sessao WHERE usuario_id IN (SELECT id FROM usuario WHERE email LIKE '%@example.com');
+SQL
+    done
+    SENHA_EXEMPLO="$senha"
+}
+
+# despacho_de_exemplo_na_b : liga o despacho por transportadora para quem tem
+# anúncio enviável na B, e devolve (na saída) quantas linhas mudou.
+#
+# Desde a D117 um anúncio só "vai por transportadora" se quem vende ligou a
+# chave E tem a conta do Melhor Envio conectada. O seed não tem conta, então
+# desliga a chave de todo mundo no fim, e a B ficava só com entrega na cidade
+# e retirada: de outra cidade ninguém via nada dela que pudesse receber.
+#
+# Aqui cada vendedora (e grupo) do seed com anúncio enviável ganha uma conta
+# DE MENTIRA: uma linha com um token inventado, cifrado com a chave do
+# servidor, que não abre nada no Melhor Envio. Serve para a vitrine e para o
+# catálogo da federação mostrarem "Envio por transportadora". Fechar um pedido
+# com despacho na B continua exigindo conta de verdade: a cotação responde
+# "conecte a conta de novo". Só o banco descartável da B recebe isso.
+despacho_de_exemplo_na_b() {
+    local cifra
+    cifra="$(docker exec api-b node -e "console.log(require('./dist/services/marketplace/melhorEnvioService').cifrar('conta-de-mentira-do-teste-da-federacao'));process.exit(0)" 2>/dev/null || true)"
+    # Sem a integração configurada no API/.env.docker não há chave para cifrar,
+    # e o servidor também não mostraria o despacho: fica como está.
+    case "$cifra" in ''|*[!A-Za-z0-9+/=:._-]*) echo 0; return 0 ;; esac
+    sql_b <<SQL
+WITH enviavel AS (
+         SELECT DISTINCT grupo_vendedor_id AS grupo_id,
+                CASE WHEN grupo_vendedor_id IS NULL THEN usuario_vendedor_id END AS usuario_id
+         FROM produto_venda WHERE enviavel_correios),
+     dono AS (
+         SELECT e.usuario_id, e.grupo_id FROM enviavel e
+         WHERE (e.grupo_id IS NOT NULL AND e.grupo_id IN (
+                    SELECT g.id FROM grupo g JOIN usuario u ON u.id = g.created_by WHERE u.email LIKE '%@example.com'))
+            OR (e.usuario_id IN (SELECT id FROM usuario WHERE email LIKE '%@example.com'))),
+     conta AS (
+         INSERT INTO melhor_envio_conta (usuario_id, grupo_id, access_token_cifrado, refresh_token_cifrado, access_expira_em, refresh_expira_em)
+         SELECT d.usuario_id, d.grupo_id, '$cifra', '$cifra', now() + interval '1 year', now() + interval '1 year'
+         FROM dono d
+         WHERE NOT EXISTS (SELECT 1 FROM melhor_envio_conta c
+                           WHERE c.grupo_id = d.grupo_id OR (c.grupo_id IS NULL AND c.usuario_id = d.usuario_id))
+         RETURNING 1),
+     pessoa AS (
+         UPDATE usuario SET envio_correios = TRUE
+         WHERE envio_correios IS DISTINCT FROM TRUE AND id IN (SELECT usuario_id FROM dono WHERE usuario_id IS NOT NULL)
+         RETURNING 1),
+     coletivo AS (
+         UPDATE grupo SET envio_correios = TRUE
+         WHERE envio_correios IS DISTINCT FROM TRUE AND id IN (SELECT grupo_id FROM dono WHERE grupo_id IS NOT NULL)
+         RETURNING 1)
+SELECT (SELECT count(*) FROM conta) + (SELECT count(*) FROM pessoa) + (SELECT count(*) FROM coletivo);
+SQL
+}
+
 buscar() {
     local js="require('./dist/services/federacao/feirinhaConfiadaService').FeirinhaConfiadaService.buscarTodas().then(r=>{console.log(r.ok+' de '+r.feirinhas+' feirinha(s) responderam');process.exit(0)}).catch(e=>{console.error(e.message);process.exit(1)})"
     printf 'A busca o catálogo da B: '; docker exec api   node -e "$js"
@@ -189,12 +260,25 @@ SQL
     docker exec api-b pnpm exec ts-node --transpile-only scripts/grant-moderacao.ts "$MODERADORA_B" >> "$REGISTRO" 2>&1 \
         || { tail -15 "$REGISTRO" >&2; echo "Não consegui dar a moderação da B a $MODERADORA_B." >&2; exit 1; }
 
-    if [ "$semeou" = 1 ]; then
+    # Anúncios que viajam: sem isto a B só teria entrega na própria região e
+    # quem navega de outra cidade não veria nada dela que pudesse receber.
+    local despacho; despacho="$(despacho_de_exemplo_na_b)"
+    [ "${despacho:-0}" != 0 ] && echo "Despacho por transportadora ligado na B para quem tem anúncio enviável (conta do Melhor Envio de mentira)."
+
+    if [ "$semeou" = 1 ] || [ "${despacho:-0}" != 0 ]; then
         # A API guarda o catálogo pronto por 5 minutos. Se a outra feirinha o
-        # pediu enquanto o seed ainda rodava, o que ficou guardado é um catálogo
-        # pela metade. Reiniciar a API da B joga essa cópia fora.
+        # pediu enquanto o seed ainda rodava (ou antes de o despacho ser
+        # ligado), o que ficou guardado é um catálogo velho. Reiniciar a API da
+        # B joga essa cópia fora.
         docker restart api-b > /dev/null
         esperar "a API da B (reiniciada depois do seed)" "$API_B/recursos" api-b
+    fi
+
+    if [ "$tuneis" = 1 ]; then
+        diga "Sorteando a senha das contas de exemplo (as feirinhas vão ficar abertas à internet)"
+        senha_das_contas_de_exemplo "Feira-$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')"
+    else
+        senha_das_contas_de_exemplo "$SENHA_FIXA"
     fi
 
     diga "Cadastrando uma na lista de confiança da outra"
@@ -212,12 +296,17 @@ SQL
 
     printf '\nPronto.\n\n'
     printf '  %s\n      %s\n      entre com a sua conta\n\n' "$NOME_A (a sua)" "$SITE_A"
-    printf '  %s\n      %s\n      %s  /  Senha123!   (vende e modera nela)\n\n' "$NOME_B" "$SITE_B" "$MODERADORA_B"
+    printf '  %s\n      %s\n      %s  /  %s   (vende e modera nela)\n\n' "$NOME_B" "$SITE_B" "$MODERADORA_B" "$SENHA_EXEMPLO"
     if [ "$tuneis" = 1 ]; then
         cat <<FIM
 As duas estão em endereço público https, e uma busca o catálogo da outra
 pelo túnel, com as conferências de produção ligadas. Os endereços valem até
 os túneis fecharem; na próxima vez o Cloudflare sorteia outros.
+
+A senha acima vale para todas as contas de exemplo (*@example.com) das duas
+feirinhas e foi sorteada agora; a fixa do seed não entra enquanto os túneis
+estiverem abertos. Quando terminar o teste, rode `scripts/federacao-dev.sh
+parar`: com túnel aberto, o seu banco de desenvolvimento está na internet.
 API da A: $TUNEL_A_API
 API da B: $TUNEL_B_API
 Nestes endereços o login do Google e a conexão com o Melhor Envio não

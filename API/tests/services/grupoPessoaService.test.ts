@@ -82,7 +82,7 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         await expect(GrupoPessoaService.criar(grupoId, gestoraId, { nome: 'X' })).rejects.toThrow(/Nome/);
     });
 
-    it('roster (listMembers) mostra a pessoa sem conta para todo membro, sem e-mail; página pública não', async () => {
+    it('roster (listMembers) mostra a pessoa sem conta para todo membro, sem e-mail', async () => {
         const roster = await GrupoMemberService.listMembers(membroId, grupoId);
         const cida = roster.find((m) => m.sem_conta);
         expect(cida).toBeDefined();
@@ -94,8 +94,6 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         expect('pix_key' in cida!).toBe(false);
         const rosterGestora = await GrupoMemberService.listMembers(gestoraId, grupoId);
         expect(rosterGestora.find((m) => m.sem_conta)!.pix_key).toBe('cida@pix');
-        const publicos = await (GrupoService as any).membrosPublicos(grupoId);
-        expect(publicos.some((m: any) => m.nome === 'Dona Cida')).toBe(false);
     });
 
     it('atualizar e remover; remover exige pessoa sem conta', async () => {

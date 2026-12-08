@@ -23,6 +23,19 @@ ARG VITE_TURNSTILE_SITE_KEY
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
 
+# Opcionais (vazios = o padrão do app): o nome da feirinha nas telas, o botão
+# "Entrar com Google" e a medição de uso. Sem estes ARGs, quem instala a
+# própria feirinha não tinha como dar nome a ela na imagem de produção. Os
+# valores vão para o JavaScript que o navegador baixa: nenhum é segredo.
+ARG VITE_NOME_DA_FEIRINHA=""
+ARG VITE_GOOGLE_CLIENT_ID=""
+ARG VITE_POSTHOG_KEY=""
+ARG VITE_POSTHOG_HOST=""
+ENV VITE_NOME_DA_FEIRINHA=$VITE_NOME_DA_FEIRINHA
+ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+ENV VITE_POSTHOG_KEY=$VITE_POSTHOG_KEY
+ENV VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST
+
 RUN if [ -z "$VITE_TURNSTILE_SITE_KEY" ]; then \
       echo "❌ ERROR: VITE_TURNSTILE_SITE_KEY environment variable is required!"; \
       exit 1; \

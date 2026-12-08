@@ -110,7 +110,7 @@ import {
     streamEvents,
     requestSementesAutorizacao, listMinhasSementesAutorizacoes, getSementesAutorizacaoStatus,
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao, reactivateSementesAutorizacao,
-    requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
+    requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus, getVendedorInicio,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     listConvitesTeste, criarConviteTeste, removerConviteTeste, registrarVendedorContato, removerVendedorContato,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
@@ -344,21 +344,17 @@ const corsOptions = {
             return callback(null, true);
         }
 
-        // Domínio definitivo (2026-08-23): feirinhatop.com.
-        // + a origem de FRONTEND_BASE_URL (o endereço que o próprio servidor
-        //   põe nos links de e-mail — é configuração de confiança) e as de
-        //   CORS_EXTRA_ORIGINS (lista separada por vírgula). É o que deixa uma
-        //   instância publicada por túnel rodar com NODE_ENV=production e a
-        //   allowlist fechada, em vez de PERMISSIVE_DEV_CORS=true.
+        // Sites aceitos em produção: SÓ os que esta instalação configurou.
+        // A origem de FRONTEND_BASE_URL (o endereço que o próprio servidor
+        // põe nos links de e-mail — é configuração de confiança) e as de
+        // CORS_EXTRA_ORIGINS (lista separada por vírgula; é onde entram um
+        // "www." ou um endereço de homologação). Nenhum domínio fica escrito
+        // no código (2026-12-07): antes, feirinhatop.com era aceito pela API
+        // de QUALQUER instalação, inclusive as de outras pessoas.
         const origemDe = (u: string): string | null => { try { return new URL(u).origin; } catch { return null; } };
-        const PROD_ORIGINS = [
-            'https://feirinhatop.com',
-            'https://www.feirinhatop.com',
-            'https://staging.feirinhatop.com',
-            ...[process.env.FRONTEND_BASE_URL || '', ...(process.env.CORS_EXTRA_ORIGINS || '').split(',')]
-                .map((s) => origemDe(s.trim()))
-                .filter((o): o is string => !!o),
-        ];
+        const PROD_ORIGINS = [process.env.FRONTEND_BASE_URL || '', ...(process.env.CORS_EXTRA_ORIGINS || '').split(',')]
+            .map((s) => origemDe(s.trim()))
+            .filter((o): o is string => !!o);
 
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')
             .split(',')
@@ -491,9 +487,10 @@ app.use((req, res, next) => {
     
     // Content Security Policy (adjust as needed for your frontend)
     // Allow broader connect-src in development so that a mobile device accessing the frontend via a LAN IP
-    // can still reach the API (which may be the same host:3000). In production keep it strict (self + primary domains).
+    // can still reach the API (which may be the same host:3000). In production keep it strict (self + o site desta instalação, de FRONTEND_BASE_URL).
+    const siteDestaInstalacao = (() => { try { return new URL((process.env.FRONTEND_BASE_URL || '').trim()).origin; } catch { return ''; } })();
     const connectSrc = isProd
-        ? "'self' https://feirinhatop.com https://www.feirinhatop.com"
+        ? `'self' ${siteDestaInstalacao}`.trim()
         : "*"; // In development allow any connect target to simplify LAN/mobile testing
     res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ${connectSrc}; frame-ancestors 'none';`);
     
@@ -995,6 +992,8 @@ taskRouter.post  ('/auth/sementes/autorizacao/:autorizacaoId/reativar', ...A, re
 taskRouter.post  ('/auth/vendedor/autorizacao',                ...A,                                              requestVendedorAutorizacao);
 taskRouter.get   ('/auth/vendedor/autorizacao/minhas',         ...A,                                              listMinhasVendedorAutorizacoes);
 taskRouter.get   ('/auth/vendedor/tier',                       ...A,                                              getVendedorTierStatus);
+// Em que tela o app abre: vitrine, ou Minhas/Nossas vendas para quem tem anúncio ou venda pendente.
+taskRouter.get   ('/auth/vendedor/inicio',                     ...A,                                              getVendedorInicio);
 taskRouter.get   ('/auth/vendedor/autorizacao',                ...A, requireGrant('moderacao', 'gerenciar'),       listVendedorAutorizacoes);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveVendedorAutorizacao);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectVendedorAutorizacao);
@@ -1908,10 +1907,10 @@ if (proxyDebugEnabled) {
         const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
 
         // Would this origin pass CORS?
-        const PROD_ORIGINS = [
-            'https://feirinhatop.com', 'https://www.feirinhatop.com',
-            'https://staging.feirinhatop.com',
-        ];
+        const origemDe = (u: string): string | null => { try { return new URL(u).origin; } catch { return null; } };
+        const PROD_ORIGINS = [process.env.FRONTEND_BASE_URL || '', ...(process.env.CORS_EXTRA_ORIGINS || '').split(',')]
+            .map((s) => origemDe(s.trim()))
+            .filter((o): o is string => !!o);
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
         const DEV_EXPLICIT = ['http://localhost:5173', 'https://localhost:5173', 'http://localhost:3000', ...extraDev];
         const PRIVATE_NET_REGEX = /^https?:\/\/(?:192\.168|10\.|172\.(1[6-9]|2[0-9]|3[0-1]))\.(?:\d{1,3})\.(?:\d{1,3}):(?:3000|5173)$/;

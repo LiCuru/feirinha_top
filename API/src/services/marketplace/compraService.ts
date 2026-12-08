@@ -14,7 +14,8 @@ import { NotificacaoService } from './notificacaoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
-import { MelhorEnvioService, DonoConta, PessoaEtiqueta } from './melhorEnvioService';
+import { MelhorEnvioService, DonoConta, PessoaEtiqueta, valorSegurado } from './melhorEnvioService';
+import { seguroForaDaCotacao } from './pacoteFrete';
 import { RotaService } from './rotaService';
 import { novoNonce, refDaCorrida, lerRef, refConfere, chaveDoAceite, chaveConfere, whatsappBr } from './motoboyService';
 import { PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './pacoteFrete';
@@ -525,7 +526,7 @@ export class CompraService {
         const frete = await FreteService.resolverEscolha(
             tipo.produto.usuario_vendedor_id,
             tipo.produto.grupo_vendedor_id,
-            [FreteService.itemAvaliado({ id: tipo.id, quantidade, titulo, produto: tipo.produto })],
+            [FreteService.itemAvaliado({ id: tipo.id, quantidade, titulo, preco: Number(preco), produto: tipo.produto })],
             destino,
             metodo,
         );
@@ -567,6 +568,7 @@ export class CompraService {
                     frete_prazo_dias: frete?.prazo_dias ?? null,
                     frete_me_servico_id: frete?.me_servico_id ?? null,
                     frete_coleta: frete?.coleta ?? null,
+                    frete_seguro: frete?.metodo === 'correios' ? (frete.seguro ?? null) : null,
                     frete_distancia_km: frete?.distancia_km ?? null,
                     ...emitente,
                     comprador_documento: cpfComprador,
@@ -1093,7 +1095,7 @@ export class CompraService {
             sellerId: string | null;
             grupoId: string | null;
             total: number;
-            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null; distancia_km?: number | null } | null;
+            frete: { metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null; distancia_km?: number | null; seguro?: boolean | null } | null;
             itens: {
                 tipo: typeof tipos[number];
                 quantidade: number;
@@ -1138,6 +1140,7 @@ export class CompraService {
                     id: i.tipo.id,
                     quantidade: i.quantidade,
                     titulo: i.tipo.produto.titulos?.[0]?.titulo ?? null,
+                    preco: Number(i.preco),
                     produto: i.tipo.produto,
                 })),
                 destino,
@@ -1204,6 +1207,7 @@ export class CompraService {
                         frete_prazo_dias: plan.frete?.prazo_dias ?? null,
                         frete_me_servico_id: plan.frete?.me_servico_id ?? null,
                         frete_coleta: plan.frete?.coleta ?? null,
+                        frete_seguro: plan.frete?.metodo === 'correios' ? (plan.frete.seguro ?? null) : null,
                         frete_distancia_km: plan.frete?.distancia_km ?? null,
                         ...plan.emitente,
                         // Comprador de registro em compra de grupo: snapshot do
@@ -1473,21 +1477,7 @@ export class CompraService {
         // only sales that include the grupo's listings; personal context lists
         // the user's sales EXCLUDING those — a member's individual products
         // never appear in the grupo's "Vendas feitas" and vice-versa.
-        const grupoPosts = await prisma.produtoVenda.findMany({
-            where: grupoId
-                ? { grupo_vendedor_id: grupoId }
-                : { usuario_vendedor_id: userId, grupo_vendedor_id: { not: null } },
-            select: { id: true },
-        });
-        const grupoPostIds = grupoPosts.map((p) => p.id);
-        const partition = grupoId
-            ? { itens: { some: { post_id: { in: grupoPostIds } } } }
-            : {
-                usuario_vendedor_id: userId,
-                ...(grupoPostIds.length
-                    ? { itens: { none: { post_id: { in: grupoPostIds } } } }
-                    : {}),
-            };
+        const partition = await this.particaoDeVendas(userId, grupoId);
         // 2026-10-26: uma reserva aberta (pedido pendente sem comprovante)
         // ainda é CARRINHO do comprador (D55) — ele pode tirar o item e
         // nunca pagar. Só vira "venda" para quem vende quando o comprovante
@@ -1514,6 +1504,47 @@ export class CompraService {
             mais_antigos,
             primeira_em: primeira._min.timestamp,
         };
+    }
+
+    /**
+     * De quem são as vendas: sob a lente, as que têm anúncio do grupo; no
+     * contexto pessoal, as da pessoa SEM anúncio de grupo. Mesma partição de
+     * Vendas feitas (listSales).
+     */
+    private static async particaoDeVendas(userId: string, grupoId: string | null): Promise<Prisma.CompraWhereInput> {
+        const grupoPosts = await prisma.produtoVenda.findMany({
+            where: grupoId
+                ? { grupo_vendedor_id: grupoId }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: { not: null } },
+            select: { id: true },
+        });
+        const grupoPostIds = grupoPosts.map((p) => p.id);
+        return grupoId
+            ? { itens: { some: { post_id: { in: grupoPostIds } } } }
+            : {
+                usuario_vendedor_id: userId,
+                ...(grupoPostIds.length
+                    ? { itens: { none: { post_id: { in: grupoPostIds } } } }
+                    : {}),
+            };
+    }
+
+    /**
+     * Há venda esperando alguma ação de quem vende? (2026-12-07) Comprovante
+     * a conferir, pedido pago a separar, conferir ou entregar, devolução
+     * pedida. Reserva aberta sem comprovante não conta: ainda é carrinho de
+     * quem compra. Usado para decidir em que tela o aplicativo abre.
+     */
+    static async temVendaPendente(userId: string, grupoId: string | null): Promise<boolean> {
+        const n = await prisma.compra.count({
+            where: {
+                ...(await this.particaoDeVendas(userId, grupoId)),
+                status: { in: ['pending', ...CompraService.AGUARDANDO_ENTREGA, 'devolucao_solicitada'] },
+                NOT: this.reservaAbertaSemCompradorWhere(),
+            },
+            take: 1,
+        });
+        return n > 0;
     }
 
     /** Paid orders still awaiting their hand-off to the buyer. */
@@ -1583,7 +1614,7 @@ export class CompraService {
                 frete_comprovante_imagem_id: true,
                 frete_servico: true,
                 frete_coleta: true,
-                frete_me_ordem_id: true, frete_me_servico_id: true, grupo_comprador_id: true,
+                frete_me_ordem_id: true, frete_me_servico_id: true, frete_seguro: true, grupo_comprador_id: true,
                 frete_distancia_km: true, frete_motoboy_nonce: true, frete_motoboy_chamado_em: true,
                 frete_motoboy_nome: true, frete_motoboy_whatsapp: true, frete_motoboy_aceito_em: true, frete_motoboy_valor: true,
                 usuario_vendedor_id: true, grupo_vendedor_id: true,
@@ -1669,6 +1700,11 @@ export class CompraService {
             motoboy: r.frete_metodo === 'local' ? CompraService.motoboyDto(r) : null,
             frete_servico: r.frete_servico ?? null,
             frete_coleta: r.frete_coleta ?? null,
+            // Nota anexada num pedido cotado SEM seguro: a etiqueta vai sair
+            // com seguro (exigência do Melhor Envio) e custar mais que o frete.
+            seguro_fora_da_cotacao: seguroForaDaCotacao(r),
+            // null = pedido anterior ao seguro (o aviso muda de texto).
+            frete_seguro: r.frete_seguro ?? null,
             itens_count: r._count.itens,
             // `quantidade` é o nº de embalagens; o tamanho de cada uma vai junto
             // (sem ele a tela lia "1 g" num pacote de 500 g).
@@ -3919,7 +3955,7 @@ export class CompraService {
             select: {
                 id: true, status: true, frete_metodo: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
                 usuario_comprador_id: true, grupo_comprador_id: true, comprador_documento: true, nota_fiscal_chave: true,
-                frete_me_servico_id: true, frete_me_ordem_id: true,
+                frete_me_servico_id: true, frete_me_ordem_id: true, frete_seguro: true,
                 endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } },
                 itens: {
                     select: {
@@ -3960,12 +3996,18 @@ export class CompraService {
             larguraCm: Math.max(...itens.map((i) => i.tipo.produto.largura_cm ?? DIM_MINIMA.larguraCm)),
             comprimentoCm: Math.max(...itens.map((i) => i.tipo.produto.comprimento_cm ?? DIM_MINIMA.comprimentoCm)),
         };
+        // Os produtos da etiqueta: lista de conteúdo e base do valor segurado.
+        const produtosEtiqueta = itens.map((i) => ({
+            nome: i.titulo_snapshot ?? 'Produto',
+            quantidade: i.quantidade,
+            valorUnitario: decToNum(i.preco_unitario_snapshot) ?? 0,
+        }));
         // Pedido cotado pela estimativa (a conta foi conectada depois da
         // compra): escolhe o serviço agora, pela mesma regra do checkout.
         let servicoId = c.frete_me_servico_id;
         if (servicoId == null) {
             const s = MelhorEnvioService.escolher(
-                await MelhorEnvioService.cotar(dono, de.cep, para.cep, pacote).catch(() => []),
+                await MelhorEnvioService.cotar(dono, de.cep, para.cep, pacote, c.frete_seguro === true || c.nota_fiscal_chave ? valorSegurado(produtosEtiqueta) : 0).catch(() => []),
             );
             if (!s) throw new ValidationError('O Melhor Envio não tem serviço para este trecho agora. Este pedido é anterior à etiqueta obrigatória: registre a postagem à mão, com rastreio, valor e recibo');
             servicoId = s.id;
@@ -3991,13 +4033,11 @@ export class CompraService {
                 servicoId,
                 de,
                 para,
-                produtos: itens.map((i) => ({
-                    nome: i.titulo_snapshot ?? 'Produto',
-                    quantidade: i.quantidade,
-                    valorUnitario: decToNum(i.preco_unitario_snapshot) ?? 0,
-                })),
+                produtos: produtosEtiqueta,
                 pacote,
                 notaFiscalChave: c.nota_fiscal_chave ?? null,
+                // Igual à cotação. Pedido anterior ao seguro (NULL) foi cotado sem.
+                comSeguro: c.frete_seguro === true,
             });
         } catch (e) {
             await prisma.compra.updateMany({ where: { id, frete_me_status: 'comprando', frete_me_ordem_id: null }, data: { frete_me_status: null, frete_me_etiqueta_em: null } });

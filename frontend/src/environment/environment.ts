@@ -35,7 +35,7 @@ export { ENDERECO_DE_REDE_DA_API };
 export default ENDERECO_DE_REDE_DA_API;
 // Autenticação por COOKIE httpOnly (em vez do token no localStorage + Bearer).
 // LIGADA só em produção (import.meta.env.PROD), onde app e API são same-site
-// (feirinhatop.com <-> api.feirinhatop.com) e o cookie SameSite=Strict viaja
+// (exemplo.org <-> api.exemplo.org) e o cookie SameSite=Strict viaja
 // entre os subdomínios. Na DEV (túneis cross-site *.trycloudflare.com) o cookie
 // NÃO seria enviado, então lá continua o token no localStorage — nada muda.
 // Override para testar/desligar: VITE_COOKIE_AUTH=true|false (rebuild).

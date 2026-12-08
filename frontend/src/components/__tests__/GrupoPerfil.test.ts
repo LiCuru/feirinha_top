@@ -57,9 +57,8 @@ async function mountPerfil() {
 beforeEach(() => {
     vi.clearAllMocks()
     mockApi()
-    // Alvo do Teleport da barra inferior Produtos | Membros — recriado por
-    // teste para o conteúdo de montagens anteriores não vazar entre asserções
-    // (sem o alvo, o re-render do Teleport quebra a atualização do Vue).
+    // Slot da barra inferior (a vitrine não desenha mais nada nele) — recriado
+    // por teste para o conteúdo de montagens anteriores não vazar.
     document.getElementById('app-bottom-slot')?.remove()
     const slot = document.createElement('div')
     slot.id = 'app-bottom-slot'
@@ -103,9 +102,7 @@ describe('GrupoPerfil — contact block', () => {
 
 // ── The profile IS the storefront ────────────────────────────────────────────
 // "Perfil do grupo" shows what a buyer sees tapping the grupo on a product card
-// (GrupoPublico): share line, the grupo's shelf, the members — with the header
-// editable above it. Produtos | Membros is the view's own bottom bar (the same
-// one GrupoPublico draws); `aba` only picks the starting half (deep link).
+// (GrupoPublico): share line and the grupo's shelf, under the read-only header.
 describe('GrupoPerfil — vitrine do grupo', () => {
     const PRODUTO = {
         id: 'p1', titulo: 'Farinha de Mandioca', descricao: null, imagens: [],
@@ -121,13 +118,12 @@ describe('GrupoPerfil — vitrine do grupo', () => {
             return base(url)
         })
     }
-    const mountCom = async (aba: 'produtos' | 'membros' = 'produtos') => {
+    const mountCom = async () => {
         const wrapper = mount(defineComponent({
             components: { NMessageProvider, GrupoPerfil },
-            props: { aba: { type: String, default: 'produtos' } },
-            template: '<n-message-provider><grupo-perfil :aba="aba" /></n-message-provider>',
+            template: '<n-message-provider><grupo-perfil /></n-message-provider>',
         // ProdutoCard reads the cart store, hence the Pinia.
-        }), { props: { aba }, global: { plugins: [naive, createPinia()] } })
+        }), { global: { plugins: [naive, createPinia()] } })
         await flushPromises()
         return wrapper
     }
@@ -141,7 +137,7 @@ describe('GrupoPerfil — vitrine do grupo', () => {
 
     it('shows the anúncios under "Anúncios do grupo" with the header read-only', async () => {
         mockComProdutos()
-        const wrapper = await mountCom('produtos')
+        const wrapper = await mountCom()
         const secao = wrapper.find('[data-test="secao-produtos"]')
         expect(secao.exists()).toBe(true)
         expect(secao.text()).toContain('Anúncios do grupo')
@@ -153,31 +149,18 @@ describe('GrupoPerfil — vitrine do grupo', () => {
 
     it('says the grupo has no anúncios yet when the shelf is empty', async () => {
         mockComProdutos(GRUPO, [])
-        const wrapper = await mountCom('produtos')
+        const wrapper = await mountCom()
         expect(wrapper.text()).toContain('Este grupo ainda não tem anúncios')
     })
 
-    it('opens on the members half when the deep link asks for Membros', async () => {
+    // 2026-12-07: a barra de baixo Produtos | Membros saiu da vitrine.
+    it('draws no bottom bar and no members half', async () => {
         mockComProdutos()
-        const wrapper = await mountCom('membros')
-        expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(true)
-        expect(wrapper.find('[data-test="secao-produtos"]').exists()).toBe(false)
-        expect(wrapper.text()).toContain('Membros')
-    })
-    // 2026-10-23: a barra de baixo Produtos | Membros é da própria vitrine,
-    // igual à página pública do grupo — não mais duas abas no topo.
-    it('draws the Produtos | Membros bottom bar and switches halves on tap', async () => {
-        mockComProdutos()
-        const wrapper = await mountCom('produtos')
-        const barra = document.querySelector('#app-bottom-slot .bottom-action-bar')
-        expect(barra?.textContent).toContain('Produtos')
-        expect(barra?.textContent).toContain('Membros')
-        expect(barra?.querySelector('[data-test="barra-produtos"]')?.classList.contains('active')).toBe(true)
-        ;(barra?.querySelector('[data-test="barra-membros"]') as HTMLButtonElement).click()
-        await flushPromises()
-        expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(true)
-        expect(wrapper.find('[data-test="secao-produtos"]').exists()).toBe(false)
-        expect(barra?.querySelector('[data-test="barra-membros"]')?.classList.contains('active')).toBe(true)
+        const wrapper = await mountCom()
+        expect(document.querySelector('#app-bottom-slot .bottom-action-bar')).toBeNull()
+        expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(false)
+        const urls = apiMock.get.mock.calls.map((c: unknown[]) => String(c[0]))
+        expect(urls.some((u) => u.endsWith('/members'))).toBe(false)
     })
 
     it('offers the share button when the grupo has an @, and explains when it has none', async () => {

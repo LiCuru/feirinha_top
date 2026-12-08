@@ -5,7 +5,10 @@ import { randomUUID } from 'crypto';
 import sharp from 'sharp';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
-import { FeirinhaConfiadaService, VALIDADE_MS } from '../../src/services/federacao/feirinhaConfiadaService';
+import { jest } from '@jest/globals';
+import { FeirinhaConfiadaService, VALIDADE_MS, cotaDeNovidades, zerarNovidades } from '../../src/services/federacao/feirinhaConfiadaService';
+import { AnuncioFederadoService } from '../../src/services/federacao/anuncioFederadoService';
+import { ModerationService } from '../../src/services/content/moderationService';
 
 // Federação (D116): a busca do catálogo de outra feirinha, de ponta a ponta.
 // A "outra feirinha" é um servidor HTTP local desta suíte — por isso o modo
@@ -26,6 +29,9 @@ let moderadora: any;
 let resposta: { status: number; headers: Record<string, string>; corpo: string | Buffer };
 let fotoPng: Buffer;
 let pedidosDeFoto = 0;
+// A moderação de imagens é um serviço externo: aqui ela é fingida (aprova, salvo o teste dizer outra coisa).
+let moderar: any;
+const APROVADA = { approved: true, flagged: false } as any;
 
 const anuncio = (n: number, extra: Record<string, unknown> = {}) => ({
     id: ID(n), titulo: `Mel ${n}`, descricao: null, preco_min: 20, preco_max: 20, unidade: 'unidade',
@@ -59,12 +65,15 @@ beforeAll(async () => {
 beforeEach(async () => {
     await prisma.feirinhaConfiada.deleteMany({ where: { url_site: base } });
     pedidosDeFoto = 0;
+    zerarNovidades();
+    moderar = jest.spyOn(ModerationService, 'moderateImage').mockResolvedValue(APROVADA);
 });
 
 afterAll(async () => {
     await prisma.feirinhaConfiada.deleteMany({ where: { url_site: base } });
     await prisma.usuario.delete({ where: { id: moderadora.id } }).catch(() => undefined);
     await new Promise<void>((ok) => servidor.close(() => ok()));
+    jest.restoreAllMocks();
     delete process.env.FEDERACAO;
     delete process.env.FEDERACAO_DEV_INSEGURO;
 });
@@ -225,5 +234,81 @@ describe('Busca do catálogo', () => {
             expect(await FeirinhaConfiadaService.buscar(f.id)).toMatchObject({ ok: false });
             expect(await FeirinhaConfiadaService.buscarTodas()).toEqual({ feirinhas: 0, ok: 0 });
         } finally { process.env.FEDERACAO = 'true'; }
+    });
+
+    // ── Varredura de segurança de 2026-12-07 ────────────────────────────────
+    it('novidades: só a cota do dia entra com a data declarada; o resto entra longe do topo', async () => {
+        const f = await novaFeirinha(10);
+        expect(cotaDeNovidades(10)).toBe(5);
+        const agora = new Date().toISOString();
+        servir(Array.from({ length: 8 }, (_, i) => anuncio(i + 1, { imagens: [], criado_em: agora })));
+        expect(await FeirinhaConfiadaService.buscar(f.id)).toMatchObject({ ok: true, anuncios: 8 });
+        const umDia = Date.now() - 24 * 60 * 60 * 1000;
+        const ls = await linhas(f.id);
+        expect(ls.filter((l) => l.data_ordenacao.getTime() > umDia)).toHaveLength(5);
+        expect(ls.filter((l) => l.data_ordenacao.getTime() < Date.now() - 6 * 24 * 60 * 60 * 1000)).toHaveLength(3);
+
+        // "Nascer de novo" com outros identificadores, no mesmo dia: nenhum vai para o topo.
+        servir(Array.from({ length: 8 }, (_, i) => anuncio(i + 101, { imagens: [], criado_em: new Date().toISOString() })));
+        await FeirinhaConfiadaService.buscar(f.id);
+        const renascidos = (await linhas(f.id)).filter((l) => l.id_origem >= ID(101));
+        expect(renascidos).toHaveLength(8);
+        expect(renascidos.filter((l) => l.data_ordenacao.getTime() > umDia)).toHaveLength(0);
+        // Anúncio antigo de verdade não gasta cota nem é atrasado.
+        servir([anuncio(500, { imagens: [] })]);
+        await FeirinhaConfiadaService.buscar(f.id);
+        expect((await linhas(f.id)).find((l) => l.id_origem === ID(500))!.data_ordenacao.toISOString()).toBe('2026-11-10T10:00:00.000Z');
+    });
+
+    it('trocar os identificadores a cada busca não enche o banco: os guardados têm teto', async () => {
+        const f = await novaFeirinha(3);
+        for (const inicio of [1, 11, 21, 31]) {
+            servir([0, 1, 2].map((i) => anuncio(inicio + i, { imagens: [] })));
+            expect(await FeirinhaConfiadaService.buscar(f.id)).toMatchObject({ ok: true, anuncios: 3 });
+        }
+        const ids = (await linhas(f.id)).map((l) => l.id_origem);
+        // 3 no ar (31–33) + no máximo 3 guardados (21–23); os mais velhos saíram.
+        expect(ids).toEqual([ID(21), ID(22), ID(23), ID(31), ID(32), ID(33)]);
+    });
+
+    it('escondido pela moderação não é apagado pelo teto de guardados', async () => {
+        const f = await novaFeirinha(1);
+        servir([anuncio(1, { imagens: [] })]);
+        await FeirinhaConfiadaService.buscar(f.id);
+        await AnuncioFederadoService.ocultar((await linhas(f.id))[0].id, 'propaganda enganosa', moderadora.id);
+        for (const n of [2, 3, 4]) { servir([anuncio(n, { imagens: [] })]); await FeirinhaConfiadaService.buscar(f.id); }
+        const ls = await linhas(f.id);
+        expect(ls.map((l) => l.id_origem)).toEqual([ID(1), ID(3), ID(4)]);
+        expect(ls[0].oculto_em).not.toBeNull();
+    });
+
+    it('foto de fora passa pela moderação de imagens; recusada não entra e não é buscada de novo', async () => {
+        moderar.mockResolvedValue({ approved: false, flagged: true, reason: 'nudez' } as any);
+        {
+            const f = await novaFeirinha();
+            servir([anuncio(1)]);
+            await FeirinhaConfiadaService.buscar(f.id);
+            if (pedidosDeFoto === 0) return; // sem acervo configurado neste ambiente: nenhuma foto é copiada
+            expect(moderar).toHaveBeenCalledTimes(1);
+            expect((await linhas(f.id))[0].imagens).toEqual([{ origem: `${base}/foto.png`, url: '', key: '', recusada: true }]);
+            await FeirinhaConfiadaService.buscar(f.id);
+            expect(pedidosDeFoto).toBe(1);
+            expect(moderar).toHaveBeenCalledTimes(1);
+            const noFeed = (await AnuncioFederadoService.paraOFeed()).find((i) => i.federado.feirinha_id === f.id)!;
+            expect(noFeed.imagens).toEqual([]);
+        }
+    });
+
+    it('serviço de moderação fora do ar: a foto não entra e é tentada na próxima busca', async () => {
+        moderar.mockRejectedValue(new Error('fora do ar'));
+        {
+            const f = await novaFeirinha();
+            servir([anuncio(1)]);
+            await FeirinhaConfiadaService.buscar(f.id);
+            if (pedidosDeFoto === 0) return;
+            expect((await linhas(f.id))[0].imagens).toEqual([]);
+            await FeirinhaConfiadaService.buscar(f.id);
+            expect(pedidosDeFoto).toBe(2);
+        }
     });
 });

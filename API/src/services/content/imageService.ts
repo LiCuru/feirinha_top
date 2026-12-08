@@ -8,6 +8,7 @@ import {
 } from '../../middleware/errorHandler';
 import { SpacesService } from '../infra/spacesService';
 import { ModerationService } from './moderationService';
+import { guardarMiniatura, apagarMiniatura } from './miniatura';
 import { youtubeVideoId, youtubeWatchUrl, youtubeThumbnailUrl } from '../../utils/youtube';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -189,6 +190,9 @@ export class ImageService {
       isPublic: true,
       folder: 'imagens',
     });
+
+    // Miniatura para os cartões do feed (D120). Melhor esforço: sem ela o app usa a foto inteira.
+    await guardarMiniatura(spacesResult.key, foto.buffer);
 
     // Use CDN URL if available, otherwise use direct URL
     const imageUrl = spacesResult.cdnUrl || spacesResult.url;
@@ -558,6 +562,7 @@ export class ImageService {
 
     console.log('[ImageService] Deleting from Spaces:', spacesKey);
     await SpacesService.deleteFile(spacesKey);
+    await apagarMiniatura(spacesKey);
     console.log('[ImageService] Successfully deleted from Spaces');
 
     // Delete from database

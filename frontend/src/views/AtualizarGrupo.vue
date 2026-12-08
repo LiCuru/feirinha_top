@@ -39,10 +39,9 @@
             </n-tabs>
         </Teleport>
 
-        <!-- Subaba Perfil (a vitrine, com Produtos | Membros na barra de baixo;
-             ?aba=membros abre já na metade dos membros) — everything below is
+        <!-- Subaba Perfil (a vitrine do grupo) — everything below is
              the settings view. -->
-        <GrupoPerfil v-if="isPerfilView" :aba="perfilAba" />
+        <GrupoPerfil v-if="isPerfilView" />
         <template v-else>
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
         <template v-else-if="!grupo">
@@ -594,7 +593,8 @@
                         <!-- D117 (2026-12-05): o despacho só existe pela conta do
                              Melhor Envio do grupo. A conta vem primeiro; a
                              chave só liga com ela conectada. -->
-                        <div class="grupo-campo-titulo">Despacho por transportadora</div>
+                        <!-- id: o aviso do seguro no card da venda traz para cá. -->
+                        <div id="melhor-envio" class="grupo-campo-titulo">Despacho por transportadora</div>
                         <MelhorEnvioConta :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" @estado="onEstadoMelhorEnvio" />
                         <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || (!melhorEnvio.conectada && !basicForm.envio_correios)" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho por transportadora ligado' : 'Despacho por transportadora desligado')">
                             Despachamos por transportadora, com etiqueta do Melhor Envio (produtos não perecíveis)
@@ -614,6 +614,39 @@
                             e a transportadora pode recusar o pacote ou o fisco pode
                             retê-lo. A etiqueta pelo Melhor Envio exige o CNPJ do grupo.
                         </p>
+
+                        <!-- Seguro do despacho (2026-12-07): mesma regra do perfil pessoal. -->
+                        <template v-if="basicForm.envio_correios">
+                            <n-checkbox
+                                :checked="seguroObrigatorio || basicForm.despacho_com_seguro"
+                                :disabled="!grupo.can_manage || basicSaving || seguroObrigatorio"
+                                data-test="grupo-entrega-seguro"
+                                @update:checked="(v: boolean) => { basicForm.despacho_com_seguro = v; gravarCampoGrupo({ despacho_com_seguro: v }, ['despacho_com_seguro'], () => { basicForm.despacho_com_seguro = !v }, v ? 'Despacho com seguro ligado' : 'Despacho com seguro desligado') }"
+                            >
+                                Despachamos com seguro (no valor dos produtos do pedido)
+                            </n-checkbox>
+                            <p v-if="seguroObrigatorio" class="campo-explicacao" data-test="grupo-entrega-seguro-obrigatorio">
+                                Como o grupo emite nota fiscal, o seguro vai em todo
+                                despacho: o Melhor Envio só gera a etiqueta de um
+                                pacote com nota se o valor segurado for o valor da
+                                nota. O frete que a pessoa paga já inclui o seguro.
+                            </p>
+                            <p v-else-if="basicForm.despacho_com_seguro" class="campo-explicacao">
+                                O frete que a pessoa paga já inclui o seguro. Se o
+                                pacote sumir ou chegar quebrado, a transportadora
+                                indeniza o valor dos produtos.
+                            </p>
+                            <p v-else class="campo-explicacao" data-test="grupo-entrega-seguro-desligado">
+                                Sem seguro o frete fica mais barato e aparecem os
+                                serviços com limite de valor (como o Mini Envios dos
+                                Correios). Mas, se o pacote sumir ou chegar quebrado,
+                                a transportadora devolve só o frete: o prejuízo do
+                                produto é do grupo. E se uma nota fiscal for anexada
+                                a um pedido vendido assim, a etiqueta sai com seguro
+                                (exigência do Melhor Envio) e custa mais do que o
+                                frete que foi cobrado.
+                            </p>
+                        </template>
 
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
                              (município do grupo + cidades declaradas) — cobre
@@ -986,6 +1019,7 @@ interface GrupoData {
   entrega_local_valor: number | string | null
   entrega_local_km_valor?: number | string | null
   envio_correios: boolean
+  despacho_com_seguro?: boolean
   retirada_local: boolean
   is_vendedor: boolean
   perfil_fiscal?: string
@@ -1058,12 +1092,9 @@ const grupoId = computed(() => String(route.params.grupoId))
 // Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
 // map to this component; route.name picks the sub-view.
 const isPerfilView = computed(() => route.name === 'grupo-perfil')
-// Which half of the profile's storefront is open (?aba=membros); Produtos by default.
-const perfilAba = computed<'produtos' | 'membros'>(() => route.query.aba === 'membros' ? 'membros' : 'produtos')
 
 // Faixa de subabas no topo: Perfil | Configurações. A subaba ativa vem da
-// rota (deep-link e Voltar funcionam sem estado próprio). Produtos | Membros
-// é a barra de baixo da própria vitrine (GrupoPerfil), não desta faixa.
+// rota (deep-link e Voltar funcionam sem estado próprio).
 const subabaAtiva = computed<SubabaGrupo>(() => (isPerfilView.value ? 'perfil' : 'configuracoes'))
 function irSubaba(aba: SubabaGrupo) {
     if (aba === subabaAtiva.value) return
@@ -1121,6 +1152,8 @@ const basicForm = ref({
   entrega_local_ativa: false,
   entrega_local_valor: 0 as number | null,
   envio_correios: false,
+  // Despacho com seguro (padrão ligado; só decide para grupo sem nota).
+  despacho_com_seguro: true,
   // Retirada no local: o comprador busca no endereço do grupo.
   retirada_local: false,
   // Cidades atendidas na entrega local (replace-all no PUT).
@@ -1252,6 +1285,8 @@ async function handleSaveRepasse() {
 // O servidor continua exigindo o cadastro fiscal respondido.
 const perfilFiscalGrupo = ref<string>('nao_contribuinte')
 const despachoSemNota = computed(() => perfilFiscalGrupo.value === 'nao_contribuinte')
+// Grupo que emite nota despacha sempre com seguro (regra do servidor: despachoLevaSeguro).
+const seguroObrigatorio = computed(() => !!perfilFiscalGrupo.value && !despachoSemNota.value)
 function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
   perfilFiscalGrupo.value = dto.perfil_fiscal
 }
@@ -1476,6 +1511,7 @@ async function loadGrupo() {
       entrega_local_ativa: data.entrega_local_valor != null,
       entrega_local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
       envio_correios: Boolean(data.envio_correios),
+      despacho_com_seguro: data.despacho_com_seguro !== false,
       retirada_local: Boolean(data.retirada_local),
       entrega_cidades: Array.isArray(data.entrega_cidades) ? data.entrega_cidades : [],
     }
@@ -2023,6 +2059,11 @@ onMounted(async () => {
     if (route.hash === '#dia-do-repasse') {
       await nextTick()
       document.getElementById('dia-do-repasse')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    // Idem para o aviso do seguro no card da venda (#melhor-envio).
+    if (route.hash === '#melhor-envio') {
+      await nextTick()
+      document.getElementById('melhor-envio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   } else {
     enderecosLoading.value = false

@@ -1240,6 +1240,26 @@ export const getVendedorTierStatus = async (req: Request, res: Response): Promis
   } catch (e) { handleServiceError(e, res); }
 };
 
+/**
+ * GET /auth/vendedor/inicio — em que tela o aplicativo abre (2026-12-07).
+ * `vender: true` quando a pessoa (ou o grupo da lente) tem anúncio na
+ * prateleira ou venda esperando ação: o app abre em Minhas/Nossas vendas em
+ * vez da vitrine. Sem acesso aos anúncios do grupo da lente: abre na vitrine.
+ */
+export const getVendedorInicio = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    let grupoId: string | null;
+    try { grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar'); }
+    catch { res.json({ vender: false, anuncios: false, vendas_pendentes: false }); return; }
+    const [anuncios, vendas_pendentes] = await Promise.all([
+      ProdutoVendaService.temAnuncioNaPrateleira(userId, grupoId),
+      CompraService.temVendaPendente(userId, grupoId),
+    ]);
+    res.json({ vender: anuncios || vendas_pendentes, anuncios, vendas_pendentes });
+  } catch (e) { handleServiceError(e, res); }
+};
+
 /** Fila de moderação (grant moderacao/gerenciar). `?status=pendente` = a revisar. */
 export const listVendedorAutorizacoes = async (req: Request, res: Response): Promise<void> => {
   try {

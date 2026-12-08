@@ -310,6 +310,8 @@ Ele não mexe no `API/.env.docker`. O que faz, nesta ordem: sobe os contêineres
 
 Na B use sempre `127.0.0.1`, não `localhost`: o navegador guarda a sessão por nome de máquina, sem olhar a porta, e é a diferença de nome que deixa as duas sessões abertas ao mesmo tempo.
 
+**Anúncios da B que viajam.** Um anúncio só aparece como "Envio por transportadora" quando quem vende tem a conta do Melhor Envio conectada, e a feirinha de teste não tem conta nenhuma. Para que quem navega de outra cidade veja na B (e, pela federação, na sua) anúncios que pode receber, o script dá a cada vendedora e grupo de exemplo com anúncio enviável uma conta do Melhor Envio **de mentira**, só no banco da B. Ela serve para mostrar: o selo aparece na vitrine e o catálogo sai com o despacho ligado. Fechar um pedido com despacho na B continua pedindo uma conta de verdade (a cotação responde "conecte a conta de novo"). Precisa da integração com o Melhor Envio configurada no `API/.env.docker`; sem ela o passo é pulado.
+
 Os outros comandos:
 
 ```bash
@@ -345,7 +347,7 @@ O que saber antes de usar:
 - A linha "Feirinha do Vale" fica na lista de confiança da sua feirinha depois do `parar`; remova em `/moderacao` → Feirinhas quando não quiser mais.
 - O desenho (redes, portas, o que cada contêiner enxerga) está comentado em `compose.federacao.yaml`.
 
-**Em produção.** O `deploy/vps/Caddyfile` já encaminha `https://<site>/federacao/catalogo` para a API, então a outra operadora só precisa saber o endereço do seu site. As fotos dos anúncios de fora são copiadas para o seu próprio acervo (pasta `federacao/` do bucket).
+**Em produção.** O passo a passo do servidor está em [`DEPLOY_VPS.md`](./DEPLOY_VPS.md). O `deploy/vps/Caddyfile` já encaminha `https://<site>/federacao/catalogo` para a API, então a outra operadora só precisa saber o endereço do seu site. As fotos dos anúncios de fora são copiadas para o seu próprio acervo (pasta `federacao/` do bucket).
 
 **Testes da federação:**
 
@@ -389,6 +391,7 @@ cd API && PGPASSWORD="$(cat secrets/db-password.txt)" pnpm test -- tests/service
 - [`SEGURANCA_HASH_SALT_PEPPER.md`](./SEGURANCA_HASH_SALT_PEPPER.md) — os segredos do sistema, explicados.
 
 **Rodar, operar e testar**
+- [`DEPLOY_VPS.md`](./DEPLOY_VPS.md) — pôr a feirinha num servidor próprio: firewall, imagens, segredos, backup e as conferências de segurança. Ainda não percorrido de ponta a ponta.
 - [`ATUALIZAR_TUNEL_CLOUDFLARE.md`](./ATUALIZAR_TUNEL_CLOUDFLARE.md) — quando o endereço do túnel muda.
 - [`JORNADAS_A_PERCORRER.md`](./JORNADAS_A_PERCORRER.md) — as jornadas por persona.
 - [`estudos/dominar_o_sistema/`](./estudos/dominar_o_sistema/00_GUIA_GERAL.md) — treze roteiros, tela a tela.

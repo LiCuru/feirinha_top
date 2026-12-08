@@ -2650,3 +2650,167 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   "Site dos Correios" ao lado do rastreio continua, embora a
   transportadora possa ser outra. Entrou durante o congelamento, a pedido
   da operadora.
+
+- **D118 — Federação: o que uma feirinha confiada NÃO pode fazer com esta
+  (varredura de segurança, 2026-12-07).** A pedido da operadora, depois da
+  D116. A pergunta da varredura: "o que consegue uma feirinha da lista de
+  confiança que virou inimiga, ou foi invadida?". O catálogo dela é
+  escrito pelo servidor dela, inclusive o identificador e a data de cada
+  anúncio. **Decisões e o que mudou no código:**
+  (1) **Foto de fora passa pela mesma moderação de imagens das fotos
+  enviadas aqui**, antes de entrar no acervo. Recusada: não é guardada, e
+  o endereço fica lembrado para não ser conferido de novo a cada busca
+  (cada conferência gasta cota do serviço). Serviço de moderação fora do
+  ar: a foto não entra e é tentada na busca seguinte. Sem as chaves do
+  serviço configuradas, vale o mesmo que para as fotos de casa (aprova).
+  (2) **Teto de anúncios guardados.** Anúncio que saiu do catálogo ficava
+  guardado por 30 dias; trocando os identificadores a cada busca, uma
+  feirinha acumularia milhões de linhas. Agora, por feirinha, ficam
+  guardados no máximo `teto_anuncios` anúncios fora do ar (os mais
+  recentes); o resto é apagado na hora, com as fotos. Os escondidos pela
+  moderação não contam nem são apagados por esta regra.
+  (3) **Cota de novidades.** Anúncio novo que se declara criado nas
+  últimas 24 h vai para o topo do Mercado; com identificador novo a cada
+  busca, o mesmo anúncio "nasceria de novo" de 30 em 30 minutos. Agora só
+  uma cota por feirinha a cada 24 h (10% do teto, no mínimo 5) entra com
+  a data declarada; o que passar entra como se tivesse 7 dias. A conta
+  fica na memória do servidor.
+  (4) **O Mercado lembra a lista dos anúncios de fora por 60 segundos**,
+  em vez de reler todos do banco a cada visita (a rota é pública). A
+  busca dos catálogos e toda ação da moderação (esconder, mostrar,
+  cortar, religar, remover, mudar o teto) limpam a memória na hora.
+  (5) **Endereços IPv6 que o servidor aceita buscar:** passou de "lista
+  do que é proibido" para "só a faixa pública (2000::/3), menos as faixas
+  que embrulham um IPv4" (6to4, Teredo, documentação). As faixas de
+  tradução fora de 2000::/3 caem sozinhas.
+  (6) **Script das duas feirinhas (`scripts/federacao-dev.sh`):** com
+  `--tuneis` as contas de exemplo (`*@example.com`) das duas ganham uma
+  senha sorteada a cada `subir`, e as sessões delas são encerradas; sem
+  túnel, volta a senha fixa do seed. Motivo: com túnel as feirinhas de
+  desenvolvimento ficam na internet, a senha fixa está escrita no
+  repositório, e a segunda feirinha roda com os mesmos segredos da
+  primeira.
+  **Mantido como estava, de propósito:** a chave "Outras feirinhas" nasce
+  ligada (está dito na Política 4.5 e nos Termos 5.8); um anúncio tirado
+  do ar aqui pode continuar nas outras feirinhas até a busca seguinte
+  delas (até cerca de 6 h) e a cópia das fotos fica lá pela regra de cada
+  uma (neste código, até 30 dias) — também já dito na Política 4.5.
+  **Limites conhecidos, aceitos:** uma feirinha confiada ainda consegue
+  pôr a cota do dia no topo; o TEXTO dos anúncios de fora não tem
+  conferência automática (o remédio é esconder o anúncio ou cortar a
+  feirinha); a cota de novidades zera quando o servidor reinicia.
+  **Escolhas minhas, a confirmar:** os números (cota de 10%/mínimo 5,
+  atraso de 7 dias, memória de 60 s, guardados = teto); moderar as fotos
+  de fora mesmo custando cota do serviço; a foto ficar de fora quando o
+  serviço de moderação falha. **Testes:** `federacaoBusca`,
+  `federacaoEntrada` e `federacaoFeed` ganharam um caso para cada item.
+  **Falta:** conferir no celular, com as duas feirinhas, que o Mercado e
+  o "Esconder este anúncio" seguem iguais. O que cuidar no servidor para
+  estas travas valerem fica no guia de cuidados do deploy, fora do
+  repositório público por tratar da instalação da operadora.
+
+- **D119 — O feed cresce com o botão "Ver mais"; sai o "Anterior /
+  Próxima" (2026-12-07).** A pedido da operadora, que perguntou sobre o
+  feed carregar aos poucos conforme a tela rola. **Decisão:** nas duas
+  telas (Mercado logado e vitrine deslogada) o fim da lista tem o botão
+  "Ver mais" e a conta "24 de N anúncios"; tocar junta os próximos 24
+  embaixo, sem a tela voltar ao topo; no último lote o botão some. **Por
+  que botão e não carregamento automático ao rolar** (o que foi dito a
+  ela, e ela escolheu o botão): a volta de um anúncio "no mesmo cartão"
+  continua simples (basta lembrar quantos lotes estavam abertos); o
+  celular fraco e o servidor não trabalham sem a pessoa pedir (cada lote
+  custa ao servidor montar a lista inteira); o fim da página continua
+  alcançável. Trocar o botão por carregamento automático depois é um
+  passo pequeno; o inverso não. **Como:** a API não mudou (`page` é o
+  número do lote). A tela lembra quantos lotes abriu (na vitrine, junto
+  com o cartão de origem; no Mercado, junto com a rolagem lembrada) e os
+  recarrega na volta, um pedido por lote. Anúncio que se repete entre um
+  lote e outro (entrou um novo no topo) não aparece duas vezes. Buscar,
+  filtrar, ordenar, trocar etiqueta ou cidade volta ao primeiro lote.
+  **Escolhas minhas, a confirmar:** o texto "24 de N anúncios" sob o
+  botão; o botão azul vazado de largura inteira; recarregar todos os
+  lotes abertos quando a aba é tocada de novo. **Limite conhecido:**
+  quem abriu muitos lotes e volta faz um pedido por lote (no máximo 21,
+  o teto de 500 anúncios da vitrine). **Falta:** conferir no celular; A1,
+  A2 e B1, já aprovadas, voltam para a lista de conferência. Entrou
+  durante o congelamento, a pedido da operadora.
+
+- **D120 — Feed leve no celular: fotos tardias, miniaturas e cartões fora
+  da tela sem desenhar (2026-12-07).** A operadora perguntou se o feed com
+  "Ver mais" (D119) pesaria no celular de quem compra. O que foi dito a
+  ela: o peso vem das fotos (o cartão de casa baixava todas as fotos de
+  todos os slides, com até 1600 px de lado, para mostrar em uns 180 px), e
+  o "Ver mais" soma os lotes na tela. Ela pediu as três medidas.
+  **(1) Fotos tardias:** as fotos do cartão de casa passam a ser pedidas
+  só quando o cartão chega perto da tela (`loading="lazy"`), como o cartão
+  "De outra feirinha" já fazia. A moldura quadrada do cartão (28/11)
+  guarda o espaço, então a lista não pula quando a foto chega.
+  **(2) Cartões fora da tela sem desenhar:** nas duas grades do feed, o
+  navegador pula o desenho dos cartões que não estão à vista
+  (`content-visibility: auto`). Duas travas: só entra depois de a lista
+  carregar e a volta "no mesmo lugar" terminar (com cartões sem desenhar o
+  navegador só estima a altura, e a rolagem lembrada cairia errado); e só
+  em navegador que segura a rolagem quando uma altura acima muda
+  (`overflow-anchor`) — o Safari, hoje, fica como antes.
+  **(3) Miniaturas:** cada foto pública (pastas `imagens` e `federacao` do
+  acervo) ganha uma versão de até 640 px, JPEG qualidade 72, guardada ao
+  lado dela com o mesmo nome e o sufixo `_p`. **Sem coluna nova no
+  banco:** o endereço da miniatura é derivado do endereço da foto. O
+  cartão do feed pede a miniatura; se ela não existir, troca sozinho pela
+  foto inteira e não tenta de novo naquela visita. A página do anúncio e a
+  tela cheia seguem com a foto inteira. Gerar e apagar a miniatura é
+  "melhor esforço": falha nunca derruba o envio nem a remoção da foto. As
+  cópias de fotos de outras feirinhas ganham miniatura do mesmo jeito.
+  **Fotos antigas:** `API/scripts/gerar-miniaturas.ts` (regra em
+  `miniaturasAntigas.ts`) gera as que faltam; só acrescenta arquivos, pode
+  rodar de novo. **Medido no acervo de desenvolvimento:** foto de 283 kB →
+  miniatura de 52 kB; foto que já era pequena (62 kB) → 42 kB. O ganho é
+  grande nas fotos de câmera e pequeno nas que já eram leves.
+  **Escolhas minhas, a confirmar:** 640 px e qualidade 72; derivar o
+  endereço em vez de gravar no banco (menos mudança, ao preço de um pedido
+  perdido por foto sem miniatura); miniatura só nos cartões do feed e das
+  vitrines (`ProdutoCard`, `CartaoFederado`), não nas outras telas; as
+  fotos do seed (`seed-enfeite`) ficam sem miniatura. **Limites
+  conhecidos:** o Safari não ganha a medida 2; foto sem miniatura custa um
+  pedido 404 antes de cair na inteira. **Falta:** conferir no celular;
+  rodar o script das fotos antigas em cada instalação que já tenha fotos.
+  Entrou durante o congelamento, a pedido da operadora.
+
+- **D121 — O cartão "De outra feirinha" ganha cor própria: roxo-berinjela
+  (2026-12-07).** Ideia da operadora (diferenciar pela cor), que pediu uma
+  sugestão de cor escura e aprovou a proposta. **Decisão:** fundo do
+  cartão `#241f2e`, faixa "De outra feirinha" `#3a2f4d`, filete de 3 px na
+  borda esquerda `#9d86c9`. **Por que roxo:** era o único tom sem
+  significado no app (azul = tocável, âmbar = marca e botão principal,
+  verde/amarelo/vermelho = sucesso/aviso/erro; verde-azulado ficaria perto
+  do azul dos links). **Regras que vieram junto:** a cor reforça a faixa
+  escrita, não a substitui (quem não distingue tons, ou está no sol,
+  continua lendo "De outra feirinha"); sutil de propósito, para o cartão
+  de fora não chamar mais atenção que o de casa; uma cor só para todas as
+  feirinhas de fora, não uma por feirinha (o nome na faixa já diz qual é).
+  O azul dos links e do botão "Ver em …" não muda. **Falta:** ver no
+  celular, ao lado de um cartão de casa, de dia e à noite.
+
+- **D122 — Seguro do despacho: obrigatório para quem emite nota, opcional
+  para quem vende só com CPF (2026-12-07).** Nasceu de um erro achado pela
+  operadora no sandbox: com nota fiscal, o Melhor Envio recusava a etiqueta
+  ("O valor segurado deve ser o mesmo da nota fiscal (se houver) e superior
+  ou igual a R$ 1,00"), porque o seguro ia sempre zerado. **Decisão:** o
+  despacho leva seguro no valor dos produtos (sem o frete, mínimo R$ 1,00),
+  o mesmo número na cotação do checkout e na etiqueta, para o frete cobrado
+  de quem compra já cobrir o seguro. Quem emite nota não escolhe (no
+  despacho a nota é obrigatória para esses perfis). Quem vende só com CPF
+  tem a chave "Despachar com seguro" nas Configurações, ligada por padrão.
+  **Por que a escolha é de quem vende e não de quem compra:** o risco do
+  pacote perdido é de quem vende até a entrega. **Por que opcional:** sem
+  seguro o frete é mais barato e voltam os serviços com teto de valor
+  segurado (o Mini Envios dos Correios, perto de R$ 112). **Aviso (ideia da
+  operadora):** pedido cotado sem seguro que ganha a chave de uma nota leva
+  o seguro na etiqueta de qualquer jeito e custa mais que o frete; o card da
+  venda e a fila de entregas avisam, explicam a regra e levam às
+  Configurações, roladas até o Melhor Envio. **Colunas:**
+  `usuario.despacho_com_seguro`, `grupo.despacho_com_seguro`,
+  `compra.frete_seguro` (`migracao_2026-12-07_despacho_seguro.sql`).
+  **Escolhas minhas, a confirmar:** padrão ligado; mínimo de R$ 1,00; valor
+  segurado = soma dos produtos despachados; pedido anterior (sem a marca)
+  tratado como cotado sem seguro. **Falta:** conferir no sandbox e em tela.

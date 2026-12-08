@@ -19,6 +19,264 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-08 — A Feirinha do Vale ganha anúncios que viajam
+
+- A feirinha de teste só tinha entrega na região de Londrina e retirada,
+  então quem navegava de outra cidade (nela ou, pela federação, na
+  Feirinha Top) não via nada dela que pudesse receber. Motivo: desde a
+  D117 o "Envio por transportadora" exige a conta do Melhor Envio
+  conectada, e o seed desliga a chave de quem não tem conta.
+- O `scripts/federacao-dev.sh subir` agora dá a cada vendedora e grupo de
+  exemplo com anúncio enviável uma conta do Melhor Envio de mentira, só
+  no banco da B, e liga a chave de despacho. Aplicado hoje na B que está
+  no ar, sem refazer o `subir` (os túneis e a senha sorteada ficaram como
+  estavam).
+- Conferido pelo servidor: o catálogo da Feirinha do Vale sai com 16 de
+  26 anúncios com transportadora (sementes e mudas da Ana, café e mel do
+  José, farinha da Associação, milho da Rede de Sementes); a Feirinha Top
+  buscou de novo e, com o endereço em Manaus, os 16 chegam marcados com
+  envio por transportadora. Não conferido em tela nem no celular.
+- Limite: a conta é de mentira. Na B, fechar um pedido com despacho não
+  cota frete; para isso é preciso conectar uma conta de verdade (sandbox).
+- O selo de entrega do cartão de outra feirinha ficou igual ao do cartão
+  de casa: a mesma pílula verde encostada à direita e a mesma frase
+  ("Envio por transportadora ou entrega", em vez de "Delivery · Envio por
+  transportadora" em letra cinza). A frase agora sai de uma função só
+  para os dois cartões. Sem nenhum método e com a cidade conhecida, o de
+  fora também passa a dizer "Vendedor não atende sua cidade". Testes dos
+  dois cartões passando; não conferido em tela.
+
+## 2026-12-07 — Vitrine do grupo sem barra de baixo e sem "Membros"
+
+- A barra de baixo Produtos | Membros saiu do Perfil do grupo (sob a
+  lente) e da página pública do grupo. Com ela saiu a lista de membros
+  das duas vitrines: ficam o cabeçalho e os anúncios. Os membros
+  continuam em Configurações do grupo. O link `?aba=membros` deixou de
+  ter efeito. Não conferido em tela.
+- Decisão confirmada como definitiva: o servidor também deixou de mandar
+  os membros na resposta da página pública do grupo
+  (`GrupoService.membrosPublicos` removido). A página pública não expõe
+  mais quem participa do grupo.
+
+## 2026-12-07 — Carrinho: nome do produto e do vendedor em azul
+
+- No modal do carrinho, o título de cada item e o nome do vendedor (ou
+  do grupo) ficam no azul do botão "Compartilhar" do card de produto,
+  porque os dois são clicáveis. Vendedor sem vitrine continua em branco,
+  já que o nome não leva a lugar nenhum. Não conferido em tela.
+
+## 2026-12-07 — Botão "cancelados ou reembolsados" em Minhas/Nossas vendas
+
+- Terceiro botão abaixo de "pendentes" e "entregues", na largura dos
+  dois, no mesmo estilo, com contagem e total do recorte. Lista as
+  vendas canceladas e as reembolsadas. Antes só se chegava a elas
+  apagando os dois botões. Não conferido em tela.
+
+## 2026-12-07 — O aplicativo abre nas vendas para quem vende
+
+- Abrir o aplicativo (ícone, endereço raiz, logo depois do login) cai em
+  Minhas/Nossas vendas quando a pessoa, ou o grupo da lente, tem anúncio
+  na prateleira ou venda esperando ação. Quem só compra abre na vitrine,
+  como antes. A aba Feirinha e os links diretos não mudaram.
+- **Como:** endereço de abertura `aba=inicio` (`INICIO`, em
+  `router.ts`); o Mercado pergunta ao servidor
+  (`GET /auth/vendedor/inicio`) e decide. Sem resposta, vitrine.
+- **O que conta (escolhas minhas, a confirmar):** "anúncio sendo
+  exibido" = o que aparece em Meus anúncios (não excluído, com estoque;
+  no grupo, aprovado), sem olhar suspensão nem mensalidade; "venda
+  pendente" = comprovante a conferir, pedido pago ainda não entregue ou
+  devolução pedida. Reserva sem comprovante não conta.
+- Conferido no banco de desenvolvimento: o grupo com a venda dos brincos
+  responde sim; uma conta sem anúncio nem venda responde não. Não
+  conferido em tela.
+
+## 2026-12-07 — "Vender" abre em Minhas/Nossas vendas
+
+- Tocar em "Vender" na barra de baixo abre sempre a sub-aba das vendas
+  (antes: a última visitada, com Meus anúncios de padrão). Voltar de
+  outra página e o Voltar do celular continuam devolvendo a sub-aba em
+  que a pessoa estava. Os links diretos (anunciar, ver um anúncio)
+  seguem abrindo a sub-aba deles. Não conferido em tela.
+
+## 2026-12-07 — Etiqueta do Melhor Envio com nota fiscal: valor segurado
+
+- **O que estava errado:** com nota fiscal anexada, o Melhor Envio
+  recusava a etiqueta ("O valor segurado deve ser o mesmo da nota
+  fiscal (se houver) e superior ou igual a R$ 1,00"). O seguro ia
+  sempre zerado. Achado pela operadora testando no sandbox com uma chave
+  de nota de teste.
+- **Conserto (D122):** o despacho leva seguro no valor dos produtos (sem
+  o frete), com mínimo de R$ 1,00, igual na cotação do checkout e na
+  etiqueta. Quem emite nota: sempre. Quem vende só com CPF: chave
+  "Despachar com seguro" nas Configurações (pessoa e grupo), ligada por
+  padrão. O pedido grava se foi cotado com seguro e a etiqueta sai
+  igual.
+- **Achado ao construir:** no despacho, a nota é obrigatória para todo
+  perfil fiscal menos o de quem vende só com CPF. Então a escolha só
+  existe de fato para esse perfil; nos outros a chave aparece travada,
+  com a explicação.
+- **Aviso (ideia da operadora):** nota anexada a um pedido cotado sem
+  seguro → o card da venda e a fila de entregas avisam que a etiqueta
+  vai custar mais que o frete cobrado, explicam a regra do Melhor Envio
+  e levam às Configurações, roladas até o Melhor Envio
+  (`#melhor-envio`). Pedido anterior ao seguro recebe o texto próprio.
+- **Banco:** `migracao_2026-12-07_despacho_seguro.sql` (três colunas,
+  aditiva), aplicada no desenvolvimento; arquivo canônico conferido com
+  `check-schema-sql.sh`.
+- **Efeitos:** frete do despacho um pouco mais caro para quem compra de
+  quem tem o seguro ligado; com seguro, o Mini Envios dos Correios some
+  acima de cerca de R$ 112 em produtos.
+- **Descoberta à parte:** `npx vue-tsc --noEmit` não confere nada neste
+  projeto (o `tsconfig.json` só aponta para outros). O comando certo é
+  `npx vue-tsc --noEmit -p tsconfig.app.json`, que hoje acusa 111 erros
+  antigos; nenhum nos arquivos mexidos hoje.
+- Não conferido no sandbox nem em tela.
+
+## 2026-12-07 — Nota fiscal logo abaixo das etapas, no card da venda
+
+- O bloco da nota fiscal subiu para logo abaixo da fileira de caixas
+  das etapas. Antes ficava depois do Pix usado, dos comprovantes e do
+  reembolso, longe da caixa "Nota fiscal" que o abre. Só mudou de
+  lugar. Não conferido em tela: linha em
+  `docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-12-07 — "Para colher e separar": dois produtos com o mesmo nome
+
+- **O que estava errado:** a lista somava por nome + unidade. Dois
+  brincos diferentes, os dois com o título "Brinco", viravam "Brinco — 2
+  unidade", e o toque abria só o primeiro. Quem separa pegaria dois do
+  mesmo. O card do pedido sempre mostrou certo (1 de cada).
+- **Conserto:** a soma passou a ser por anúncio + variante
+  (`frontend/src/utils/listaColheita.ts`). Cada anúncio tem a sua linha
+  e abre o seu card; o mesmo anúncio em vários pedidos continua somando.
+  Mudança de comportamento: em "Todo o grupo", duas produtoras com
+  anúncios de mesmo nome deixam de somar numa linha só.
+- Testes da lista atualizados com o caso real. Não conferido em tela:
+  linha em `docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-12-07 — Itens clicáveis do card da venda em azul
+
+- No card da venda, o nome de cada produto (que abre o anúncio) passou
+  da cor da lente para o azul do botão "Compartilhar" do card de
+  produto: azul é o que dá para tocar. A quantidade × preço voltou ao
+  branco de sempre. As compras e as listas de entrega não mudaram.
+  Não conferido em tela: linha "Itens do card da venda" em
+  `docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-12-07 — Guia público de deploy num servidor próprio
+
+- **`docs/DEPLOY_VPS.md`:** o caminho de quem quiser instalar a própria
+  feirinha num servidor: firewall (o Docker passa por cima do `ufw`),
+  imagens, segredos novos, primeira conta, backup cifrado, atualização,
+  o que nunca pode estar ligado, listas mantidas à mão, federação e as
+  conferências. Sem nada da infraestrutura desta instância. O topo avisa
+  que o caminho **ainda não foi percorrido**: o deploy não foi feito
+  porque o sistema ainda não está pronto.
+- **Dois buracos achados ao escrever:** (1) a imagem de produção não leva
+  os scripts de permissão; o guia dá a primeira concessão em SQL,
+  ensaiado no banco de desenvolvimento dentro de uma transação desfeita;
+  (2) a imagem de produção das telas não aceitava nome da feirinha nem
+  "Entrar com Google": `frontend/dockerfile_production/Dockerfile` ganhou
+  os quatro argumentos opcionais. A imagem não foi construída nesta
+  sessão.
+- **`feirinhatop.com` saiu da lista de sites aceitos pela API**
+  (`PROD_ORIGINS`, `API/src/index.ts`): antes, a API de qualquer
+  instalação aceitava chamadas vindas desse endereço. Agora valem só
+  `FRONTEND_BASE_URL` e `CORS_EXTRA_ORIGINS` de cada servidor. Para esta
+  instância, no dia do deploy: `www.` e homologação entram por
+  `CORS_EXTRA_ORIGINS`.
+- **Nenhum domínio escrito no código:** os outros pontos que citavam
+  `feirinhatop.com` passaram a usar o endereço da própria instalação.
+  Nas telas (endereço público do perfil e do grupo), o que o navegador
+  mostra; a dica do perfil também dizia `/<slug>` e o caminho de verdade
+  é `/u/<slug>`. Na API, a partir de `FRONTEND_BASE_URL`: remetente
+  padrão de e-mail (agora o nome da feirinha + a conta de `SMTP_USER`),
+  contato padrão dos avisos push, identificação na consulta de CNPJ e o
+  `connect-src` das respostas da API. Esta instância já define
+  `SMTP_FROM` e `VAPID_SUBJECT`, então nada muda para ela. Não conferido
+  em tela.
+- Antes disso, na mesma conversa: a criptografia que o código usa
+  (Argon2id, HMAC-SHA256, AES-256) resiste a computador quântico; o que
+  não resiste (certificado, WireGuard sem `PresharedKey`) é do deploy.
+
+## 2026-12-07 — Cartão "De outra feirinha" em roxo-berinjela (D121)
+
+- **O que mudou:** o cartão de fora ganhou cor própria: fundo `#241f2e`,
+  faixa do topo `#3a2f4d` e filete lilás `#9d86c9` na borda esquerda. A
+  faixa escrita continua; a cor só ajuda a perceber antes de ler.
+- **Só o estilo** de `CartaoFederado.vue`; os testes do cartão passam.
+  Não conferido em tela: linha "Cor do cartão de fora" em
+  `docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-12-07 — Feed leve no celular: fotos tardias, miniaturas, cartões fora da tela (D120)
+
+- **Fotos tardias:** o cartão de casa pede cada foto só quando chega
+  perto da tela (o cartão de fora já fazia).
+- **Miniaturas:** cada foto pública ganha uma versão de até 640 px ao
+  lado dela no acervo (sufixo `_p`); o cartão usa a miniatura e cai na
+  foto inteira se ela não existir. A página do anúncio segue com a foto
+  inteira. Foto nova ganha a miniatura no envio; cópia de foto de outra
+  feirinha também. Apagar a foto apaga a miniatura.
+- **Fotos antigas:** `API/scripts/gerar-miniaturas.ts` (no contêiner, o
+  comando com `node -e` do cabeçalho dele). No acervo de desenvolvimento
+  havia 646 fotos sem miniatura; foram geradas nesta sessão.
+- **Cartões fora da tela:** nas duas grades do feed o navegador deixa de
+  desenhar os cartões que não estão à vista, depois de a lista carregar e
+  a volta ao cartão terminar; só em navegador que segura a rolagem (o
+  Safari fica como antes).
+- **Testes:** `miniatura.test.ts` na API (7) e no app (4); suíte inteira
+  do app passando (602). Não conferido em tela: linha "Feed leve" em
+  `docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-12-07 — "Ver mais" no lugar de "Anterior / Próxima" (D119)
+
+- **O que mudou:** no Mercado logado e na vitrine deslogada, o fim da
+  lista tem o botão "Ver mais" e a conta "24 de N anúncios". Tocar junta
+  os próximos 24 embaixo, sem a tela subir; no último lote o botão some.
+- **Voltar no mesmo lugar:** a tela lembra quantos lotes estavam abertos
+  e os recarrega na volta de um anúncio (vitrine) ou de outra aba/rota
+  (Mercado), antes de rolar até o cartão ou a altura lembrada.
+- **O que não mudou:** a API. Buscar, filtrar, ordenar, trocar etiqueta
+  ou cidade recomeça do primeiro lote.
+- **Testes:** a suíte da vitrine foi reescrita para o botão (6 casos);
+  as do Mercado seguem passando. Não foi conferido em tela nesta sessão:
+  as linhas "Ver mais" estão em `docs/JORNADAS_A_PERCORRER.md`.
+
+## 2026-12-07 — Varredura de segurança da federação e as travas novas (D118)
+
+- **A varredura:** leitura de todo o código da federação (busca segura,
+  entrada do catálogo, lista de confiança, feed, cartão "De outra
+  feirinha", catálogo publicado) e testes ao vivo nas duas feirinhas de
+  dev. A pergunta: o que consegue uma feirinha da lista de confiança que
+  virou inimiga, ou foi invadida?
+- **O que mudou no servidor** (decisões na D118 do `docs/DECISION_LOG.md`):
+  - foto de fora passa pela mesma moderação de imagens das fotos de casa
+    antes de entrar no acervo; a recusada fica lembrada e não é conferida
+    de novo;
+  - anúncios de fora que saíram do catálogo passam a ter teto de
+    guardados (o teto da feirinha); antes ficavam todos por 30 dias;
+  - cota de novidades: por feirinha, a cada 24 h, só 10% do teto (mínimo
+    5) entra no topo como recém-criado; o resto entra com 7 dias;
+  - o Mercado lembra a lista dos de fora por 60 segundos em vez de reler
+    do banco a cada visita; a moderação e a busca limpam na hora;
+  - a conferência de endereço IPv6 passou a aceitar só a faixa pública;
+  - o modo `FEDERACAO_DEV_INSEGURO` passou a ser ignorado também com
+    `NODE_ENV=staging`.
+- **Script das duas feirinhas:** com `--tuneis`, as contas de exemplo
+  ganham senha sorteada a cada `subir` (o script mostra qual) e as
+  sessões delas são encerradas; sem túnel, volta a senha fixa do seed.
+- **Testes:** 6 casos novos; as quatro suítes da federação passam (43
+  testes). A suíte da busca passou a fingir o serviço de moderação de
+  imagens, que é externo.
+- **Guia novo:** cuidados de segurança para o deploy no VPS (listas
+  mantidas à mão, o que nunca ligar no servidor, conferência depois de
+  cada deploy). Fica fora do repositório público, com os outros
+  documentos da instalação da operadora.
+- **Falta, com a operadora:** rodar `scripts/federacao-dev.sh parar` (ou
+  `subir --tuneis` de novo, para a senha sorteada valer); conferir no
+  celular a linha "Travas da federação" de `docs/JORNADAS_A_PERCORRER.md`;
+  confirmar os números da D118.
+
 ## 2026-12-05 — O repositório abre e o código volta a ser software livre (D115)
 
 - **A decisão:** a operadora abre o repositório, por causa de uma parceria

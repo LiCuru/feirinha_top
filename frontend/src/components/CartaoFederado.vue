@@ -45,7 +45,7 @@
         @pointerdown="toqueInicio" @pointerup="toqueFim($event, () => abrir(item.federado.url_anuncio))"
         @keyup.enter="abrir(item.federado.url_anuncio)"
       >
-        <img :src="img.imagem_url" :alt="item.titulo" loading="lazy" />
+        <img :src="miniaturaDe(img.imagem_url)" :alt="item.titulo" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, img.imagem_url)" />
       </div>
       <div
         v-for="p in producoes" :key="`producao:${p.id}`"
@@ -55,7 +55,7 @@
         @pointerdown="toqueInicio" @pointerup="toqueFim($event, () => abrir(p.url))"
         @keyup.enter="abrir(p.url)"
       >
-        <img :src="p.imagem_url" alt="" loading="lazy" />
+        <img :src="miniaturaDe(p.imagem_url)" alt="" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, p.imagem_url)" />
         <div class="producao-capa">
           <n-icon :size="52" :color="themeVars.infoColor" class="producao-icone"><IconeAba nome="plantas" /></n-icon>
           <span class="producao-rotulo" :style="estiloLink">Clique para ver a produção</span>
@@ -64,7 +64,7 @@
       </div>
     </n-carousel>
     <a v-else class="foto" :href="item.federado.url_anuncio" target="_blank" rel="noopener" :aria-label="`Abrir ${item.titulo} em ${item.federado.feirinha_nome}`">
-      <img v-if="foto" :src="foto" :alt="item.titulo" loading="lazy" />
+      <img v-if="foto" :src="miniaturaDe(foto)" :alt="item.titulo" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, foto)" />
       <span v-else class="foto-vazia">🧺</span>
     </a>
 
@@ -75,9 +75,13 @@
         {{ brl(item.preco_min) }}<span v-if="item.unidade" class="unidade"> / {{ item.unidade }}</span>
       </div>
       <p v-if="item.descricao" class="descricao">{{ item.descricao }}</p>
+      <!-- O mesmo selo do cartão de casa: mesma frase, mesma pílula verde,
+           encostada à direita. -->
       <div class="entrega" data-test="federado-entrega">
-        {{ entrega }}
-        <span v-if="aConfirmar" class="nota">· a confirmar pela sua cidade</span>
+        <span>
+          {{ entrega }}
+          <span v-if="aConfirmar" class="nota">· a confirmar pela sua cidade</span>
+        </span>
       </div>
       <div v-if="item.tags.length > 0" class="tags">
         <n-tag
@@ -124,6 +128,8 @@ import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import IconeAba from './IconeAba.vue'
 import { inicioDoToque, toqueValido } from '../utils/toqueSemRolagem'
+import { miniaturaDe, aoFalharMiniatura } from '../utils/miniatura'
+import { fraseDoSeloDeEntrega } from '../utils/seloDeEntrega'
 
 export interface ItemFederado {
   id: string
@@ -186,14 +192,13 @@ const iniciais = computed(() => {
 })
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-/** Como o produto chega, nas mesmas palavras do cartão de casa. */
-const entrega = computed(() => {
-  const m: string[] = []
-  if (props.item.entrega_local_disponivel) m.push('Delivery')
-  if (props.item.entrega_retirada_disponivel) m.push('Retirada no local')
-  if (props.item.entrega_correios_disponivel) m.push('Envio por transportadora')
-  return m.length ? m.join(' · ') : 'Entrega a combinar na feirinha de origem'
-})
+/** Como o produto chega: a mesma frase do cartão de casa (ProdutoCard). */
+const entrega = computed(() => fraseDoSeloDeEntrega({
+  correios: props.item.entrega_correios_disponivel,
+  local: props.item.entrega_local_disponivel,
+  retirada: props.item.entrega_retirada_disponivel,
+  confirmada: props.item.entrega_local_confirmada,
+}))
 const aConfirmar = computed(() =>
   !props.item.entrega_local_confirmada && (props.item.entrega_local_disponivel || props.item.entrega_retirada_disponivel))
 
@@ -217,9 +222,20 @@ async function esconder() {
 </script>
 
 <style scoped lang="sass">
+// Cor do cartão de fora (D121, 2026-12-07): roxo-berinjela, o único tom que o
+// app ainda não usava (azul = tocável, âmbar = marca, verde/amarelo/vermelho =
+// sucesso/aviso/erro). Reforça a faixa "De outra feirinha", que continua
+// sendo o aviso de verdade; a cor sozinha não basta para quem não distingue
+// tons. Sutil de propósito: o cartão de fora não pode chamar mais atenção que
+// o de casa. Uma cor só para todas as feirinhas de fora.
+$fora-fundo: #241f2e
+$fora-faixa: #3a2f4d
+$fora-filete: #9d86c9
+
 .cartao-federado
   position: relative
-  background-color: rgba(255, 255, 255, 0.04)
+  background-color: $fora-fundo
+  border-left: 3px solid $fora-filete
   border-radius: 8px
   overflow: hidden
 
@@ -230,7 +246,7 @@ async function esconder() {
   flex-wrap: wrap
   padding: 5px 10px
   font-size: 0.74rem
-  background-color: rgba(255, 255, 255, 0.09)
+  background-color: $fora-faixa
 .origem-rotulo
   text-transform: uppercase
   letter-spacing: 0.04em
@@ -331,12 +347,29 @@ async function esconder() {
   white-space: pre-line
   overflow-wrap: anywhere
 
+// Selo de entrega: cópia do `.produto-entrega` + `.produto-entrega-envio` do
+// cartão de casa (ProdutoCard). Se um mudar, mudar o outro.
 .entrega
-  font-size: 0.78rem
-  color: rgba(255, 255, 255, 0.6)
-  margin: 4px 0
+  display: flex
+  align-items: center
+  gap: 5px
+  width: fit-content
+  max-width: 100%
+  margin: 2px 0 4px auto
+  padding: 2px 8px
+  border-radius: 999px
+  font-size: 15.75px
+  line-height: 1.5
+  text-align: right
+  color: #63e2b7
+  background: rgba(99, 226, 183, 0.10)
+  border: 1px solid rgba(99, 226, 183, 0.28)
+  &:has(+ .tags)
+    margin-bottom: 0
+  & + .tags
+    margin-top: 15px
 .nota
-  opacity: 0.8
+  opacity: 0.75
 
 .tags
   display: flex

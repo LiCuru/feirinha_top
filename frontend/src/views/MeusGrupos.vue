@@ -27,7 +27,7 @@
                                     </n-tag>
                                     <br/>
                                     <n-text depth="3" style="font-size: 0.85rem;">
-                                        {{ g.username_slug ? `feirinhatop.com/g/${g.username_slug}` : 'Sem @ (defina nas Configurações do grupo)' }}
+                                        {{ g.username_slug ? `${ENDERECO_DO_SITE}/g/${g.username_slug}` : 'Sem @ (defina nas Configurações do grupo)' }}
                                     </n-text>
                                 </div>
                                 <n-space size="small" align="center">
@@ -134,7 +134,7 @@
                         maxlength="255"
                         show-count
                     />
-                    <!-- O @ é o endereço público do grupo (feirinhatop.com/g/<@>).
+                    <!-- O @ é o endereço público do grupo (<site>/g/<@>).
                          Ninguém sabe o que é "slug" — na tela é "@". O CNPJ não
                          entra aqui: é do cadastro fiscal, nas Configurações do
                          grupo, e nenhum grupo precisa dele para existir. -->
@@ -149,7 +149,7 @@
                             <template #prefix>@</template>
                         </n-input>
                         <n-text depth="3" style="font-size: 0.8rem; display: block; margin-top: 4px;">
-                            O @ é o endereço do grupo na vitrine: feirinhatop.com/g/<strong>{{ form.slug.trim().toLowerCase() || 'seu-arroba' }}</strong>. Só letras minúsculas, números e hífen; dá para mudar depois.
+                            O @ é o endereço do grupo na vitrine: {{ ENDERECO_DO_SITE }}/g/<strong>{{ form.slug.trim().toLowerCase() || 'seu-arroba' }}</strong>. Só letras minúsculas, números e hífen; dá para mudar depois.
                         </n-text>
                     </div>
                     <n-switch v-model:value="form.is_vendedor" :disabled="creating">
@@ -176,6 +176,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { ENDERECO_DO_SITE } from '../utils/enderecoDoSite'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useRouter } from 'vue-router'

@@ -20,4 +20,22 @@ export interface CotacaoFrete {
     coleta?: boolean;
     /** Id do serviço no Melhor Envio (vai para a compra da etiqueta). */
     me_servico_id?: number;
+    /** A cotação incluiu o seguro no valor dos produtos (2026-12-07). */
+    seguro?: boolean;
+}
+
+/**
+ * O pedido foi cotado SEM seguro e ganhou a chave de uma nota fiscal antes de
+ * ter etiqueta (2026-12-07). Com nota o Melhor Envio exige valor segurado
+ * igual ao da nota, então a etiqueta vai sair com seguro e custar mais do que
+ * o frete cobrado de quem comprou: a diferença fica com quem vende. As telas
+ * avisam antes de gerar a etiqueta e levam às Configurações.
+ */
+export function seguroForaDaCotacao(c: {
+    frete_metodo?: string | null;
+    frete_me_ordem_id?: string | null;
+    frete_seguro?: boolean | null;
+    nota_fiscal_chave?: string | null;
+}): boolean {
+    return c.frete_metodo === 'correios' && !c.frete_me_ordem_id && !!c.nota_fiscal_chave && c.frete_seguro !== true;
 }

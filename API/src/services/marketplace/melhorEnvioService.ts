@@ -101,6 +101,40 @@ export interface EtiquetaInput {
     pacote: PacoteME;
     /** Chave da NF-e (44 dígitos) → envio comercial; sem ela, declaração de conteúdo. */
     notaFiscalChave: string | null;
+    /** O frete foi cotado com seguro. Com nota o seguro entra de qualquer jeito. */
+    comSeguro: boolean;
+}
+
+/**
+ * O despacho de quem vende leva seguro? (2026-12-07)
+ *
+ * Quem EMITE nota (qualquer perfil fiscal que não seja o de quem vende só
+ * com CPF) despacha sempre com seguro: no despacho a nota é obrigatória para
+ * esses perfis, e o Melhor Envio exige valor segurado igual ao da nota.
+ * Quem vende só com CPF (declaração de conteúdo) escolhe, nas Configurações;
+ * o padrão é ligado.
+ */
+export function despachoLevaSeguro(perfilFiscal: string | null | undefined, chaveDeQuemVende: boolean): boolean {
+    const emiteNota = !!perfilFiscal && perfilFiscal !== 'nao_contribuinte';
+    return emiteNota || chaveDeQuemVende;
+}
+
+/**
+ * O valor segurado de um despacho: a soma dos produtos (sem o frete), com
+ * mínimo de R$ 1,00. Vai na cotação do checkout e na etiqueta, com o MESMO
+ * número nas duas (2026-12-07). Quem decide SE o despacho leva seguro é
+ * `despachoLevaSeguro`; aqui é só a conta. Os motivos:
+ *  - com nota fiscal o Melhor Envio exige que o valor segurado seja o valor
+ *    da nota ("O valor segurado deve ser o mesmo da nota fiscal (se houver)
+ *    e superior ou igual a R$ 1,00"), e recusava a etiqueta com seguro zero;
+ *  - cotando sem seguro e comprando a etiqueta com seguro, a etiqueta saía
+ *    mais cara que o frete cobrado de quem comprou, e a diferença ficava com
+ *    quem vende. No checkout ainda não se sabe se o pedido terá nota, então
+ *    o seguro entra sempre.
+ */
+export function valorSegurado(produtos: Array<{ quantidade: number; valorUnitario: number }>): number {
+    const total = produtos.reduce((soma, p) => soma + p.quantidade * p.valorUnitario, 0);
+    return Math.max(1, Math.round(total * 100) / 100);
 }
 
 function soDigitos(s: string | null | undefined): string {
@@ -366,14 +400,15 @@ export class MelhorEnvioService {
      * Serviços disponíveis para o trecho, já com o preço da CONTA conectada
      * (`custom_price`: é o que a pessoa paga ao comprar a etiqueta). Serviços
      * que a API devolve com erro (não atende o trecho, fora dos limites) ficam
-     * de fora. Lança em falha de rede/autorização — quem chama decide o plano B.
+     * de fora. `seguro` = valorSegurado dos produtos. Lança em falha de rede/autorização — quem chama decide o plano B.
      */
-    static async cotar(dono: DonoConta, cepOrigem: string, cepDestino: string, pacote: PacoteME): Promise<ServicoCotado[]> {
+    static async cotar(dono: DonoConta, cepOrigem: string, cepDestino: string, pacote: PacoteME, seguro: number): Promise<ServicoCotado[]> {
         const data = await this.chamar<any[]>(dono, 'post', '/api/v2/me/shipment/calculate', {
             from: { postal_code: soDigitos(cepOrigem) },
             to: { postal_code: soDigitos(cepDestino) },
             package: pacoteParaApi(pacote),
-            options: { insurance_value: 0, receipt: false, own_hand: false },
+            // O mesmo valor segurado que a etiqueta vai levar (valorSegurado).
+            options: { insurance_value: seguro, receipt: false, own_hand: false },
         });
         const out: ServicoCotado[] = [];
         for (const s of Array.isArray(data) ? data : []) {
@@ -429,7 +464,9 @@ export class MelhorEnvioService {
                 })),
                 volumes: [pacoteParaApi(input.pacote)],
                 options: {
-                    insurance_value: 0,
+                    // Com nota o seguro é exigência do Melhor Envio, mesmo que o
+                    // frete tenha sido cotado sem ele (a tela avisa antes).
+                    insurance_value: comercial || input.comSeguro ? valorSegurado(input.produtos) : 0,
                     receipt: false,
                     own_hand: false,
                     reverse: false,

@@ -38,38 +38,78 @@ async function montar() {
 beforeEach(() => { pedidos.length = 0; sessionStorage.clear() })
 afterEach(() => { vi.unstubAllGlobals() })
 
-describe('Vitrine deslogada: páginas', () => {
-  it('com mais de 24 anúncios aparece o paginador, e "Próxima" busca a página seguinte', async () => {
+// 2026-12-07: o paginador "Anterior / Próxima" virou o botão "Ver mais": a
+// lista cresce para baixo, sem voltar ao topo.
+describe('Vitrine deslogada: "Ver mais"', () => {
+  it('com mais de 24 anúncios aparece "Ver mais", que junta o lote seguinte ao fim da lista', async () => {
     responder(47)
     const w = await montar()
     expect(w.findAll('.card')).toHaveLength(24)
     expect(pedidos[0]!.get('page')).toBe('1')
     expect(pedidos[0]!.get('page_size')).toBe('24')
-    const pager = w.find('[data-test="vitrine-pager"]')
-    expect(pager.text()).toContain('1 / 2')
-    const [anterior, proxima] = pager.findAll('button')
-    expect(anterior!.attributes('disabled')).toBeDefined()
+    const verMais = w.find('[data-test="vitrine-ver-mais"]')
+    expect(verMais.text()).toContain('Ver mais')
+    expect(verMais.text()).toContain('24 de 47 anúncios')
 
-    await proxima!.trigger('click')
+    await w.find('[data-test="vitrine-ver-mais-botao"]').trigger('click')
     await flushPromises()
-    expect(pedidos[pedidos.length - 1]!.get('page')).toBe('2')
-    expect(w.findAll('.card')).toHaveLength(23)
-    expect(w.find('.card').text()).toBe('Produto 25')
-    expect(w.find('[data-test="vitrine-pager"]').text()).toContain('2 / 2')
+    expect(pedidos).toHaveLength(2)
+    expect(pedidos[1]!.get('page')).toBe('2')
+    const cards = w.findAll('.card')
+    expect(cards).toHaveLength(47)
+    expect(cards[0]!.text()).toBe('Produto 1')
+    expect(cards[46]!.text()).toBe('Produto 47')
+    // Chegou ao fim: o botão some.
+    expect(w.find('[data-test="vitrine-ver-mais"]').exists()).toBe(false)
   })
 
-  it('até 24 anúncios não há paginador', async () => {
+  it('até 24 anúncios não há botão', async () => {
     responder(24)
     const w = await montar()
     expect(w.findAll('.card')).toHaveLength(24)
-    expect(w.find('[data-test="vitrine-pager"]').exists()).toBe(false)
+    expect(w.find('[data-test="vitrine-ver-mais"]').exists()).toBe(false)
   })
 
-  it('voltando de um anúncio da página 2, a vitrine reabre na página 2', async () => {
-    sessionStorage.setItem('feirinha-publica:voltarParaProduto', JSON.stringify({ id: 'p30', page: 2 }))
+  it('anúncio que se repete entre um lote e outro (a lista andou) não aparece duas vezes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1)
+      // Entrou um anúncio novo no topo depois do primeiro lote: o lote 2 começa repetindo o p24.
+      const ids = page === 1 ? Array.from({ length: 24 }, (_, i) => i + 1) : [24, 25, 26]
+      return { ok: true, json: async () => ({ items: ids.map(anuncio), total: 27, ocultos_fora_da_area: 0, etiquetas: [] }) }
+    }))
+    const w = await montar()
+    await w.find('[data-test="vitrine-ver-mais-botao"]').trigger('click')
+    await flushPromises()
+    const titulos = w.findAll('.card').map((c) => c.text())
+    expect(titulos).toHaveLength(26)
+    expect(titulos.filter((t) => t === 'Produto 24')).toHaveLength(1)
+  })
+
+  it('falha ao buscar mais: a lista fica como estava e aparece o aviso', async () => {
     responder(47)
     const w = await montar()
-    expect(pedidos[0]!.get('page')).toBe('2')
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })))
+    await w.find('[data-test="vitrine-ver-mais-botao"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.card')).toHaveLength(24)
+    expect(w.find('[data-test="vitrine-ver-mais"]').text()).toContain('Não foi possível carregar mais')
+  })
+
+  it('voltando de um anúncio do segundo lote, a vitrine reabre com os dois lotes', async () => {
+    sessionStorage.setItem('feirinha-publica:voltarParaProduto', JSON.stringify({ id: 'p30', lotes: 2 }))
+    responder(47)
+    const w = await montar()
+    expect(pedidos.map((q) => q.get('page'))).toEqual(['1', '2'])
+    expect(w.findAll('.card')).toHaveLength(47)
     expect(w.text()).toContain('Produto 30')
+  })
+
+  it('lembrança de mais lotes do que existem hoje: para no último que tem anúncio', async () => {
+    sessionStorage.setItem('feirinha-publica:voltarParaProduto', JSON.stringify({ id: 'p5', lotes: 5 }))
+    responder(30)
+    const w = await montar()
+    expect(pedidos.map((q) => q.get('page'))).toEqual(['1', '2'])
+    expect(w.findAll('.card')).toHaveLength(30)
+    expect(w.find('[data-test="vitrine-ver-mais"]').exists()).toBe(false)
   })
 })

@@ -1,6 +1,7 @@
 import webpush from 'web-push';
 import { prisma } from '../../prismaClient';
 import { ValidationError } from '../../middleware/errorHandler';
+import { origemDoSite } from '../../utils/enderecoDoSite';
 
 // Serviços de push dos navegadores (o host do endpoint é um destes ou um
 // subdomínio): Chrome/Android/Edge-Chromium (FCM), Firefox (Mozilla), Safari
@@ -27,7 +28,11 @@ const MAX_ASSINATURAS_POR_USUARIO = 10;
 
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
-const vapidSubject = process.env.VAPID_SUBJECT || 'mailto:contato@feirinhatop.com';
+// O "contato" que o serviço de push de cada navegador recebe junto do aviso:
+// um mailto: ou um endereço https. Sem VAPID_SUBJECT, vale o endereço desta
+// instalação; o último recurso é um endereço reservado para exemplos.
+const origemHttps = (origemDoSite() || '').startsWith('https://') ? origemDoSite() : null;
+const vapidSubject = (process.env.VAPID_SUBJECT || '').trim() || origemHttps || 'mailto:contato@example.org';
 
 let configured = false;
 if (vapidPublicKey && vapidPrivateKey) {

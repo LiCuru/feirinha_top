@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
+import { hostDoSite } from '../../utils/enderecoDoSite';
 
 // ── Transport selection ────────────────────────────────────────────────────
 
@@ -24,7 +25,14 @@ function getSmtpTransport(): Transporter | null {
 }
 
 function getFrom(): string {
-  return process.env.SMTP_FROM || 'Feirinha Top <noreply@feirinhatop.com>';
+  // Sem SMTP_FROM: o nome desta feirinha e a própria conta de envio (é o
+  // remetente que o provedor de e-mail aceita); sem conta em forma de
+  // endereço, um noreply@ no domínio do site.
+  const configurado = (process.env.SMTP_FROM || '').trim();
+  if (configurado) return configurado;
+  const conta = (process.env.SMTP_USER || '').trim();
+  const endereco = conta.includes('@') ? conta : `noreply@${hostDoSite() || 'localhost'}`;
+  return `${nomeDaFeirinha()} <${endereco}>`;
 }
 
 /**

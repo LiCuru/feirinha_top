@@ -828,6 +828,24 @@ export class ProdutoVendaService {
     }
 
     /**
+     * A prateleira de quem vende tem algum anúncio com estoque? (2026-12-07)
+     * Mesmo recorte de Meus anúncios (listMine), sem montar os cartões. Usado
+     * para decidir em que tela o aplicativo abre.
+     */
+    static async temAnuncioNaPrateleira(userId: string, grupoId: string | null = null): Promise<boolean> {
+        const rows = await prisma.produtoVenda.findMany({
+            where: grupoId
+                ? { grupo_vendedor_id: grupoId, aprovado_em: { not: null }, excluido_em: null }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: null, excluido_em: null },
+            select: { unidades_tipo: { select: { id: true } } },
+        });
+        const ids = rows.flatMap((r) => r.unidades_tipo.map((t) => t.id));
+        if (ids.length === 0) return false;
+        const counts = await countDisponivelPerTipo(ids);
+        return ids.some((id) => (counts.get(id) ?? 0) > 0);
+    }
+
+    /**
      * Lens approval queue: the grupo's listings still awaiting approval.
      * Authorization (grupo `produtos / aprovar` grant) happens in the
      * controller via resolveGrupoContexto.

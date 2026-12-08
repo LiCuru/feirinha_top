@@ -45,6 +45,7 @@ interface UpdateGrupoInput {
     /** R$ por km de rota, somado à taxa (null ou 0 = só a taxa fixa). */
     entrega_local_km_valor?: number | null;
     envio_correios?: boolean;
+    despacho_com_seguro?: boolean;
     /** Retirada no local: o comprador busca no endereço do grupo. */
     retirada_local?: boolean;
     /** Cidades atendidas na entrega local (replace-all; vazio = só o próprio município). */
@@ -295,6 +296,7 @@ export class GrupoService {
                 entrega_local_valor: true,
                 entrega_local_km_valor: true,
                 envio_correios: true,
+                despacho_com_seguro: true,
                 retirada_local: true,
                 is_vendedor: true,
                 perfil_fiscal: true,
@@ -501,81 +503,7 @@ export class GrupoService {
             whatsapps,
             redes_sociais: redesSociais,
             endereco: enderecoPrincipal?.endereco ?? null,
-            membros: grupo.perfil_publico ? await this.membrosPublicos(grupo.id) : [],
         };
-    }
-
-    /**
-     * Membros visíveis na vitrine pública do grupo — criador + quem tem grant
-     * aceito.
-     *
-     * Filtra por `perfil_publico` de CADA PESSOA: participar de um grupo não
-     * publica ninguém. A vitrine do grupo é pública, mas o membro só aparece
-     * nela se já tiver optado por ser visível a quem não está logado — é o
-     * mesmo portão que /u/<slug> usa. E-mail nunca cruza esta fronteira (o
-     * `listMembers` interno o expõe; este, não).
-     */
-    private static async membrosPublicos(grupoId: string) {
-        const select = {
-            id: true,
-            username_slug: true,
-            usuario_nomes: { orderBy: { timestamp: 'desc' as const }, take: 1, select: { nome: true } },
-            usuario_bios: { orderBy: { created_at: 'desc' as const }, take: 1, select: { bio: true } },
-            usuario_imagens: {
-                where: { on_display: true, imagem: { deleted: false } },
-                orderBy: { timestamp: 'desc' as const },
-                take: 1,
-                select: { imagem: { select: { imagem_url: true } } },
-            },
-        };
-
-        const grupo = await prisma.grupo.findUnique({
-            where: { id: grupoId },
-            select: {
-                created_by: true,
-                criador: { select: select },
-                grupo_funcionalidades: {
-                    where: { deleted_at: null, accepted_at: { not: null }, usuario: { perfil_publico: true } },
-                    select: { usuario: { select: select } },
-                },
-            },
-        });
-        if (!grupo) return [];
-
-        // O criador entra na lista pelo mesmo portão dos demais.
-        const criadorPublico = grupo.created_by
-            ? await prisma.usuario.findFirst({
-                  where: { id: grupo.created_by, perfil_publico: true },
-                  select: { id: true },
-              })
-            : null;
-
-        type Bruto = { id: string; username_slug: string | null;
-            usuario_nomes: { nome: string }[];
-            usuario_bios: { bio: string }[];
-            usuario_imagens: { imagem: { imagem_url: string } }[] };
-
-        const vistos = new Set<string>();
-        const out: Array<{
-            id: string; nome: string | null; username_slug: string | null;
-            avatar_url: string | null; bio: string | null; is_creator: boolean;
-        }> = [];
-        const push = (u: Bruto | null | undefined) => {
-            if (!u || vistos.has(u.id)) return;
-            vistos.add(u.id);
-            out.push({
-                id: u.id,
-                nome: u.usuario_nomes[0]?.nome ?? null,
-                username_slug: u.username_slug,
-                avatar_url: u.usuario_imagens[0]?.imagem.imagem_url ?? null,
-                bio: u.usuario_bios[0]?.bio ?? null,
-                is_creator: u.id === grupo.created_by,
-            });
-        };
-
-        if (criadorPublico) push(grupo.criador as Bruto | null);
-        for (const g of grupo.grupo_funcionalidades) push(g.usuario as Bruto);
-        return out;
     }
 
     /**
@@ -725,6 +653,9 @@ export class GrupoService {
         }
         if (input.retirada_local !== undefined) {
             data.retirada_local = input.retirada_local;
+        }
+        if (input.despacho_com_seguro !== undefined) {
+            data.despacho_com_seguro = input.despacho_com_seguro;
         }
         // D53: o dia do repasse muda sempre aos pares (ciclo + dia); o CHECK do
         // banco garante o mesmo. Mudar o ciclo não reescreve vencimentos já

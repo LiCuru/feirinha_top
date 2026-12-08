@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fraseDoSeloDeEntrega } from '../utils/seloDeEntrega'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 // Shared marketplace product card. Single source of truth for the card visual
 // used by Mercado (the storefront grid), UserProfile (a seller's listings), and
@@ -12,6 +13,7 @@ import { useMessage, useThemeVars } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import type { CarouselInst } from 'naive-ui'
 import { api } from '../utils/api'
+import { miniaturaDe, aoFalharMiniatura } from '../utils/miniatura'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
 import { vStepperButtonsNoFocus } from '../utils/stepperButtonsNoFocus'
@@ -131,6 +133,9 @@ const props = withDefaults(defineProps<{
   // slides). Used by the storefront's return-to-card restore so coming back
   // from an atividade (produção) shows the slide that was tapped.
   initialSlide?: number
+  // D120: o card pede a MINIATURA das fotos (o feed). Na página do anúncio,
+  // onde a foto é o assunto, liga-se isto para vir a foto inteira.
+  fotoInteira?: boolean
 }>(), {
   comprou: false,
   isOwn: false,
@@ -317,25 +322,13 @@ const entregaRetirada = computed(() => props.produto.entrega_retirada_disponivel
 // devolve entrega_local_confirmada = false e o selo se declara provisório em
 // vez de prometer um método que o checkout pode recusar.
 const entregaLocalConfirmada = computed(() => props.produto.entrega_local_confirmada !== false)
-// Frase do selo, montada a partir dos métodos realmente oferecidos.
-const entregaLabel = computed(() => {
-  const partes: string[] = []
-  // D117: o despacho é por transportadora (Correios, Jadlog…), pela conta do Melhor Envio de quem vende.
-  if (entregaCorreios.value) partes.push('Envio por transportadora')
-  if (entregaLocal.value) partes.push(partes.length ? 'entrega' : 'Entrega')
-  if (entregaRetirada.value) partes.push(partes.length ? 'retirada no local' : 'Retirada no local')
-  // Sem nenhum método: "a combinar" só é honesto enquanto NÃO se sabe a cidade
-  // do comprador. Sabendo, e nada cobrindo, é porque o vendedor não atende a
-  // região — retirada no local vale só onde a entrega local vale, e prometer
-  // "combinar" levaria a um carrinho que o checkout recusa.
-  if (partes.length === 0) {
-    return entregaLocalConfirmada.value
-      ? 'Vendedor não atende sua cidade'
-      : 'Retirada / entrega a combinar com o vendedor'
-  }
-  if (partes.length === 1) return partes[0]
-  return `${partes.slice(0, -1).join(', ')} ou ${partes[partes.length - 1]}`
-})
+// Frase do selo: a mesma função do cartão de outra feirinha (CartaoFederado).
+const entregaLabel = computed(() => fraseDoSeloDeEntrega({
+  correios: entregaCorreios.value,
+  local: entregaLocal.value,
+  retirada: entregaRetirada.value,
+  confirmada: entregaLocalConfirmada.value,
+}))
 /** Há método presencial no selo cuja cobertura ainda não foi conferida? */
 const entregaAConfirmar = computed(
   () => !entregaLocalConfirmada.value && (entregaLocal.value || entregaRetirada.value),
@@ -690,7 +683,14 @@ async function confirmarAvaliacao() {
         @pointerdown="toqueInicio"
         @pointerup="toqueFim($event, onVerProduto)"
       >
-        <img :src="img.imagem_url ?? ''" :alt="produto.titulo ?? 'Produto'" />
+        <!-- D120: no feed, a miniatura, pedida só quando o cartão chega perto
+             da tela; sem miniatura (foto antiga), cai na foto inteira. -->
+        <img
+          :src="fotoInteira ? (img.imagem_url ?? '') : miniaturaDe(img.imagem_url)"
+          :alt="produto.titulo ?? 'Produto'"
+          loading="lazy" decoding="async"
+          @error="aoFalharMiniatura($event, img.imagem_url)"
+        />
       </div>
       <div
         v-for="s in provSlides"
@@ -699,7 +699,7 @@ async function confirmarAvaliacao() {
         @pointerdown="toqueInicio"
         @pointerup="toqueFim($event, () => emit('ver-provenancia', { kind: s.kind, id: s.id }))"
       >
-        <img v-if="s.imagem_url" :src="s.imagem_url" :alt="s.label" />
+        <img v-if="s.imagem_url" :src="fotoInteira ? s.imagem_url : miniaturaDe(s.imagem_url)" :alt="s.label" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, s.imagem_url)" />
         <div v-else class="produto-prov-noimg" />
         <div class="produto-prov-overlay">
           <!-- Ícone e rótulo no MESMO azul `info` do botão Compartilhar,

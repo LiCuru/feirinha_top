@@ -95,12 +95,32 @@ describe('montarListaColheita', () => {
         expect(l.grupos.map((g) => [g.nome, g.meu])).toEqual([['Ana', true], ['Sem produtora definida', false]])
     })
 
-    it('a linha guarda o anúncio de origem; nomes iguais de anúncios diferentes ficam com o primeiro', () => {
+    it('nomes iguais de anúncios diferentes ficam em linhas separadas, cada uma com o seu anúncio', () => {
+        // O caso real (2026-12-07): dois brincos diferentes, os dois chamados
+        // "Brinco", 1 de cada no mesmo pedido. A lista dizia "Brinco — 2" e
+        // abria só um deles.
+        const l = montarListaColheita([
+            venda('1', 'pending', [
+                item('Brinco', 1, { unidade: 'unidade', post_id: 'p-brinco-a' }),
+                item('Brinco', 1, { unidade: 'unidade', post_id: 'p-brinco-b' }),
+            ], true),
+        ])
+        expect(l.totalAguardando.map((x) => [x.titulo, x.quantidade, x.postId])).toEqual([
+            ['Brinco', 1, 'p-brinco-a'],
+            ['Brinco', 1, 'p-brinco-b'],
+        ])
+        expect(new Set(l.totalAguardando.map((x) => x.chave)).size).toBe(2)
+    })
+
+    it('o mesmo anúncio em pedidos diferentes continua somando; item sem anúncio soma pelo nome', () => {
         const l = montarListaColheita([
             venda('1', 'pago', [item('Couve', 1), item('Mel', 1, { post_id: 'p-mel' })]),
-            venda('2', 'pago', [item('Couve', 2, { post_id: 'p-couve' }), item('Couve', 1, { post_id: 'p-outra' })]),
+            venda('2', 'pago', [item('Couve', 2), item('Mel', 3, { post_id: 'p-mel' })]),
         ])
-        expect(l.total.map((x) => [x.titulo, x.postId])).toEqual([['Couve', 'p-couve'], ['Mel', 'p-mel']])
+        expect(l.total.map((x) => [x.titulo, x.quantidade, x.pedidos, x.postId])).toEqual([
+            ['Couve', 3, 2, null],
+            ['Mel', 4, 2, 'p-mel'],
+        ])
     })
 
     it('nada pago nem aguardando → lista vazia', () => {

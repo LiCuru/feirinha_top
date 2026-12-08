@@ -263,6 +263,7 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
     <ProdutoCard
       v-else
       :produto="produto"
+      foto-inteira
       :clickable="false"
       :show-stepper="false"
       :show-avaliar="false"

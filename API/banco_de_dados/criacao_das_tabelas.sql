@@ -46,6 +46,10 @@ CREATE TABLE usuario (
     -- rota, somado à taxa acima. NULL = só a taxa fixa.
     entrega_local_km_valor DECIMAL(10,2),
     envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Despacho com seguro no valor dos produtos (migracao_2026-12-07_despacho_seguro.sql).
+    -- Só decide para quem vende SEM nota: quem emite nota despacha sempre com
+    -- seguro (o Melhor Envio exige valor segurado igual ao da nota).
+    despacho_com_seguro BOOLEAN NOT NULL DEFAULT TRUE,
     -- Retirada no local: o comprador busca no endereço do vendedor (frete 0).
     -- Vale na MESMA área da entrega local — o município de origem mais as
     -- cidades de entrega_local_cidade. Quem está fora dela não vê a retirada.
@@ -225,6 +229,8 @@ CREATE TABLE grupo (
     -- rota, somado à taxa acima. NULL = só a taxa fixa.
     entrega_local_km_valor DECIMAL(10,2),
     envio_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Despacho com seguro — mesma semântica da coluna do usuario.
+    despacho_com_seguro BOOLEAN NOT NULL DEFAULT TRUE,
     -- Retirada no local — mesma semântica da coluna do usuario.
     retirada_local BOOLEAN NOT NULL DEFAULT FALSE,
     is_vendedor BOOLEAN NOT NULL DEFAULT FALSE,
@@ -2195,6 +2201,9 @@ CREATE TABLE compra (
     -- cotação); ordem/protocolo/status/etiqueta_em = a etiqueta comprada pelo
     -- pedido (NULL enquanto não houver etiqueta, e de novo após cancelar).
     frete_me_servico_id INTEGER,
+    -- O frete foi COTADO com seguro (migracao_2026-12-07_despacho_seguro.sql)?
+    -- A etiqueta sai igual à cotação. NULL = sem despacho ou pedido anterior.
+    frete_seguro BOOLEAN,
     frete_coleta BOOLEAN,
     frete_me_ordem_id UUID,
     frete_me_protocolo VARCHAR(40),

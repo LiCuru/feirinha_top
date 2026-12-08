@@ -29,11 +29,8 @@ export function tipoDaLente(lente: { id: string; consulta?: boolean } | null | u
 export const SUBABAS_PERFIL = ['grupos', 'meu-perfil', 'perfil'] as const
 export type SubabaPerfil = (typeof SUBABAS_PERFIL)[number]
 // Sob a lente de grupo a aba Perfil é o grupo: Perfil (a vitrine, rota
-// grupo-perfil) | Configurações (rota atualizar-grupo). 2026-10-23: Produtos
-// e Membros saíram da faixa do topo — são as duas metades da vitrine e ficam
-// na barra de baixo da própria vitrine (GrupoPerfil), igual à página pública
-// do grupo que o comprador abre pelo Mercado. O swipe dentro da tela
-// (AtualizarGrupo) anda por esta lista.
+// grupo-perfil) | Configurações (rota atualizar-grupo). O swipe dentro da
+// tela (AtualizarGrupo) anda por esta lista.
 export const SUBABAS_GRUPO = ['perfil', 'configuracoes'] as const
 export type SubabaGrupo = (typeof SUBABAS_GRUPO)[number]
 // Para o TopMenu cruzar para a aba Perfil sob a lente, as pontas em nomes de

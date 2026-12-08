@@ -26,7 +26,7 @@ function escapar(s: string): string {
         .replace(/'/g, '&#39;');
 }
 
-/** Base pública do app (https://feirinhatop.com), sem barra no fim; null quando não configurada. */
+/** Base pública do app (https://exemplo.org), sem barra no fim; null quando não configurada. */
 export function appPublicUrl(): string | null {
     const raw = (process.env.FRONTEND_BASE_URL || '').trim().replace(/\/+$/, '');
     return /^https?:\/\/[^\s/]+$/.test(raw) ? raw : null;

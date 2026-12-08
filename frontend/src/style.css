@@ -528,3 +528,22 @@ pre {
   overflow-y: auto !important;
   -webkit-overflow-scrolling: touch;
 }
+
+/* ── Lista longa de cartões (D120, 2026-12-07) ───────────────────────────────
+   Depois de vários "Ver mais" há mais de cem cartões na página. Com
+   content-visibility: auto o navegador não desenha os que estão fora da tela
+   e usa uma altura estimada no lugar (contain-intrinsic-size; "auto" = a
+   última altura real que ele viu daquele cartão).
+
+   Só onde o navegador segura a rolagem quando uma altura acima muda
+   (overflow-anchor): sem isso, a troca da altura estimada pela real faria a
+   tela pular. Quem não tem (Safari, hoje) fica como antes, desenhando tudo.
+
+   A classe é posta pela tela só depois de a lista carregar e a volta "no
+   mesmo lugar" terminar: ver utils/economiaDeCartoes.ts. */
+@supports (overflow-anchor: auto) and (content-visibility: auto) {
+  .grade-economica > * {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 520px;
+  }
+}

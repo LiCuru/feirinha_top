@@ -1,7 +1,8 @@
-# deploy/vps/compose.yaml — o stack do VPS (piloto), conforme docs/PLANO_DEPLOY_VPS.md.
+# deploy/vps/compose.yaml — o stack de um servidor próprio. O passo a passo
+# está em docs/DEPLOY_VPS.md.
 #
-# Mora em /srv/feirinha/compose.yaml no servidor (o workflow deploy-vps.yml copia
-# este arquivo a cada deploy — a cópia do repo é a canônica, não edite no servidor).
+# Mora em /srv/feirinha/compose.yaml no servidor. A cópia do repo é a canônica:
+# no servidor só se troca o endereço das imagens (ghcr.io/SEU-USUARIO).
 #
 # Diferenças em relação ao plano de 2026-08-17: o Postgres roda NA MESMA máquina
 # (KVM 1 da Hostinger, 4 GB — cabe com folga; banco dev ≈ 2,2 GB) em vez de

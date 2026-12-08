@@ -31,7 +31,7 @@ export interface ColheitaVenda {
   itens: ColheitaItem[]
 }
 
-/** Uma linha somada: produto + variante (unidade, tamanho do pacote, rótulo). */
+/** Uma linha somada: anúncio + variante (unidade, tamanho do pacote, rótulo). */
 export interface ColheitaLinha {
   chave: string
   titulo: string
@@ -44,9 +44,10 @@ export interface ColheitaLinha {
   /** Em quantos pedidos este produto aparece. */
   pedidos: number
   /**
-   * Anúncio que a linha abre ao ser tocada. A soma junta por nome + variante;
-   * se dois anúncios diferentes caírem na mesma linha (duas produtoras com o
-   * mesmo produto, em "Todo o grupo"), vale o primeiro. Null = sem anúncio.
+   * Anúncio que a linha abre ao ser tocada. A soma junta por ANÚNCIO +
+   * variante: dois anúncios diferentes com o mesmo nome (dois brincos
+   * chamados "Brinco") ficam em duas linhas, cada uma abrindo o seu. Null =
+   * item sem anúncio de origem (aí a soma é por nome + variante).
    */
   postId: string | null
 }
@@ -100,10 +101,13 @@ function donoDoItem(i: ColheitaItem): { chave: string; nome: string; doGrupo: bo
 function chaveLinha(i: ColheitaItem): string {
   const titulo = (i.titulo ?? '').trim().toLocaleLowerCase('pt-BR')
   const porUnidade = i.quantidade_por_unidade && i.quantidade_por_unidade !== 1 ? i.quantidade_por_unidade : 1
-  return [titulo, (i.unidade ?? '').trim().toLocaleLowerCase('pt-BR'), porUnidade, (i.rotulo ?? '').trim().toLocaleLowerCase('pt-BR')].join('|')
+  // O anúncio entra na chave (2026-12-07): só pelo nome, dois produtos
+  // diferentes com o mesmo título viravam "2 unidades" de um só, e a linha
+  // abria apenas o primeiro. Quem separa precisa pegar um de cada.
+  return [i.post_id ?? '', titulo, (i.unidade ?? '').trim().toLocaleLowerCase('pt-BR'), porUnidade, (i.rotulo ?? '').trim().toLocaleLowerCase('pt-BR')].join('|')
 }
 
-/** Soma `i` em `linhas` (por produto + variante); `vendaId` conta os pedidos. */
+/** Soma `i` em `linhas` (por anúncio + variante); `vendaId` conta os pedidos. */
 function somar(linhas: Map<string, ColheitaLinha & { _vendas: Set<string> }>, i: ColheitaItem, vendaId: string) {
   const chave = chaveLinha(i)
   let l = linhas.get(chave)

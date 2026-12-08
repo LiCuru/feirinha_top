@@ -22,7 +22,10 @@ afterEach(() => { delete process.env.FEDERACAO_DEV_INSEGURO; });
 describe('Endereços que o servidor aceita buscar', () => {
     it('rede interna, loopback, link-local e reservados não são públicos', () => {
         for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.9', '172.31.255.1', '192.168.1.1', '169.254.169.254', '0.0.0.0', '100.64.0.1',
-            '::1', '::', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:127.0.0.1', '224.0.0.1', 'nao-e-ip']) {
+            '::1', '::', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:127.0.0.1', '224.0.0.1', 'nao-e-ip',
+            // IPv6 que embrulha um IPv4 interno (2026-12-07): 6to4, Teredo, compatível, NAT64 local, mapeado em hexadecimal.
+            '2002:7f00:1::', '2002:a00:1::1', '2001:0:7f00:1::', '::7f00:1', '64:ff9b::a00:1', '64:ff9b:1::a00:1', '::ffff:7f00:1',
+            '2001:db8::1', '3fff::1', '100::1']) {
             expect([ip, enderecoPublico(ip)]).toEqual([ip, false]);
         }
         for (const ip of ['8.8.8.8', '200.160.2.3', '172.32.0.1', '2606:4700:4700::1111']) {

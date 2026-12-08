@@ -153,6 +153,7 @@ export class UserProfileService {
                 entrega_local_valor: true,
                 entrega_local_km_valor: true,
                 envio_correios: true,
+                despacho_com_seguro: true,
                 retirada_local: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
@@ -303,6 +304,8 @@ export class UserProfileService {
             /** R$ por km de rota, somado à taxa (null ou 0 = só a taxa fixa). */
             entrega_local_km_valor?: number | null;
             envio_correios?: boolean;
+            /** Despacho com seguro no valor dos produtos (só decide para quem vende sem nota). */
+            despacho_com_seguro?: boolean;
             retirada_local?: boolean;
             entrega_cidades?: Array<{ cidade: string; uf: string; ibge_code?: string | null }>;
         },
@@ -331,6 +334,7 @@ export class UserProfileService {
             data.envio_correios = input.envio_correios;
         }
         if (input.retirada_local !== undefined) data.retirada_local = input.retirada_local;
+        if (input.despacho_com_seguro !== undefined) data.despacho_com_seguro = input.despacho_com_seguro;
         const temCidades = input.entrega_cidades !== undefined;
         if (Object.keys(data).length === 0 && !temCidades) {
             throw new ValidationError('Ao menos um campo deve ser informado');
@@ -338,7 +342,7 @@ export class UserProfileService {
         if (temCidades) {
             await replaceEntregaCidades({ usuarioId }, parseEntregaCidades(input.entrega_cidades));
         }
-        const selectEntrega = { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true } as const;
+        const selectEntrega = { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true, despacho_com_seguro: true } as const;
         const row = Object.keys(data).length > 0
             ? await prisma.usuario.update({ where: { id: usuarioId }, data, select: selectEntrega })
             : await prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId }, select: selectEntrega });

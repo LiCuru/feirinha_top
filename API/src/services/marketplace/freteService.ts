@@ -2,7 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { decToNum, areaCobreDestino, CidadeCobertura } from './marketplaceUtils';
 import { CotacaoFrete, PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './pacoteFrete';
-import { MelhorEnvioService } from './melhorEnvioService';
+import { MelhorEnvioService, valorSegurado, despachoLevaSeguro } from './melhorEnvioService';
 import { RotaService, valorDelivery } from './rotaService';
 
 /**
@@ -114,6 +114,8 @@ interface EntregaConfig {
     /** R$ por km de rota, somado à taxa. NULL = só a taxa fixa. */
     entrega_local_km_valor: number | null;
     envio_correios: boolean;
+    /** O despacho leva seguro (chave de quem vende + perfil fiscal; ver despachoLevaSeguro). */
+    despacho_com_seguro: boolean;
     /** Opt-in de retirada no local (o comprador busca no endereço do vendedor). */
     retirada_local: boolean;
     origem: EnderecoResumo | null;
@@ -127,7 +129,7 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
         const [g, cidades] = await Promise.all([
             prisma.grupo.findUnique({
                 where: { id: grupoId },
-                select: { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true },
+                select: { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true, despacho_com_seguro: true, perfil_fiscal: true },
             }),
             prisma.entregaLocalCidade.findMany({
                 where: { grupo_id: grupoId },
@@ -138,6 +140,7 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
             entrega_local_valor: g ? decToNum(g.entrega_local_valor) : null,
             entrega_local_km_valor: g ? decToNum(g.entrega_local_km_valor) : null,
             envio_correios: g?.envio_correios ?? false,
+            despacho_com_seguro: despachoLevaSeguro(g?.perfil_fiscal, g?.despacho_com_seguro ?? true),
             retirada_local: g?.retirada_local ?? false,
             origem: await enderecoDoGrupo(grupoId),
             cidades,
@@ -147,7 +150,7 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
         const [u, cidades] = await Promise.all([
             prisma.usuario.findUnique({
                 where: { id: sellerId },
-                select: { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true },
+                select: { entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true, despacho_com_seguro: true, perfil_fiscal: true },
             }),
             prisma.entregaLocalCidade.findMany({
                 where: { usuario_id: sellerId },
@@ -158,12 +161,13 @@ async function entregaConfig(sellerId: string | null, grupoId: string | null): P
             entrega_local_valor: u ? decToNum(u.entrega_local_valor) : null,
             entrega_local_km_valor: u ? decToNum(u.entrega_local_km_valor) : null,
             envio_correios: u?.envio_correios ?? false,
+            despacho_com_seguro: despachoLevaSeguro(u?.perfil_fiscal, u?.despacho_com_seguro ?? true),
             retirada_local: u?.retirada_local ?? false,
             origem: await enderecoAtualDoUsuario(sellerId),
             cidades,
         };
     }
-    return { entrega_local_valor: null, entrega_local_km_valor: null, envio_correios: false, retirada_local: false, origem: null, cidades: [] };
+    return { entrega_local_valor: null, entrega_local_km_valor: null, envio_correios: false, despacho_com_seguro: true, retirada_local: false, origem: null, cidades: [] };
 }
 
 interface ItemAvaliado {
@@ -171,6 +175,8 @@ interface ItemAvaliado {
     quantidade: number;
     titulo: string | null;
     enviavel_correios: boolean;
+    /** Preço atual da variante: entra no valor segurado da cotação do despacho. */
+    preco_unitario: number;
     peso_gramas: number;
     altura_cm: number;
     largura_cm: number;
@@ -221,6 +227,7 @@ export class FreteService {
             where: { id: { in: [...merged.keys()] } },
             select: {
                 id: true,
+                precos: { orderBy: { created_at: 'desc' }, take: 1, select: { preco_unitario: true } },
                 produto: {
                     select: {
                         usuario_vendedor_id: true,
@@ -254,6 +261,7 @@ export class FreteService {
                 quantidade: merged.get(t.id)!,
                 titulo: p.titulos[0]?.titulo ?? null,
                 enviavel_correios: p.enviavel_correios,
+                preco_unitario: Number(t.precos[0]?.preco_unitario ?? 0),
                 peso_gramas: p.peso_gramas ?? PESO_DEFAULT_GRAMAS,
                 altura_cm: p.altura_cm ?? DIM_MINIMA.alturaCm,
                 largura_cm: p.largura_cm ?? DIM_MINIMA.larguraCm,
@@ -297,7 +305,12 @@ export class FreteService {
                 larguraCm: Math.max(...enviaveis.map((i) => i.largura_cm)),
                 comprimentoCm: Math.max(...enviaveis.map((i) => i.comprimento_cm)),
             };
-            cotacaoDespacho = await this.cotarMelhorEnvio(sellerId, grupoId, cfg.origem!.cep!, destino.cep!, pacote);
+            // Seguro no valor dos produtos, ou zero se quem vende (sem nota)
+            // desligou. O pedido grava o que foi cotado (frete_seguro).
+            const seguro = cfg.despacho_com_seguro
+                ? valorSegurado(enviaveis.map((i) => ({ quantidade: i.quantidade, valorUnitario: i.preco_unitario })))
+                : 0;
+            cotacaoDespacho = await this.cotarMelhorEnvio(sellerId, grupoId, cfg.origem!.cep!, destino.cep!, pacote, seguro);
         }
         const correiosDisponivel = cotacaoDespacho != null;
 
@@ -360,12 +373,13 @@ export class FreteService {
         cepOrigem: string,
         cepDestino: string,
         pacote: { pesoGramas: number; alturaCm: number; larguraCm: number; comprimentoCm: number },
+        seguro: number,
     ): Promise<CotacaoFrete | null> {
         const dono = grupoId ? { grupoId } : sellerId ? { usuarioId: sellerId } : null;
         if (!dono) return null;
         try {
             if (!(await MelhorEnvioService.conectada(dono))) return null;
-            const s = MelhorEnvioService.escolher(await MelhorEnvioService.cotar(dono, cepOrigem, cepDestino, pacote));
+            const s = MelhorEnvioService.escolher(await MelhorEnvioService.cotar(dono, cepOrigem, cepDestino, pacote, seguro));
             if (!s) return null;
             return {
                 valor: s.valor,
@@ -374,6 +388,7 @@ export class FreteService {
                 estimado: false,
                 coleta: s.coleta,
                 me_servico_id: s.id,
+                seguro: seguro > 0,
             };
         } catch (e) {
             console.error('FreteService: cotação do Melhor Envio falhou; despacho indisponível neste carrinho', (e as Error)?.message);
@@ -392,7 +407,7 @@ export class FreteService {
         itens: ItemAvaliado[],
         destino: EnderecoResumo,
         metodo: FreteMetodo,
-    ): Promise<{ metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null; distancia_km?: number | null }> {
+    ): Promise<{ metodo: string; valor: number; servico: string; prazo_dias: number | null; me_servico_id?: number | null; coleta?: boolean | null; distancia_km?: number | null; seguro?: boolean | null }> {
         const aval = await this.avaliarGrupo(sellerId, grupoId, itens, destino);
         if (aval.itens_sem_entrega.length > 0) {
             const nomes = aval.itens_sem_entrega.map((i) => i.titulo ?? i.produto_unidade_tipo_id).join(', ');
@@ -410,6 +425,7 @@ export class FreteService {
         return {
             metodo: 'correios', valor: opcao.valor, servico: opcao.servico, prazo_dias: opcao.prazo_dias,
             me_servico_id: opcao.me_servico_id ?? null, coleta: opcao.coleta ?? null,
+            seguro: opcao.seguro ?? null,
         };
     }
 
@@ -418,6 +434,8 @@ export class FreteService {
         id: string;
         quantidade: number;
         titulo: string | null;
+        /** Preço unitário que o pedido vai gravar: base do valor segurado. */
+        preco: number;
         produto: {
             enviavel_correios: boolean;
             peso_gramas: number | null;
@@ -431,6 +449,7 @@ export class FreteService {
             quantidade: t.quantidade,
             titulo: t.titulo,
             enviavel_correios: t.produto.enviavel_correios,
+            preco_unitario: t.preco,
             peso_gramas: t.produto.peso_gramas ?? PESO_DEFAULT_GRAMAS,
             altura_cm: t.produto.altura_cm ?? DIM_MINIMA.alturaCm,
             largura_cm: t.produto.largura_cm ?? DIM_MINIMA.larguraCm,

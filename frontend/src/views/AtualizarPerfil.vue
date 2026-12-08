@@ -132,7 +132,7 @@
                 :bio="bioInput"
                 :editavel="true"
                 :salvando="identidadeSaving"
-                slug-hint="URL pública: feirinhatop.com/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+                :slug-hint="`URL pública: ${ENDERECO_DO_SITE}/u/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres.`"
                 com-contatos
                 :whatsapps="whatsappsHeader"
                 :redes-sociais="sociaisHeader"
@@ -276,7 +276,9 @@
                     <!-- D117 (2026-12-05): o despacho só existe pela conta do
                          Melhor Envio. A conta vem primeiro; a chave só liga
                          com ela conectada (desligar é sempre possível). -->
-                    <div class="grupo-campo-titulo">Despacho por transportadora</div>
+                    <!-- id: o aviso do card da venda (nota anexada num pedido
+                         cotado sem seguro) traz a pessoa para cá, já rolado. -->
+                    <div id="melhor-envio" class="grupo-campo-titulo">Despacho por transportadora</div>
                     <MelhorEnvioConta @estado="onEstadoMelhorEnvio" />
                     <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado || (!melhorEnvio.conectada && !entregaForm.correios)" data-test="entrega-correios" @update:checked="onCorreios">
                         Despacho por transportadora, com etiqueta do Melhor Envio (produtos não perecíveis)
@@ -300,6 +302,41 @@
                         declaração é sua, e a transportadora pode recusar o pacote
                         ou o fisco pode retê-lo.
                     </p>
+
+                    <!-- Seguro do despacho (2026-12-07). Quem emite nota não
+                         escolhe: o Melhor Envio exige valor segurado igual ao
+                         da nota. Quem vende só com CPF pode desligar. -->
+                    <template v-if="entregaForm.correios">
+                        <n-checkbox
+                            :checked="seguroObrigatorio || entregaForm.seguro"
+                            :disabled="seguroObrigatorio"
+                            data-test="entrega-seguro"
+                            @update:checked="onSeguro"
+                        >
+                            Despachar com seguro (no valor dos produtos do pedido)
+                        </n-checkbox>
+                        <p v-if="seguroObrigatorio" class="campo-explicacao" data-test="entrega-seguro-obrigatorio">
+                            Como você emite nota fiscal, o seguro vai em todo
+                            despacho: o Melhor Envio só gera a etiqueta de um
+                            pacote com nota se o valor segurado for o valor da
+                            nota. O frete que a pessoa paga já inclui o seguro.
+                        </p>
+                        <p v-else-if="entregaForm.seguro" class="campo-explicacao">
+                            O frete que a pessoa paga já inclui o seguro. Se o
+                            pacote sumir ou chegar quebrado, a transportadora
+                            indeniza o valor dos produtos.
+                        </p>
+                        <p v-else class="campo-explicacao" data-test="entrega-seguro-desligado">
+                            Sem seguro o frete fica mais barato e aparecem os
+                            serviços com limite de valor (como o Mini Envios dos
+                            Correios). Mas, se o pacote sumir ou chegar quebrado,
+                            a transportadora devolve só o frete: o prejuízo do
+                            produto é seu. E se você anexar uma nota fiscal a um
+                            pedido vendido assim, a etiqueta sai com seguro
+                            (exigência do Melhor Envio) e custa mais do que o
+                            frete que foi cobrado.
+                        </p>
+                    </template>
 
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
                          (seu município + as cidades declaradas). -->
@@ -1086,7 +1123,8 @@
 
 <script setup lang="ts">
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
-import { ref, computed, watch, onMounted } from 'vue'
+import { ENDERECO_DO_SITE } from '../utils/enderecoDoSite'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
@@ -1352,6 +1390,8 @@ const entregaForm = ref({
   local_ativa: false,
   local_valor: 0 as number | null,
   correios: false,
+  // Despacho com seguro (padrão ligado; só decide para quem vende sem nota).
+  seguro: true,
   retirada: false,
   cidades: [] as EntregaCidade[],
 })
@@ -1363,6 +1403,8 @@ const entregaForm = ref({
 const cadastroFiscal = ref<CadastroFiscalDto | null>(null)
 const correiosBloqueado = computed(() => !cadastroFiscal.value || !cadastroFiscal.value.respondido)
 const despachoSemNota = computed(() => cadastroFiscal.value?.perfil_fiscal === 'nao_contribuinte')
+// Quem emite nota despacha sempre com seguro (regra do servidor: despachoLevaSeguro).
+const seguroObrigatorio = computed(() => !!cadastroFiscal.value?.respondido && !despachoSemNota.value)
 const graceAteTexto = computed(() => {
   const g = cadastroFiscal.value?.grace_ate
   return g ? new Date(g).toLocaleDateString('pt-BR') : null
@@ -1588,6 +1630,10 @@ function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
 function onCorreios(v: boolean) {
   void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Despacho por transportadora ligado' : 'Despacho por transportadora desligado')
 }
+function onSeguro(v: boolean) {
+  entregaForm.value.seguro = v
+  void gravarEntrega({ despacho_com_seguro: v }, () => { entregaForm.value.seguro = !v }, v ? 'Despacho com seguro ligado' : 'Despacho com seguro desligado')
+}
 function onRetirada(v: boolean) {
   void gravarEntrega({ retirada_local: v }, () => { entregaForm.value.retirada = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')
 }
@@ -1779,6 +1825,7 @@ async function loadProfile() {
       local_ativa: data.entrega_local_valor != null,
       local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
       correios: Boolean(data.envio_correios),
+      seguro: data.despacho_com_seguro !== false,
       retirada: Boolean(data.retirada_local),
       cidades: Array.isArray(data.entrega_cidades) ? data.entrega_cidades : [],
     }
@@ -2305,7 +2352,16 @@ async function refreshStatus() {
   statusLoading.value = false
 }
 
-onMounted(() => { loadProfile(); refreshStatus(); loadEnderecos(); loadSocials(); loadWhatsapps(); })
+onMounted(async () => {
+  refreshStatus(); loadEnderecos(); loadSocials(); loadWhatsapps()
+  await loadProfile()
+  // Link vindo do aviso do seguro (card da venda): chega com #melhor-envio e
+  // a página rola até o despacho, já carregado.
+  if (route.hash === '#melhor-envio') {
+    await nextTick()
+    document.getElementById('melhor-envio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+})
 
 // ── Enable flow ───────────────────────────────────────────────────────────────
 

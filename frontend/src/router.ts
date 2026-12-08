@@ -27,14 +27,17 @@ declare module 'vue-router' {
   }
 }
 
-// Where a signed-in user lands when no more specific destination applies: the
-// Feirinha shelf (Mercado's "comprar → produtos" sub-view). `aba=produtos` is
-// what Mercado's deep-link handler maps onto that sub-view, and it also
-// overrides the tab Mercado remembers from the previous visit — otherwise
-// someone who last left the app on "Minhas compras" would keep re-entering
-// there instead of the shelf. Login.vue's `goAfterLogin` pushes the same
-// destination after authenticating.
-const HOME: RouteLocationRaw = { name: 'mercado', query: { aba: 'produtos' } }
+// A vitrine (Mercado, "comprar → produtos") é `{ name: 'mercado', query: {
+// aba: 'produtos' } }`: `aba=produtos` também passa por cima da aba que o
+// Mercado lembra da última visita. É o destino dos toques que pedem a vitrine
+// de propósito (a aba Feirinha, a troca de lente, em TopMenu.vue).
+
+// Onde o APLICATIVO abre (toque no ícone, endereço raiz, depois do login) —
+// 2026-12-07. `aba=inicio` deixa o Mercado decidir: quem tem anúncio na
+// prateleira ou venda esperando ação abre em Minhas/Nossas vendas; os demais,
+// na vitrine. Os toques que pedem a vitrine de propósito (a aba
+// Feirinha, a troca de lente) continuam usando `aba=produtos`.
+export const INICIO: RouteLocationRaw = { name: 'mercado', query: { aba: 'inicio' } }
 
 /**
  * Destino pós-login seguro: só caminho interno absoluto. Um `?redirect=`
@@ -47,7 +50,7 @@ export function redirectSeguro(v: unknown): string | null {
 }
 
 const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: HOME },
+  { path: '/', redirect: INICIO },
   { path: '/login',           name: 'login',           component: () => import('./views/Login.vue'),            meta: { requiresGuest: true } },
   // Públicas (sem login): política e termos — LGPD + tela de consentimento do Google.
   { path: '/privacidade',     name: 'privacidade',     component: () => import('./views/Privacidade.vue') },
@@ -155,11 +158,11 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    // Chegou pela raiz (`/` → HOME, a vitrine): não há destino "específico" a
+    // Chegou pela raiz (`/` → INICIO): não há destino "específico" a
     // preservar, e um ?redirect= faria o login abrir na aba Entrar. Sem ele, a
     // tela de entrada abre na aba Feirinha Top (seu padrão) e goAfterLogin já
     // manda para a vitrine de qualquer jeito.
-    const ehHome = to.name === 'mercado' && to.query.aba === 'produtos' && Object.keys(to.query).length === 1
+    const ehHome = to.name === 'mercado' && (to.query.aba === 'produtos' || to.query.aba === 'inicio') && Object.keys(to.query).length === 1
     if (ehHome) return { name: 'login' }
     // Preserve where they were headed so the login flow can return them there
     // (e.g. a /produto/:id link opened while logged out).
@@ -215,7 +218,7 @@ router.beforeEach(async (to) => {
     // navegador do Instagram, que guarda o cookie entre aberturas — ou quando
     // a primeira checagem de sessão falhou por rede e a segunda passou), vai
     // ao destino; senão, a mesma home de um login novo.
-    return redirectSeguro(to.query.redirect) ?? HOME
+    return redirectSeguro(to.query.redirect) ?? INICIO
   }
 
   // Conta com pedido de exclusão pendente: só a tela de cancelar/sair.

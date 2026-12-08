@@ -1298,7 +1298,7 @@ export class UserService {
                 cnpj: true, razao_social: true, mei: true,
                 inscricao_estadual: true, inscricao_estadual_uf: true,
                 perfil_fiscal: true, perfil_fiscal_em: true,
-                entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true,
+                entrega_local_valor: true, entrega_local_km_valor: true, envio_correios: true, retirada_local: true, despacho_com_seguro: true,
                 perfil_publico: true, perfil_mostra_grupos: true,
                 horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true,
                 horario_entregas_inicio: true, horario_entregas_fim: true, horario_entregas_dias: true,

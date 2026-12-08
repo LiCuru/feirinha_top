@@ -124,7 +124,7 @@
                 ? `Nenhum vendedor atende ${localizacao.rotulo} ainda`
                 : 'Nenhum produto à venda'"
             />
-            <div v-else class="grid">
+            <div v-else class="grid" :class="{ 'grade-economica': economizarCards }">
               <!-- Federação (D116): os anúncios de outras feirinhas vêm na
                    MESMA lista e ordem; só o cartão é outro (sem carrinho, o
                    toque leva à feirinha de origem). -->
@@ -161,10 +161,9 @@
               {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
               não chegam em {{ localizacao.rotulo }}.
             </p>
-            <div v-if="produtosTotal > pageSize" class="pager">
-              <n-button size="small" :disabled="page <= 1" @click="mudarPagina(-1)">Anterior</n-button>
-              <span class="pager-info">{{ page }} / {{ totalPaginas }}</span>
-              <n-button size="small" :disabled="page >= totalPaginas" @click="mudarPagina(1)">Próxima</n-button>
+            <div v-if="!loadingProdutos && temMaisProdutos" class="ver-mais" data-test="mercado-ver-mais">
+              <n-button type="info" ghost block :loading="carregandoMais" data-test="mercado-ver-mais-botao" @click="verMaisProdutos">Ver mais</n-button>
+              <span class="ver-mais-info">{{ produtos.length }} de {{ produtosTotal }} anúncios</span>
             </div>
           </div>
         </template>
@@ -1288,6 +1287,11 @@
                     <!-- Etiqueta do Melhor Envio (despacho, conta conectada):
                          gerar, imprimir e cancelar aqui; a baixa depois não
                          pede rastreio, valor nem recibo. -->
+                    <AvisoSeguroEtiqueta
+                      v-if="e.seguro_fora_da_cotacao && !e.etiqueta && podeEntregarMetodo('correios')"
+                      :grupo-id="grupoContexto?.id ?? null"
+                      :anterior="e.frete_seguro == null"
+                    />
                     <EtiquetaFrete
                       v-if="e.frete_metodo === 'correios' && (e.melhor_envio || e.etiqueta) && podeEntregarMetodo('correios')"
                       :compra-id="e.id"
@@ -1846,7 +1850,8 @@
                entregues. O botão aceso diz o que a lista abaixo está
                mostrando; tocar de novo no botão aceso apaga os dois e a
                lista mostra todas as vendas do recorte (é assim que se
-               chega às canceladas e reembolsadas). Fica FORA da lista:
+               vê tudo junto). Embaixo, na largura dos dois, o botão das
+               canceladas ou reembolsadas (2026-12-07). Fica FORA da lista:
                com zero pendentes a lista some, e o toggle tem que
                continuar ali. -->
           <div v-if="!semAcessoProdutos && !loadingPedidos" class="filtro-presets vendas-toggle" data-test="vendas-toggle">
@@ -1858,6 +1863,13 @@
               <span class="vendas-toggle-num">{{ vendasEntreguesRecorte.length }} {{ vendasEntreguesRecorte.length === 1 ? 'entregue' : 'entregues' }}</span>
               <span class="vendas-toggle-resto">{{ formatBRL(totalVendasEntreguesRecorte) }} no recorte</span>
             </n-button>
+            <!-- Canceladas ou reembolsadas (2026-12-07): terceiro botão, na
+                 largura dos dois de cima somados. Antes só se chegava a elas
+                 apagando os dois botões, o que ninguém descobria. -->
+            <n-button size="small" :type="vendasModo === 'canceladas' ? 'primary' : 'default'" class="vendas-toggle-btn vendas-toggle-btn--largo" data-test="vendas-toggle-canceladas" @click="alternarVendasModo('canceladas')">
+              <span class="vendas-toggle-num">{{ vendasCanceladasRecorte.length }} {{ vendasCanceladasRecorte.length === 1 ? 'cancelado ou reembolsado' : 'cancelados ou reembolsados' }}</span>
+              <span class="vendas-toggle-resto">{{ formatBRL(totalVendasCanceladasRecorte) }} no recorte</span>
+            </n-button>
           </div>
           <n-spin v-if="loadingPedidos" />
           <GrupoAcessoPainel v-else-if="semAcessoProdutos" funcionalidade="produtos" titulo="Vendas do grupo" />
@@ -1867,6 +1879,8 @@
               ? 'Nenhuma venda pendente nesse recorte'
               : vendasModo === 'entregues'
               ? 'Nenhuma venda entregue nesse recorte'
+              : vendasModo === 'canceladas'
+              ? 'Nenhuma venda cancelada ou reembolsada nesse recorte'
               : vendasStatusFiltro
                 ? 'Nenhuma venda nesse status'
                 : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
@@ -1997,15 +2011,15 @@
                     <span class="batch-item-qtd">{{ entregaTipo(c) }}</span>
                     <span class="batch-item-sub">{{ formatBRL(c.frete.valor ?? 0) }}</span>
                   </li>
-                  <!-- Os itens na cor da lente (verde na pessoa, âmbar no
-                       grupo — 2026-11-19): é o que a pessoa procura na hora
-                       de separar, e o card tem endereço, divisão do
-                       pagamento, etapas e botões em volta. O mesmo vale
-                       para os itens de Minhas/Nossas compras. -->
+                  <!-- O nome de cada item é clicável (abre o anúncio) e vai
+                       no azul do botão "Compartilhar" do card de produto
+                       (2026-12-07; antes, na cor da lente). A quantidade ×
+                       preço fica no branco de sempre. Os itens de
+                       Minhas/Nossas compras seguem na cor da lente. -->
                   <li v-for="it in c.itens" :key="it.id" class="batch-item batch-item-separar">
                     <a
                       class="batch-item-nome batch-item-link"
-                      :style="estiloItemSeparar"
+                      :style="estiloItemClicavel"
                       role="link"
                       tabindex="0"
                       title="Ver o anúncio deste produto"
@@ -2018,7 +2032,7 @@
                     <span v-if="c.grupo_vendedor && (it.produtora || it.vendedor)" class="batch-item-produtor">
                       {{ it.produtora ? (it.produtora.do_grupo ? 'do grupo' : `de ${it.produtora.nome ?? 'sem nome'}`) : `de ${nomeUser(it.vendedor)}` }}
                     </span>
-                    <span class="batch-item-qtd" :style="estiloItemSeparar">
+                    <span class="batch-item-qtd">
                       {{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
@@ -2094,6 +2108,23 @@
                     </n-checkbox>
                   </template>
                 </div>
+
+                <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
+                     Só em pedidos pagos (antes disso não há venda). Logo abaixo
+                     das caixas de etapa (2026-12-07): a caixa "Nota fiscal" da
+                     fileira abre este bloco, e ele ficava longe, depois dos
+                     comprovantes e do reembolso. -->
+                <NotaFiscalBloco
+                  v-if="mostraNotaFiscalVendedor(c)"
+                  :compra-id="c.id"
+                  :dto="c.nota_fiscal!"
+                  papel="vendedor"
+                  :form-aberto="!!notaVendaAberta[c.id]"
+                  @atualizado="(nova: any) => { aplicarCompraAtualizada(nova); notaVendaAberta[c.id] = false }"
+                />
+                <!-- Nota anexada num pedido cotado sem seguro: a etiqueta vai
+                     custar mais que o frete (2026-12-07). -->
+                <AvisoSeguroEtiqueta v-if="c.frete?.seguro_fora_da_cotacao" :grupo-id="grupoContexto?.id ?? null" :anterior="c.frete.seguro == null" />
 
                 <!--
                   Comprovantes do Pix (modo manual) — histórico append-only,
@@ -2199,16 +2230,6 @@
                   </template>
                 </div>
 
-                <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
-                     Só em pedidos pagos (antes disso não há venda). -->
-                <NotaFiscalBloco
-                  v-if="mostraNotaFiscalVendedor(c)"
-                  :compra-id="c.id"
-                  :dto="c.nota_fiscal!"
-                  papel="vendedor"
-                  :form-aberto="!!notaVendaAberta[c.id]"
-                  @atualizado="(nova: any) => { aplicarCompraAtualizada(nova); notaVendaAberta[c.id] = false }"
-                />
                 <!-- Foto da conferência registrada no passo "Conferido" — a
                      mesma que o comprador vê no card dele. Aqui no MESMO
                      desenho do comprovante aberto logo acima (título centrado,
@@ -3658,7 +3679,7 @@
                     object-fit="cover"
                   />
                   <n-avatar v-else round :size="28">{{ (grupo.grupoVendedor.nome ?? 'G').slice(0, 1).toUpperCase() }}</n-avatar>
-                  <span class="cart-vendedor-nome">{{ grupo.grupoVendedor.nome ?? grupo.grupoVendedor.username_slug ?? 'Grupo' }}</span>
+                  <span class="cart-vendedor-nome" :style="grupo.grupoVendedor.username_slug ? estiloItemClicavel : undefined">{{ grupo.grupoVendedor.nome ?? grupo.grupoVendedor.username_slug ?? 'Grupo' }}</span>
                 </button>
               </template>
               <template v-else>
@@ -3682,7 +3703,7 @@
                     round
                     :size="28"
                   >{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
-                  <span class="cart-vendedor-nome">{{ nomeUser(grupo.vendedor) }}</span>
+                  <span class="cart-vendedor-nome" :style="grupo.vendedor?.username_slug ? estiloItemClicavel : undefined">{{ nomeUser(grupo.vendedor) }}</span>
                 </button>
               </template>
             </div>
@@ -3705,7 +3726,7 @@
                   data-test="cart-item-link"
                   @click="irParaVitrineDoCarrinho(() => verProduto(item.produto.id))"
                 >
-                  <span class="pedido-titulo">{{ item.produto.titulo
+                  <span class="pedido-titulo" :style="estiloItemClicavel">{{ item.produto.titulo
                     }}<template v-if="item.variante.rotulo"> — {{ item.variante.rotulo }}</template></span>
                 </button>
                 <!-- Trash-can icon — confirm dialog before actually removing. -->
@@ -4795,6 +4816,8 @@ import EtiquetaInput from '../components/EtiquetaInput.vue'
 import { abrirCampoDeEtiqueta } from '../utils/etiquetaEnter'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
+import { TAMANHO_DO_LOTE, juntarSemRepetir, lotesLembrados } from '../utils/feedPorLotes'
+import { useEconomiaDeCartoes } from '../utils/economiaDeCartoes'
 import { useMessage, NTag, useThemeVars } from 'naive-ui'
 import { somenteDigitos } from '../utils/documentosFiscais'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
@@ -4829,6 +4852,7 @@ import ComprovantesPix from '../components/ComprovantesPix.vue'
 import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import EtiquetaFrete from '../components/EtiquetaFrete.vue'
+import AvisoSeguroEtiqueta from '../components/AvisoSeguroEtiqueta.vue'
 import ChamarMotoboy from '../components/ChamarMotoboy.vue'
 import { km as kmTexto, type MotoboyChamada } from '../utils/motoboy'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
@@ -5006,7 +5030,7 @@ interface Compra {
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
-  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; etiqueta?: { status: string | null; em: string | null } | null; balcao?: boolean; distancia_km?: number | null; motoboy?: { nome: string } | null } | null;
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean; comprovante?: FreteComprovante | null; coleta?: boolean | null; seguro?: boolean | null; seguro_fora_da_cotacao?: boolean; etiqueta?: { status: string | null; em: string | null } | null; balcao?: boolean; distancia_km?: number | null; motoboy?: { nome: string } | null } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -5095,7 +5119,7 @@ function onScroll() {
   }
   lastScrollY = y
 }
-const venderView = ref<'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'>('anuncios')
+const venderView = ref<'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'>('vendas')
 
 /**
  * Access level to report on the Aprovar Anúncios queue.
@@ -5137,12 +5161,25 @@ function filtrarPelaEtiquetaDoCard(nome: string) {
   filtrarPorEtiqueta(chaveEtiqueta(nome))
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
-const page = ref(1)
-const pageSize = 24
+// "Ver mais" (2026-12-07): a API entrega 24 anúncios por lote e a lista cresce
+// para baixo, em vez de trocar de página e voltar ao topo. `lotes` é quantos
+// lotes estão na tela. Fica lembrado no sessionStorage junto com a rolagem
+// (SCROLL_FEIRINHA_KEY): sair para um anúncio ou outra aba e voltar remonta o
+// Mercado, e sem os mesmos lotes a rolagem lembrada não teria onde cair.
+const LOTES_FEIRINHA_KEY = 'mercado:lotesFeirinha'
+const pageSize = TAMANHO_DO_LOTE
+const lotes = ref((() => { try { return lotesLembrados(sessionStorage.getItem(LOTES_FEIRINHA_KEY)) } catch { return 1 } })())
+watch(lotes, (n) => { try { sessionStorage.setItem(LOTES_FEIRINHA_KEY, String(n)) } catch { /* sem storage: só não lembra */ } })
+const carregandoMais = ref(false)
+// D120: com a lista carregada e a rolagem lembrada já restaurada, o navegador
+// pode pular o desenho dos cartões fora da tela.
+const economizarCards = useEconomiaDeCartoes(loadingProdutos)
+const temMaisProdutos = computed(() => produtos.value.length < produtosTotal.value)
+// Cada recarga do começo ganha um número: resposta de recarga antiga é descartada.
+let pedidoProdutos = 0
 const precoMin = ref<number | null>(null)
 const precoMax = ref<number | null>(null)
 const ordenar = ref<string | null>(null)
-const totalPaginas = computed(() => Math.max(1, Math.ceil(produtosTotal.value / pageSize)))
 
 const compras = ref<Compra[]>([])
 /**
@@ -5441,7 +5478,7 @@ const cartStore = useCartStore()
 // declarou atender). Trocar a cidade recarrega a vitrine com os selos novos.
 const localizacao = useLocalizacaoComprador()
 function onLocalizacaoMudou() {
-    page.value = 1
+    lotes.value = 1
     loadProdutos()
 }
 
@@ -5457,6 +5494,10 @@ const themeVars = useThemeVars()
 // Cor da lente (verde na pessoa, âmbar no grupo) nos itens de uma venda
 // e de uma compra.
 const estiloItemSeparar = computed(() => ({ color: themeVars.value.primaryColor }))
+// Item clicável do card da VENDA: o azul do botão "Compartilhar" do card de
+// produto (azul = dá para tocar). A quantidade × preço fica no branco de
+// sempre (2026-12-07).
+const estiloItemClicavel = computed(() => ({ color: themeVars.value.infoColor }))
 const estiloSinal = computed(() => ({ color: themeVars.value.infoColor }))
 
 // Parser for n-input-number that accepts comma OR dot as the decimal separator
@@ -6409,11 +6450,7 @@ function onBuscaInput() {
   buscaTimer = setTimeout(aplicarFiltros, 300)
 }
 function aplicarFiltros() {
-  page.value = 1
-  loadProdutos()
-}
-function mudarPagina(delta: number) {
-  page.value = Math.min(Math.max(1, page.value + delta), totalPaginas.value)
+  lotes.value = 1
   loadProdutos()
 }
 const ordenarOptions = [
@@ -6421,7 +6458,26 @@ const ordenarOptions = [
   { label: 'Menor preço', value: 'preco_asc' },
   { label: 'Maior preço', value: 'preco_desc' },
 ]
+function paramsDoLote(n: number): URLSearchParams {
+  const params = new URLSearchParams()
+  const q = busca.value.trim()
+  if (q) params.set('q', q)
+  if (precoMin.value != null) params.set('preco_min', String(precoMin.value))
+  if (precoMax.value != null) params.set('preco_max', String(precoMax.value))
+  if (ordenar.value) params.set('ordenar', ordenar.value)
+  params.set('page', String(n))
+  params.set('page_size', String(pageSize))
+  // Localização pinada do comprador: o backend a usa para decidir se cada
+  // anúncio mostra entrega local / retirada no local (só dentro da área
+  // atendida pelo vendedor ou grupo). Sempre presente — loadProdutos não
+  // busca sem pin.
+  localizacao.aplicarParams(params)
+  if (etiquetaFiltro.value) params.set('etiqueta', etiquetaFiltro.value)
+  return params
+}
+/** Carrega do começo: todos os lotes que estavam abertos (um só, na primeira vez). */
 async function loadProdutos() {
+  const meu = ++pedidoProdutos
   // Pin obrigatório: sem a cidade do comprador a vitrine não busca nada —
   // entrega e retirada dependem da região atendida pelo vendedor, então não
   // há como afirmar que um anúncio chega até ele. O template mostra só o
@@ -6431,42 +6487,63 @@ async function loadProdutos() {
     produtosTotal.value = 0
     produtosOcultos.value = 0
     etiquetasFeed.value = []
+    loadingProdutos.value = false
     return
   }
   loadingProdutos.value = true
   try {
-    const params = new URLSearchParams()
-    const q = busca.value.trim()
-    if (q) params.set('q', q)
-    if (precoMin.value != null) params.set('preco_min', String(precoMin.value))
-    if (precoMax.value != null) params.set('preco_max', String(precoMax.value))
-    if (ordenar.value) params.set('ordenar', ordenar.value)
-    params.set('page', String(page.value))
-    params.set('page_size', String(pageSize))
-    // Localização pinada do comprador: o backend a usa para decidir se cada
-    // anúncio mostra entrega local / retirada no local (só dentro da área
-    // atendida pelo vendedor ou grupo). Sempre presente — o guard acima
-    // impede a busca sem pin.
-    localizacao.aplicarParams(params)
-    if (etiquetaFiltro.value) params.set('etiqueta', etiquetaFiltro.value)
-    const res = await api.get(`/auth/produtos?${params.toString()}`)
-    const data = res.ok ? await res.json() : { items: [], total: 0 }
-    produtos.value = data.items ?? []
-    produtosTotal.value = data.total ?? 0
+    let lista: Produto[] = []
+    let data: any = { items: [], total: 0 }
+    let ok = true
+    for (let n = 1; n <= lotes.value; n++) {
+      const res = await api.get(`/auth/produtos?${paramsDoLote(n).toString()}`)
+      if (meu !== pedidoProdutos) return
+      ok = res.ok
+      data = res.ok ? await res.json() : { items: [], total: 0 }
+      if (meu !== pedidoProdutos) return
+      const itens: Produto[] = data.items ?? []
+      lista = juntarSemRepetir(lista, itens)
+      // Há menos lotes do que da última vez (anúncios saíram, filtro mudou): para aqui.
+      if (!res.ok || itens.length === 0 || lista.length >= (data.total ?? 0)) { lotes.value = n; break }
+    }
+    produtos.value = lista
+    produtosTotal.value = Math.max(data.total ?? 0, lista.length)
     produtosOcultos.value = data.ocultos_fora_da_area ?? 0
     etiquetasFeed.value = Array.isArray(data.etiquetas) ? data.etiquetas : []
     // A chave do filtro é a do servidor (junta acento e plural): o toque no
     // card manda o nome como foi escrito, e o botão marcado é o da chave.
-    if (res.ok && etiquetaFiltro.value && typeof data.etiqueta_chave === 'string') etiquetaFiltro.value = data.etiqueta_chave
+    if (ok && etiquetaFiltro.value && typeof data.etiqueta_chave === 'string') etiquetaFiltro.value = data.etiqueta_chave
     // A etiqueta escolhida deixou de existir no que se vê (trocou a cidade, a
     // busca, o anúncio esgotou): volta para "Todas" em vez de um feed vazio.
-    if (res.ok && etiquetaFiltro.value && !etiquetasFeed.value.some((e) => e.chave === etiquetaFiltro.value)) {
+    if (ok && etiquetaFiltro.value && !etiquetasFeed.value.some((e) => e.chave === etiquetaFiltro.value)) {
       etiquetaFiltro.value = null
-      page.value = 1
+      lotes.value = 1
       void loadProdutos()
       return
     }
-  } catch { produtos.value = []; produtosTotal.value = 0; produtosOcultos.value = 0 } finally { loadingProdutos.value = false }
+  } catch {
+    if (meu === pedidoProdutos) { produtos.value = []; produtosTotal.value = 0; produtosOcultos.value = 0 }
+  } finally { if (meu === pedidoProdutos) loadingProdutos.value = false }
+}
+/** "Ver mais": busca só o lote seguinte e junta ao fim da lista; a tela não sai do lugar. */
+async function verMaisProdutos() {
+  if (carregandoMais.value || loadingProdutos.value || !temMaisProdutos.value) return
+  const meu = pedidoProdutos
+  carregandoMais.value = true
+  try {
+    const res = await api.get(`/auth/produtos?${paramsDoLote(lotes.value + 1).toString()}`)
+    if (meu !== pedidoProdutos) return
+    if (!res.ok) { message.error('Não foi possível carregar mais anúncios. Toque de novo.'); return }
+    const data = await res.json()
+    if (meu !== pedidoProdutos) return
+    const itens: Produto[] = data.items ?? []
+    produtos.value = juntarSemRepetir(produtos.value, itens)
+    lotes.value++
+    // Lote vazio: acabou (anúncios saíram desde a primeira busca). O botão some.
+    produtosTotal.value = itens.length === 0 ? produtos.value.length : Math.max(data.total ?? 0, produtos.value.length)
+  } catch {
+    if (meu === pedidoProdutos) message.error('Não foi possível carregar mais anúncios. Toque de novo.')
+  } finally { carregandoMais.value = false }
 }
 // Clicking a produto now navigates to its dedicated, shareable page
 // (/produto/:id) instead of opening a modal — see ProdutoDetalhe.vue.
@@ -6502,6 +6579,15 @@ function lembrarProdutoVisivel(produtoId: string | null) {
  * than fighting a card that never arrives (deleted listing, different filter,
  * another page of results).
  */
+/**
+ * Com "Ver mais", a volta recarrega todos os lotes que estavam abertos (um
+ * pedido por lote). Quem vai rolar até um card ou até a altura lembrada
+ * espera essa carga terminar, em vez de procurar numa lista pela metade.
+ */
+async function aguardarProdutos(): Promise<void> {
+  await nextTick()
+  for (let i = 0; i < 80 && loadingProdutos.value; i++) await new Promise((r) => setTimeout(r, 100))
+}
 async function restaurarProdutoVisivel(): Promise<boolean> {
   let alvo: string | null = null
   try {
@@ -6509,6 +6595,7 @@ async function restaurarProdutoVisivel(): Promise<boolean> {
     if (alvo) sessionStorage.removeItem(VOLTAR_PRODUTO_KEY)
   } catch { return false }
   if (!alvo) return false
+  await aguardarProdutos()
 
   for (let tentativa = 0; tentativa < 20; tentativa++) {
     await nextTick()
@@ -6694,6 +6781,8 @@ async function restaurarScrollFeirinha() {
   if (modo.value !== 'comprar' || comprarView.value !== 'produtos') return
   const alvo = scrollFeirinha
   if (alvo <= 0) return
+  await aguardarProdutos()
+  if (modo.value !== 'comprar' || comprarView.value !== 'produtos') return
   // Poll until the container can actually hold the offset: the branch has to
   // render and its cards have to lay out (images decoding change heights)
   // before the scroll height is big enough to accept it. Assigning too early
@@ -7607,21 +7696,25 @@ function vendaPendente(c: Compra): boolean {
 const vendasPendentesRecorte = computed(() => vendasRecorte.value.filter(vendaPendente))
 // Qual dos dois botões está aceso — e, portanto, o que a lista mostra.
 const vendasEntreguesRecorte = computed(() => vendasRecorte.value.filter((c) => c.status === 'entregue'))
-// 'todas' = nenhum botão aceso (lista o recorte inteiro, com canceladas e
-// reembolsadas). Chega-se nele tocando de novo no botão que está aceso.
-const vendasModo = ref<'todas' | 'pendentes' | 'entregues'>('pendentes')
-function alternarVendasModo(modo: 'pendentes' | 'entregues') {
+// Canceladas ou reembolsadas: o terceiro botão (2026-12-07).
+const vendasCanceladasRecorte = computed(() => vendasRecorte.value.filter((c) => c.status === 'cancelado' || c.status === 'reembolsado'))
+// 'todas' = nenhum botão aceso (lista o recorte inteiro). Chega-se nele
+// tocando de novo no botão que está aceso.
+const vendasModo = ref<'todas' | 'pendentes' | 'entregues' | 'canceladas'>('pendentes')
+function alternarVendasModo(modo: 'pendentes' | 'entregues' | 'canceladas') {
   vendasModo.value = vendasModo.value === modo ? 'todas' : modo
 }
 const vendasFiltradas = computed(() =>
   vendasModo.value === 'pendentes' ? vendasPendentesRecorte.value
     : vendasModo.value === 'entregues' ? vendasEntreguesRecorte.value
-      : vendasRecorte.value)
+      : vendasModo.value === 'canceladas' ? vendasCanceladasRecorte.value
+        : vendasRecorte.value)
 // Os dois totais em dinheiro do toggle (mesmo papel do contador do
 // histórico de entregas).
 const somaTotais = (lista: Compra[]) => lista.reduce((s, c) => s + (c.total ?? 0), 0)
 const totalVendasEntreguesRecorte = computed(() => somaTotais(vendasEntreguesRecorte.value))
 const totalVendasPendentesRecorte = computed(() => somaTotais(vendasPendentesRecorte.value))
+const totalVendasCanceladasRecorte = computed(() => somaTotais(vendasCanceladasRecorte.value))
 
 // ── Audit modal — opens on row click, shows every workflow step that fired ─
 const showAuditoria = ref(false)
@@ -8002,6 +8095,9 @@ interface EntregaPendente {
   balcao?: boolean
   frete_servico?: string | null
   frete_coleta?: boolean | null
+  /** Nota anexada num pedido cotado sem seguro: a etiqueta vai custar mais que o frete. */
+  seguro_fora_da_cotacao?: boolean
+  frete_seguro?: boolean | null
   /** Delivery: km de rota medidos e a chamada do motoboy (null = ninguém chamado). */
   frete_distancia_km?: number | null
   motoboy?: MotoboyChamada | null
@@ -9308,6 +9404,15 @@ async function podeEntrarVenda(): Promise<boolean> {
   }
 }
 
+/** O aplicativo abre em Minhas/Nossas vendas? (GET /auth/vendedor/inicio) */
+async function abreEmVendas(): Promise<boolean> {
+  try {
+    const r = await api.get('/auth/vendedor/inicio')
+    if (!r.ok) return false
+    return (await r.json())?.vender === true
+  } catch { return false }
+}
+
 function setModo(m: 'comprar' | 'vender') {
   // Under a lens Venda always opens (the locked surface explains itself in
   // place — GrupoAcessoPainel); the personal onboarding only applies to the
@@ -9325,8 +9430,14 @@ function setModo(m: 'comprar' | 'vender') {
 function aplicarModo(m: 'comprar' | 'vender') {
   guardarScrollFeirinha()
   modo.value = m
-  // Recarrega a sub-aba em que o lado abre (a lembrada da última visita, não
-  // só a padrão): o que a pessoa vê ao chegar é o estado de agora.
+  // O botão "Vender" abre sempre em Minhas/Nossas vendas (2026-12-07, pedido
+  // da operadora): é o que quem vende vem olhar, pedido novo e o que separar.
+  // Antes abria na última sub-aba visitada, com Meus anúncios de padrão. A
+  // volta de outra página e o Voltar do celular continuam devolvendo a
+  // sub-aba em que a pessoa estava (tabMemoria / applyTab).
+  if (m === 'vender') venderView.value = 'vendas'
+  // Recarrega a sub-aba em que o lado abre: o que a pessoa vê ao chegar é o
+  // estado de agora (em Comprar, a lembrada da última visita).
   recarregarAbaAtual()
   if (m === 'comprar' && comprarView.value === 'produtos') void restaurarScrollFeirinha()
   pushTabHistory()
@@ -9340,7 +9451,7 @@ function aplicarModo(m: 'comprar' | 'vender') {
 // snapshot the user backed into, so Back walks the tab trail before leaving
 // Mercado instead of jumping straight off the page.
 interface MercadoTab { modo: 'comprar' | 'vender'; comprarView: 'produtos' | 'compras'; venderView: 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico' }
-const DEFAULT_TAB: MercadoTab = { modo: 'comprar', comprarView: 'produtos', venderView: 'anuncios' }
+const DEFAULT_TAB: MercadoTab = { modo: 'comprar', comprarView: 'produtos', venderView: 'vendas' }
 let restoringTab = false
 function tabSnapshot(): MercadoTab {
   return { modo: modo.value, comprarView: comprarView.value, venderView: venderView.value }
@@ -9685,6 +9796,19 @@ async function handleDeepLink() {
     if (grupoContexto.value && podeAprovar('produtos')) await irAprovarAnuncios()
     else await irMeusAnuncios()
     router.replace({ query: { ...route.query, anuncio: undefined } })
+  } else if (aba === 'inicio') {
+    // Abertura do aplicativo (2026-12-07): quem tem anúncio na prateleira ou
+    // venda esperando ação abre em Minhas/Nossas vendas; os demais, na
+    // vitrine. A pergunta vai ao servidor (vale para a pessoa ou para o grupo
+    // da lente); sem resposta, abre na vitrine.
+    await router.replace({ query: { ...route.query, aba: undefined } })
+    if (await abreEmVendas()) {
+      modo.value = 'vender'
+      await irMinhasVendas()
+    } else {
+      modo.value = 'comprar'
+      comprarView.value = 'produtos'
+    }
   } else if (aba === 'compras' || aba === 'produtos') {
     modo.value = 'comprar'
     if (aba === 'compras') await irMinhasCompras()
@@ -9853,14 +9977,14 @@ $tablet: 640px
   gap: 6px
   margin: 8px 0
 
-.pager
+.ver-mais
   display: flex
+  flex-direction: column
   align-items: center
-  justify-content: center
-  gap: 14px
-  margin-top: 14px
+  gap: 6px
+  margin-top: 16px
 
-.pager-info
+.ver-mais-info
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.6)
 
@@ -10300,14 +10424,15 @@ $tablet: 640px
   color: inherit
   font: inherit
   text-align: left
-  // O nome fica branco como os títulos; o hover sublinha para mostrar que abre a vitrine.
+  // O nome fica no azul `info` do Compartilhar quando abre a vitrine (inline,
+  // estiloItemClicavel); o hover sublinha.
   &:hover:not(:disabled) .cart-vendedor-nome
     text-decoration: underline
   &:disabled
     cursor: default
 
 // Título e descrição de um item do carrinho como link para o anúncio: sem
-// cara de botão, cores herdadas (título branco, descrição apagada), sublinha
+// cara de botão, título no azul `info` do Compartilhar (inline), descrição apagada, sublinha
 // no hover para dizer que abre algo.
 .cart-item-link
   display: flex
@@ -11428,6 +11553,10 @@ $tablet: 640px
 // quebrar em duas linhas no celular.
 .vendas-toggle
   margin: 2px 0 12px
+  // Duas fileiras: pendentes | entregues, e embaixo o botão largo.
+  flex-wrap: wrap
+  .vendas-toggle-btn--largo
+    flex: 1 0 100% !important
   .vendas-toggle-btn
     flex: 1
     height: auto

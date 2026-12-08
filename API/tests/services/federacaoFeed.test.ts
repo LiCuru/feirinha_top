@@ -4,7 +4,7 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CatalogoService } from '../../src/services/federacao/catalogoService';
-import { AnuncioFederadoService } from '../../src/services/federacao/anuncioFederadoService';
+import { AnuncioFederadoService, definirCacheDoFeed, limparCacheDoFeed } from '../../src/services/federacao/anuncioFederadoService';
 import { VALIDADE_MS } from '../../src/services/federacao/federacaoConfig';
 
 // Federação (D116): os anúncios de fora na MESMA lista do Mercado.
@@ -170,5 +170,24 @@ describe('Anúncios de fora no feed', () => {
         process.env.FEDERACAO = 'false';
         try { expect(await idsDe()).toEqual(soDeCasa); } finally { process.env.FEDERACAO = 'true'; }
         expect(await idsDe()).toHaveLength(5);
+    });
+
+    it('a lista dos de fora fica na memória entre uma visita e outra; moderar limpa na hora (2026-12-07)', async () => {
+        const id = await criarDeFora('memoria', { data_ordenacao: dias(2) });
+        definirCacheDoFeed(60_000);
+        try {
+            expect(await idsDe()).toContain(id);
+            // Mudança direto no banco, por fora dos serviços: a memória ainda responde.
+            await prisma.anuncioFederado.update({ where: { id }, data: { titulo: 'outro nome sem a marca' } });
+            expect(await idsDe()).toContain(id);
+            limparCacheDoFeed();
+            expect(await idsDe()).not.toContain(id);
+            // Pelo serviço (esconder/mostrar) a memória é limpa sozinha.
+            await prisma.anuncioFederado.update({ where: { id }, data: { titulo: `${MARCA} memoria` } });
+            limparCacheDoFeed();
+            expect(await idsDe()).toContain(id);
+            await AnuncioFederadoService.ocultar(id, 'teste da memória', vendedora.id);
+            expect(await idsDe()).not.toContain(id);
+        } finally { definirCacheDoFeed(0); await prisma.anuncioFederado.delete({ where: { id } }).catch(() => undefined); }
     });
 });

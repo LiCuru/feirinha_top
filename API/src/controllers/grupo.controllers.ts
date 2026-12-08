@@ -122,6 +122,7 @@ export const updateGrupo = async (req: Request, res: Response): Promise<void> =>
         }
         if (typeof envio_correios === 'boolean') update.envio_correios = envio_correios;
         if (typeof retirada_local === 'boolean') update.retirada_local = retirada_local;
+        if (typeof req.body?.despacho_com_seguro === 'boolean') update.despacho_com_seguro = req.body.despacho_com_seguro;
         if (entrega_cidades !== undefined) {
             update.entrega_cidades = Array.isArray(entrega_cidades) ? entrega_cidades : [];
         }

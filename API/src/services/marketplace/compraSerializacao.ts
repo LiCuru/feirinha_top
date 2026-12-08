@@ -5,6 +5,7 @@ import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '.
 import { randomUUID } from 'crypto';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 import { FiscalService, MotivoNota } from '../fiscal/fiscalService';
+import { seguroForaDaCotacao } from './pacoteFrete';
 import { parseChaveNFe, somenteDigitos, formatarCnpj, formatarCpf, documentoExibicao } from '../fiscal/documentos';
 import { AccessGrantService } from '../security/accessGrantService';
 import { PixManualService } from './pixManualService';
@@ -55,6 +56,7 @@ export const compraSelect = {
     frete_coleta: true,
     frete_me_ordem_id: true,
     frete_me_servico_id: true,
+    frete_seguro: true,
     frete_me_status: true,
     frete_me_etiqueta_em: true,
     frete_distancia_km: true,
@@ -664,6 +666,11 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   // pelo pedido. O id da etiqueta não sai daqui — o cliente
                   // só precisa saber que ela existe.
                   coleta: c.frete_coleta ?? null,
+                  // O frete foi cotado com seguro (null = pedido anterior).
+                  seguro: c.frete_seguro ?? null,
+                  // Nota anexada num pedido cotado sem seguro: a etiqueta vai
+                  // custar mais que o frete cobrado (ver seguroForaDaCotacao).
+                  seguro_fora_da_cotacao: seguroForaDaCotacao(c),
                   etiqueta: c.frete_me_ordem_id
                       ? { status: c.frete_me_status ?? null, em: c.frete_me_etiqueta_em ?? null }
                       : null,

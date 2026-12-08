@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { AppError, NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import { somenteDigitos, formatarCnpj, isValidCnpj } from './documentos';
+import { origemDoSite } from '../../utils/enderecoDoSite';
 
 /**
  * Consulta PÚBLICA do CNPJ para a moderação (2026-10-26). O cadastro fiscal
@@ -57,7 +58,7 @@ export interface ConferenciasCnpj {
 const FONTE = 'BrasilAPI (base da Receita Federal)';
 /** A hospedagem da BrasilAPI (Vercel) responde 403 ao User-Agent padrão do
  *  Node; com um nome de aplicativo passa (conferido 2026-10-26). */
-const USER_AGENT = 'feirinha-top/1.0 (+https://feirinhatop.com)';
+const USER_AGENT = origemDoSite() ? `feirinha-top/1.0 (+${origemDoSite()})` : 'feirinha-top/1.0';
 const CACHE_TTL_MS = 24 * 3600_000;
 const TIMEOUT_MS = 8000;
 const cache = new Map<string, { dados: ConsultaCnpj; ate: number }>();

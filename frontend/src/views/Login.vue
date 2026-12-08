@@ -902,7 +902,8 @@ async function goAfterLogin() {
   // Mercado's deep-link handler maps ?aba=produtos → modo='comprar' +
   // comprarView='produtos' (the "Sementes & Produtos" tab). Replace: o feed
   // toma o lugar do login no histórico em vez de empilhar sobre ele.
-  router.replace({ name: 'mercado', query: { aba: 'produtos' } });
+  // `inicio`: quem tem anúncio ou venda pendente abre em Minhas vendas (router.ts, INICIO).
+  router.replace({ name: 'mercado', query: { aba: 'inicio' } });
 }
 // A entrada do login no histórico vira a HOME antes de empilhar o destino.
 // Direto no history (e não router.replace) para o Mercado não montar e piscar

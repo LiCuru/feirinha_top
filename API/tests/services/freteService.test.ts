@@ -141,7 +141,8 @@ describe('FreteService.avaliar', () => {
         const correios = grupos[0].opcoes.find((o) => o.metodo === 'correios') as any;
         expect(correios).toMatchObject({ estimado: false, valor: 22.5, servico: 'Correios PAC', me_servico_id: 1 });
         // 2 × 800 g, do CEP de quem vende ao de quem compra.
-        expect(cotar).toHaveBeenCalledWith({ usuarioId: vendedor.id }, CEP_BH, CEP_SP, expect.objectContaining({ pesoGramas: 1600 }));
+        // O último número é o valor segurado: 2 × R$ 50,00 (só o que é despachado).
+        expect(cotar).toHaveBeenCalledWith({ usuarioId: vendedor.id }, CEP_BH, CEP_SP, expect.objectContaining({ pesoGramas: 1600 }), 100);
         expect(grupos[0].itens_sem_entrega.map((i) => i.titulo)).toEqual(['Queijo Fresco']);
         expect(grupos[0].itens_so_correios).toContain(enviavel.tipoId);
     });
@@ -170,7 +171,7 @@ describe('Checkout com frete', () => {
             frete_metodo: 'local',
         });
         expect((compra as any).total).toBeCloseTo(60, 2);       // 50 + 10 frete
-        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, balcao: false, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null, coleta: null, etiqueta: null, distancia_km: null, motoboy: null });
+        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, balcao: false, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null, coleta: null, seguro: null, seguro_fora_da_cotacao: false, etiqueta: null, distancia_km: null, motoboy: null });
 
         const pag = await prisma.pagamentoPix.findFirst({
             where: { compra: { usuario_comprador_id: comprador.id } },

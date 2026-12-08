@@ -207,6 +207,7 @@ export const updateGrupoBody = Joi.object({
     // Delivery por km (D114): R$ por km de rota, somado à taxa (null/0 = só a taxa).
     entrega_local_km_valor: Joi.number().min(0).max(999).allow(null).optional(),
     envio_correios: Joi.boolean().optional(),
+    despacho_com_seguro: Joi.boolean().optional(),
     retirada_local: Joi.boolean().optional(),
     entrega_cidades: Joi.array().items(entregaCidadeItem).max(100).optional(),
     // D53: dia do repasse — 'semanal' (0-6, 0 = domingo) ou 'mensal' (1-28).
@@ -967,6 +968,8 @@ export const updateEntregaBody = Joi.object({
     // Delivery por km (D114): R$ por km de rota, somado à taxa (null/0 = só a taxa).
     entrega_local_km_valor: Joi.number().min(0).max(999).allow(null),
     envio_correios: Joi.boolean(),
+    // Despacho com seguro no valor dos produtos (2026-12-07).
+    despacho_com_seguro: Joi.boolean(),
     // Retirada no local: o comprador busca no endereço do vendedor.
     retirada_local: Joi.boolean(),
     entrega_cidades: Joi.array().items(entregaCidadeItem).max(100),

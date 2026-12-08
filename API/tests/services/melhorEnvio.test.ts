@@ -3,7 +3,8 @@ import { randomUUID } from 'crypto';
 import axios from 'axios';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
-import { MelhorEnvioService, cifrar, decifrar } from '../../src/services/marketplace/melhorEnvioService';
+import { MelhorEnvioService, cifrar, decifrar, valorSegurado, despachoLevaSeguro } from '../../src/services/marketplace/melhorEnvioService';
+import { seguroForaDaCotacao } from '../../src/services/marketplace/pacoteFrete';
 import { FreteService } from '../../src/services/marketplace/freteService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
@@ -241,6 +242,8 @@ describe('Melhor Envio — cotação', () => {
         const cfg = (ax.request.mock.calls[0] as any[])[0];
         // 2 × 300 g = 0,6 kg; CEPs só com dígitos.
         expect(cfg.data).toMatchObject({ from: { postal_code: CEP_BH }, to: { postal_code: CEP_SP }, package: { weight: 0.6 } });
+        // O seguro da cotação é o valor dos produtos (2 × R$ 40,00): o mesmo que a etiqueta leva.
+        expect(cfg.data.options).toMatchObject({ insurance_value: 80 });
     });
 
     it('MELHOR_ENVIO_PREFERIR_COLETA=false → o mais barato, com ou sem coleta', async () => {
@@ -268,7 +271,64 @@ describe('Melhor Envio — cotação', () => {
     });
 });
 
+describe('Melhor Envio — quem despacha com seguro', () => {
+    it('quem emite nota: sempre, qualquer que seja a chave; quem vende só com CPF: a chave decide', () => {
+        for (const perfil of ['mei_dispensado_pf', 'obrigado_sempre', 'produtor_ie']) {
+            expect(despachoLevaSeguro(perfil, false)).toBe(true);
+            expect(despachoLevaSeguro(perfil, true)).toBe(true);
+        }
+        expect(despachoLevaSeguro('nao_contribuinte', true)).toBe(true);
+        expect(despachoLevaSeguro('nao_contribuinte', false)).toBe(false);
+        expect(despachoLevaSeguro(null, false)).toBe(false);
+    });
+    it('aviso "seguro fora da cotação": despacho sem etiqueta, com chave de nota, cotado sem seguro', () => {
+        const base = { frete_metodo: 'correios', frete_me_ordem_id: null, frete_seguro: false, nota_fiscal_chave: '1'.repeat(44) };
+        expect(seguroForaDaCotacao(base)).toBe(true);
+        expect(seguroForaDaCotacao({ ...base, frete_seguro: null })).toBe(true); // pedido anterior ao seguro
+        expect(seguroForaDaCotacao({ ...base, frete_seguro: true })).toBe(false);
+        expect(seguroForaDaCotacao({ ...base, nota_fiscal_chave: null })).toBe(false);
+        expect(seguroForaDaCotacao({ ...base, frete_me_ordem_id: 'x' })).toBe(false);
+        expect(seguroForaDaCotacao({ ...base, frete_metodo: 'local' })).toBe(false);
+    });
+});
+
+describe('Melhor Envio — valor segurado do despacho', () => {
+    // 2026-12-07: com nota fiscal o Melhor Envio recusava a etiqueta ("O valor
+    // segurado deve ser o mesmo da nota fiscal (se houver) e superior ou
+    // igual a R$ 1,00"), porque o seguro ia sempre zerado. Agora todo
+    // despacho leva seguro, igual na cotação e na etiqueta.
+    it('a soma dos produtos, nunca menos de R$ 1,00', () => {
+        expect(valorSegurado([{ quantidade: 1, valorUnitario: 40 }, { quantidade: 1, valorUnitario: 40 }])).toBe(80);
+        expect(valorSegurado([{ quantidade: 3, valorUnitario: 0.1 }])).toBe(1);
+        expect(valorSegurado([{ quantidade: 2, valorUnitario: 12.345 }])).toBe(24.69);
+    });
+});
+
 describe('Melhor Envio — etiqueta do pedido', () => {
+    it('seguro desligado por quem vende sem nota: cotação e etiqueta sem seguro; com a chave de uma nota, a etiqueta leva o seguro e o pedido avisa', async () => {
+        await conectar(vendedor.id);
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { despacho_com_seguro: false } });
+        try {
+            const semNota = await pedidoPago();
+            const cotacao = (ax.request.mock.calls as any[][]).map((c) => c[0]).filter((c) => String(c.url).endsWith('/shipment/calculate')).pop();
+            expect(cotacao.data.options).toMatchObject({ insurance_value: 0 });
+            expect(semNota.frete).toMatchObject({ seguro: false, seguro_fora_da_cotacao: false });
+            await CompraService.gerarEtiqueta(semNota.id, vendedor.id);
+            expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: true, insurance_value: 0 });
+
+            // Outro pedido, cotado sem seguro, que ganha a chave de uma nota.
+            const comNota = await pedidoPago();
+            await prisma.compra.update({ where: { id: comNota.id }, data: { nota_fiscal_chave: '3'.repeat(44) } });
+            const linha = await prisma.compra.findUniqueOrThrow({ where: { id: comNota.id }, select: { frete_metodo: true, frete_me_ordem_id: true, frete_seguro: true, nota_fiscal_chave: true } });
+            expect(linha.frete_seguro).toBe(false);
+            expect(seguroForaDaCotacao(linha)).toBe(true);
+            await CompraService.gerarEtiqueta(comNota.id, vendedor.id);
+            expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: false, insurance_value: 40, invoice: { key: '3'.repeat(44) } });
+        } finally {
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { despacho_com_seguro: true } });
+        }
+    });
+
     it('compra a etiqueta (carrinho → pagamento → geração), grava no pedido e não compra duas vezes', async () => {
         await conectar(vendedor.id);
         const compra = await pedidoPago();
@@ -287,7 +347,8 @@ describe('Melhor Envio — etiqueta do pedido', () => {
         expect(corpoDoCarrinho.to.document).toMatch(/^\d{11}$/);
         expect(corpoDoCarrinho.to.postal_code).toBe(CEP_SP);
         expect(corpoDoCarrinho.products).toEqual([{ name: 'Colar de Sementes', quantity: '1', unitary_value: '40.00' }]);
-        expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: true });
+        // Sem nota: declaração de conteúdo, e ainda assim com o seguro do valor dos produtos.
+        expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: true, insurance_value: 40 });
         expect(corpoDoCarrinho.options.invoice).toBeUndefined();
         const linha = await prisma.compra.findUniqueOrThrow({ where: { id: compra.id }, select: { frete_me_ordem_id: true, frete_me_protocolo: true } });
         expect(linha).toEqual({ frete_me_ordem_id: ORDEM, frete_me_protocolo: 'ORD-20261129' });

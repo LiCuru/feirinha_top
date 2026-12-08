@@ -7,6 +7,8 @@
 // (utils/carrinhoVisitante.ts) e "Ir para o carrinho" abre a prévia — a
 // pessoa só entra na hora de concluir a compra.
 import { ref, computed, onMounted, nextTick } from 'vue'
+import { TAMANHO_DO_LOTE, juntarSemRepetir, lotesLembrados } from '../utils/feedPorLotes'
+import { useEconomiaDeCartoes } from '../utils/economiaDeCartoes'
 import { darkTheme } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
@@ -59,26 +61,31 @@ const erro = ref(false)
 // Quantos anúncios o backend escondeu por não chegarem na cidade pinada —
 // muda a mensagem da lista vazia ("nenhum vendedor atende X ainda").
 const produtosOcultos = ref(0)
-// Páginas (2026-12-06): a API entrega 24 anúncios por vez. Sem isto a vitrine
-// deslogada mostrava só os 24 primeiros, e com os anúncios de outras
-// feirinhas na mesma lista os demais ficavam sem ter como ser vistos. Mesmo
-// paginador do Mercado logado.
-const PAGE_SIZE = 24
-const page = ref(1)
+// "Ver mais" (2026-12-07): a API entrega 24 anúncios por lote e a lista
+// cresce para baixo, em vez de trocar de página e voltar ao topo. `lotes` é
+// quantos lotes estão na tela. Mesmo desenho do Mercado logado.
+const PAGE_SIZE = TAMANHO_DO_LOTE
+const lotes = ref(1)
 const produtosTotal = ref(0)
-const totalPaginas = computed(() => Math.max(1, Math.ceil(produtosTotal.value / PAGE_SIZE)))
-function mudarPagina(delta: number) {
-  page.value = Math.min(Math.max(1, page.value + delta), totalPaginas.value)
-  void carregar().then(() => window.scrollTo({ top: 0 }))
-  document.getElementById('app-scroll')?.scrollTo({ top: 0 })
+const carregandoMais = ref(false)
+// D120: lista carregada e volta ao cartão já feita → o navegador pode pular o desenho dos cartões fora da tela.
+const economizarCards = useEconomiaDeCartoes(loading)
+const erroMais = ref(false)
+const temMais = computed(() => produtos.value.length < produtosTotal.value)
+// Cada recarga do começo ganha um número: resposta de uma recarga antiga
+// (trocou a cidade ou a etiqueta no meio) é descartada.
+let pedido = 0
+/** Trocou o que se vê (cidade, etiqueta): recomeça do primeiro lote. */
+function recomecar() {
+  lotes.value = 1
+  void carregar()
 }
 // Filtro por etiqueta (2026-11-19): os botões vêm do próprio feed.
 const etiquetas = ref<EtiquetaDaFeira[]>([])
 const etiqueta = ref<string | null>(null)
 function filtrarPorEtiqueta(chave: string | null) {
   etiqueta.value = chave
-  page.value = 1
-  void carregar()
+  recomecar()
 }
 // Toque na etiqueta do card (2026-11-28): o card já perguntou; aqui só filtra
 // e sobe ao topo, onde o botão da etiqueta aparece marcado. A chave é a mesma
@@ -98,9 +105,9 @@ const localizacao = useLocalizacaoComprador()
 // de origem (sessionStorage: sobrevive ao teardown) e rola de volta até ele.
 const VOLTAR_KEY = 'feirinha-publica:voltarParaProduto'
 type ProvKind = 'producao'
-interface VoltarAlvo { id: string; kind?: ProvKind; page?: number }
+interface VoltarAlvo { id: string; kind?: ProvKind; lotes?: number }
 function lembrar(produtoId: string, kind?: ProvKind) {
-  try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind, page: page.value })) } catch { /* sem storage — só não restaura */ }
+  try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind, lotes: lotes.value })) } catch { /* sem storage — só não restaura */ }
 }
 // Lido (e consumido) no SETUP, antes dos cards montarem: o slide inicial do
 // carrossel é um default-index, então o alvo precisa existir quando o card
@@ -113,8 +120,8 @@ const voltarAlvo: VoltarAlvo | null = (() => {
     return JSON.parse(raw) as VoltarAlvo
   } catch { return null }
 })()
-// O card de origem pode estar numa página adiante: reabre nela.
-if (voltarAlvo?.page && voltarAlvo.page > 1) page.value = Math.floor(voltarAlvo.page)
+// O card de origem pode estar num lote adiante: reabre com os mesmos lotes.
+if (voltarAlvo?.lotes) lotes.value = lotesLembrados(voltarAlvo.lotes)
 
 /**
  * Slide inicial do card na volta: no card de origem, o slide de proveniência
@@ -170,34 +177,67 @@ function verProvenancia(payload: { kind: ProvKind; id: string }, produtoId: stri
   router.push(`/atividades/${payload.id}`)
 }
 
+async function buscarLote(n: number): Promise<any | null> {
+  // Mesmos parâmetros de cidade do Mercado logado; o endpoint público já os
+  // lê e decide, por anúncio, se entrega local / retirada valem para lá.
+  const params = new URLSearchParams()
+  localizacao.aplicarParams(params)
+  if (etiqueta.value) params.set('etiqueta', etiqueta.value)
+  params.set('page', String(n))
+  params.set('page_size', String(PAGE_SIZE))
+  const r = await fetch(`${API_BASE}/produtos?${params.toString()}`)
+  return r.ok ? r.json() : null
+}
+
+/** Carrega do começo: todos os lotes que estavam abertos (um só, na primeira vez). */
 async function carregar() {
+  const meu = ++pedido
+  erroMais.value = false
   // Sem pin a vitrine não busca nada — o template mostra só o convite.
-  if (!localizacao.temPin) { produtos.value = []; produtosOcultos.value = 0; etiquetas.value = []; loading.value = false; return }
+  if (!localizacao.temPin) { produtos.value = []; produtosOcultos.value = 0; produtosTotal.value = 0; etiquetas.value = []; loading.value = false; return }
   loading.value = true
   erro.value = false
   try {
-    // Mesmos parâmetros de cidade do Mercado logado; o endpoint público já os
-    // lê e decide, por anúncio, se entrega local / retirada valem para lá.
-    const params = new URLSearchParams()
-    localizacao.aplicarParams(params)
-    if (etiqueta.value) params.set('etiqueta', etiqueta.value)
-    params.set('page', String(page.value))
-    params.set('page_size', String(PAGE_SIZE))
-    const r = await fetch(`${API_BASE}/produtos?${params.toString()}`)
-    if (!r.ok) { erro.value = true; return }
-    const d = await r.json()
-    produtos.value = (d.items ?? d ?? []) as PublicProduto[]
+    let lista: PublicProduto[] = []
+    let d: any = null
+    for (let n = 1; n <= lotes.value; n++) {
+      d = await buscarLote(n)
+      if (meu !== pedido) return
+      if (!d) { erro.value = true; return }
+      const itens = (d.items ?? d ?? []) as PublicProduto[]
+      lista = juntarSemRepetir(lista, itens)
+      const total = Number(d.total ?? lista.length)
+      // Há menos lotes do que da última vez (anúncios saíram): para aqui.
+      if (itens.length === 0 || lista.length >= total) { lotes.value = n; break }
+    }
+    produtos.value = lista
     produtosOcultos.value = Number(d.ocultos_fora_da_area ?? 0)
-    produtosTotal.value = Number(d.total ?? produtos.value.length)
-    // A página pedida deixou de existir (anúncios saíram): volta para a última.
-    if (produtos.value.length === 0 && page.value > 1) { page.value = Math.min(page.value - 1, totalPaginas.value); void carregar(); return }
+    produtosTotal.value = Math.max(Number(d.total ?? lista.length), lista.length)
     etiquetas.value = Array.isArray(d.etiquetas) ? d.etiquetas : []
     if (etiqueta.value && typeof d.etiqueta_chave === 'string') etiqueta.value = d.etiqueta_chave
     // A etiqueta escolhida deixou de existir nesta cidade (trocou o pin, o
     // anúncio esgotou): volta para "Todas" em vez de mostrar um feed vazio.
-    if (etiqueta.value && !etiquetas.value.some((e) => e.chave === etiqueta.value)) { etiqueta.value = null; void carregar(); return }
+    if (etiqueta.value && !etiquetas.value.some((e) => e.chave === etiqueta.value)) { etiqueta.value = null; recomecar(); return }
     void restaurar()
-  } catch { erro.value = true } finally { loading.value = false }
+  } catch { if (meu === pedido) erro.value = true } finally { if (meu === pedido) loading.value = false }
+}
+
+/** "Ver mais": busca só o lote seguinte e junta ao fim da lista; a tela não sai do lugar. */
+async function verMais() {
+  if (carregandoMais.value || loading.value || !temMais.value) return
+  const meu = pedido
+  carregandoMais.value = true
+  erroMais.value = false
+  try {
+    const d = await buscarLote(lotes.value + 1)
+    if (meu !== pedido) return
+    if (!d) { erroMais.value = true; return }
+    const itens = (d.items ?? []) as PublicProduto[]
+    produtos.value = juntarSemRepetir(produtos.value, itens)
+    lotes.value++
+    // Lote vazio: acabou (anúncios saíram desde a primeira busca). O botão some.
+    produtosTotal.value = itens.length === 0 ? produtos.value.length : Math.max(Number(d.total ?? 0), produtos.value.length)
+  } catch { if (meu === pedido) erroMais.value = true } finally { carregandoMais.value = false }
 }
 
 onMounted(carregar)
@@ -208,7 +248,7 @@ onMounted(carregar)
     <div class="storefront">
       <!-- Cidade do comprador: o mesmo convite / chip do Mercado logado. Sem
            pin só ele aparece; com pin, a grade filtrada pela cidade. -->
-      <LocalizacaoComprador @mudou="carregar" />
+      <LocalizacaoComprador @mudou="recomecar" />
       <template v-if="localizacao.temPin">
       <FiltroEtiquetas :etiquetas="etiquetas" :model-value="etiqueta" @update:model-value="filtrarPorEtiqueta" />
       <n-spin v-if="loading" />
@@ -220,7 +260,7 @@ onMounted(carregar)
             ? `Nenhum vendedor atende ${localizacao.rotulo} ainda`
             : 'Nenhum produto disponível no momento'"
       />
-      <div v-else class="grid">
+      <div v-else class="grid" :class="{ 'grade-economica': economizarCards }">
         <!-- Federação (D116): anúncios de outras feirinhas na mesma lista e
              ordem; o cartão leva à feirinha de origem. -->
         <template v-for="p in produtos" :key="p.id">
@@ -247,10 +287,10 @@ onMounted(carregar)
         />
         </template>
       </div>
-      <div v-if="!loading && produtosTotal > PAGE_SIZE" class="pager" data-test="vitrine-pager">
-        <n-button size="small" :disabled="page <= 1" @click="mudarPagina(-1)">Anterior</n-button>
-        <span class="pager-info">{{ page }} / {{ totalPaginas }}</span>
-        <n-button size="small" :disabled="page >= totalPaginas" @click="mudarPagina(1)">Próxima</n-button>
+      <div v-if="!loading && !erro && temMais" class="ver-mais" data-test="vitrine-ver-mais">
+        <n-button type="info" ghost block :loading="carregandoMais" data-test="vitrine-ver-mais-botao" @click="verMais">Ver mais</n-button>
+        <span class="ver-mais-info">{{ produtos.length }} de {{ produtosTotal }} anúncios</span>
+        <span v-if="erroMais" class="ver-mais-erro">Não foi possível carregar mais. Toque de novo.</span>
       </div>
       <p v-if="!loading && produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
         {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
@@ -281,15 +321,18 @@ $tablet: 640px
   font-size: 0.82rem
   color: rgba(255, 255, 255, 0.55)
 
-.pager
+.ver-mais
   display: flex
+  flex-direction: column
   align-items: center
-  justify-content: center
-  gap: 14px
-  margin-top: 14px
-.pager-info
+  gap: 6px
+  margin-top: 16px
+.ver-mais-info
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.6)
+.ver-mais-erro
+  font-size: 0.85rem
+  color: #f0a020
 
 .grid
   display: grid

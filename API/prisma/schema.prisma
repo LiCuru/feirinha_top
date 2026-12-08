@@ -46,6 +46,8 @@ model Usuario {
   // Delivery por distância (2026-11-30): R$ por km de rota, somado à taxa. NULL = só a taxa fixa.
   entrega_local_km_valor       Decimal?  @db.Decimal(10, 2)
   envio_correios               Boolean   @default(false)
+  // Despacho com seguro no valor dos produtos (2026-12-07). Só decide para quem vende sem nota.
+  despacho_com_seguro          Boolean   @default(true)
   retirada_local               Boolean   @default(false)
   banned                       Boolean   @default(false)
   banned_by                    String?   @db.Uuid
@@ -989,6 +991,8 @@ model Grupo {
   // Delivery por distância (2026-11-30): R$ por km de rota, somado à taxa. NULL = só a taxa fixa.
   entrega_local_km_valor       Decimal?  @db.Decimal(10, 2)
   envio_correios          Boolean   @default(false)
+  // Despacho com seguro — mesma semântica da coluna do usuario (2026-12-07).
+  despacho_com_seguro     Boolean   @default(true)
   retirada_local          Boolean   @default(false)
   is_vendedor             Boolean   @default(false)
   // Vitrine pública do grupo (/g/<slug>) visível a quem não está logado.
@@ -2071,6 +2075,8 @@ model Compra {
   // vende; ordem/protocolo/status/etiqueta_em = a etiqueta comprada pelo
   // pedido (NULL sem etiqueta, e de novo após cancelar).
   frete_me_servico_id             Int?
+  // O frete foi cotado com seguro (2026-12-07)? NULL = sem despacho ou pedido anterior.
+  frete_seguro                    Boolean?
   frete_coleta                    Boolean?
   frete_me_ordem_id               String?   @db.Uuid
   frete_me_protocolo              String?   @db.VarChar(40)

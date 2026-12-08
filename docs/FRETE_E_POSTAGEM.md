@@ -435,7 +435,8 @@ que foi cobrado.
   explicação; despacha-se pelo balcão.
 - **Um pedido em vários volumes.** É sempre um pacote: peso somado e a
   maior medida de cada lado, como na cotação.
-- **Seguro, aviso de recebimento e mão própria:** sempre desligados.
+- **Seguro (D122, 2026-12-07):** no valor dos produtos do pedido (sem o frete), com mínimo de R$ 1,00, igual na cotação do checkout e na etiqueta. Quem **emite nota** despacha sempre com seguro: no despacho a nota é obrigatória para esses perfis, e o Melhor Envio só gera a etiqueta de um pacote com nota se o valor segurado for o valor da nota. Quem vende **só com CPF** (declaração de conteúdo) escolhe nas Configurações, chave "Despachar com seguro", ligada por padrão (`despacho_com_seguro`, em `usuario` e `grupo`). O pedido grava se foi cotado com seguro (`compra.frete_seguro`) e a etiqueta sai igual. Exceção: pedido cotado sem seguro que ganha a chave de uma nota leva o seguro na etiqueta de qualquer jeito, custa mais que o frete cobrado, e a tela avisa quem vende (`seguroForaDaCotacao`). Tetos de valor segurado por serviço: `GET /api/v2/me/shipment/services` do Melhor Envio (o Mini Envios dos Correios é o único baixo, perto de R$ 112).
+- **Aviso de recebimento e mão própria:** sempre desligados.
 
 ### Limites conhecidos
 

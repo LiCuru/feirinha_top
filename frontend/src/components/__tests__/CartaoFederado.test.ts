@@ -89,11 +89,13 @@ describe('CartaoFederado', () => {
     expect(montar().find('[data-test="federado-preco"]').text().replace(/\s+/g, ' ')).toBe('R$ 25,00 / unidade')
     expect(montar({ item: item({ preco_max: 40 }) }).find('[data-test="federado-preco"]').text()).toContain('desde')
     expect(montar({ item: item({ preco_min: null }) }).find('[data-test="federado-preco"]').exists()).toBe(false)
-    expect(montar().find('[data-test="federado-entrega"]').text()).toBe('Delivery · Envio por transportadora')
+    expect(montar().find('[data-test="federado-entrega"]').text()).toBe('Envio por transportadora ou entrega')
     const semPin = montar({ item: item({ entrega_local_confirmada: false }) }).find('[data-test="federado-entrega"]').text()
     expect(semPin).toContain('a confirmar pela sua cidade')
     const nada = item({ entrega_local_disponivel: false, entrega_correios_disponivel: false })
-    expect(montar({ item: nada }).find('[data-test="federado-entrega"]').text()).toContain('a combinar')
+    expect(montar({ item: nada }).find('[data-test="federado-entrega"]').text()).toBe('Vendedor não atende sua cidade')
+    const nadaSemPin = { ...nada, entrega_local_confirmada: false }
+    expect(montar({ item: nadaSemPin }).find('[data-test="federado-entrega"]').text()).toBe('Retirada / entrega a combinar com o vendedor')
   })
 
   it('tocar na etiqueta filtra o feed só quando o feed pede', async () => {

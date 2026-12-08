@@ -19,6 +19,15 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-08 — O guia para iniciantes perde a cedilha no nome
+
+- `docs/ARQUITETURA_E_EXPLICAÇÕES.md` passou a se chamar
+  `docs/ARQUITETURA_E_EXPLICACOES.md`. Com cedilha e til, o git mostrava
+  o nome em códigos e o link podia falhar em alguns programas.
+- O link no `README.md` da raiz e a menção neste diário (06/12, noite)
+  apontam para o nome novo. Nenhum outro arquivo citava o antigo.
+- O texto do guia não mudou. Não conferido: o link aberto no GitHub.
+
 ## 2026-12-08 — A Feirinha do Vale ganha anúncios que viajam
 
 - A feirinha de teste só tinha entrega na região de Londrina e retirada,
@@ -392,7 +401,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 **2026-12-06, madrugada: o cartão de fora ganha o carrossel e a produção (D116, parte 4).** O catálogo leva até 3 produções vinculadas por anúncio (identificador + foto de capa); quem recebe copia a foto e monta o link `<site>/atividades/<id>`. O `CartaoFederado` vira carrossel quando há mais de uma foto ou alguma produção; o slide "Clique para ver a produção" abre a página dela na feirinha de origem. Conferido com as duas no ar: 11 dos 26 anúncios da Feirinha do Vale chegam com o slide, e a página da produção responde deslogada nas duas. Termos 5.8 e Política 4.5 redigidos, sem publicar. Testes: 37 nas 4 suítes da federação, 588 no app. Não visto no navegador nem no celular.
 
-**2026-12-06, noite: o README vira a porta de entrada e nasce o guia para iniciantes.** O `README.md` da raiz ganhou as 24 telas do sistema (copiadas para `docs/telas/`, uma por linha, com legenda) e a seção "Como rodar na sua máquina": instalação do git, do Docker e do cloudflared em Linux, Mac e Windows, o caminho do clone até o `scripts/primeira-vez.sh`, o que são os endereços dos túneis e como religar depois com `scripts/federacao-dev.sh subir --tuneis`. Novo `docs/ARQUITETURA_E_EXPLICAÇÕES.md`, para quem nunca programou: as três partes do sistema, Docker (imagem, contêiner, redes do `compose.yaml`), JavaScript/Node.js/TypeScript, Vue/Naive UI/Vite, as camadas da API, validação e sanitização, os três arquivos do banco, variáveis de ambiente e a lista dos scripts. Para o registro no INPI, o arquivo do commit `412803b` e os hashes ficaram em `privado/inpi/`. Não conferido: os comandos de instalação no Mac e no Windows, e a aparência do README no GitHub.
+**2026-12-06, noite: o README vira a porta de entrada e nasce o guia para iniciantes.** O `README.md` da raiz ganhou as 24 telas do sistema (copiadas para `docs/telas/`, uma por linha, com legenda) e a seção "Como rodar na sua máquina": instalação do git, do Docker e do cloudflared em Linux, Mac e Windows, o caminho do clone até o `scripts/primeira-vez.sh`, o que são os endereços dos túneis e como religar depois com `scripts/federacao-dev.sh subir --tuneis`. Novo `docs/ARQUITETURA_E_EXPLICACOES.md`, para quem nunca programou: as três partes do sistema, Docker (imagem, contêiner, redes do `compose.yaml`), JavaScript/Node.js/TypeScript, Vue/Naive UI/Vite, as camadas da API, validação e sanitização, os três arquivos do banco, variáveis de ambiente e a lista dos scripts. Para o registro no INPI, o arquivo do commit `412803b` e os hashes ficaram em `privado/inpi/`. Não conferido: os comandos de instalação no Mac e no Windows, e a aparência do README no GitHub.
 
 **Os outros seeds também voltaram a rodar.** Rodados na Feirinha do Vale, em ordem: `seed-acessos-teste` (o CPF de teste dele colidia com o que dei à compradora do `seed-marketplace`; troquei o da compradora), `seed-migracao-grupo` (produção sem foto), `seed-security-data` (lia os Termos de `banco_de_dados/*.md`, que não existem mais; agora lê de `frontend/src/legal` e, onde a pasta não existe, publica um texto de teste), `seed-historico-alertas` (só dependia do anterior) e `seed-fiscal-smoke` (já passava). Com `--fotos-no-acervo` o seed manda ao bucket também as fotos das produções (uns 150 arquivos de nome fixo); o documento de identidade de mentira nunca vai. O `federacao-dev.sh` reinicia a API da segunda feirinha depois de semear: sem isso, um catálogo pedido no meio do seed ficava guardado pela metade por 5 minutos.
 

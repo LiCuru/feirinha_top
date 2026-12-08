@@ -8,7 +8,13 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 [AGPL-3.0](LICENSE).
 
-Em palavras simples: você pode usar, estudar, copiar e modificar este código, inclusive para rodar a sua própria feirinha e exibir os anúncios da sua própria feirinha na feirinha que outra pessoa fez o deploy, desde que sua feirinha seja autorizada na outra feirinha, pois a rede é federada. Federação é isso: as diferentes instâncias (os diferentes sites construídos com o mesmo código) se comunicam entre si e compartilham os mesmos produtos em seus feeds de produtos. Enfim, você tem todos esses direitos. Em troca, se distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
+Em palavras simples: você pode usar, estudar, copiar e modificar este código. Você pode fazer deploy e rodar a sua própria  instância da feirinha.
+
+
+Você pode, no feed de anúncios, exibir os anúncios da sua própria feirinha, e também de outras feirinhas, de outros deploys, desde que autorize a outra feirinha, criando redes federadas. Federação é isso: as diferentes instâncias se comunicam entre si e compartilham os mesmos produtos em seus feeds de produtos.
+
+
+Se você distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
 
 
 ## Como o repositório é organizado

@@ -38,6 +38,11 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   passos 1 e 2 antes. Corrigido também o que o texto dizia da senha das contas
   de exemplo e dos endereços dos túneis. Nenhum comando foi rodado num clone
   novo para conferir.
+- **Passo 3 do `README.md` da raiz: tabelas das chaves de serviços de fora.**
+  Uma tabela por arquivo de ambiente, na ordem das seções, com o tipo de
+  serviço, o nome de cada variável, o endereço onde buscar a chave e o que ela
+  faz no sistema. Os endereços foram copiados dos dois modelos de ambiente, não
+  abertos de novo.
 - **Decisão: `subir.sh` e `federacao-dev.sh` continuam separados.** O
   primeiro já é a porta de entrada única (prepara o computador e chama o
   segundo), e o segundo nunca recriou o banco da feirinha da casa.

@@ -297,17 +297,38 @@ cp frontend/exemplo.env.docker frontend/.env.docker
 
 Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variável tem, em cima dela, o que ela faz, de onde vem o valor e o endereço do site onde ele é gerado.
 
-**Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site (Cloudflare, Google, SightEngine, LocationIQ, Melhor Envio), e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
+**Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site, e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
 
-| Para | Preencha | Onde está |
-|---|---|---|
-| Ver o sistema abrir e olhar as telas | Nada. O script do passo 4 põe a senha do banco no lugar e sorteia os segredos. | — |
-| Criar conta e entrar | E-mail (uma senha de app do Gmail) **ou** o "Entrar com Google" | `API/.env.docker`, seções 7 e 4; `frontend/.env.docker`, seção 2 |
-| Enviar fotos | O armazenamento de arquivos (Cloudflare R2) | `API/.env.docker`, seção 8 |
-| Avisos no celular | Um par de chaves gerado na sua máquina | `API/.env.docker`, seção 9 |
-| Filtro de imagens impróprias | SightEngine | `API/.env.docker`, seção 10 |
-| Cidade pelo GPS e Delivery por km | LocationIQ | `API/.env.docker`, seção 11 |
-| Despacho por transportadora | O cadastro do seu site no Melhor Envio | `API/.env.docker`, seção 13 |
+- **Para ver o sistema abrir e olhar as telas, não preencha nada.** O script do passo 4 põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
+- **Para criar conta e entrar**, preencha o e-mail (seção 7) **ou** o "Entrar com Google" (seção 4).
+- **Para enviar fotos**, preencha o armazenamento de arquivos (seção 8).
+- O resto pode ficar para depois.
+
+As tabelas abaixo listam só as variáveis que dependem de um serviço de fora, na ordem em que aparecem em cada arquivo. As outras variáveis são ajustes do próprio sistema, já vêm com um valor que serve e estão explicadas dentro do arquivo.
+
+**`API/.env.docker` (o servidor)**
+
+| Seção do arquivo | Tipo de serviço | Variáveis | Onde buscar | O que faz no sistema |
+|---|---|---|---|---|
+| 4. Login: Google e captcha | Login com conta Google (Google Cloud) | `GOOGLE_CLIENT_ID` | https://console.cloud.google.com/apis/credentials (criar um "ID do cliente OAuth"; passo a passo em [`docs/LOGIN_COM_GOOGLE.md`](docs/LOGIN_COM_GOOGLE.md)) | Liga o botão "Entrar com Google". É o jeito mais simples de criar conta sem configurar e-mail. O mesmo valor vai em `VITE_GOOGLE_CLIENT_ID`, no arquivo do app. |
+| 4. Login: Google e captcha | Captcha, o "não sou um robô" (Cloudflare Turnstile) | `TURNSTILE_SECRET_KEY` | https://dash.cloudflare.com/ → Turnstile → criar um "widget" (guia: https://developers.cloudflare.com/turnstile/get-started/) | Confere, no cadastro e no login, que quem está do outro lado não é um robô. Esta é a chave secreta; a pública vai em `VITE_TURNSTILE_SITE_KEY`, no arquivo do app. No seu computador pode ficar vazia. |
+| 7. E-mail, caminho A | Envio de e-mail por uma conta do Gmail (SMTP) | `SMTP_HOST`<br>`SMTP_PORT`<br>`SMTP_SECURE`<br>`SMTP_USER`<br>`SMTP_PASS`<br>`SMTP_FROM` | Primeiro ligue a verificação em duas etapas: https://myaccount.google.com/signinoptions/two-step-verification<br>Depois crie uma "senha de app": https://myaccount.google.com/apppasswords | Manda os e-mails de confirmar a conta, redefinir a senha e alguns avisos. `SMTP_USER` é o seu endereço do Gmail, `SMTP_PASS` é a senha de app de 16 letras e `SMTP_FROM` é como o remetente aparece. As três primeiras já vêm preenchidas para o Gmail. |
+| 7. E-mail, caminho B | Envio de e-mail pelo Resend (em vez do Gmail; escolha um dos dois) | `RESEND_API_KEY` | https://resend.com/api-keys | O mesmo que o caminho A. O Resend só envia de um domínio seu, confirmado no painel dele. |
+| 8. Armazenamento de arquivos | Armazenamento de fotos e documentos (Cloudflare R2) | `SPACES_ENDPOINT`<br>`SPACES_REGION`<br>`SPACES_BUCKET`<br>`SPACES_ACCESS_KEY`<br>`SPACES_SECRET_KEY`<br>`SPACES_CDN_URL`<br>`SPACES_PRIVATE_BUCKET` | https://dash.cloudflare.com/ → R2 (guia: https://developers.cloudflare.com/r2/get-started/)<br>Token de API: https://developers.cloudflare.com/r2/api/tokens/<br>Acesso público do bucket: https://developers.cloudflare.com/r2/buckets/public-buckets/ | Guarda as fotos dos anúncios, da produção e do perfil (bucket público, `SPACES_BUCKET`) e os documentos de identidade e comprovantes de Pix (bucket privado, `SPACES_PRIVATE_BUCKET`). `SPACES_ENDPOINT` é o endereço "S3 API" da sua conta, as duas chaves vêm do token de API, e `SPACES_CDN_URL` é o endereço público do bucket público. `SPACES_REGION` fica em `auto`. |
+| 9. Avisos no celular | Avisos no celular (web push). Não tem site: as chaves são geradas na sua máquina | `VAPID_PUBLIC_KEY`<br>`VAPID_PRIVATE_KEY`<br>`VAPID_SUBJECT` | Com o sistema no ar, rode:<br>`docker exec -w /repo/API api npx web-push generate-vapid-keys` | Faz o celular de quem instalou o app receber aviso de pedido novo, mesmo com o app fechado. O comando imprime a chave pública e a privada; `VAPID_SUBJECT` é `mailto:` seguido do seu e-mail. |
+| 10. Filtro de imagens impróprias | Moderação automática de fotos (SightEngine) | `SIGHTENGINE_API_USER`<br>`SIGHTENGINE_API_SECRET` | Conta em https://sightengine.com/<br>Credenciais em https://dashboard.sightengine.com/api-credentials | Confere cada foto enviada e barra nudez e violência. Sem as duas, as fotos entram sem conferência. |
+| 11. Cidade e distância | Mapas: cidade pelo GPS e distância entre dois pontos (LocationIQ) | `LOCATIONIQ_API_KEY` | Conta em https://locationiq.com/<br>"Access Token" em https://my.locationiq.com/dashboard/ | Descobre a cidade a partir do ponto do GPS (o risco de plantio, ZARC, depende da cidade) e mede o caminho entre quem vende e quem compra, para o Delivery cobrado por km. |
+| 11. Cidade e distância | Distância pelo Google (Routes API). Opcional, no lugar do LocationIQ; exige cartão | `GOOGLE_MAPS_API_KEY` | Ativar a API: https://console.cloud.google.com/apis/library/routes.googleapis.com<br>Criar a chave: https://console.cloud.google.com/apis/credentials | Mede a distância do Delivery. Quando preenchida, tem prioridade sobre o LocationIQ. |
+| 12. Mercado: pagamento, regras e federação | Pix conferido pelo banco (conta bancária de quem vende; o guia usa o Efí Bank). Opcional | `PIX_BANCO_1_GRUPO_ID` (ou `PIX_BANCO_1_USUARIO_ID`)<br>`PIX_BANCO_1_CHAVE`<br>`PIX_BANCO_1_URL_API`<br>`PIX_BANCO_1_URL_TOKEN`<br>`PIX_BANCO_1_TOKEN_FORMATO`<br>`PIX_BANCO_1_CLIENT_ID`<br>`PIX_BANCO_1_CLIENT_SECRET_ARQUIVO`<br>`PIX_BANCO_1_CERTIFICADO_ARQUIVO` | No painel do banco da conta, seguindo [`docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`](docs/COMO_LIGAR_O_PIX_PELO_BANCO.md) | Liga a conta bancária de um grupo ou de uma pessoa para os pedidos serem confirmados pelo próprio banco, sem comprovante. Cada conta é um bloco com o mesmo número (`PIX_BANCO_1_*`, `PIX_BANCO_2_*`…). Sem isso, o pagamento é Pix com comprovante conferido por quem vende. |
+| 13. Frete: despacho pelo Melhor Envio | Cotação de frete e etiquetas de transportadoras (Melhor Envio) | `MELHOR_ENVIO_CLIENT_ID`<br>`MELHOR_ENVIO_CLIENT_SECRET`<br>`MELHOR_ENVIO_REDIRECT_URI`<br>`MELHOR_ENVIO_USER_AGENT`<br>`MELHOR_ENVIO_TOKEN_KEY`<br>`MELHOR_ENVIO_SANDBOX` | Para testar sem dinheiro de verdade: https://sandbox.melhorenvio.com.br/<br>O de verdade: https://melhorenvio.com.br/<br>No painel: Integrações → Área Dev. → cadastrar um aplicativo (documentação: https://docs.melhorenvio.com.br/) | Cadastra o seu site como "aplicativo" no Melhor Envio, o que permite a cada pessoa que vende conectar a conta dela para cotar frete e comprar etiqueta. O Client ID e o Secret vêm do aplicativo; `MELHOR_ENVIO_REDIRECT_URI` é o endereço do seu app seguido de `/melhor-envio/retorno`; `MELHOR_ENVIO_TOKEN_KEY` não vem do site, é gerada com `openssl rand -hex 32`; `MELHOR_ENVIO_SANDBOX=true` usa o ambiente de testes. Sem as cinco primeiras não há despacho: vende-se por Delivery e retirada. |
+
+**`frontend/.env.docker` (o app)**
+
+| Seção do arquivo | Tipo de serviço | Variáveis | Onde buscar | O que faz no sistema |
+|---|---|---|---|---|
+| 2. Entrar com o Google | Login com conta Google (Google Cloud) | `VITE_GOOGLE_CLIENT_ID` | https://console.cloud.google.com/apis/credentials | Faz o botão "Entrar com Google" aparecer na tela. É o mesmo valor de `GOOGLE_CLIENT_ID`, do arquivo do servidor. |
+| 3. Captcha | Captcha, o "não sou um robô" (Cloudflare Turnstile) | `VITE_TURNSTILE_SITE_KEY` | https://dash.cloudflare.com/ → Turnstile (o mesmo "widget" da chave secreta) | Mostra o captcha nas telas de cadastro e de login. É a chave pública do par; a secreta é a `TURNSTILE_SECRET_KEY`, do arquivo do servidor. No seu computador pode ficar desligada. |
+| 5. Estatísticas de uso | Contagem de quais telas são abertas (PostHog). Opcional | `VITE_POSTHOG_KEY`<br>`VITE_POSTHOG_HOST` | Conta em https://posthog.com/ ; a "Project API key" fica nas configurações do projeto | Conta quais telas são abertas. Vazio, nenhuma estatística é coletada (o recomendado enquanto isso não estiver na sua Política de Privacidade). `VITE_POSTHOG_HOST` só muda para contas criadas na Europa. |
 
 Três avisos:
 

@@ -79,7 +79,8 @@ recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
 
 ## Configuração
 
-Não há variável para ligar ou desligar: o Pix manual é o único modo.
+Não há variável para ligar ou desligar: o Pix manual é o modo de todo mundo.
+(As `PIX_BANCO_<n>_*` ligam a conferência pelo banco, uma conta por grupo ou pessoa, D123/D124.)
 A plataforma NÃO retém comissão (D40) nem cobra mensalidade (D78); não há
 variável para isso — o split de cada compra só separa grupo, frete e produtores.
 
@@ -100,10 +101,19 @@ produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
   quinhão liberado há mais de 30 dias sem repasse trava anúncio novo do grupo.
 - Cobrança expira em 24h (não 1h): a confirmação depende de gente, não de
   webhook.
-- Não há exceção por vendedora: de 2026-10-21 a 2026-10-26 (D68 → D73)
-  existiu a conta com API Pix da própria vendedora, que confirmava o pedido
-  sozinha; saiu porque exigia credencial criada no computador e deixava a
-  plataforma guardando um token que move dinheiro. Só a MENSALIDADE é
+- **Exceção única, ligada por quem instala (D123/D124, 2026-12-09):** um
+  grupo, ou uma pessoa que vende em nome próprio, pode ter os pedidos
+  conferidos pelo próprio banco, com a cobrança criada na conta dele. Quantas
+  contas quem instala quiser, uma por dono. Não há tela: é um bloco de
+  variáveis de ambiente no servidor (a credencial nunca vai para o banco de
+  dados), e ela só pode criar e ler cobranças. O comprovante e a baixa manual continuam
+  valendo nesses pedidos, como reserva. Ver `COMO_LIGAR_O_PIX_PELO_BANCO.md`.
+- Quem vende não liga isso sozinha, pelo site: de 2026-10-21 a 2026-10-26
+  (D68 → D73) existiu a conta com API Pix cadastrada pela própria vendedora;
+  saiu porque exigia credencial criada no computador e deixava a plataforma
+  guardando, no banco de dados, um token que move dinheiro. O que voltou
+  (D124) é diferente nos dois pontos: quem configura é quem instala, e a
+  credencial fica fora do banco de dados e não move dinheiro. Só a MENSALIDADE é
   confirmada por API, na conta da plataforma (`docs/CONFIRMACAO_AUTOMATICA_PIX.md`).
 - Reembolso é transferência manual do vendedor, com o comprovante anexado ao
   pedido.

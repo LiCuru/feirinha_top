@@ -74,6 +74,8 @@ services:
     volumes:
       - db-data-b:/var/lib/postgresql
       # Banco vazio nasce com o esquema canônico (só roda na primeira subida).
+      # Nas subidas seguintes o banco guardado volta como estava, e o script
+      # aplica nele as migracao_*.sql que saíram depois.
       - type: bind
         source: ./API/banco_de_dados/criacao_das_tabelas.sql
         target: /docker-entrypoint-initdb.d/01-criacao_das_tabelas.sql

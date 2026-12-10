@@ -831,6 +831,15 @@ export const confirmarPagamentoCompra = async (req: Request, res: Response): Pro
   } catch (e) { handleServiceError(e, res); }
 };
 
+// D123: "Já paguei" — pede a conferência no banco agora (só faz algo em
+// pedido cuja cobrança está no banco do grupo; nos demais devolve o pedido).
+export const conferirPixCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.conferirPixDoPedido(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const conferirCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

@@ -49,6 +49,10 @@ services:
       - .env
     secrets:
       - db-password
+    # Pix conferido pelo banco (opcional, docs/COMO_LIGAR_O_PIX_PELO_BANCO.md):
+    # certificado e segredo de cada conta ligada, só leitura. Pasta vazia = nada muda.
+    volumes:
+      - ./secrets/pix-banco:/run/secrets/pix-banco:ro
     depends_on:
       database:
         condition: service_healthy

@@ -2256,6 +2256,12 @@ model PagamentoPix {
   // resolvida no service (toCompra).
   comprovante_imagem_id  String?   @db.Uuid
   comprovante_enviado_em DateTime? @db.Timestamp(3)
+  // D123 (2026-12-09): 'bacen' = cobrança criada na API Pix do banco do grupo
+  // ligado por PIX_BANCO_* (a varredura pergunta ao banco se foi paga); NULL =
+  // Pix estático. `_encerrada_em` = o sistema já deu a cobrança por encerrada
+  // no banco (paga e conferida, removida após cancelamento, ou vencida).
+  cobranca_banco              String?   @db.VarChar(20)
+  cobranca_banco_encerrada_em DateTime? @db.Timestamp(3)
   created_at             DateTime? @default(now()) @db.Timestamp(3)
 
   compra       Compra                    @relation(fields: [compra_id], references: [id], onDelete: Cascade)

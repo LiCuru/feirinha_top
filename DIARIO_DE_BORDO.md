@@ -19,6 +19,102 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-09 — Pix conferido pelo banco, por conta ligada no arquivo de ambiente (D123, D124); a Feirinha do Vale volta com o banco que já tinha
+`sem commit ainda`
+
+- **Pix conferido pelo banco, como serviço de quem faz o deploy (D123).**
+  Ideia da operadora: quem instala a feirinha liga, por variável de ambiente,
+  a conta bancária de **um** grupo, e os pedidos desse grupo passam a ser
+  confirmados pelo próprio banco. Construído no mesmo dia:
+  - O pedido do grupo ligado nasce como cobrança no banco dele (QR próprio
+    daquele pedido). O servidor pergunta ao banco a cada minuto, e na hora
+    quando a pessoa toca em "Já paguei". Pago no valor certo, o pedido vira
+    "pago" sozinho e os dois lados são avisados.
+  - **A trava que tornou a volta possível:** o sistema lê as permissões que o
+    banco deu à credencial e recusa a ligação se ela puder qualquer coisa além
+    de criar e ler cobrança. Um servidor invadido não esvazia a conta do grupo.
+  - Sem tela e sem webhook: ninguém liga pelo site e nada de fora consegue
+    dizer "este pedido foi pago".
+  - Banco fora do ar não para a venda (o pedido sai no Pix comum). Pedido
+    cancelado tem a cobrança removida no banco. Pix que entra depois do
+    cancelamento não ressuscita o pedido: avisa quem vende e quem comprou.
+    Comprovante e baixa manual continuam valendo.
+  - Banco de Mentira de volta para o dev, com a página "Pagar".
+  - **Correção de algo que eu disse errado:** afirmei que o motor da API Pix
+    "já existia no código". Não existia: tinha sido apagado em 01/11 com o fim
+    da mensalidade (D78). Foi recuperado do histórico do git e enxugado.
+  - 13 testes novos (`pixBanco.test.ts`), com checkout de verdade contra o
+    banco de mentira. Guia para quem instala:
+    `docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`.
+  - **Não testado com banco de verdade.** Falta também ver no celular, a
+    frase nos Termos/Política e o modelo de combinado com o grupo.
+- **Várias contas, de grupo ou de pessoa, todas pelo arquivo de ambiente
+  (D124).** Pedido da operadora no mesmo dia: não limitar a um grupo e nunca
+  guardar chave de API no banco de dados.
+  - Cada conta virou um bloco numerado (`PIX_BANCO_1_*`, `PIX_BANCO_2_*`…),
+    com um dono: um grupo ou uma pessoa que vende em nome próprio. Cada conta
+    é conferida sozinha; uma recusada não desliga as outras.
+  - Nenhuma tabela ou coluna nova: a conta de um pedido é achada por quem
+    vendeu. A credencial continua só no arquivo de ambiente e na pasta de
+    segredos, que os `compose` de produção agora montam.
+  - Guia reescrito (`docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`): por que arquivo de
+    ambiente e não banco de dados, passo a passo com o Efí Bank (abrir conta,
+    chave aleatória, aplicação só com `cob.write` e `cob.read`, certificado,
+    levar ao servidor), o cuidado e o porquê de cada passo, LGPD e
+    responsabilidade.
+  - **Corrigi um erro meu do guia da manhã:** dizia que o id do grupo aparece
+    no endereço da página. Não aparece (o endereço usa o apelido); o guia
+    agora traz o comando que busca o id.
+  - 4 testes novos (17 no arquivo). **O passo a passo do Efí veio da
+    documentação pública, sem abrir conta**: nomes de menu, acesso de CPF à
+    API e a tarifa de 1,19% precisam ser confirmados na primeira ligação.
+  - **Conferência pedida pela operadora, feita em seguida:** confirmados em
+    fonte oficial os menus da chave Pix, a tarifa de 1,19% e que o contrato
+    da API Pix aceita pessoa física. Li o contrato do Efí e levei ao guia o
+    que ele diz de responsabilidade e de prazos em incidente (24 h ao banco,
+    48 h à ANPD). Continuam sem confirmação: a modalidade de conta para CPF,
+    a tarifa para CPF e a chave aleatória na API (o guia tem a tabela).
+
+
+- **O que estava quebrado.** O banco da Feirinha do Vale (a segunda feirinha do
+  teste da federação) fica guardado entre um teste e outro, e nasce do arquivo
+  de criação do dia em que foi criado: o dela era de 06/12. No dia 07 o sistema
+  ganhou as colunas do seguro do despacho (D122). A API da B roda o código de
+  hoje, pedia `compra.frete_seguro` a um banco que não tinha a coluna, e o
+  `subir` parava no meio.
+- **Agora o `scripts/federacao-dev.sh subir` atualiza o banco antigo.** Se já
+  existe um banco da B, é ele que volta, e o script aplica nele as
+  `migracao_*.sql` que ainda não recebeu, cada uma numa transação. O banco da B
+  anota numa tabela só dele (`federacao_dev_migracao`) quais já recebeu, porque
+  as migrações não podem rodar duas vezes. Banco novo nasce com todas anotadas;
+  banco antigo, de antes da tabela, é resolvido pela data em que o volume foi
+  criado. Depois de aplicar, a API da B é reiniciada.
+- **Defeito antigo achado no caminho.** O aviso final do `subir --tuneis`
+  trazia `scripts/federacao-dev.sh parar` entre crases, dentro de um texto em
+  que o bash executa o que está entre crases. Resultado: toda vez que o `subir
+  --tuneis` chegava ao fim, ele mesmo rodava o `parar`, fechando os túneis e
+  tirando a B do ar. Tirei as crases.
+- **"Buscando os catálogos" mostra só a resposta.** Antes despejava uma linha
+  da moderação por foto.
+- **Testado dos dois jeitos.** Com o banco antigo: a migração do seguro entrou
+  e o erro sumiu. Depois `apagar` e `subir --tuneis` do zero: banco novo,
+  semeado, 26 anúncios da B chegando na A e 34 da A chegando na B, as duas no
+  ar ao fim.
+- **Visto no teste, sem mexer:** a moderação de fotos (SightEngine, plano
+  gratuito) bateu no limite diário durante a busca.
+
+## 2026-12-08 — Federação percorrida e aprovada
+
+- Ela percorreu as jornadas da federação com as duas feirinhas no ar e
+  aprovou. Em `docs/JORNADAS_A_PERCORRER.md` ficaram `[x]` nove linhas:
+  a chave "Outras feirinhas", o catálogo público, a aba Feirinhas, o
+  cartão "De outra feirinha" (com carrossel, chegada e cor), esconder um
+  anúncio de fora e as travas da D118.
+- Continuam abertas, porque não são a federação em si: a tela deslogada
+  sem a aba Usuários, as etiquetas que juntam acento e plural, e a
+  publicação dos Termos 5.8 e 12.5 e da Política 4.5.
+- Nenhum código mudou.
+
 ## 2026-12-08 — O guia para iniciantes perde a cedilha no nome
 
 - `docs/ARQUITETURA_E_EXPLICAÇÕES.md` passou a se chamar

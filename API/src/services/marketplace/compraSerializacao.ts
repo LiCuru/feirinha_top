@@ -117,6 +117,9 @@ export const compraSelect = {
             id: true,
             pix_status: true,
             pix_key: true,
+            cobranca_banco: true,
+            cobranca_banco_encerrada_em: true,
+            last_webhook_type: true,
             comprovante_imagem_id: true,
             comprovante_enviado_em: true,
             comprovantes: {
@@ -834,6 +837,13 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   valor: decToNum(c.pagamento.pix_amount),
                   expira_em: c.pagamento.expires_at,
                   pago_em: c.pagamento.paid_at,
+                  // D123: a cobrança está no banco do grupo e o sistema
+                  // confere o pagamento sozinho — a tela avisa que não precisa
+                  // de comprovante e oferece o "Já paguei". Falso depois que a
+                  // cobrança foi encerrada sem pagar (vale o comprovante).
+                  confirmacao_automatica: !!c.pagamento.cobranca_banco && !c.pagamento.cobranca_banco_encerrada_em && c.pagamento.pix_status !== 'paid',
+                  // A baixa veio do banco (e não de quem vende).
+                  confirmado_pelo_banco: !!c.pagamento.cobranca_banco && c.pagamento.pix_status === 'paid' && c.pagamento.last_webhook_type === 'pix',
                   // Modo manual: o comprador paga DIRETO nesta chave (a do
                   // vendedor/grupo) e manda o comprovante no WhatsApp abaixo
                   // — o vendedor confirma a baixa em "Vendas feitas".

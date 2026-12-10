@@ -402,6 +402,7 @@ valor "para depois".
 | `DEV_DISABLE_RATE_LIMIT` | Desliga os limites de tentativas (login, Mercado, catálogo). |
 | `PERMISSIVE_DEV_CORS=true`, `DEV_CORS_ALLOW_ORIGINS` | Qualquer site falaria com a API pelo navegador de quem está logada. |
 | Chaves de teste (Turnstile de teste, `TEST-…` do Mercado Pago, `MELHOR_ENVIO_SANDBOX=true`) | Captcha que aprova tudo, pagamento ou etiqueta de mentira. |
+| `PIX_BANCO_SIMULADOR=true` | Banco de mentira no lugar do banco do grupo. O código recusa com `NODE_ENV=production`, mas a segunda trava é não ter a linha. |
 
 Também nunca no servidor: `scripts/federacao-dev.sh`,
 `scripts/primeira-vez.sh`, os `seed-*.ts` (criam contas com senha escrita no
@@ -412,7 +413,7 @@ lista acima é conferência sua:
 
 ```sh
 cd /srv/feirinha
-grep -nE '^(FEDERACAO_DEV_INSEGURO|DEV_|PERMISSIVE_DEV_CORS=true|MELHOR_ENVIO_SANDBOX=true)' .env   # não pode imprimir nada
+grep -nE '^(FEDERACAO_DEV_INSEGURO|DEV_|PERMISSIVE_DEV_CORS=true|MELHOR_ENVIO_SANDBOX=true|PIX_BANCO_SIMULADOR)' .env   # não pode imprimir nada
 docker compose exec api printenv NODE_ENV                                                          # production
 ```
 
@@ -456,6 +457,27 @@ A federação nasce desligada. Para ligar: `FEDERACAO=true` no `.env` e
 - **Publique antes** o trecho da Política de Privacidade que conta o que a
   federação envia para fora (nome de quem vende, cidade, fotos).
 
+## 13.1 Pix conferido pelo banco (opcional)
+
+Um serviço técnico que quem instala pode oferecer a grupos e a pessoas que
+vendem em nome próprio: ligar a conta bancária de cada um para os pedidos
+serem confirmados pelo banco, sem comprovante. Quantas contas quiser, uma por
+dono. Fica desligado se você não fizer nada. Antes de ligar, leia
+[`COMO_LIGAR_O_PIX_PELO_BANCO.md`](COMO_LIGAR_O_PIX_PELO_BANCO.md) inteiro
+(traz o passo a passo com um banco). O resumo do cuidado:
+
+- A credencial do banco fica **só no `.env` e em `secrets/pix-banco/`**, nunca
+  no banco de dados. Cada conta é um bloco `PIX_BANCO_<n>_*`.
+- Ela **só pode criar e ler cobranças** (`cob.write`, `cob.read`). O sistema
+  recusa a conta cuja credencial possa devolver, enviar ou pagar.
+- O `compose.yaml` já monta `secrets/pix-banco/` no container da API, só para
+  leitura. Arquivos com `chmod 600`, dono `1000:1000`, fora do repositório.
+  Não entram no backup e não precisam: perdeu, gera-se outra credencial.
+- Quem cria a credencial é o dono da conta, no banco dele. A senha do banco
+  nunca passa por quem instala.
+- Combine por escrito com cada dono o que você guarda e como ele cancela.
+- Nunca foi testado com um banco de verdade (ver "O que falta").
+
 ## 14. Conferências
 
 **Depois de cada deploy (5 minutos):**
@@ -492,6 +514,10 @@ Coisas que este guia sabe que não resolve:
 - **Ninguém percorreu este caminho inteiro** (ver o aviso do topo).
 - **Não há automação de deploy neste repositório**: os passos são à mão.
 - **Não há tabela de migrações aplicadas** (seção 10, passo 4).
+- **O Pix conferido pelo banco (13.1) nunca foi ligado a um banco de
+  verdade.** Funciona nos testes e com o banco de mentira. O passo a passo
+  do banco escolhido no guia foi escrito pela documentação pública, sem abrir
+  conta: a primeira ligação real confere e corrige.
 - **HTTPS e computador quântico:** as senhas e os tokens guardados pelo
   sistema usam só hash e criptografia simétrica (Argon2id, HMAC-SHA256,
   AES-256), que resistem. A conexão HTTPS e o certificado dependem do Caddy

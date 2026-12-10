@@ -101,7 +101,7 @@ import {
     setProdutoTags, listProdutoTags, setProdutoArtesanalTags, setProdutoTagsModeracao, listTagSugestoes,
     getCompra, listMinhasCompras, listMinhasVendas, listPendenciasColheitaGrupos,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
+    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, conferirPixCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue, registrarEntregaNaoRealizada, registrarDevolucaoRecebida,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, getRecursos, reembolsarCompra,
@@ -286,6 +286,8 @@ import { securityAlertHistoricoService } from './services/infra/securityAlertHis
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 import { exigirConfiguracaoSegura } from './utils/configGuard';
 import { reservaExpiracaoService } from './services/marketplace/reservaExpiracaoService';
+import { pixBancoVarreduraService } from './services/marketplace/pixBanco/pixBancoVarreduraService';
+import { paginaPixSimulador, pagarPixSimulador } from './controllers/pixSimulador.controllers';
 
 // Create an Express application
 export const app = express();
@@ -1159,6 +1161,14 @@ taskRouter.get   ('/auth/push/vapid-key',   ...A, getVapidKey);
 taskRouter.post  ('/auth/push/subscribe',   ...A, subscribePush);
 taskRouter.delete('/auth/push/subscribe',   ...A, unsubscribePush);
 taskRouter.post  ('/auth/compras/:compraId/confirmar-pagamento', ...A, validateParams(compraIdParams),            confirmarPagamentoCompra);
+// D123: Pix conferido pelo banco (só o grupo ligado por PIX_BANCO_*). O "Já
+// paguei" pede a conferência agora; o serviço segura uma consulta ao banco a
+// cada 10 s por pedido.
+taskRouter.post  ('/auth/compras/:compraId/conferir-pix', ...A, validateParams(compraIdParams),                   conferirPixCompra);
+// Banco de Mentira (só fora de produção, com PIX_BANCO_SIMULADOR=true): a
+// página onde o comprador "paga" a cobrança — o QR do pedido aponta para cá.
+taskRouter.get   ('/pix-simulador/pagar/:txid',  leituraPublicaLimiter, paginaPixSimulador);
+taskRouter.post  ('/pix-simulador/pagar/:txid',  leituraPublicaLimiter, pagarPixSimulador);
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
@@ -2068,6 +2078,8 @@ if (process.env.NODE_ENV !== 'test') {
     comprovanteRecusadoService.start();
     // Pedidos que nunca foram pagos devolvem o estoque reservado.
     reservaExpiracaoService.start();
+    // D123: Pix conferido pelo banco — só liga com PIX_BANCO_GRUPO_ID.
+    pixBancoVarreduraService.start();
     federacaoBuscaService.start(); // D116: só liga com FEDERACAO=true
 
     // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
@@ -2098,6 +2110,7 @@ process.on('SIGTERM', () => {
   reembolsoEncerramentoService.stop();
   comprovanteRecusadoService.stop();
   reservaExpiracaoService.stop();
+  pixBancoVarreduraService.stop();
   federacaoBuscaService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
@@ -2115,6 +2128,7 @@ process.on('SIGINT', () => {
   reembolsoEncerramentoService.stop();
   comprovanteRecusadoService.stop();
   reservaExpiracaoService.stop();
+  pixBancoVarreduraService.stop();
   federacaoBuscaService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();

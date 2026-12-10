@@ -2814,3 +2814,81 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   **Escolhas minhas, a confirmar:** padrão ligado; mínimo de R$ 1,00; valor
   segurado = soma dos produtos despachados; pedido anterior (sem a marca)
   tratado como cotado sem seguro. **Falta:** conferir no sandbox e em tela.
+
+- **D123 — Pix conferido pelo banco, para um grupo, como serviço técnico de
+  quem faz o deploy (2026-12-09).** Ideia da operadora: "adicionar a
+  conferência do valor recebido automaticamente poderia ser uma forma de
+  serviço oferecido por quem faz o deploy, gerando a chave de API para a
+  empresa e depois adicionando à variável de ambiente que só funciona para
+  determinado grupo com determinada conta no banco". **Por que agora cabe e
+  em outubro não cabia (D73):** os dois motivos da retirada eram (1) criar a
+  credencial é tarefa de computador, impossível para quem vende pelo celular,
+  e (2) a plataforma guardaria um token que move o dinheiro de cada
+  vendedora. O (1) some porque quem cria é a pessoa técnica do deploy. O (2)
+  não some com a variável de ambiente, então a regra nova é: **só entra
+  credencial da API Pix do Banco Central com permissão de criar e ler
+  cobrança**; o sistema lê as permissões que o banco concedeu e recusa a
+  ligação se houver qualquer outra (ou se o banco não as informar, salvo
+  `PIX_BANCO_ACEITAR_SEM_ESCOPOS=true`). Carteira com token único (Mercado
+  Pago) fica de fora por isso. **Desenho:** um grupo e uma conta por
+  instalação (`PIX_BANCO_GRUPO_ID`, `PIX_BANCO_CHAVE`); sem tela, sem rota de
+  configuração, sem tabela de credencial; nenhuma lista de bancos no código
+  (endereços e jeito de pedir o token vêm por variável); **sem webhook**, o
+  servidor pergunta ao banco a cada minuto e no "Já paguei"; banco fora do ar
+  = o pedido sai no Pix estático na chave do grupo; pedido cancelado = a
+  cobrança é removida no banco; Pix que entra depois do cancelamento não
+  ressuscita o pedido, avisa os dois lados; comprovante e baixa manual
+  continuam valendo. O dinheiro segue direto para a conta do grupo (D40
+  continua: a plataforma não intermedeia). **O núcleo de outubro tinha sido
+  apagado em 01/11 (D78):** o cliente da API Pix e o Banco de Mentira foram
+  recuperados do histórico e enxugados (sem webhook, sem cofre, sem Mercado
+  Pago). **Colunas:** `pagamento_pix.cobranca_banco`,
+  `pagamento_pix.cobranca_banco_encerrada_em`
+  (`migracao_2026-12-09_pix_conferido_pelo_banco.sql`). **Escolhas minhas, a
+  confirmar:** um grupo só por instalação; cobrança vale 24 h (igual ao Pix
+  comum); varredura a cada minuto, cobranças com mais de uma hora a cada dez;
+  "Já paguei" consulta o banco no máximo a cada 10 s por pedido; a tela
+  pergunta a cada 8 s enquanto o modal do Pix está aberto; recusar quando o
+  banco não informa as permissões. **Falta:** ligar uma conta de verdade
+  (nunca foi testado com banco real); ver no celular com o Banco de Mentira;
+  frase nos Termos e na Política (o servidor consulta o banco do grupo
+  ligado; guarda situação, valor, horário e identificador do Pix);
+  modelo de combinado escrito entre quem instala e o grupo.
+  → `docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`.
+
+- **D124 — Pix conferido pelo banco para quantas contas quiser, grupo ou
+  pessoa, todas pelo arquivo de ambiente (2026-12-09).** Pedido da operadora,
+  no mesmo dia da D123: "faça com que seja possível ligar quantos grupos
+  quiser, todos pelo arquivo env, para não guardar chave de API em banco de
+  dados", com guia "para um grupo ou usuário". **Muda da D123:** deixa de
+  ser um grupo por instalação. Cada conta é um bloco numerado
+  (`PIX_BANCO_1_*`, `PIX_BANCO_2_*`, …) com um dono: `…_GRUPO_ID` ou
+  `…_USUARIO_ID` (pessoa que vende em nome próprio). O bloco sem número da
+  D123 segue valendo como mais uma conta. **Muda da D73:** conta de pessoa
+  volta a existir, mas só ligada por quem instala; nada de cadastro pelo
+  site. **Não muda:** credencial só de cobrança, conferida conta por conta;
+  sem tela, sem rota, **sem tabela nem coluna de credencial**; sem webhook;
+  queda no Pix estático quando o banco falha. **Regras novas:** cada conta é
+  provada sozinha (uma recusada ou mal escrita não desliga as outras); dois
+  blocos para o mesmo dono, vale o de número menor; a conta de uma pessoa
+  não vale para o que ela vende pelo grupo; a conta de um pedido é achada
+  pelo vendedor do pedido (nada novo gravado), então bloco retirado do
+  ambiente deixa a cobrança aberta quieta, à espera de comprovante.
+  `…_ESCOPOS=nenhum` para banco cujo pedido de token não leva escopo. Os
+  `compose` de produção montam `secrets/pix-banco/` só para leitura.
+  **Guia reescrito** com passo a passo de um banco (Efí Bank, escolhido por
+  permitir marcar permissão por permissão, devolver as permissões no token e
+  anunciar conta para CNPJ e CPF), os cuidados de cada passo, LGPD e
+  responsabilidade. **Escolhas minhas, a confirmar:** o banco do guia;
+  numeração dos blocos em vez de nomes; menor número vence em dono repetido.
+  **Falta:** tudo o que faltava na D123, mais: o passo a passo do Efí saiu da
+  documentação pública, sem abrir conta. Conferido depois, no mesmo dia, em
+  fonte oficial: menus da chave Pix, tarifa de 1,19% e que o contrato da API
+  Pix aceita pessoa física. Seguem sem confirmação: qual modalidade de conta
+  um CPF precisa ter, a tarifa na conta de CPF e se chave aleatória funciona
+  na API. O contrato do Efí põe a responsabilidade pela credencial no dono
+  da conta (3.6, 3.7), proíbe "redistribuir o acesso à API" (3.2, a ler por
+  quem é da área se o serviço for cobrado) e fixa 24 h/48 h para avisar o
+  banco e a ANPD em incidente (3.19);
+  modelo do combinado escrito; revisão jurídica da seção de LGPD.
+  → `docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`.

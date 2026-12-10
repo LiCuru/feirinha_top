@@ -60,6 +60,11 @@ services:
       - NODE_ENV=production
     secrets:
       - db-password
+    # Pix conferido pelo banco (opcional, docs/COMO_LIGAR_O_PIX_PELO_BANCO.md):
+    # certificados e segredos das contas ligadas, um par por conta, só leitura.
+    # A pasta fica fora do git (API/secrets/ está no .gitignore). Vazia = nada muda.
+    volumes:
+      - ./API/secrets/pix-banco:/run/secrets/pix-banco:ro
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

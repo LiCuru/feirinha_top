@@ -9,6 +9,7 @@ import { FiscalService, MotivoNota } from '../fiscal/fiscalService';
 import { parseChaveNFe, somenteDigitos, formatarCnpj, formatarCpf, documentoExibicao } from '../fiscal/documentos';
 import { AccessGrantService } from '../security/accessGrantService';
 import { PixManualService } from './pixManualService';
+import { PixBancoService } from './pixBanco/pixBancoService';
 import { PixQrArquivoService } from './pixQrArquivoService';
 import { NotificacaoService } from './notificacaoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
@@ -599,6 +600,7 @@ export class CompraService {
                     pix_amount: split.total,
                     pix_status: 'pending',
                     txid: charge.txid,
+                    cobranca_banco: charge.banco ?? null,
                     qr_code_text: charge.pixCopiaCola,
                     expires_at: new Date(Date.now() + charge.expiracaoSegundos * 1000),
                     seller_amount: split.seller_amount,
@@ -848,7 +850,7 @@ export class CompraService {
         split: Awaited<ReturnType<typeof CompraService.computeSplit>>,
         grupoId: string | null,
     ): Promise<{
-        charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
+        charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number; banco?: string | null };
         pix_key: string | null;
     }> {
         const chave = grupoId ? split.splits.grupo?.pix_key : split.splits.produtor?.pix_key;
@@ -869,10 +871,29 @@ export class CompraService {
             const perfil = (await fetchUserProfiles([split.splits.produtor.id])).get(split.splits.produtor.id);
             nome = perfil?.nome ?? perfil?.username_slug ?? null;
         }
+        // D123/D124 (2026-12-09): quem vende (grupo, ou pessoa em nome
+        // próprio) tem a conta ligada por PIX_BANCO_* por quem fez o deploy —
+        // a cobrança nasce no banco DELE (QR dinâmico) e a varredura confere
+        // o pagamento sozinha. Se o banco não responder, `criarCobranca`
+        // devolve null e o pedido cai no Pix estático abaixo: a venda não
+        // para por causa do banco.
+        const conta = PixBancoService.contaDe({ grupoId, usuarioId: grupoId ? null : split.splits.produtor?.id });
+        if (conta) {
+            const txid = PixManualService.newTxid();
+            const expiracaoSegundos = 24 * 3600;
+            const noBanco = await PixBancoService.criarCobranca(conta, {
+                txid, valorCentavos: Math.round(split.total * 100), expiracaoSegundos,
+                descricao: nome ? `Pedido na Feirinha - ${nome}` : 'Pedido na Feirinha',
+            });
+            if (noBanco) {
+                return {
+                    charge: { txid, pixCopiaCola: noBanco.pixCopiaCola, expiracaoSegundos, banco: 'bacen' },
+                    pix_key: conta.chave,
+                };
+            }
+        }
         // BR Code estático na chave do favorecido: o comprador paga no app do
         // banco dele e anexa o comprovante; quem vende confere e dá a baixa.
-        // (De 2026-10-21 a 2026-10-26 a cobrança podia nascer na API do banco
-        // da favorecida — saiu em D73; ver PAGAMENTO_MANUAL.md.)
         const charge = PixManualService.criarCobranca({
             valorCentavos: Math.round(split.total * 100),
             chave,
@@ -1102,7 +1123,7 @@ export class CompraService {
                 preco: number;
             }[];
             split: Awaited<ReturnType<typeof CompraService.computeSplit>>;
-            charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
+            charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number; banco?: string | null };
             pix_key: string | null;
             emitente: Awaited<ReturnType<typeof FiscalService.snapshotEmitente>>;
         }> = [];
@@ -1250,6 +1271,7 @@ export class CompraService {
                         pix_amount: plan.total,
                         pix_status: 'pending',
                         txid: plan.charge.txid,
+                        cobranca_banco: plan.charge.banco ?? null,
                         qr_code_text: plan.charge.pixCopiaCola,
                         expires_at: new Date(Date.now() + plan.charge.expiracaoSegundos * 1000),
                         seller_amount: plan.split.seller_amount,
@@ -4887,6 +4909,168 @@ export class CompraService {
             });
         }
         return true;
+    }
+
+    // ── Pix conferido pelo banco (D123, 2026-12-09) ─────────────────────────
+    // Só existe para o grupo ligado por PIX_BANCO_* (pixBancoService.ts). A
+    // conversa com o banco mora lá; aqui mora o que isso faz com o PEDIDO.
+
+    /** Última consulta ao banco por pagamento — segura o "conferir agora" e o clique repetido. */
+    private static pixBancoUltimaConsulta = new Map<string, number>();
+    private static pixBancoRodada = 0;
+
+    /**
+     * Pergunta ao banco por UMA cobrança e age conforme o estado do pedido:
+     *
+     *  • pedido aguardando + cobrança paga no valor certo → baixa (ator =
+     *    sistema), exatamente a mesma `markPaidByTxid` da baixa manual;
+     *  • pedido que já saiu de 'pending' (cancelado, baixa manual…) com a
+     *    cobrança ainda ativa → remove no banco, para ninguém pagar um pedido
+     *    que não existe mais;
+     *  • pedido cancelado e o banco diz que foi PAGA → o dinheiro entrou sem
+     *    pedido: avisa quem vende e quem comprou para combinarem a devolução.
+     *
+     * A prova é sempre a resposta do banco à NOSSA pergunta, com o NOSSO
+     * txid — nunca um aviso recebido de fora.
+     */
+    private static async conferirPixNoBanco(pagamentoId: string): Promise<'pago' | 'aguardando' | 'encerrada'> {
+        const pag = await prisma.pagamentoPix.findUnique({
+            where: { id: pagamentoId },
+            select: {
+                id: true, txid: true, pix_amount: true, pix_status: true, end_to_end_id: true, expires_at: true,
+                cobranca_banco: true, cobranca_banco_encerrada_em: true,
+                compra: { select: { id: true, status: true, usuario_vendedor_id: true, grupo_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true } },
+            },
+        });
+        if (!pag?.txid || !pag.cobranca_banco || pag.cobranca_banco_encerrada_em) return 'encerrada';
+        // A conta é a de quem vendeu ESTE pedido. Se o bloco saiu do ambiente
+        // ou a credencial foi recusada, não há a quem perguntar: a cobrança
+        // fica como está (comprovante e baixa manual continuam valendo).
+        const conta = PixBancoService.contaDe({ grupoId: pag.compra.grupo_vendedor_id, usuarioId: pag.compra.usuario_vendedor_id });
+        if (!conta || !(await PixBancoService.estado(conta)).ligado) return 'aguardando';
+        const encerrar = async (extra: Prisma.PagamentoPixUpdateInput = {}) => {
+            await prisma.pagamentoPix.update({ where: { id: pag.id }, data: { cobranca_banco_encerrada_em: new Date(), ...extra } });
+            this.pixBancoUltimaConsulta.delete(pag.id);
+        };
+        const pendente = pag.compra.status === 'pending';
+        // Baixa já feita pelo próprio banco: nada a perguntar.
+        if (!pendente && pag.pix_status === 'paid' && pag.end_to_end_id) { await encerrar(); return 'encerrada'; }
+
+        this.pixBancoUltimaConsulta.set(pag.id, Date.now());
+        const cob = await PixBancoService.consultar(conta, pag.txid);
+        const centavos = (v: unknown) => Math.round(Number(v) * 100);
+        const devido = centavos(pag.pix_amount);
+        const recebido = (cob?.pix ?? []).reduce((soma, p) => soma + (Number.isFinite(Number(p.valor)) ? centavos(p.valor) : 0), 0);
+        const paga = !!cob && cob.status === 'CONCLUIDA' && cob.pix.length > 0
+            && recebido >= devido
+            && (cob.valorOriginal == null || centavos(cob.valorOriginal) === devido);
+        const e2e = cob?.pix[0]?.endToEndId?.slice(0, 100) ?? null;
+        const prova = cob ? { banco: true, status: cob.status, valor_original: cob.valorOriginal, pix: cob.pix.slice(0, 5) } : null;
+        // Venceu há mais de uma hora e ninguém pagou: o banco não aceita mais.
+        const vencida = !!pag.expires_at && pag.expires_at.getTime() + 60 * 60 * 1000 < Date.now();
+
+        if (pendente) {
+            if (paga) {
+                const ok = await this.markPaidByTxid(pag.txid, e2e, prova, null);
+                if (!ok) return 'aguardando'; // corrida com um cancelamento: a próxima rodada resolve
+                await encerrar();
+                return 'pago';
+            }
+            if (!cob || cob.status !== 'ATIVA' || vencida) { await encerrar(); return 'encerrada'; }
+            return 'aguardando';
+        }
+
+        // Daqui para baixo o pedido já não espera pagamento.
+        if (paga) {
+            if (pag.pix_status === 'paid') {
+                // Quem vende deu a baixa à mão antes da varredura: é o mesmo Pix.
+                await encerrar({ end_to_end_id: e2e });
+                return 'encerrada';
+            }
+            await encerrar({ end_to_end_id: e2e, last_webhook_type: 'pix_sem_pedido', last_webhook_payload: prova ?? undefined, last_webhook_at: new Date() });
+            const valor = (devido / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            console.warn(`🏦 Pix pelo banco: a cobrança do pedido ${pag.compra.id} foi paga depois de o pedido sair de 'pending' (${pag.compra.status}).`);
+            await this.notifySellers(
+                pag.compra.id, pag.compra.usuario_vendedor_id, null,
+                'pagamento_recebido', 'Pix recebido de um pedido cancelado',
+                `O banco registrou um Pix de ${valor} de um pedido que já estava cancelado. Combine com quem comprou: devolver o valor ou fazer um pedido novo.`,
+                true,
+            );
+            await NotificacaoService.emit({
+                usuarioId: pag.compra.usuario_comprador_id, tipo: 'pedido_cancelado', titulo: 'Seu Pix entrou depois do cancelamento',
+                corpo: `Você pagou ${valor} de um pedido que já estava cancelado. Fale com quem vende para receber o valor de volta ou fazer um pedido novo.`,
+                refTipo: 'compra', refId: pag.compra.id, createdBy: null, grupoId: pag.compra.grupo_comprador_id ?? null,
+            });
+            return 'encerrada';
+        }
+        if (cob && cob.status === 'ATIVA' && !vencida) {
+            // Se alguém pagar entre a consulta e a remoção, o banco recusa a
+            // remoção, isto lança, e a próxima rodada encontra CONCLUIDA.
+            await PixBancoService.remover(conta, pag.txid);
+        }
+        await encerrar();
+        return 'encerrada';
+    }
+
+    /**
+     * Varredura: toda cobrança criada no banco que ainda não foi dada por
+     * encerrada. As da última hora são conferidas a cada rodada; as mais
+     * velhas, a cada dez (quem paga, paga logo — e o "conferir agora" do
+     * pedido não espera a rodada).
+     */
+    static async varrerPixDoBanco(): Promise<{ conferidos: number; confirmados: number }> {
+        if (!PixBancoService.configurado()) return { conferidos: 0, confirmados: 0 };
+        const todas = this.pixBancoRodada++ % 10 === 0;
+        const abertas = await prisma.pagamentoPix.findMany({
+            where: {
+                cobranca_banco: { not: null },
+                cobranca_banco_encerrada_em: null,
+                ...(todas ? {} : { created_at: { gt: new Date(Date.now() - 60 * 60 * 1000) } }),
+            },
+            select: { id: true },
+            orderBy: { created_at: 'desc' },
+            take: 200,
+        });
+        let confirmados = 0;
+        for (const p of abertas) {
+            try {
+                if ((await this.conferirPixNoBanco(p.id)) === 'pago') confirmados++;
+            } catch (e) {
+                console.error(`🏦 Pix pelo banco: falha ao conferir o pagamento ${p.id} — fica para a próxima rodada:`, (e as Error).message);
+            }
+        }
+        return { conferidos: abertas.length, confirmados };
+    }
+
+    /**
+     * "Já paguei": quem comprou (ou quem vende) pede a conferência deste
+     * pedido agora, sem esperar a varredura. No máximo uma consulta ao banco
+     * a cada 10 s por pedido; fora disso devolve só o estado atual. Pedido
+     * sem cobrança no banco: devolve o estado atual, sem erro.
+     */
+    static async conferirPixDoPedido(id: string, userId: string) {
+        const atual = await this.getById(id, userId); // também é o controle de acesso
+        const pag = await prisma.pagamentoPix.findUnique({
+            where: { compra_id: id },
+            select: { id: true, cobranca_banco: true, cobranca_banco_encerrada_em: true },
+        });
+        if (!pag?.cobranca_banco || pag.cobranca_banco_encerrada_em || !PixBancoService.configurado()) return atual;
+        const ultima = this.pixBancoUltimaConsulta.get(pag.id) ?? 0;
+        if (Date.now() - ultima < 10_000) return atual;
+        this.pixBancoUltimaConsulta.set(pag.id, Date.now());
+        try {
+            await this.conferirPixNoBanco(pag.id);
+        } catch (e) {
+            console.error(`🏦 Pix pelo banco: falha no "conferir agora" do pedido ${id}:`, (e as Error).message);
+            return atual;
+        }
+        return this.getById(id, userId);
+    }
+
+    /** Banco de Mentira (dev): a página "Pagar" pede a conferência na hora. */
+    static async conferirPixPorTxid(txid: string): Promise<void> {
+        const pag = await prisma.pagamentoPix.findUnique({ where: { txid }, select: { id: true } });
+        if (pag) await this.conferirPixNoBanco(pag.id);
     }
 
     /**

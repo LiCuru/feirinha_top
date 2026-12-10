@@ -4617,8 +4617,11 @@
         <p v-if="checkoutCompras.length > 1" class="modal-sub" style="padding: 0 6px;">{{ checkoutCompras.length }} pagamentos — um por vendedor/grupo.</p>
         <!-- D55: reserva aberta ainda é carrinho — a pessoa precisa saber onde
              reencontrar este Pix se fechar o modal sem anexar o comprovante. -->
-        <p v-if="checkoutCompras.some(ehReservaAberta)" class="modal-sub" style="padding: 0 6px;">
+        <p v-if="checkoutCompras.some((x) => ehReservaAberta(x) && !x.pix?.confirmacao_automatica)" class="modal-sub" style="padding: 0 6px;">
           Os itens continuam no carrinho até você anexar o comprovante. Para ver este Pix de novo, abra o carrinho e toque em Pagar com PIX.
+        </p>
+        <p v-if="checkoutCompras.some((x) => ehReservaAberta(x) && x.pix?.confirmacao_automatica)" class="modal-sub" style="padding: 0 6px;">
+          Os itens continuam no carrinho até o pagamento ser confirmado. Para ver este Pix de novo, abra o carrinho e toque em Pagar com PIX.
         </p>
         <!-- Cada pagamento no MESMO cartão de Minhas Compras (2026-10-11):
              cabeçalho (vendedor + status), resumo, lista com a entrega e
@@ -4687,11 +4690,25 @@
               </div>
             </template>
           <template v-if="c.pix">
+          <!-- D123: cobrança no banco do grupo — o pagamento é conferido
+               sozinho. O comprovante continua aceito como reserva. -->
+          <p v-if="c.pix.confirmacao_automatica && c.pix.status !== 'paid'" class="modal-sub pix-auto-aviso" data-test="pix-auto-aviso">
+            Este Pix é conferido direto no banco de quem vende. Pague pelo QR ou pelo código abaixo (não digite a chave à mão): o pedido é confirmado sozinho em até um minuto, sem precisar enviar comprovante.
+          </p>
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <div class="pix-copiar">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
           </div>
           <n-input :value="c.pix?.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 3 }" />
+          <div v-if="c.pix.confirmacao_automatica && c.pix.status !== 'paid'" class="pix-copiar" style="margin: 10px 0 8px;">
+            <n-button
+              size="small" type="info" ghost data-test="pix-ja-paguei"
+              :loading="conferindoPix === c.id" :disabled="conferindoPix !== null"
+              @click="jaPagueiPix(c)"
+            >
+              Já paguei — conferir agora
+            </n-button>
+          </div>
           <!-- O que o comprador já anexou, visível inline (histórico
                append-only) — mesma visão do card de Minhas Compras. -->
           <ComprovantesPix
@@ -4729,7 +4746,7 @@
             >
               📱 WhatsApp
             </n-button>
-            <n-tag v-if="c.pix?.status === 'paid'" type="success" size="small">Pagamento confirmado</n-tag>
+            <n-tag v-if="c.pix?.status === 'paid'" type="success" size="small">{{ c.pix.confirmado_pelo_banco ? 'Pagamento confirmado pelo banco' : 'Pagamento confirmado' }}</n-tag>
           </n-space>
           </template>
           </div>
@@ -4958,6 +4975,11 @@ interface PixInfo {
   // Modo manual (PAGAMENTO_MANUAL no servidor): o comprador paga direto na
   // chave do vendedor/grupo e anexa o comprovante (ou manda no WhatsApp).
   chave?: string | null
+  // D123: a cobrança está no banco do grupo e o sistema confere o pagamento
+  // sozinho (só o grupo ligado por quem fez o deploy). `confirmado_pelo_banco`
+  // = a baixa veio do banco, não de quem vende.
+  confirmacao_automatica?: boolean
+  confirmado_pelo_banco?: boolean
   contato_whatsapp?: string | null
   comprovante?: ComprovantePix | null
   // Histórico append-only (mais recente primeiro); `conferido` marca o que já
@@ -5626,6 +5648,81 @@ function divisaoLinhas(c: Compra): Array<{ nome: string; detalhe: string; valor:
   }
   return linhas
 }
+
+// ── D123: Pix conferido pelo banco ──────────────────────────────────────────
+// Só acontece com o grupo cuja conta quem fez o deploy ligou. Enquanto o
+// modal do Pix está aberto, a tela pergunta ao servidor a cada 8 s (e na
+// volta do app do banco) se o pagamento já caiu; o botão "Já paguei" faz a
+// mesma pergunta na hora. O servidor segura as consultas ao banco.
+const conferindoPix = ref<string | null>(null)
+let pixAutoTimer: ReturnType<typeof setInterval> | null = null
+
+function temPixAutomaticoAberto(): boolean {
+  return showCheckoutModal.value && checkoutCompras.value.some((x) => x.pix?.confirmacao_automatica && x.pix.status !== 'paid')
+}
+
+/** Uma pergunta ao servidor por pedido. Devolve true se este pedido acabou de ser pago. */
+async function conferirPixAutomatico(c: Compra): Promise<boolean> {
+  const r = await api.post(`/auth/compras/${c.id}/conferir-pix`, {})
+  if (!r.ok) return false
+  const atualizado = await r.json().catch(() => null) as Compra | null
+  if (!atualizado?.id) return false
+  const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
+  if (i >= 0) checkoutCompras.value[i] = atualizado
+  return atualizado.pix?.status === 'paid'
+}
+
+/** O banco confirmou: mesmo desfecho do comprovante enviado — carrinho ressincroniza e a pessoa cai em Compras feitas. */
+async function aposPixConfirmadoPeloBanco(c: Compra) {
+  message.success('Pagamento confirmado pelo banco — pedido em andamento')
+  void cartStore.hydrate(true)
+  const faltaPagar = checkoutCompras.value.some((x) => x.pix?.status !== 'paid' && !x.pix?.comprovante)
+  if (faltaPagar) { await loadMinhasCompras(); return }
+  showCheckoutModal.value = false
+  fecharFluxoDoCarrinho()
+  modo.value = 'comprar'
+  comprasExpandidas.value[c.id] = true
+  await irMinhasCompras()
+  void rolarAteCompra(c.id)
+  oferecerNotificacoesDaCompra()
+}
+
+let rodadaPixAuto = false
+async function rodadaPixAutomatico() {
+  if (!temPixAutomaticoAberto()) { pararPixAutomatico(); return }
+  if (rodadaPixAuto || document.visibilityState !== 'visible') return
+  rodadaPixAuto = true
+  try {
+    for (const c of [...checkoutCompras.value]) {
+      if (!c.pix?.confirmacao_automatica || c.pix.status === 'paid') continue
+      if (await conferirPixAutomatico(c)) { await aposPixConfirmadoPeloBanco(c); break }
+    }
+  } catch { /* sem rede: a próxima rodada tenta de novo */ }
+  finally { rodadaPixAuto = false }
+}
+
+async function jaPagueiPix(c: Compra) {
+  if (conferindoPix.value) return
+  conferindoPix.value = c.id
+  try {
+    if (await conferirPixAutomatico(c)) await aposPixConfirmadoPeloBanco(c)
+    else message.info('O banco ainda não registrou este Pix. Se você acabou de pagar, espere alguns segundos — a tela confere sozinha.')
+  } catch { message.error('Erro de conexão') }
+  finally { conferindoPix.value = null }
+}
+
+function pararPixAutomatico() {
+  if (pixAutoTimer) { clearInterval(pixAutoTimer); pixAutoTimer = null }
+  document.removeEventListener('visibilitychange', rodadaPixAutomatico)
+}
+
+watch([showCheckoutModal, checkoutCompras], () => {
+  if (!temPixAutomaticoAberto()) { pararPixAutomatico(); return }
+  if (pixAutoTimer) return
+  pixAutoTimer = setInterval(() => { void rodadaPixAutomatico() }, 8000)
+  // Voltou do app do banco: confere já, sem esperar o intervalo.
+  document.addEventListener('visibilitychange', rodadaPixAutomatico)
+})
 
 async function anexarComprovante(c: Compra, e: Event) {
   const input = e.target as HTMLInputElement
@@ -9607,6 +9704,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  pararPixAutomatico()
   // Leaving Mercado entirely (TopMenu's sideways route swipe to Nossas
   // Finanças, a bottom-menu jump, a deep link out). None of those go through
   // the tab handlers, so this is the only chance to record where the shelf was.
@@ -11370,6 +11468,10 @@ $tablet: 640px
   margin: 0 auto 10px
   border-radius: 8px
   background: #fff
+
+.pix-auto-aviso
+  padding: 0 6px
+  margin: 8px 0
 
 .pix-copiar
   display: flex

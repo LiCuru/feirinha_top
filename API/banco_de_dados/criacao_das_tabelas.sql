@@ -2376,8 +2376,15 @@ CREATE TABLE pagamento_pix (
     -- FK para imagem sem relação Prisma (padrão repasse.*), SET NULL abaixo.
     comprovante_imagem_id UUID,
     comprovante_enviado_em TIMESTAMP(3),
+    -- D123 (2026-12-09): cobrança criada na API Pix do banco do grupo
+    -- (PIX_BANCO_*). NULL = Pix estático.
+    cobranca_banco VARCHAR(20),
+    cobranca_banco_encerrada_em TIMESTAMP(3),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX idx_pagamento_pix_cobranca_banco_aberta
+    ON pagamento_pix (created_at)
+    WHERE cobranca_banco IS NOT NULL AND cobranca_banco_encerrada_em IS NULL;
 
 COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration and payment splits';
 COMMENT ON COLUMN pagamento_pix.comprovante_imagem_id IS 'Comprovante do Pix anexado pelo comprador (modo manual). FK para imagem, sem relação Prisma — resolvida no service.';

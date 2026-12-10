@@ -13,6 +13,11 @@
  * própria conta — confirma o pagamento. A plataforma não recebe Pix de
  * ninguém (D78, 2026-11-01: sem mensalidade; a conta com API Pix saiu).
  *
+ * Exceção (D123, 2026-12-09): o grupo cuja conta quem fez o deploy ligou por
+ * PIX_BANCO_* tem a cobrança criada no banco DELE e conferida pela varredura
+ * (pixBanco/). O dinheiro segue caindo direto na conta do grupo, e a baixa
+ * manual daqui continua valendo como reserva.
+ *
  * O BR Code segue o padrão EMV®-QRCPS do Bacen (Manual de Padrões para
  * Iniciação do Pix): payload estático, GUI br.gov.bcb.pix, CRC16-CCITT.
  * Qualquer app de banco lê tanto o QR quanto o copia-e-cola.

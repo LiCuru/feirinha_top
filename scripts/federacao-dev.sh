@@ -4,9 +4,13 @@
 # para testar a D116. Só desenvolvimento. O desenho está em compose.federacao.yaml.
 #
 #   scripts/federacao-dev.sh subir    sobe a sua feirinha (A) com a federação
-#                                     ligada e a Feirinha B; semeia a B; cadastra
-#                                     uma na lista de confiança da outra; busca
-#                                     os catálogos na hora
+#                                     ligada e a Feirinha B; cadastra uma na
+#                                     lista de confiança da outra; busca os
+#                                     catálogos na hora. Se já existe um banco
+#                                     da B de outra vez, é ele que volta (com
+#                                     tudo o que você fez nela), atualizado com
+#                                     as migrações que saíram depois; se não
+#                                     existe, nasce um novo e é semeado
 #       --nome-a "Nome"  --nome-b "Nome"
 #                                     o nome de cada uma: aba do navegador, marca
 #                                     do topo e como ela aparece na outra
@@ -48,7 +52,70 @@ diga() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 # psql dentro de cada banco, lendo o SQL da entrada. A senha nunca vai para a
 # linha de comando: a da A é lida do segredo montado no contêiner dela.
 sql_a() { docker exec -i database sh -c 'PGPASSWORD="$(cat /run/secrets/db-password)" psql -U ecde_user -d ecde_db -v ON_ERROR_STOP=1 -qAt'; }
-sql_b() { docker exec -i -e PGPASSWORD=feirinha_b_dev database-b psql -h 127.0.0.1 -U ecde_user -d ecde_db -v ON_ERROR_STOP=1 -qAt; }
+sql_b() { docker exec -i -e PGPASSWORD=feirinha_b_dev database-b psql -h 127.0.0.1 -U ecde_user -d ecde_db -v ON_ERROR_STOP=1 -qAt "$@"; }
+
+# atualizar_banco_da_b <novo: 0|1> <volume> : deixa o banco da B com o esquema
+# de hoje, aplicando as migrações (API/banco_de_dados/migracao_*.sql) que ele
+# ainda não recebeu. Diz em ATUALIZOU quantas aplicou.
+#
+# Por que existe: o banco da B fica guardado entre um teste e outro, e nasce
+# do criacao_das_tabelas.sql do dia em que foi criado. Quando o sistema ganha
+# uma coluna depois disso, a API da B (que roda o código de hoje) pede uma
+# coluna que o banco velho não tem e as telas dela abrem vazias.
+#
+# As migrações não podem ser aplicadas duas vezes, então o banco da B guarda
+# numa tabela só dele (federacao_dev_migracao) o nome das que já recebeu:
+#   · banco criado agora: já nasceu com tudo; todas são anotadas como recebidas;
+#   · banco antigo, de antes de esta tabela existir: vale a data em que o
+#     volume foi criado. Migração de dia anterior já estava no arquivo de
+#     criação; de dia posterior é aplicada; do mesmo dia não dá para saber,
+#     então é tentada, e se o banco recusar é porque já tinha;
+#   · daí em diante: aplica as que não estão anotadas.
+# Cada migração roda inteira numa transação: ou entra toda, ou não entra.
+ATUALIZOU=0
+atualizar_banco_da_b() {
+    local novo="$1" volume="$2" modo=anotado criado="" ja arq nome data fazer
+    if [ "$(echo "SELECT to_regclass('public.federacao_dev_migracao') IS NOT NULL;" | sql_b)" != t ]; then
+        if [ "$novo" = 1 ]; then
+            modo=novo
+        else
+            modo=antigo
+            criado="$(docker volume inspect -f '{{.CreatedAt}}' "$volume" 2>/dev/null | cut -c1-10)"
+            case "$criado" in
+                [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+                *) echo "Não consegui saber de quando é o banco da B (volume $volume), então não sei quais migrações faltam nele. Para começar de um banco novo: scripts/federacao-dev.sh apagar" >&2; exit 1 ;;
+            esac
+        fi
+        echo "CREATE TABLE federacao_dev_migracao (arquivo TEXT PRIMARY KEY, aplicada_em TIMESTAMP NOT NULL DEFAULT now());" | sql_b
+    fi
+    ja="$(echo "SELECT arquivo FROM federacao_dev_migracao;" | sql_b)"
+    for arq in API/banco_de_dados/migracao_*.sql; do
+        [ -f "$arq" ] || continue
+        nome="$(basename "$arq")"
+        printf '%s\n' "$ja" | grep -qxF "$nome" && continue
+        data="$(printf '%s' "$nome" | cut -c10-19)"   # migracao_AAAA-MM-DD_…
+        fazer=aplicar
+        if [ "$modo" = novo ]; then fazer=anotar
+        elif [ "$modo" = antigo ]; then
+            if   [ "$data" \< "$criado" ]; then fazer=anotar
+            elif [ "$data" = "$criado" ];  then fazer=tentar
+            fi
+        fi
+        if [ "$fazer" != anotar ]; then
+            if { cat "$arq"; printf "\nINSERT INTO federacao_dev_migracao (arquivo) VALUES ('%s');\n" "$nome"; } | sql_b -1 -f - > "$REGISTRO.migracao" 2>&1; then
+                ATUALIZOU=$((ATUALIZOU + 1))
+                echo "  aplicada no banco da B: $nome"
+                continue
+            fi
+            if [ "$fazer" = aplicar ]; then
+                cat "$REGISTRO.migracao" >&2
+                echo "A migração $nome não entrou no banco da B (nada dela ficou pela metade). Para começar de um banco novo: scripts/federacao-dev.sh apagar" >&2
+                exit 1
+            fi
+        fi
+        echo "INSERT INTO federacao_dev_migracao (arquivo) VALUES ('$nome') ON CONFLICT DO NOTHING;" | sql_b
+    done
+}
 
 esperar() { # esperar <nome> <url> : até a API responder (a primeira subida compila tudo)
     local nome="$1" url="$2" i
@@ -184,8 +251,19 @@ SQL
 
 buscar() {
     local js="require('./dist/services/federacao/feirinhaConfiadaService').FeirinhaConfiadaService.buscarTodas().then(r=>{console.log(r.ok+' de '+r.feirinhas+' feirinha(s) responderam');process.exit(0)}).catch(e=>{console.error(e.message);process.exit(1)})"
-    printf 'A busca o catálogo da B: '; docker exec api   node -e "$js"
-    printf 'B busca o catálogo da A: '; docker exec api-b node -e "$js"
+    printf 'A busca o catálogo da B: '; buscar_em api   "$js"
+    printf 'B busca o catálogo da A: '; buscar_em api-b "$js"
+}
+
+# A busca também escreve o registro da moderação das fotos (uma linha por
+# foto). Aqui só interessa a resposta; se der errado, aparece tudo.
+buscar_em() {
+    local saida
+    if saida="$(docker exec "$1" node -e "$2" 2>&1)"; then
+        printf '%s\n' "$saida" | grep 'feirinha(s) responderam' | tail -1
+    else
+        printf '\n%s\n' "$saida" >&2; return 1
+    fi
 }
 
 estado() {
@@ -233,8 +311,25 @@ subir() {
         fechar_tuneis
     fi
 
+    # O banco da B mora num volume que fica guardado entre um teste e outro.
+    local volume_b="${projeto}_db-data-b" banco_novo=1
+    if docker volume inspect "$volume_b" >/dev/null 2>&1; then
+        banco_novo=0
+        diga "Já existe um banco da Feirinha B: é ele que volta (para começar do zero: scripts/federacao-dev.sh apagar)"
+    fi
+
     diga "Subindo as duas feirinhas"
     "${DUAS[@]}" up -d
+
+    # O contêiner do banco da B só fica "pronto" com o esquema já criado, e a
+    # API dela espera por isso: aqui o banco já responde.
+    atualizar_banco_da_b "$banco_novo" "$volume_b"
+    if [ "$ATUALIZOU" != 0 ]; then
+        echo "Banco da B atualizado ($ATUALIZOU migração(ões)). Reiniciando a API dela para enxergar as colunas novas."
+        docker restart api-b > /dev/null
+    elif [ "$banco_novo" = 0 ]; then
+        echo "O banco da B já está com o esquema de hoje."
+    fi
 
     esperar "a API da A" "$API_A/recursos" api
     esperar "a API da B" "$API_B/recursos" api-b
@@ -305,8 +400,9 @@ os túneis fecharem; na próxima vez o Cloudflare sorteia outros.
 
 A senha acima vale para todas as contas de exemplo (*@example.com) das duas
 feirinhas e foi sorteada agora; a fixa do seed não entra enquanto os túneis
-estiverem abertos. Quando terminar o teste, rode `scripts/federacao-dev.sh
-parar`: com túnel aberto, o seu banco de desenvolvimento está na internet.
+estiverem abertos. Quando terminar o teste, rode
+  scripts/federacao-dev.sh parar
+com túnel aberto, o seu banco de desenvolvimento está na internet.
 API da A: $TUNEL_A_API
 API da B: $TUNEL_B_API
 Nestes endereços o login do Google e a conexão com o Melhor Envio não
@@ -348,5 +444,5 @@ case "${1:-}" in
         for v in $(docker volume ls -q | grep -E '_db-data-b$' || true); do docker volume rm "$v"; done
         echo "Banco da B apagado."
         ;;
-    *) sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '3,29p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

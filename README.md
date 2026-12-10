@@ -60,8 +60,8 @@ A diferença para uma máquina virtual de verdade é que o contêiner é muito m
 
 Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows + alguns programas.  No caso, são 3 imagens:
 
-- o sistema operacional + a API (repare que existe uma pasta chamada `API` neste repositório)
-- o sistema operacional + o frontend (repare que existe uma pasta chamada `frontend` neste repositório)
+- o sistema operacional + a API *(repare que existe uma pasta chamada `API` neste repositório)
+- o sistema operacional + o frontend *(repare que existe uma pasta chamada `frontend` neste repositório)
 - o sistema operacional + banco de dados.
 
 A relação entre o **container** e **imagem**:

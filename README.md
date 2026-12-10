@@ -1,6 +1,6 @@
 # Feirinha Top
 
-Mercado online (marketplace) federado em software livre.
+Mercado online (marketplace) federado em software livre, focado em agroecologia e economia solidária.
 
 Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 

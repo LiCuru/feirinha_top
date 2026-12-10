@@ -70,7 +70,7 @@ A Feirinha roda em três contêineres, cada um com um trabalho:
 | `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
 | `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
 
-Repare na diferença: o app e o servidor são código **deste** repositório, então cada um tem o seu Dockerfile e passa pelo build. O banco de dados é um programa pronto, feito por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a imagem oficial.
+Repare na diferença: o app e o servidor são código **deste** repositório, então cada um tem a sua **imagem**, criada pelo **Dockerfile** e passa pelo **build**, que, por fim, sobe o conteiner. O banco de dados é um programa pronto, feito por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a imagem oficial.
 
 ### O que é o `compose.yaml`
 

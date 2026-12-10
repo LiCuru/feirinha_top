@@ -4,6 +4,8 @@ Mercado online (marketplace) federado em software livre, focado em agroecologia 
 
 Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
+**ATENÇÃO**: O sistema não está pronto para deploy! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
+
 ## Licença e usos
 
 [AGPL-3.0](LICENSE).
@@ -55,7 +57,7 @@ Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site
 - Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
 - Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
 - O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
-- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. No site, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante recebido do cliente.
+- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco EFI ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco EFI ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site. 
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
 - Para poder vender no site, os usuários ou grupos que pretender vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.

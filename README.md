@@ -27,7 +27,7 @@ Esta seção é para quem nunca ouviu falar, ou tem dúvidas a respeito do Docke
 
 Um sistema como este não é um programa só. Ele precisa de um banco de dados instalado, de uma versão certa do Node.js, de dezenas de bibliotecas, cada uma na versão certa, e de várias configurações. Instalar tudo isso à mão no seu computador dá trabalho, demora, e costuma dar errado: o que funciona no computador de uma pessoa não funciona no de outra, porque cada um tem um sistema operacional e versões diferentes das coisas.
 
-O **Docker** é um programa que resolve isso através de **conteineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda esse kit já pré configura e aí é só alegria.
+O **Docker** é um programa que resolve isso através de **conteineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda esse kit já pré configurado e aí é só alegria.
 
 No seu computador você instala só o Docker; o resto fica lá dentro.
 
@@ -76,9 +76,9 @@ Acontece assim:
 - O Docker cria redes de comunicação entre os 3 conteineres (API, frontend, e banco de dados)
 
 
-### Os três contêineres deste sistema
+### Os 3 contêineres deste sistema
 
-A Feirinha roda em três contêineres, cada um com um trabalho:
+A Feirinha roda em 3 contêineres, cada um com um trabalho:
 
 | Contêiner | O que faz | De onde vem a imagem |
 |---|---|---|
@@ -86,7 +86,9 @@ A Feirinha roda em três contêineres, cada um com um trabalho:
 | `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
 | `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
 
-Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** e passa pelo **build** (etapa de construção da **imagem**), e cada uma roda em um conteiner. O banco de dados também roda em um container, mas a imagem dele não é construída, a imagem do banco de dados é simplesmente baixada pronta. A **imagem** do banco de dados é feita por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
+Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** que é lido pelo processo de **build** (etapa de construção da **imagem**). `API`, `frontend` e `database` cada uma dessas imagens roda em um conteiner.
+
+O banco de dados também roda em um container, mas a imagem dele vem pronto, ou seja, ela não passa pelo processo de **build**, não é construída, dentro do seu computador. A **imagem** do banco de dados é simplesmente baixada pronta. Ela é feita por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
 
 ### O que é o `compose.yaml`
 

@@ -115,7 +115,9 @@ No `compose.yaml` está escrito:
 - **os arquivos de configuração e a senha** que cada contêiner recebe ao nascer;
 - **onde os dados ficam guardados**: num espaço do Docker chamado volume, que continua existindo quando o contêiner é desligado. Por isso desligar o sistema não apaga as contas nem os anúncios.
 
-Com esse arquivo, um comando só (`docker compose up`) constrói as imagens que faltam, cria as redes e liga os três contêineres. O script `scripts/subir.sh`, do passo 4 mais abaixo, faz isso por você e ainda cuida do resto (que é preencher o sistema com dados, etc, mas isso não é sobre container mais)
+Com esse arquivo, um comando só (`docker compose up`) , o Docker lẽ o arquivo `compose.yaml` (que está na pasta raíz desse repositório) e constrói as imagens que faltam, cria as redes e liga os três contêineres.
+
+O script `scripts/subir.sh`, do passo 4 mais abaixo, roda esse comando e ainda cuida do resto (que é preencher o sistema com dados, etc, mas isso não é sobre container mais)
 
 ### As redes entre os contêineres
 
@@ -124,7 +126,7 @@ Como cada contêiner é um computadorzinho separado, um não enxerga o outro soz
 - uma rede liga o **app** ao **servidor**;
 - outra rede liga o **servidor** ao **banco de dados**.
 
-O app e o banco de dados **não** têm uma rede em comum. Isso é de propósito: quem fala com o banco é só o servidor, e é o servidor que confere se cada pedido é permitido antes de ler ou gravar qualquer coisa.
+O app e o banco de dados **não** têm uma rede em comum. Isso é de propósito e é requisito de segurança: quem fala com o banco é só o servidor, e é o servidor que confere se cada pedido é permitido antes de ler ou gravar qualquer coisa.
 
 ```
   você (navegador ou celular)
@@ -150,6 +152,10 @@ Quando você roda o sistema, é isto que acontece no seu computador:
 Tudo isso roda **dentro da sua máquina**, sem instalar banco de dados, Node.js nem biblioteca nenhuma nela. Essa é a grande mágica do Docker: ele administra os contêineres, e cada contêiner carrega consigo tudo de que precisa. Para tirar o sistema do computador, basta desligar e apagar os contêineres; nada fica espalhado.
 
 Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em [`docs/ARQUITETURA_E_EXPLICACOES.md`](docs/ARQUITETURA_E_EXPLICACOES.md).
+
+### Teste você mesmo
+
+Você pode, depois de clonar o repositório, simplesmente rodar o comando `docker compose up`. O sistema vai estar capenga e cheio de defeitos, mas já vai estar rodando.
 
 ## Como o repositório é organizado
 

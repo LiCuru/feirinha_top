@@ -57,7 +57,7 @@ Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesm
 Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile`. e que, dentro da pasta `frontend`, existe outro arquivo `Dockerfile`. Ele é a receita, escrita passo a passo: 
 
 - "instale um Linux com o Node.js"
-- "copie o código do programa para dentro do container",
+- "copie o código do programa para dentro da imagem",
 - "instale as bibliotecas"
 - "quando ligar, rode este comando"
 

@@ -159,7 +159,7 @@ scripts/subir.sh
 
 Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda, de exemplo (a "Feirinha do Vale", já com contas e anúncios), ligadas uma à outra pela federação. No fim imprime o endereço de cada uma.
 
-Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`.
+Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`. Mas se você fizer isso, vai ter muita dor de cabeça para conseguir abrir no celular com um link sem entender de redes. Então suba com os tuneis e facilite sua vida.
 
 ### 5. O que são os endereços que o script imprime
 

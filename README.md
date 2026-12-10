@@ -22,6 +22,19 @@ Você pode, no feed de anúncios, exibir os anúncios da sua própria feirinha, 
 
 Se você distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
 
+## O que o sistema faz
+
+- Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
+- Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
+- Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
+- Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
+- Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
+- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
+- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco EFI ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco EFI ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
+- Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site. 
+- Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
+- Para poder vender no site, os usuários ou grupos que pretender vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
+
 
 ## Como o sistema roda
 
@@ -188,19 +201,6 @@ https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4
 
 Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site do DBdiagram.
 
-
-## O que o sistema faz
-
-- Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
-- Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
-- Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
-- Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
-- Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
-- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
-- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco EFI ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco EFI ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
-- Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site. 
-- Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
-- Para poder vender no site, os usuários ou grupos que pretender vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
 
 ## Como rodar na sua máquina
 

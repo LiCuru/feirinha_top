@@ -6,9 +6,11 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 ## Avisos importantes
 
- - O sistema não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
+ - O sistema roda completo no seu computador se você seguir os passos abaixo. É possível usar o sistema e apresentar para outras pessoas só compartilhando o link gerado. Mas atenção: ele não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
 
  - Esse README (esse texto que você lê agora), foi feito com auxílio de IA, obviamente. Mas ele foi lido e relido e reescrito muitas e muitas vezes pensando na didática do conteúdo. Espero que quem quer que leia esse texto e seja um iniciante possa entender esses conceitos para conseguir rodar o sistema no seu próprio computador. É uma jornada longa.
+
+ - Caso você tenha alguma dificuldade ou queira mais informações, fique a vontade para me mandar uma mensagem no WhatsApp: [telefone removido]
 
 ## Licença e usos
 

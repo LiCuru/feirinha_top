@@ -56,14 +56,14 @@ Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesm
 
 Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile`. e que, dentro da pasta `frontend`, existe outro arquivo `Dockerfile`. Ele é a receita, escrita passo a passo: 
 
-- "instale um Linux com o Node.js"
+- "baixe e instale um Linux com o Node.js"
 - "copie o código do programa para dentro da imagem",
 - "instale as bibliotecas"
 - "quando ligar, rode este comando"
 
 O **Dockerfile** é literalmente um série de instruções que vai gerar uma **imagem**. Pra fins didáricos, é como se ele gerasse um arquivo .iso, igual esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
 
-O Docker lê essa **Dockerfile** e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up` (não se preocupe, está explicado o que é esse comando mais abaixo), porque, da primeira vez, ele faz o **build**: ele baixa e instala tudo da internet. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner usando a imagem que já está guardada no seu computador.
+O Docker lê essa **Dockerfile** e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up` (não se preocupe, está explicado o que é esse comando mais abaixo), porque, da primeira vez, ele faz o **build**: roda os comandos do `Dockerfile`, baixando tudo da internet e efetuando as configuração. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner usando a imagem que já está guardada no seu computador.
 
 Acontece assim:
 

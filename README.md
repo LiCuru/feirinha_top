@@ -176,6 +176,8 @@ Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em
 
 Você pode, depois de clonar o repositório, simplesmente rodar o comando `docker compose up`. O sistema vai estar capenga e cheio de defeitos, mas já vai estar rodando.
 
+Depois de subir a aplicação, acesse http:localhost:5173 e você vai acessar o sistema pelo seu computador. Ainda não dá pra acessar pelo celular, para isso, tem que rodar o script do Passo 4 desse arquivo README (desse texto).
+
 Depois, pra "desligar" o sistema (fechar os containeres e as redes de comunicação entre eles) rode `docker compose down` e continue seguindo o readme para configurar o sistema.
 
 ## Como o repositório é organizado

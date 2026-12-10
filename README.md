@@ -177,24 +177,6 @@ Tudo isso roda **dentro da sua máquina**, sem instalar banco de dados, Node.js 
 
 Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em [`docs/ARQUITETURA_E_EXPLICACOES.md`](docs/ARQUITETURA_E_EXPLICACOES.md).
 
-### Teste você mesmo
-
-Se quiser ver os contêineres nascendo antes de configurar tudo, dá para rodar o `docker compose up` à mão. Só não dá para rodar logo depois de clonar: o `compose.yaml` pede a senha do banco e os dois arquivos de configuração, e sem eles o Docker para com erro. Então faça antes os **passos 1 e 2** mais abaixo (instalar o Docker, clonar, gravar a senha e copiar os dois arquivos) e depois, dentro da pasta do projeto:
-
-```bash
-mkdir -p API/dist      # pasta que o contêiner do servidor usa e que não vem no clone
-docker compose up      # constrói as imagens e liga os três contêineres
-```
-
-O terminal fica ocupado mostrando o que cada contêiner escreve. Abra http://localhost:5173 no navegador do computador: a tela do app aparece. O sistema vai estar capenga, porque o banco de dados ainda não tem tabelas e o servidor ainda não tem a senha dele: não dá para criar conta nem ver anúncios. Mas os três contêineres estão rodando, e é isso que este teste mostra. Pelo celular ainda não dá para abrir.
-
-Para desligar, aperte `Ctrl+C` nesse terminal e rode:
-
-```bash
-docker compose down    # fecha os contêineres e as redes entre eles
-```
-
-Depois continue pelo passo 3. Quem deixa o sistema funcionando de verdade (tabelas, senha do banco, segunda feirinha, endereço para o celular) é o `scripts/subir.sh`, do passo 4.
 
 ## Como o repositório é organizado
 

@@ -63,7 +63,7 @@ Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Re
 
 O **Dockerfile** é literalmente um série de instruções que vai gerar uma **imagem**. Pra fins didáricos, é como se ele gerasse um arquivo .iso, igual esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
 
-O Docker lê essa **Dockerfile** e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up`, porque, da primeira vez, ele faz o **build**: ele baixa e instala tudo da internet. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner.
+O Docker lê essa **Dockerfile** e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up` (não se preocupe, está explicado o que é esse comando mais abaixo), porque, da primeira vez, ele faz o **build**: ele baixa e instala tudo da internet. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner.
 
 Acontece assim:
 
@@ -71,6 +71,7 @@ Acontece assim:
 - Você manda o Docker subir a aplicação
 - O Docker constrói (**build**) cada **imagem** com o seu respectivo **Dockerfile**
 - O Docker pega cada **imagem** e roda cada uma em um **container**
+- O Docker cria redes de comunicação entre os 3 conteineres (API, frontend, e banco de dados)
 
 
 ### Os três contêineres deste sistema
@@ -83,13 +84,19 @@ A Feirinha roda em três contêineres, cada um com um trabalho:
 | `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
 | `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
 
-Repare na diferença: o app e o servidor são código **deste** repositório, então cada um tem a sua **imagem**, criada pelo **Dockerfile** e passa pelo **build**, que, por fim, sobe o conteiner. O banco de dados é um programa pronto, feito por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a imagem oficial.
+Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo **Dockerfile**. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** e passa pelo **build** (etapa de construção da **imagem**), e cada uma roda em um conteiner. O banco de dados também roda em um container, mas a imagem dele não é construída, a imagem do banco de dados é simplesmente baixada pronta. A **imagem** do banco de dados é feita por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
 
 ### O que é o `compose.yaml`
 
-Três contêineres precisam ser ligados na ordem certa, com as configurações certas, e precisam conseguir conversar entre si. Fazer isso digitando um comando para cada um seria trabalhoso e fácil de errar.
+Três contêineres precisam ser ligados na ordem certa, com as configurações certas, e precisam conseguir conversar entre si. Fazer isso digitando um comando para cada um seria trabalhoso e é a mesma coisa que pedir pra errar e ter dor de cabeça. Então existem arquivos prontos com as instruções do tipo:
 
-O **Docker Compose** resolve isso. Ele é a parte do Docker que cuida de **vários contêineres de uma vez**, e lê as instruções de um arquivo só: o **`compose.yaml`**, na raiz do repositório. Esse trabalho de reger vários contêineres juntos se chama **orquestração**, como um maestro que diz a cada músico quando entrar.
+- construa a imagem do container
+- suba o container
+- ligue os conteineres
+
+Cada instrução dessas é uma burocracia pra fazer manualmente.
+
+O **Docker Compose** resolve isso. Ele é a parte do Docker que cuida de **vários contêineres de uma vez** lendo as instruções de um arquivo só: o **`compose.yaml`**, na raiz do repositório. Esse trabalho de reger vários contêineres juntos se chama **orquestração**, como um maestro que diz a cada músico quando entrar.
 
 No `compose.yaml` está escrito:
 
@@ -100,7 +107,7 @@ No `compose.yaml` está escrito:
 - **os arquivos de configuração e a senha** que cada contêiner recebe ao nascer;
 - **onde os dados ficam guardados**: num espaço do Docker chamado volume, que continua existindo quando o contêiner é desligado. Por isso desligar o sistema não apaga as contas nem os anúncios.
 
-Com esse arquivo, um comando só (`docker compose up`) constrói as imagens que faltam, cria as redes e liga os três contêineres. O script `scripts/subir.sh`, do passo 4 mais abaixo, faz isso por você e ainda cuida do resto.
+Com esse arquivo, um comando só (`docker compose up`) constrói as imagens que faltam, cria as redes e liga os três contêineres. O script `scripts/subir.sh`, do passo 4 mais abaixo, faz isso por você e ainda cuida do resto (que é preencher o sistema com dados, etc, mas isso não é sobre container mais)
 
 ### As redes entre os contêineres
 

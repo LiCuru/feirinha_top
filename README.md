@@ -59,7 +59,7 @@ A diferença para uma máquina virtual de verdade é que o contêiner é muito m
 ### O que é uma imagem
 
 Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows + alguns programas.  No caso, são 3 imagens:
-**
+
 - **o sistema operacional + a API** *(repare que existe uma pasta chamada `API` neste repositório)*
 
 
@@ -136,7 +136,12 @@ No `compose.yaml` está escrito:
 
 Com esse arquivo, um comando só (`docker compose up`) , o Docker lẽ o arquivo `compose.yaml` (que está na pasta raíz desse repositório) e constrói as imagens que faltam, cria as redes e liga os três contêineres.
 
-O script `scripts/subir.sh`, do passo 4 mais abaixo, roda esse comando e ainda cuida do resto (que é preencher o sistema com dados, etc, mas isso não é sobre container mais)
+O script `scripts/subir.sh`, do passo 4 mais abaixo, usa esse mesmo Docker Compose por baixo, mas faz mais do que o `docker compose up` sozinho:
+
+- **antes**, prepara o que falta: confere a senha do banco e os arquivos de configuração e cria as tabelas do banco de dados, se ele estiver vazio;
+- **depois**, sobe **duas** feirinhas em vez de uma: a sua e uma de exemplo, já com contas e anúncios. Para isso ele soma ao `compose.yaml` um segundo arquivo, o `compose.federacao.yaml`, que descreve mais três contêineres (`frontend-b`, `api-b` e `database-b`). No total ficam seis contêineres ligados.
+
+O passo 4 explica esse script e o outro que trabalha junto com ele.
 
 ### As redes entre os contêineres
 
@@ -174,11 +179,22 @@ Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em
 
 ### Teste você mesmo
 
-Você pode, depois de clonar o repositório, simplesmente rodar o comando `docker compose up`. O sistema vai estar capenga e cheio de defeitos, mas já vai estar rodando.
+Se quiser ver os contêineres nascendo antes de configurar tudo, dá para rodar o `docker compose up` à mão. Só não dá para rodar logo depois de clonar: o `compose.yaml` pede a senha do banco e os dois arquivos de configuração, e sem eles o Docker para com erro. Então faça antes os **passos 1 e 2** mais abaixo (instalar o Docker, clonar, gravar a senha e copiar os dois arquivos) e depois, dentro da pasta do projeto:
 
-Depois de subir a aplicação, acesse http:localhost:5173 e você vai acessar o sistema pelo seu computador. Ainda não dá pra acessar pelo celular, para isso, tem que rodar o script do Passo 4 desse arquivo README (desse texto).
+```bash
+mkdir -p API/dist      # pasta que o contêiner do servidor usa e que não vem no clone
+docker compose up      # constrói as imagens e liga os três contêineres
+```
 
-Depois, pra "desligar" o sistema (fechar os containeres e as redes de comunicação entre eles) rode `docker compose down` e continue seguindo o readme para configurar o sistema.
+O terminal fica ocupado mostrando o que cada contêiner escreve. Abra http://localhost:5173 no navegador do computador: a tela do app aparece. O sistema vai estar capenga, porque o banco de dados ainda não tem tabelas e o servidor ainda não tem a senha dele: não dá para criar conta nem ver anúncios. Mas os três contêineres estão rodando, e é isso que este teste mostra. Pelo celular ainda não dá para abrir.
+
+Para desligar, aperte `Ctrl+C` nesse terminal e rode:
+
+```bash
+docker compose down    # fecha os contêineres e as redes entre eles
+```
+
+Depois continue pelo passo 3. Quem deixa o sistema funcionando de verdade (tabelas, senha do banco, segunda feirinha, endereço para o celular) é o `scripts/subir.sh`, do passo 4.
 
 ## Como o repositório é organizado
 
@@ -197,7 +213,7 @@ feirinha_top/
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
-├── scripts/                  # subir.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
+├── scripts/                  # subir.sh (liga o sistema, sempre) e federacao-dev.sh (parar, estado, buscar, apagar)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 ├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
@@ -311,19 +327,33 @@ Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a
 
 Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`. Mas se você fizer isso, vai ter muita dor de cabeça para conseguir abrir no celular com um link sem entender de redes. Então suba com os tuneis e facilite sua vida.
 
+**São dois scripts na pasta `scripts/`, e cada um tem um papel.** Não confunda os dois:
+
+| Script | Papel | Quando você usa |
+|---|---|---|
+| `scripts/subir.sh` | **Liga o sistema.** Confere o Docker e o cloudflared, confere a senha do banco e os arquivos de ambiente, sobe o banco de dados e, se ele está vazio, cria as tabelas e sorteia os segredos. No fim, ele mesmo chama o `federacao-dev.sh subir`. | Sempre que quiser ligar: na primeira vez e em todas as seguintes. |
+| `scripts/federacao-dev.sh` | **Cuida das duas feirinhas.** Tem cinco comandos: `subir` (sobe a sua feirinha e a de exemplo, abre os túneis e apresenta uma à outra), `estado`, `buscar`, `parar` e `apagar`. | Diretamente, só para `parar`, `estado`, `buscar` e `apagar`. O `subir` dele você não precisa chamar: o `subir.sh` já chama. |
+
+Resumindo: **para ligar, `scripts/subir.sh`; para desligar, `scripts/federacao-dev.sh parar`** (passo 5).
+
+Dois detalhes:
+
+- Numa instalação nova, o `scripts/federacao-dev.sh subir` chamado direto não funciona: ele não cria as tabelas da sua feirinha, então para e pede o `scripts/subir.sh`.
+- Nenhum dos dois apaga os seus dados ao ligar ou desligar. O único comando que apaga alguma coisa é o `scripts/federacao-dev.sh apagar`, e só o banco da feirinha de exemplo.
+
 ### 5. O que são os endereços que o script imprime
 
 São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. Cada um é um **túnel**: uma passagem que o Cloudflare abre da internet até o seu computador. Quem abre o endereço, em qualquer aparelho e em qualquer rede, está usando o sistema que roda na sua máquina.
 
 - **Para abrir no celular:** mande o endereço para o seu próprio WhatsApp (uma conversa com o seu número) e toque nele no celular.
-- **São temporários:** só funcionam com o computador ligado e o sistema no ar, e mudam cada vez que o script roda.
-- **São públicos:** qualquer pessoa que tiver o endereço entra, e a Feirinha do Vale tem uma conta de exemplo com senha conhecida. Mande só para quem você quer que veja, e desligue quando terminar.
+- **São temporários:** só funcionam com o computador ligado e o sistema no ar. Depois que os túneis são fechados (ao desligar o sistema ou o computador), o Cloudflare sorteia outros endereços na próxima vez.
+- **São públicos:** qualquer pessoa que tiver o endereço abre o site. A Feirinha do Vale tem contas de exemplo; com túnel, o script sorteia uma senha nova para elas a cada vez e a imprime junto com os endereços. Mande os endereços (e essa senha) só para quem você quer que veja, e desligue quando terminar.
 
-Para desligar tudo:
+Para desligar tudo são dois comandos, nesta ordem. Repare que quem desliga é o `federacao-dev.sh`, não o `subir.sh`:
 
 ```bash
-scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar
-docker compose down              # desliga a sua (os dados ficam guardados)
+scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar; a sua continua ligada
+docker compose down              # desliga a sua também (os dados das duas ficam guardados)
 ```
 
 ### 6. Das próximas vezes
@@ -334,7 +364,7 @@ Para ligar o sistema de novo, é o mesmo script da primeira vez:
 scripts/subir.sh
 ```
 
-O que já está feito ele não refaz: num banco que já tem tabelas, não toca em tabela nem em segredo. Ele liga as duas feirinhas, abre túneis novos e imprime os endereços novos (os da vez anterior deixam de valer). Os dados da vez anterior continuam lá.
+O que já está feito ele não refaz: num banco que já tem tabelas, não toca em tabela nem em segredo. Ele liga as duas feirinhas, abre os túneis e imprime os endereços. Se o sistema tinha sido desligado, os endereços são novos e os da vez anterior deixam de valer. Os dados da vez anterior continuam lá.
 
 O script só funciona se o terminal estiver **dentro da pasta `feirinha_top`** e com o Docker ligado. Em cada sistema:
 
@@ -362,13 +392,18 @@ scripts/subir.sh                           # liga tudo e imprime os endereços
 
 Se aparecer "No such file or directory", o terminal não está na pasta certa: `pwd` mostra onde ele está, e `ls` deve listar as pastas `API`, `frontend` e `scripts`.
 
-Os outros comandos, dados da mesma pasta:
+Todos os comandos dos dois scripts, dados da mesma pasta:
 
 ```bash
+# scripts/subir.sh: liga o sistema
+scripts/subir.sh                   # com túneis: endereços públicos, abre no celular
 scripts/subir.sh --sem-tuneis      # sem túneis: só no próprio computador (http://localhost:5173 e http://127.0.0.1:5174)
+
+# scripts/federacao-dev.sh: cuida das duas feirinhas depois de ligadas
 scripts/federacao-dev.sh estado    # mostra o que está ligado
 scripts/federacao-dev.sh buscar    # faz uma feirinha buscar os anúncios da outra agora, sem esperar os 30 minutos
 scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha do ar
+scripts/federacao-dev.sh apagar    # o mesmo que parar, e ainda APAGA o banco da feirinha de exemplo (o da sua não)
 ```
 
 

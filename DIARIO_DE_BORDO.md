@@ -30,6 +30,14 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   repositório é organizado", para quem nunca viu Docker: o que é contêiner,
   imagem, Dockerfile e build, os três contêineres da Feirinha e de onde vem a
   imagem de cada um, o que o `compose.yaml` orquestra e as redes entre eles.
+- **O `README.md` da raiz deixou de misturar os dois scripts.** O passo 4
+  ganhou um quadro com o papel de cada um (`subir.sh` liga; `federacao-dev.sh`
+  para, mostra, busca e apaga) e a lista de comandos foi separada por script.
+  "Teste você mesmo" mandava rodar `docker compose up` logo depois do clone, o
+  que para com erro (faltam a senha e os arquivos de ambiente): agora pede os
+  passos 1 e 2 antes. Corrigido também o que o texto dizia da senha das contas
+  de exemplo e dos endereços dos túneis. Nenhum comando foi rodado num clone
+  novo para conferir.
 - **Decisão: `subir.sh` e `federacao-dev.sh` continuam separados.** O
   primeiro já é a porta de entrada única (prepara o computador e chama o
   segundo), e o segundo nunca recriou o banco da feirinha da casa.

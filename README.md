@@ -69,7 +69,7 @@ Acontece assim:
 
 - **Dockerfile** (a receita) está lá guardada nas pastas `API` e `frontend`
 - Você manda o Docker subir a aplicação
-- O Docker constrói (**build**) cada **imagem** com o seu respectivo **Dockerfile**
+- O Docker constrói (**build**) cada **imagem** usando o seu respectivo **Dockerfile**
 - O Docker pega cada **imagem** e roda cada uma em um **container**
 - O Docker cria redes de comunicação entre os 3 conteineres (API, frontend, e banco de dados)
 

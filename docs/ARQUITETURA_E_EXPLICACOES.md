@@ -489,7 +489,7 @@ Os terminados em `.sh` são comandos de terminal; os terminados em `.ts` e `.js`
 
 | Script | O que faz |
 |---|---|
-| `primeira-vez.sh` | Põe o sistema no ar pela primeira vez, logo depois de baixar o código: confere o Docker, prepara a senha do banco, cria as tabelas e liga tudo. |
+| `subir.sh` | Põe o sistema no ar, na primeira vez (logo depois de baixar o código) e em todas as seguintes: confere o Docker, prepara a senha do banco, cria as tabelas se o banco está vazio e liga tudo. |
 | `federacao-dev.sh` | Liga duas feirinhas de uma vez (a sua e uma de exemplo), já trocando anúncios entre si, com ou sem túneis. Também desliga (`parar`) e mostra o estado (`estado`). |
 | `security/audit-deps.sh` | Confere se algum dos pacotes usados pelo sistema tem falha de segurança conhecida. |
 

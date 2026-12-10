@@ -34,7 +34,7 @@ feirinha_top/
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
-├── scripts/                  # primeira-vez.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
+├── scripts/                  # subir.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 ├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
@@ -154,12 +154,12 @@ Sempre que editar um desses arquivos com o sistema no ar, rode o script do passo
 ### 4. Rodar o script
 
 ```bash
-scripts/primeira-vez.sh
+scripts/subir.sh
 ```
 
 Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda, de exemplo (a "Feirinha do Vale", já com contas e anúncios), ligadas uma à outra pela federação. No fim imprime o endereço de cada uma.
 
-Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/primeira-vez.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`.
+Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`.
 
 ### 5. O que são os endereços que o script imprime
 
@@ -178,13 +178,13 @@ docker compose down              # desliga a sua (os dados ficam guardados)
 
 ### 6. Das próximas vezes
 
-Depois da primeira vez, o `primeira-vez.sh` não é mais necessário. Para ligar o sistema de novo, basta o script da federação, com a palavra `subir`:
+Para ligar o sistema de novo, é o mesmo script da primeira vez:
 
 ```bash
-scripts/federacao-dev.sh subir --tuneis
+scripts/subir.sh
 ```
 
-Ele liga as duas feirinhas, abre túneis novos e imprime os endereços novos (os da vez anterior deixam de valer). Os dados da vez anterior continuam lá.
+O que já está feito ele não refaz: num banco que já tem tabelas, não toca em tabela nem em segredo. Ele liga as duas feirinhas, abre túneis novos e imprime os endereços novos (os da vez anterior deixam de valer). Os dados da vez anterior continuam lá.
 
 O script só funciona se o terminal estiver **dentro da pasta `feirinha_top`** e com o Docker ligado. Em cada sistema:
 
@@ -192,7 +192,7 @@ O script só funciona se o terminal estiver **dentro da pasta `feirinha_top`** e
 
 ```bash
 cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
-scripts/federacao-dev.sh subir --tuneis    # liga tudo e imprime os endereços
+scripts/subir.sh                           # liga tudo e imprime os endereços
 ```
 
 **Mac**, no Terminal:
@@ -200,22 +200,22 @@ scripts/federacao-dev.sh subir --tuneis    # liga tudo e imprime os endereços
 ```bash
 open -a Docker                             # abre o Docker Desktop; espere o ícone da baleia parar de se mexer
 cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
-scripts/federacao-dev.sh subir --tuneis    # liga tudo e imprime os endereços
+scripts/subir.sh                           # liga tudo e imprime os endereços
 ```
 
 **Windows:** abra o Docker Desktop pelo menu Iniciar e espere ele terminar de carregar. Depois abra o aplicativo **Ubuntu** (o mesmo terminal da instalação) e rode:
 
 ```bash
 cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
-scripts/federacao-dev.sh subir --tuneis    # liga tudo e imprime os endereços
+scripts/subir.sh                           # liga tudo e imprime os endereços
 ```
 
 Se aparecer "No such file or directory", o terminal não está na pasta certa: `pwd` mostra onde ele está, e `ls` deve listar as pastas `API`, `frontend` e `scripts`.
 
-Os outros comandos do mesmo script, dados da mesma pasta:
+Os outros comandos, dados da mesma pasta:
 
 ```bash
-scripts/federacao-dev.sh subir     # sem túneis: só no próprio computador (http://localhost:5173 e http://127.0.0.1:5174)
+scripts/subir.sh --sem-tuneis      # sem túneis: só no próprio computador (http://localhost:5173 e http://127.0.0.1:5174)
 scripts/federacao-dev.sh estado    # mostra o que está ligado
 scripts/federacao-dev.sh buscar    # faz uma feirinha buscar os anúncios da outra agora, sem esperar os 30 minutos
 scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha do ar

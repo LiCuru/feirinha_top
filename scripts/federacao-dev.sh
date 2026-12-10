@@ -27,6 +27,8 @@
 #   scripts/federacao-dev.sh apagar   parar + apaga o banco da B
 #
 # Pode rodar `subir` quantas vezes quiser: o que já existe não é refeito.
+# Numa instalação nova (banco da sua feirinha ainda sem tabelas), rode antes o
+# scripts/subir.sh: é ele que cria as tabelas e depois chama este aqui.
 
 set -Eeuo pipefail
 
@@ -115,6 +117,35 @@ atualizar_banco_da_b() {
         fi
         echo "INSERT INTO federacao_dev_migracao (arquivo) VALUES ('$nome') ON CONFLICT DO NOTHING;" | sql_b
     done
+}
+
+# conferir_banco_da_a : para o `subir` se o banco da sua feirinha (A) ainda não
+# tem tabelas. Este script não cria as tabelas da A (quem cria é o
+# subir.sh); sem esta conferência, num clone novo a API subiria sobre um
+# banco vazio e as telas abririam quebradas, sem dizer por quê.
+conferir_banco_da_a() {
+    local i tabelas
+    "${UMA[@]}" up -d db
+    for i in $(seq 1 60); do
+        [ "$(docker inspect --format '{{.State.Health.Status}}' database 2>/dev/null)" = "healthy" ] && break
+        sleep 2
+        if [ "$i" = 60 ]; then echo "O banco da sua feirinha não ficou pronto em 2 minutos. Veja: docker logs database" >&2; exit 1; fi
+    done
+    tabelas="$(echo "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';" | sql_a)" \
+        || { echo "Não consegui entrar no banco da sua feirinha com a senha de API/secrets/db-password.txt." >&2; exit 1; }
+    if [ "$tabelas" = "0" ]; then
+        cat >&2 <<'FIM'
+
+O banco da sua feirinha ainda não tem tabelas (instalação nova).
+Este script não cria as tabelas dela. Rode antes:
+
+  scripts/subir.sh               (com túneis)
+  scripts/subir.sh --sem-tuneis  (só no seu computador)
+
+Ele cria as tabelas, sorteia os segredos em branco e depois chama este script.
+FIM
+        exit 1
+    fi
 }
 
 esperar() { # esperar <nome> <url> : até a API responder (a primeira subida compila tudo)
@@ -288,6 +319,8 @@ subir() {
 
     [ -f API/.env.docker ] && [ -f frontend/.env.docker ] || { echo "Faltam API/.env.docker ou frontend/.env.docker (veja docs/README.md)." >&2; exit 1; }
 
+    conferir_banco_da_a
+
     # A B roda com as imagens da A; se ainda não existem, constrói.
     local projeto; projeto="$("${UMA[@]}" config | sed -n 's/^name: //p' | head -1)"
     if ! docker image inspect "${projeto}-server" "${projeto}-frontend" >/dev/null 2>&1; then
@@ -444,5 +477,5 @@ case "${1:-}" in
         for v in $(docker volume ls -q | grep -E '_db-data-b$' || true); do docker volume rm "$v"; done
         echo "Banco da B apagado."
         ;;
-    *) sed -n '3,29p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

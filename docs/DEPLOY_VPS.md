@@ -405,7 +405,7 @@ valor "para depois".
 | `PIX_BANCO_SIMULADOR=true` | Banco de mentira no lugar do banco do grupo. O código recusa com `NODE_ENV=production`, mas a segunda trava é não ter a linha. |
 
 Também nunca no servidor: `scripts/federacao-dev.sh`,
-`scripts/primeira-vez.sh`, os `seed-*.ts` (criam contas com senha escrita no
+`scripts/subir.sh`, os `seed-*.ts` (criam contas com senha escrita no
 repositório) e túnel rápido do `cloudflared`.
 
 A API confere sozinha só as quatro variáveis obrigatórias da seção 5. A

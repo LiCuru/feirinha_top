@@ -19,6 +19,25 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-10 — os dois scripts de subida ficam separados, com uma trava e um quadro; `primeira-vez.sh` vira `subir.sh`
+`sem commit ainda`
+
+- **`scripts/primeira-vez.sh` passou a se chamar `scripts/subir.sh`.** O nome
+  antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
+  guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
+  entradas antigas deste diário guardam o nome da época.
+- **Decisão: `subir.sh` e `federacao-dev.sh` continuam separados.** O
+  primeiro já é a porta de entrada única (prepara o computador e chama o
+  segundo), e o segundo nunca recriou o banco da feirinha da casa.
+- **Trava no `federacao-dev.sh subir`.** Num clone novo, quem rodasse o `subir`
+  direto subia a API sobre um banco sem tabelas e via telas quebradas sem
+  explicação. Agora ele confere o banco antes de tudo e, se está vazio, para e
+  manda rodar o `subir.sh`. Testado contra o banco de desenvolvimento
+  (passa) e contra um banco vazio simulado (para com a mensagem); o `subir`
+  inteiro não foi rodado de novo.
+- **Quadro no `docs/README.md` (passo 4).** O que cada script faz, quando usar
+  e se apaga dados.
+
 ## 2026-12-09 — Pix conferido pelo banco, por conta ligada no arquivo de ambiente (D123, D124); a Feirinha do Vale volta com o banco que já tinha
 `sem commit ainda`
 

@@ -34,7 +34,7 @@ feirinha_top/
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
-├── scripts/                  # primeira-vez.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
+├── scripts/                  # subir.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 ├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
@@ -147,7 +147,7 @@ Sempre que editar um desses arquivos com o sistema no ar, rode o script do passo
 
 ```bash
 # Sobe tudo: a sua feirinha, a Feirinha do Vale (de exemplo) e os túneis.
-scripts/primeira-vez.sh
+scripts/subir.sh
 ```
 
 Na primeira vez ele baixa e constrói as imagens e semeia a segunda feirinha: conte de 10 a 20 minutos. O que ele faz, nesta ordem:
@@ -164,8 +164,8 @@ No fim ele imprime os dois endereços `https://….trycloudflare.com` e a conta 
 Variações:
 
 ```bash
-scripts/primeira-vez.sh --sem-tuneis     # só no seu computador: http://localhost:5173 e http://127.0.0.1:5174
-scripts/primeira-vez.sh --nome-a "Feira da Serra" --nome-b "Feira do Vale"   # dá nome às duas
+scripts/subir.sh --sem-tuneis     # só no seu computador: http://localhost:5173 e http://127.0.0.1:5174
+scripts/subir.sh --nome-a "Feira da Serra" --nome-b "Feira do Vale"   # dá nome às duas
 ```
 
 Pode rodar de novo quantas vezes quiser. Num banco que já tem tabelas, o script não toca em segredo nem em tabela. Os endereços dos túneis mudam cada vez que os túneis são abertos.
@@ -176,6 +176,15 @@ Para desligar tudo:
 scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar
 docker compose down              # desliga a sua (os dados ficam guardados)
 ```
+
+**Os dois scripts, lado a lado.** Para o dia a dia bastam dois comandos: `scripts/subir.sh` para subir e `scripts/federacao-dev.sh parar` para desligar.
+
+| Script | O que faz | Quando usar | Apaga dados? |
+|---|---|---|---|
+| `scripts/subir.sh` | Prepara o computador (confere o Docker, a senha e os arquivos de ambiente), cria as tabelas da sua feirinha se o banco está vazio e chama o `federacao-dev.sh subir`. | Logo depois do clone e **toda vez** que quiser subir o sistema de novo. | Não. Num banco que já tem tabelas ele não toca em tabela nem em segredo. |
+| `scripts/federacao-dev.sh` | Cuida das duas feirinhas já instaladas: `subir`, `buscar`, `estado`, `parar` e `apagar` (seção 11). | Para desligar (`parar`), ver como estão (`estado`) ou buscar os catálogos na hora (`buscar`). | Só o `apagar`, e só o banco da Feirinha do Vale. O banco da sua feirinha ele nunca recria; no `subir`, grava nela a linha da lista de confiança e troca a senha das contas de exemplo (`*@example.com`). |
+
+O `federacao-dev.sh subir` não cria as tabelas da sua feirinha. Numa instalação nova ele para e pede o `subir.sh`.
 
 ### 5. Criar a sua conta
 
@@ -216,7 +225,7 @@ O botão só aparece quando o ID do cliente OAuth está nos dois lados: `VITE_GO
 
 ### 8. Túneis abertos à mão (sem o script)
 
-O `scripts/primeira-vez.sh` já abre os túneis e configura tudo. Esta seção é para quem quer abrir os túneis por conta própria, só para a sua feirinha.
+O `scripts/subir.sh` já abre os túneis e configura tudo. Esta seção é para quem quer abrir os túneis por conta própria, só para a sua feirinha.
 
 O app no seu computador pode ser aberto de qualquer celular sem servidor pago, com dois **túneis rápidos** da Cloudflare. Instale o `cloudflared` (https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/) e abra **dois terminais**, um para cada túnel:
 
@@ -300,6 +309,8 @@ Com isso ligado:
 ```bash
 scripts/federacao-dev.sh subir
 ```
+
+Ele supõe a sua feirinha já instalada (tabelas criadas). Num clone novo, use o `scripts/subir.sh` do passo 4, que cria as tabelas e chama este comando.
 
 Ele não mexe no `API/.env.docker`. O que faz, nesta ordem: sobe os contêineres da B (`database-b`, `api-b`, `frontend-b`) com o mesmo código da sua pasta; cria o banco dela do arquivo SQL canônico; semeia contas, anúncios, grupos e pedidos de exemplo (o `seed-marketplace.ts` completo, uns dois minutos na primeira vez); cadastra cada feirinha na lista de confiança da outra; e busca os dois catálogos na hora. Pode rodar de novo quantas vezes quiser.
 

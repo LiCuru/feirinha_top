@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# primeira-vez.sh — põe o sistema no ar pela primeira vez, logo depois de
-# clonar o repositório. Só desenvolvimento (o seu computador).
+# subir.sh — põe o sistema no ar: na primeira vez, logo depois de clonar o
+# repositório, e em todas as seguintes. Só desenvolvimento (o seu computador).
+# (Chamava-se primeira-vez.sh.)
 #
 # Antes dele, você já fez (docs/README.md, "Como fazer funcionar em casa"):
 #   1. instalou o Docker;
@@ -24,8 +25,8 @@
 #      Cloudflare.
 #
 # Uso:
-#   scripts/primeira-vez.sh                 com túneis (precisa do cloudflared)
-#   scripts/primeira-vez.sh --sem-tuneis    só no seu computador
+#   scripts/subir.sh                 com túneis (precisa do cloudflared)
+#   scripts/subir.sh --sem-tuneis    só no seu computador
 #   Qualquer outra opção vai para o federacao-dev.sh (--nome-a, --nome-b).
 #
 # Pode rodar de novo quantas vezes quiser: o que já está feito não é refeito,
@@ -49,7 +50,7 @@ resto=()
 for a in "$@"; do
     case "$a" in
         --sem-tuneis) tuneis=0 ;;
-        -h|--ajuda|--help) sed -n '3,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--ajuda|--help) sed -n '3,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) resto+=("$a") ;;
     esac
 done
@@ -68,7 +69,7 @@ echo "Docker $(docker version --format '{{.Server.Version}}') e Compose $(docker
 if [ "$tuneis" = 1 ] && ! command -v cloudflared >/dev/null; then
     pare "o cloudflared (o programa dos túneis do Cloudflare) não está instalado." \
         "Como instalar: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/" \
-        "Ou rode sem túneis, só no seu computador:  scripts/primeira-vez.sh --sem-tuneis"
+        "Ou rode sem túneis, só no seu computador:  scripts/subir.sh --sem-tuneis"
 fi
 
 # ── 2. Senha do banco e arquivos de ambiente ────────────────────────────────
@@ -193,7 +194,7 @@ O QUE FAZER AGORA
    Feirinha do Vale aparecem com a marca "De outra feirinha".
 
 Para desligar tudo:        scripts/federacao-dev.sh parar && docker compose down
-Para subir de novo depois: scripts/primeira-vez.sh
+Para subir de novo depois: scripts/subir.sh
 O guia completo está em docs/README.md.
 ──────────────────────────────────────────────────────────────────────────────
 FIM

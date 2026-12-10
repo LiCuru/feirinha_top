@@ -45,7 +45,7 @@ Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes del
 - o sistema operacional + o frontend
 - o sistema operacional + banco de dados.
 
-A relação entre os dois:
+A relação entre o **container** e **imagem**:
 
 - a **imagem** é o molde, parado, guardado no disco (seria tipo o pendrive com o sistema operacional + programas dentro)
 - o **contêiner** é o computador rodando depois de você instalar o sistema operacional com os programas que vem dentro do pendrive

@@ -39,7 +39,7 @@ A diferença para uma máquina virtual de verdade é que o contêiner é muito m
 
 ### O que é uma imagem
 
-Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows + alguns programas. A **imagem** é um pacote fechado com o sistema operacional pronto para rodar nesse container, **já com o sistema instalado lá dentro**.  No caso, são 3 imagens:
+Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows + alguns programas.  No caso, são 3 imagens:
 
 - o sistema operacional + a API
 - o sistema operacional + o frontend

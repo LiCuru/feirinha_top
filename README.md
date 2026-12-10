@@ -4,7 +4,7 @@ Mercado online (marketplace) federado em software livre, focado em agroecologia 
 
 Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
-**ATENÇÃO**: O sistema não está pronto para deploy! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
+**ATENÇÃO**: O sistema não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
 
 ## Licença e usos
 

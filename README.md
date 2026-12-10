@@ -61,7 +61,7 @@ Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Re
 - "instale as bibliotecas"
 - "quando ligar, rode este comando"
 
-O **Dockerfile** é literalmente um série de instruções que vai gerar uma **imagem**. Pra fins didáricos, é como se ele gerasse um arquivo .iso esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
+O **Dockerfile** é literalmente um série de instruções que vai gerar uma **imagem**. Pra fins didáricos, é como se ele gerasse um arquivo .iso, igual esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
 
 O Docker lê essa **Dockerfile** e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez, porque baixa e instala tudo da internet. Das vezes seguintes a imagem já está guardada no seu computador, no cache, e o Docker só liga o contêiner.
 

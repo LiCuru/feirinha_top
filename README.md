@@ -19,6 +19,110 @@ Você pode, no feed de anúncios, exibir os anúncios da sua própria feirinha, 
 Se você distribuir o programa ou oferecê-lo a outras pessoas pela internet, modificado ou não, precisa entregar a elas o código-fonte da sua versão, sob a mesma licença, e manter os avisos de autoria.
 
 
+## Como o sistema roda
+
+Esta seção é para quem nunca ouviu falar de Docker. Se você já conhece, pode pular para a próxima.
+
+### O problema que o Docker resolve
+
+Um sistema como este não é um programa só. Ele precisa de um banco de dados instalado, de uma versão certa do Node.js, de dezenas de bibliotecas, cada uma na versão certa, e de várias configurações. Instalar tudo isso à mão no seu computador dá trabalho, demora, e costuma dar errado: o que funciona no computador de uma pessoa não funciona no de outra, porque cada um tem um sistema operacional e versões diferentes das coisas.
+
+O **Docker** é um programa que resolve isso. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda essa embalagem. No seu computador você instala só o Docker; o resto fica lá dentro.
+
+### O que é um contêiner
+
+Talvez você já tenha ouvido falar de **máquina virtual**: um programa que finge ser um computador inteiro dentro do seu computador. Dá para, por exemplo, abrir uma janela com um Linux completo rodando dentro de um Windows. Isso se chama virtualização.
+
+O **contêiner** é, por assim dizer, a evolução dessa ideia. Para quem está começando, pode pensar assim: **cada contêiner é como uma pequena máquina virtual**, um computadorzinho separado, com um sistema operacional (um Linux bem enxuto) e com tudo instalado para rodar uma parte do sistema. O que acontece dentro de um contêiner não bagunça o seu computador, e o que está instalado no seu computador não atrapalha o contêiner.
+
+A diferença para uma máquina virtual de verdade é que o contêiner é muito mais leve. Ele não finge um computador inteiro: aproveita o "motor" do sistema operacional que já está rodando e separa só o que é dele (os arquivos, os programas, a rede). Por isso liga em segundos e ocupa pouco espaço, e dá para ter vários ligados ao mesmo tempo num computador comum.
+
+### O que é uma imagem
+
+Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: um pacote fechado com o sistema operacional pronto para ser posto nesse computadorzinho, **já com o sistema instalado lá dentro**. É como um pendrive de instalação que, além do sistema operacional, já traz os programas e as configurações.
+
+A relação entre os dois:
+
+- a **imagem** é o molde, parado, guardado no disco;
+- o **contêiner** é a imagem ligada, funcionando.
+
+Da mesma imagem dá para ligar vários contêineres, como de uma mesma receita saem vários bolos.
+
+### De onde vem a imagem: o Dockerfile e a fase de build
+
+Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Ele é a receita, escrita passo a passo: "comece de um Linux com o Node.js", "copie o código para dentro", "instale as bibliotecas", "quando ligar, rode este comando".
+
+O Docker lê essa receita e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez, porque baixa e instala tudo da internet. Das vezes seguintes a imagem já está guardada no seu computador, e o Docker só liga o contêiner.
+
+Então a ordem é sempre esta:
+
+```
+Dockerfile (a receita)  →  build  →  imagem (o molde)  →  contêiner (o sistema rodando)
+```
+
+### Os três contêineres deste sistema
+
+A Feirinha roda em três contêineres, cada um com um trabalho:
+
+| Contêiner | O que faz | De onde vem a imagem |
+|---|---|---|
+| `frontend` | O **app**: as telas que você vê no navegador ou no celular. | É construída aqui, pela receita `frontend/dockerfile_development/Dockerfile`. |
+| `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
+| `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
+
+Repare na diferença: o app e o servidor são código **deste** repositório, então cada um tem o seu Dockerfile e passa pelo build. O banco de dados é um programa pronto, feito por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a imagem oficial.
+
+### O que é o `compose.yaml`
+
+Três contêineres precisam ser ligados na ordem certa, com as configurações certas, e precisam conseguir conversar entre si. Fazer isso digitando um comando para cada um seria trabalhoso e fácil de errar.
+
+O **Docker Compose** resolve isso. Ele é a parte do Docker que cuida de **vários contêineres de uma vez**, e lê as instruções de um arquivo só: o **`compose.yaml`**, na raiz do repositório. Esse trabalho de reger vários contêineres juntos se chama **orquestração**, como um maestro que diz a cada músico quando entrar.
+
+No `compose.yaml` está escrito:
+
+- **quais contêineres existem** (`frontend`, `api` e `database`) e de onde sai a imagem de cada um (de um Dockerfile daqui ou de uma imagem pronta da internet);
+- **a ordem**: o servidor só liga depois que o banco de dados avisa que está pronto;
+- **as redes** que ligam um contêiner ao outro (explicadas logo abaixo);
+- **as portas**: por qual "porta" do seu computador você alcança cada contêiner. É por isso que o app abre em `http://localhost:5173` e o servidor responde em `http://localhost:3000`;
+- **os arquivos de configuração e a senha** que cada contêiner recebe ao nascer;
+- **onde os dados ficam guardados**: num espaço do Docker chamado volume, que continua existindo quando o contêiner é desligado. Por isso desligar o sistema não apaga as contas nem os anúncios.
+
+Com esse arquivo, um comando só (`docker compose up`) constrói as imagens que faltam, cria as redes e liga os três contêineres. O script `scripts/subir.sh`, do passo 4 mais abaixo, faz isso por você e ainda cuida do resto.
+
+### As redes entre os contêineres
+
+Como cada contêiner é um computadorzinho separado, um não enxerga o outro sozinho. É preciso ligá-los por uma rede, como se ligam computadores de verdade com um cabo. O `compose.yaml` cria essas redes, que só existem dentro do Docker:
+
+- uma rede liga o **app** ao **servidor**;
+- outra rede liga o **servidor** ao **banco de dados**.
+
+O app e o banco de dados **não** têm uma rede em comum. Isso é de propósito: quem fala com o banco é só o servidor, e é o servidor que confere se cada pedido é permitido antes de ler ou gravar qualquer coisa.
+
+```
+  você (navegador ou celular)
+          │
+          ▼
+   ┌────────────┐      ┌────────────┐      ┌────────────┐
+   │  frontend  │─────▶│    api     │─────▶│  database  │
+   │   o app    │ rede │ o servidor │ rede │  o banco   │
+   └────────────┘      └────────────┘      └────────────┘
+   └────────────── tudo dentro do Docker, no seu computador ──────────────┘
+```
+
+### Juntando tudo
+
+Quando você roda o sistema, é isto que acontece no seu computador:
+
+1. o Docker lê o `compose.yaml`;
+2. constrói a imagem do app e a do servidor, seguindo o Dockerfile de cada um (só na primeira vez, ou quando a receita muda), e baixa a imagem pronta do banco de dados;
+3. cria as redes;
+4. liga os três contêineres, na ordem certa;
+5. o sistema está no ar, e você abre o app no navegador.
+
+Tudo isso roda **dentro da sua máquina**, sem instalar banco de dados, Node.js nem biblioteca nenhuma nela. Essa é a grande mágica do Docker: ele administra os contêineres, e cada contêiner carrega consigo tudo de que precisa. Para tirar o sistema do computador, basta desligar e apagar os contêineres; nada fica espalhado.
+
+Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em [`docs/ARQUITETURA_E_EXPLICACOES.md`](docs/ARQUITETURA_E_EXPLICACOES.md).
+
 ## Como o repositório é organizado
 
 ```

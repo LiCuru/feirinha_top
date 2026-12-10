@@ -26,6 +26,10 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **Seção "Como o sistema roda" no `README.md` da raiz**, antes de "Como o
+  repositório é organizado", para quem nunca viu Docker: o que é contêiner,
+  imagem, Dockerfile e build, os três contêineres da Feirinha e de onde vem a
+  imagem de cada um, o que o `compose.yaml` orquestra e as redes entre eles.
 - **Decisão: `subir.sh` e `federacao-dev.sh` continuam separados.** O
   primeiro já é a porta de entrada única (prepara o computador e chama o
   segundo), e o segundo nunca recriou o banco da feirinha da casa.

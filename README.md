@@ -35,11 +35,11 @@ Talvez você já tenha ouvido falar de **máquina virtual**: um programa que fin
 
 O **contêiner** é, por assim dizer, a evolução dessa ideia. Para quem está começando, pode pensar assim: **cada contêiner é como uma pequena máquina virtual**, um computadorzinho separado, com um sistema operacional (um Linux bem enxuto) e com tudo instalado para rodar uma parte do sistema. O que acontece dentro de um contêiner não bagunça o seu computador, e o que está instalado no seu computador não atrapalha o contêiner.
 
-A diferença para uma máquina virtual de verdade é que o contêiner é muito mais leve. Ele não finge um computador inteiro: aproveita o "motor" do sistema operacional que já está rodando e separa só o que é dele (os arquivos, os programas, a rede). Por isso liga em segundos e ocupa pouco espaço, e dá para ter vários ligados ao mesmo tempo num computador comum.
+A diferença para uma máquina virtual de verdade é que o contêiner é muito mais leve. Ele não finge um computador inteiro: aproveita o "motor" do sistema operacional (o kernel) que já está rodando e separa só o que é dele (os arquivos, os programas, a rede). Por isso liga em segundos e ocupa pouco espaço, e dá para ter vários ligados ao mesmo tempo num computador comum.
 
 ### O que é uma imagem
 
-Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows, por exemplo, que, além do sistema operacional, já traz os programas e as configurações. A **imagem** é um pacote fechado com o sistema operacional pronto para rodar nesse container, **já com o sistema instalado lá dentro**.  No caso, são 3 imagens:
+Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows + alguns programas. A **imagem** é um pacote fechado com o sistema operacional pronto para rodar nesse container, **já com o sistema instalado lá dentro**.  No caso, são 3 imagens:
 
 - o sistema operacional + a API
 - o sistema operacional + o frontend

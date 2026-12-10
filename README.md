@@ -123,8 +123,8 @@ O script `scripts/subir.sh`, do passo 4 mais abaixo, roda esse comando e ainda c
 
 Como cada contêiner é um computadorzinho separado, um não enxerga o outro sozinho. É preciso ligá-los por uma rede, como se ligam computadores de verdade com um cabo. O `compose.yaml` cria essas redes, que só existem dentro do Docker:
 
-- uma rede liga o **app** ao **servidor**;
-- outra rede liga o **servidor** ao **banco de dados**.
+- uma rede liga o **app** (`frontend`) ao **servidor** (`API`);
+- outra rede liga o **servidor** (`API`) ao **banco de dados** (`database`).
 
 O app e o banco de dados **não** têm uma rede em comum. Isso é de propósito e é requisito de segurança: quem fala com o banco é só o servidor, e é o servidor que confere se cada pedido é permitido antes de ler ou gravar qualquer coisa.
 

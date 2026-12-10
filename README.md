@@ -213,7 +213,8 @@ feirinha_top/
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
-├── scripts/                  # subir.sh (liga o sistema, sempre) e federacao-dev.sh (parar, estado, buscar, apagar)
+├── scripts/                  # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar)
+│                             #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 ├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
@@ -229,6 +230,8 @@ Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site
 ## Como rodar na sua máquina
 
 Do zero até o sistema aberto no navegador ou no celular.
+
+**Onde isto já foi testado:** os scripts da pasta `scripts/` foram escritos para rodar no Linux e no Mac, mas até agora só foram rodados de verdade no Linux. No Mac, e no Windows pelo Ubuntu do WSL, ainda ninguém rodou. Se você rodar num deles e algo falhar, abra uma issue contando o erro.
 
 ### 1. Instalar o git, o Docker e o cloudflared
 
@@ -426,6 +429,48 @@ scripts/federacao-dev.sh buscar    # faz uma feirinha buscar os anúncios da out
 scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha do ar
 scripts/federacao-dev.sh apagar    # o mesmo que parar, e ainda APAGA o banco da feirinha de exemplo (o da sua não)
 ```
+
+### 7. Carregar o risco ZARC (opcional)
+
+O **ZARC** (Zoneamento Agrícola de Risco Climático) é a tabela oficial do Ministério da Agricultura que diz, para cada cidade, cada cultura e cada tipo de solo, qual é o risco de perder a lavoura plantando em cada época do ano. É ela que alimenta as telas do **risco ZARC** do sistema, onde quem produz escolhe a cidade e vê quais culturas têm janela de plantio aberta.
+
+Esses dados não vêm no repositório, porque são milhões de linhas. Logo depois do passo 4 o sistema funciona, mas as telas do risco ZARC abrem sem nenhuma cultura. Para preenchê-las, com o sistema já instalado pelo `scripts/subir.sh`:
+
+```bash
+scripts/carregar-zarc.sh
+```
+
+O script baixa os arquivos do portal de dados abertos do ministério (https://dados.agricultura.gov.br) e grava no banco de dados da sua feirinha. Ele preenche duas tabelas:
+
+| Tabela | O que guarda | De onde vem |
+|---|---|---|
+| `zarc_recomendacao` | Uma linha para cada combinação de cidade, cultura, tipo de solo e safra, com o risco de cada época de plantio. | Dos arquivos "Tábua de Risco" do Ministério da Agricultura. |
+| `municipio` | As cidades do Brasil: código do IBGE, nome e estado. É também a lista de cidades usada no Mercado. | Dos mesmos arquivos do ZARC, completada pela lista de cidades do IBGE. |
+
+O que ele faz, nesta ordem:
+
+1. confere se o Docker e o banco de dados estão no ar e se as tabelas já existem;
+2. pergunta ao portal do ministério quais safras estão publicadas;
+3. baixa e grava as safras que começam no ano passado ou depois (as mais antigas já foram substituídas) e o arquivo das culturas perenes, olerícolas e "sem safra";
+4. completa a lista de cidades pelo IBGE;
+5. mostra, no fim, quantas culturas e quantas linhas ficaram no banco para cada safra.
+
+**Demora.** Cada arquivo tem perto de dois milhões de linhas. Deixe rodando e não feche o terminal.
+
+Outros jeitos de usar:
+
+```bash
+scripts/carregar-zarc.sh listar       # só mostra o que o ministério publicou e o que já está no seu banco; não grava nada
+scripts/carregar-zarc.sh 2026/2027    # carrega só a safra pedida
+scripts/carregar-zarc.sh perene       # carrega só o arquivo das culturas perenes, olerícolas e sem safra
+```
+
+Pode rodar de novo quando quiser, por exemplo algumas vezes por ano, porque o ministério publica as culturas aos poucos: cada safra é substituída pela versão mais nova e nada fica duplicado. Se uma safra falhar no meio (internet, portal fora do ar), rode de novo só ela.
+
+Dois detalhes:
+
+- O script carrega só a **sua** feirinha. A Feirinha do Vale, de exemplo, fica sem o ZARC.
+- Para a cidade ser achada sozinha pelo GPS nas telas do risco ZARC, preencha a `LOCATIONIQ_API_KEY` (seção 11 do `API/.env.docker`, passo 3). Sem ela, a cidade é escolhida à mão na própria tela.
 
 
 ## Para entender a arquitetura do sistema:

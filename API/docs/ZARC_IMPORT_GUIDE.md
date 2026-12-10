@@ -1,5 +1,7 @@
 # ZARC Import Guide — Loading the Current Crop Coverage
 
+> 2026-12-10: para o banco de desenvolvimento do compose existe agora o `scripts/carregar-zarc.sh` (na raiz do repositório), que faz tudo o que este guia descreve num comando só, dentro de um contêiner temporário da API, sem precisar de Node.js nem de `DATABASE_URL` no computador. Este guia continua valendo para rodar o importador à mão.
+
 > Revisado em 2026-11-05 (D85): a tabela `especie` saiu do sistema. Tudo o que abaixo fala em `especie.zarc_crop_code`, `especie_id`, `map-especie-zarc.ts` ou `/auth/zarc/avaliar` é histórico: o ZARC agora lê só o próprio catálogo (`zarc_recomendacao.zarc_crop_code`), e o front usa `/auth/zarc/culturas`, `/auth/zarc/risco-anual?crop=`, `/auth/zarc/o-que-plantar` e `/auth/zarc/municipios`.
 
 > Revisado em 2026-09-10: cron do `refresh-zarc.sh` não está instalado no host dev (rodar à mão); acrescentados os passos `map-especie-zarc.ts` e `import-municipios.ts` que completam a carga.

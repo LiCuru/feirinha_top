@@ -43,6 +43,16 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   serviço, o nome de cada variável, o endereço onde buscar a chave e o que ela
   faz no sistema. Os endereços foram copiados dos dois modelos de ambiente, não
   abertos de novo.
+- **`scripts/carregar-zarc.sh`: o risco ZARC num comando.** Preenche
+  `zarc_recomendacao` e `municipio` rodando o importador que já existia
+  (`API/scripts/import-zarc.ts` e `import-municipios.ts`) num contêiner
+  temporário da imagem da API, com a pasta de scripts montada; não precisa de
+  Node.js no computador. Sem argumento carrega as safras do ano passado em
+  diante mais as perenes; `listar` só consulta. Apresentado no passo 7 do
+  `README.md` da raiz. Testado de verdade: `listar` (11 safras no portal) e o
+  passo das cidades (0 inseridas, 5.573 na tabela). **Não testado: a carga de
+  uma safra por este caminho**, para não apagar e regravar os quase 8 milhões
+  de linhas que já estão no banco de desenvolvimento.
 - **Decisão: `subir.sh` e `federacao-dev.sh` continuam separados.** O
   primeiro já é a porta de entrada única (prepara o computador e chama o
   segundo), e o segundo nunca recriou o banco da feirinha da casa.

@@ -39,18 +39,22 @@ A diferença para uma máquina virtual de verdade é que o contêiner é muito m
 
 ### O que é uma imagem
 
-Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: um pacote fechado com o sistema operacional pronto para ser posto nesse computadorzinho, **já com o sistema instalado lá dentro**. É como um pendrive de instalação que, além do sistema operacional, já traz os programas e as configurações.
+Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: um pacote fechado com o sistema operacional pronto para ser posto nesse computadorzinho, **já com o sistema instalado lá dentro**. É como um pendrive de instalação de Linux ou Windoes, por exemplo, que, além do sistema operacional, já traz os programas e as configurações. No caso:
+
+- o sistema operacional + a API
+- o sistema operacional + o frontend
+- o sistema operacional + banco de dados.
 
 A relação entre os dois:
 
-- a **imagem** é o molde, parado, guardado no disco;
-- o **contêiner** é a imagem ligada, funcionando.
+- a **imagem** é o molde, parado, guardado no disco (seria tipo o pendrive com o sistema operacional + programas dentro)
+- o **contêiner** é a imagem ligada, funcionando. (é o computador rodando depois de você instalar o sistema operacional com os programas que vem dentro do pendriva)
 
 Da mesma imagem dá para ligar vários contêineres, como de uma mesma receita saem vários bolos.
 
 ### De onde vem a imagem: o Dockerfile e a fase de build
 
-Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Ele é a receita, escrita passo a passo: "comece de um Linux com o Node.js", "copie o código para dentro", "instale as bibliotecas", "quando ligar, rode este comando".
+Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo **Dockerfile**. e que, dentro da pasta `frontend`, existe outro arquivo **Dockerfile**. Ele é a receita, escrita passo a passo: "comece de um Linux com o Node.js", "copie o código para dentro", "instale as bibliotecas", "quando ligar, rode este comando". O **Dockerfile** é literalmente um série de instruções que vai gerar uma **imagem**.
 
 O Docker lê essa receita e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez, porque baixa e instala tudo da internet. Das vezes seguintes a imagem já está guardada no seu computador, e o Docker só liga o contêiner.
 

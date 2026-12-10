@@ -21,7 +21,7 @@ Se você distribuir o programa ou oferecê-lo a outras pessoas pela internet, mo
 
 ## Como o sistema roda
 
-Esta seção é para quem nunca ouviu falar de Docker. Se você já conhece, pode pular para a próxima.
+Esta seção é para quem nunca ouviu falar, ou tem dúvidas a respeito do Docker. Se você já conhece, pode pular para a próxima.
 
 ### O problema que o Docker resolve
 

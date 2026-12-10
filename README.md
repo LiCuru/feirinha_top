@@ -68,9 +68,9 @@ O Docker lê essa **Dockerfile** e executa os passos, um por um, até a imagem f
 Acontece assim:
 
 - **Dockerfile** (a receita) está lá guardada nas pastas `API` e `frontend`
-- Você manda o Docker construir a imagem (**build**) com o **Dockerfile**
-- O Docker pega a **imagem construída** (o arquivo .iso)
-- O Docker roda o **container**
+- Você manda o Docker subir a aplicação
+- O Docker constrói (**build**) cada **imagem** com o seu respectivo **Dockerfile**
+- O Docker pega cada **imagem** e roda cada uma em um **container**
 
 
 ### Os três contêineres deste sistema

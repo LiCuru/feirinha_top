@@ -26,6 +26,11 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **Três acréscimos pequenos no `README.md` da raiz:** no passo 3, a explicação
+  do que é um arquivo de ambiente (guarda credenciais, que agem em nome de quem
+  as gerou; por que não vêm no código; cada uma abre um serviço só; cuidados);
+  a linha "Onde isto já foi testado" (scripts só rodados no Linux); e, no
+  começo de "O que o sistema faz", um link que pula para as telas.
 - **Seção "Como o sistema roda" no `README.md` da raiz**, antes de "Como o
   repositório é organizado", para quem nunca viu Docker: o que é contêiner,
   imagem, Dockerfile e build, os três contêineres da Feirinha e de onde vem a

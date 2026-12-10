@@ -284,6 +284,38 @@ cp frontend/exemplo.env.docker frontend/.env.docker
 
 ### 3. Preencher os dois arquivos de ambiente
 
+#### Antes de preencher: o que é um arquivo de ambiente (o "env")
+
+A Feirinha Top não faz tudo sozinha. Para mandar e-mail ela usa o Gmail ou o Resend; para guardar as fotos, o Cloudflare R2; para descobrir a cidade pelo GPS, o LocationIQ; para cotar frete, o Melhor Envio. São serviços de outras empresas, oferecidos pela internet, e o sistema pede o trabalho a eles enquanto roda.
+
+Nenhum desses serviços atende um desconhecido. Você cria uma conta no site de cada um, e o site entrega a você uma **credencial**: um texto comprido, cheio de letras e números, que os sites chamam de "chave de API", "token", "secret" ou "senha de app". Ela funciona como uma senha. Quem apresenta a credencial usa o serviço **em nome de quem a gerou**. Quando a Feirinha manda um e-mail, ela mostra ao Gmail a sua credencial, e o Gmail envia como se fosse você.
+
+O **arquivo de ambiente** é onde essas credenciais ficam guardadas. É um arquivo de texto comum, com uma configuração por linha, no formato `NOME=valor`:
+
+```
+RESEND_API_KEY=re_AbCdEf123456
+SPACES_BUCKET=fotos-da-minha-feirinha
+```
+
+O sistema lê esse arquivo ao ligar e passa a usar os valores que encontrou. O nome "env" vem de *environment*, "ambiente" em inglês: são as configurações do ambiente onde o sistema está rodando. Aqui são dois arquivos, um do servidor (`API/.env.docker`) e um do app (`frontend/.env.docker`). Além das credenciais, eles guardam ajustes simples, como o endereço do site.
+
+**Por que as credenciais não vêm prontas dentro do código?**
+
+- **Porque o código é público.** Este repositório está aberto na internet. Uma credencial escrita no código seria uma senha publicada para o mundo: qualquer pessoa poderia mandar e-mail em nome da dona da conta, gastar a cota dela, ou apagar as fotos guardadas.
+- **Porque cada credencial pertence a uma conta, e a conta tem uma pessoa responsável.** O limite de uso, a cobrança (quando o serviço é pago) e a responsabilidade pelo que foi feito recaem sobre quem cadastrou. Por isso cada instalação da Feirinha usa as credenciais de quem a instalou. As minhas não servem para você, e as suas não devem ser entregues a ninguém.
+- **Porque cada instalação tem os seus valores.** O seu endereço, o seu espaço de fotos e o seu e-mail de remetente são diferentes dos de outra feirinha. Com esses valores fora do código, o mesmo código serve para todas.
+- **Porque assim dá para trocar uma credencial sem mexer no código.** Se uma chave vazar, você gera outra no site, troca uma linha do arquivo e liga o sistema de novo.
+
+**Cada credencial abre um serviço só.** Não existe uma chave mestra. A senha de app do Gmail só manda e-mail pela sua conta do Gmail e não abre as suas fotos no Cloudflare; a chave do Cloudflare R2 só mexe nos seus arquivos de lá; a do Melhor Envio só fala com o Melhor Envio. Por isso a lista abaixo é longa: é um cadastro, e uma credencial, para cada serviço. Se uma vazar, o estrago fica naquele serviço, e basta trocar aquela.
+
+**Cuidados com esses arquivos:**
+
+- Os dois `.env.docker` estão na lista do que o git ignora (o `.gitignore`), então não sobem para o GitHub junto com o código. Não tire eles de lá.
+- O que vai para o git são os modelos, `exemplo.env.docker`, que têm os nomes das variáveis e as explicações, mas nenhuma credencial de verdade. Foi deles que você fez as cópias no passo 2.
+- Não mande esses arquivos, nem foto da tela com eles abertos, para grupos, fóruns ou pedidos de ajuda. Se precisar mostrar um erro, apague antes o que vem depois do `=`.
+
+#### Como preencher
+
 Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variável tem, em cima dela, o que ela faz, de onde vem o valor e o endereço do site onde ele é gerado.
 
 **Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site, e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:

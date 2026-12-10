@@ -27,7 +27,9 @@ Esta seção é para quem nunca ouviu falar, ou tem dúvidas a respeito do Docke
 
 Um sistema como este não é um programa só. Ele precisa de um banco de dados instalado, de uma versão certa do Node.js, de dezenas de bibliotecas, cada uma na versão certa, e de várias configurações. Instalar tudo isso à mão no seu computador dá trabalho, demora, e costuma dar errado: o que funciona no computador de uma pessoa não funciona no de outra, porque cada um tem um sistema operacional e versões diferentes das coisas.
 
-O **Docker** é um programa que resolve isso através de **conteineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda essa embalagem. No seu computador você instala só o Docker; o resto fica lá dentro.
+O **Docker** é um programa que resolve isso através de **conteineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda esse kit já pré configura e aí é só alegria.
+
+No seu computador você instala só o Docker; o resto fica lá dentro.
 
 ### O que é um contêiner
 

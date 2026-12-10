@@ -54,7 +54,7 @@ Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesm
 
 ### De onde vem a imagem: o Dockerfile e a fase de build
 
-Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo **Dockerfile**. e que, dentro da pasta `frontend`, existe outro arquivo **Dockerfile**. Ele é a receita, escrita passo a passo: 
+Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile`. e que, dentro da pasta `frontend`, existe outro arquivo `Dockerfile`. Ele é a receita, escrita passo a passo: 
 
 - "instale um Linux com o Node.js"
 - "copie o código do programa para dentro do container",
@@ -84,7 +84,7 @@ A Feirinha roda em três contêineres, cada um com um trabalho:
 | `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
 | `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
 
-Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo **Dockerfile**. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** e passa pelo **build** (etapa de construção da **imagem**), e cada uma roda em um conteiner. O banco de dados também roda em um container, mas a imagem dele não é construída, a imagem do banco de dados é simplesmente baixada pronta. A **imagem** do banco de dados é feita por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
+Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** e passa pelo **build** (etapa de construção da **imagem**), e cada uma roda em um conteiner. O banco de dados também roda em um container, mas a imagem dele não é construída, a imagem do banco de dados é simplesmente baixada pronta. A **imagem** do banco de dados é feita por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
 
 ### O que é o `compose.yaml`
 

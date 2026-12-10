@@ -157,6 +157,8 @@ Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em
 
 Você pode, depois de clonar o repositório, simplesmente rodar o comando `docker compose up`. O sistema vai estar capenga e cheio de defeitos, mas já vai estar rodando.
 
+Depois, pra "desligar" o sistema (fechar os containeres e as redes de comunicação entre eles) rode `docker compose down` e continue seguindo o readme para configurar o sistema.
+
 ## Como o repositório é organizado
 
 ```

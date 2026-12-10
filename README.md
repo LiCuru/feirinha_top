@@ -26,6 +26,8 @@ Se você distribuir o programa ou oferecê-lo a outras pessoas pela internet, mo
 
 ## O que o sistema faz
 
+Quer ver antes de ler? [Pule para as telas do sistema](#telas-do-sistema).
+
 - Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
 - Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
 - Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.

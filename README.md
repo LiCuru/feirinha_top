@@ -422,7 +422,16 @@ São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. C
 
 #### As contas de exemplo, para entrar e passear
 
-A Feirinha do Vale já vem com oito contas prontas, de pessoas inventadas. Elas existem só nela; a sua feirinha começa vazia, sem conta nenhuma. Abra o endereço da Feirinha do Vale, toque em entrar e use um dos e-mails abaixo:
+A Feirinha do Vale já vem com oito contas prontas, de pessoas inventadas. Elas existem só nela; a sua feirinha começa vazia, sem conta nenhuma. Abra o endereço da Feirinha do Vale, toque em entrar e use um dos e-mails da lista mais abaixo.
+
+**A senha é a mesma para as oito contas:**
+
+| Como você subiu o sistema | Senha das contas de exemplo |
+|---|---|
+| Com túneis: `scripts/subir.sh` | A senha sorteada que o script imprime no fim, ao lado do e-mail da Maria (começa com `Feira-`). Muda a cada vez que você roda o script. |
+| Sem túneis: `scripts/subir.sh --sem-tuneis` | **`Senha123!`** |
+
+Com túneis a `Senha123!` não entra, de propósito: ela está escrita no código, à vista de todo mundo, e com túnel a Feirinha do Vale fica aberta na internet. Qualquer pessoa que lesse o repositório entraria como Maria, que é moderadora.
 
 | E-mail para entrar | Quem é | O que dá para ver com ela |
 |---|---|---|
@@ -434,11 +443,6 @@ A Feirinha do Vale já vem com oito contas prontas, de pessoas inventadas. Elas 
 | `carlos.entregador@example.com` | Carlos Entregador | Faz entregas pelo grupo de exemplo (a Associação); não vende. |
 | `duda.entregadora@example.com` | Duda Entregadora | Faz entregas pelo grupo de exemplo; não vende. |
 | `rafa.entregador@example.com` | Rafa Entregador | Faz entregas pelo grupo de exemplo; não vende. |
-
-**A senha é a mesma para as oito**, e depende de como você subiu:
-
-- **com túneis** (`scripts/subir.sh`): é a senha sorteada que o script imprime no fim, ao lado do e-mail da Maria. Ela muda a cada vez que você roda o script;
-- **sem túneis** (`scripts/subir.sh --sem-tuneis`): é `Senha123!`. Essa senha fixa está escrita no código, à vista de todo mundo, e por isso só vale quando o sistema está fechado no seu computador.
 
 Para ver uma compra dos dois lados, entre como Pedro num navegador e como Maria em outro (ou numa janela anônima): um compra, a outra recebe o pedido.
 

@@ -26,6 +26,13 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **No `README.md`, "como desligar" saiu do passo 5 e foi para o passo 8**
+  (agora "Desligar, e ligar das próximas vezes"), porque os passos 6 e 7
+  precisam do sistema no ar e desligar troca os endereços. Mais quatro acertos
+  de texto em "O que o sistema faz" e no passo 3.
+- **Aviso de autoria no `README.md`**, em "Licença e usos": `Copyright (C)
+  2025-2026 licuru`, com o nome de usuário do GitHub, por escolha dela. Os
+  arquivos `LICENSE` só tinham o modelo da licença, sem autoria preenchida.
 - **Revisão do `README.md` da raiz pensando em quem é iniciante:** sumário
   "Por onde começar" no topo; "caminho curto" em "Como rodar" (passos 1, 2 e
   4, entrando com a conta de exemplo da Feirinha do Vale, sem preencher o

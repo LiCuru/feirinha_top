@@ -25,6 +25,8 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 [AGPL-3.0](LICENSE).
 
+Copyright (C) 2025-2026 licuru (https://github.com/licuru)
+
 Em palavras simples: você pode usar, estudar, copiar e modificar este código. Você pode fazer deploy e rodar a sua própria  instância da feirinha.
 
 
@@ -40,12 +42,11 @@ Quer ver antes de ler? [Pule para as telas do sistema](#telas-do-sistema).
 - Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, envio por transportadora ou retirada na loja.
 - Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
 - Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
-- Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
 - Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
 - O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
-- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco EFI ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco EFI ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
+- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco Efí ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco Efí ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site. 
-- Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
+- Consulta o risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
 - Para poder vender no site, os usuários ou grupos que pretendem vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
 
 
@@ -331,7 +332,7 @@ Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variá
 
 **Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site, e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
 
-- **Para ver o sistema abrir e olhar as telas, não preencha nada** e entre com a conta de exemplo da Feirinha do Vale, que o script do passo 4 imprime. O script do passo 4 põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
+- **Para ver o sistema abrir e olhar as telas, não preencha nada** e entre com a conta de exemplo da Feirinha do Vale, que o script do passo 4 imprime. Esse script também põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
 - **Para criar conta e entrar**, preencha o e-mail (seção 7) **ou** o "Entrar com Google" (seção 4).
 - **Para enviar fotos**, preencha o armazenamento de arquivos (seção 8).
 - O resto pode ficar para depois.
@@ -387,7 +388,7 @@ Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared:
 | `scripts/subir.sh` | **Liga o sistema.** Confere o Docker e o cloudflared, confere a senha do banco e os arquivos de ambiente, sobe o banco de dados e, se ele está vazio, cria as tabelas e sorteia os segredos. No fim, ele mesmo chama o `federacao-dev.sh subir`. | Sempre que quiser ligar: na primeira vez e em todas as seguintes. |
 | `scripts/federacao-dev.sh` | **Cuida das duas feirinhas.** Tem cinco comandos: `subir` (sobe a sua feirinha e a de exemplo, abre os túneis e apresenta uma à outra), `estado`, `buscar`, `parar` e `apagar`. | Diretamente, só para `parar`, `estado`, `buscar` e `apagar`. O `subir` dele você não precisa chamar: o `subir.sh` já chama. |
 
-Resumindo: **para ligar, `scripts/subir.sh`; para desligar, `scripts/federacao-dev.sh parar`** (passo 5).
+Resumindo: **para ligar, `scripts/subir.sh`; para desligar, `scripts/federacao-dev.sh parar`** (passo 8).
 
 Dois detalhes:
 
@@ -402,12 +403,7 @@ São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. C
 - **São temporários:** só funcionam com o computador ligado e o sistema no ar. Depois que os túneis são fechados (ao desligar o sistema ou o computador), o Cloudflare sorteia outros endereços na próxima vez.
 - **São públicos:** qualquer pessoa que tiver o endereço abre o site. A Feirinha do Vale tem contas de exemplo; com túnel, o script sorteia uma senha nova para elas a cada vez e a imprime junto com os endereços. Mande os endereços (e essa senha) só para quem você quer que veja, e desligue quando terminar.
 
-Para desligar tudo são dois comandos, nesta ordem. Repare que quem desliga é o `federacao-dev.sh`, não o `subir.sh`:
-
-```bash
-scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar; a sua continua ligada
-docker compose down              # desliga a sua também (os dados das duas ficam guardados)
-```
+Deixe o sistema ligado se for fazer os passos 6 e 7: os dois precisam dele no ar, e desligar faz os endereços mudarem. Como desligar está no passo 8.
 
 ### 6. Cadastrar os endereços no Google e no Melhor Envio (opcional)
 
@@ -501,7 +497,14 @@ Dois detalhes:
 - Para a cidade ser achada sozinha pelo GPS nas telas do risco ZARC, preencha a `LOCATIONIQ_API_KEY` (seção 11 do `API/.env.docker`, passo 3). Sem ela, a cidade é escolhida à mão na própria tela.
 
 
-### 8. Das próximas vezes
+### 8. Desligar, e ligar das próximas vezes
+
+Para desligar tudo são dois comandos, nesta ordem. Repare que quem desliga é o `federacao-dev.sh`, não o `subir.sh`:
+
+```bash
+scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do ar; a sua continua ligada
+docker compose down              # desliga a sua também (os dados das duas ficam guardados)
+```
 
 Para ligar o sistema de novo, é o mesmo script da primeira vez:
 

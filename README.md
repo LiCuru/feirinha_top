@@ -354,7 +354,7 @@ As tabelas abaixo listam só as variáveis que dependem de um serviço de fora, 
 Três avisos:
 
 - **Sem a seção 8 nenhuma foto sobe**, e a segunda feirinha de exemplo aparece sem fotos.
-- **O "Entrar com Google" e o Melhor Envio não funcionam em túnel de endereço sorteado**: os dois só aceitam endereços cadastrados no painel deles. No túnel, entre com e-mail e senha.
+- **O "Entrar com Google" e o Melhor Envio não funcionam logo de cara**: os dois só aceitam endereços cadastrados no painel deles. Então, para funcionar, você precisaria, depois de subir a aplicação e gerar os links de acesso, cadastrar o link gerado dentro do painel de cada um desses serviços. Cada vez que cair o túnel (o link), se quiser que o serviço de login com o Google e o do Melhor Envio funcionem, você precisa ir no painel deles (do Google e do Melhor Envio) e informar o link do aplicativo. O passo 6 mostra onde.
 - **Guarde uma cópia do `API/.env.docker` fora do computador** depois de pronto. Sem o `PASSWORD_PEPPER` que estiver nele, nenhuma conta consegue mais entrar.
 
 Sempre que editar um desses arquivos com o sistema no ar, rode o script do passo 4 de novo: ele recria os contêineres, que só leem os arquivos ao nascer.
@@ -398,55 +398,54 @@ scripts/federacao-dev.sh parar   # fecha os túneis e tira a segunda feirinha do
 docker compose down              # desliga a sua também (os dados das duas ficam guardados)
 ```
 
-### 6. Das próximas vezes
+### 6. Cadastrar os endereços no Google e no Melhor Envio (opcional)
 
-Para ligar o sistema de novo, é o mesmo script da primeira vez:
+Só faça este passo se você preencheu, no passo 3, as credenciais do "Entrar com Google" (seção 4) ou do Melhor Envio (seção 13). Sem elas, pule para o próximo.
 
-```bash
-scripts/subir.sh
+**Por que este passo existe.** O Google e o Melhor Envio só atendem um site cujo endereço esteja cadastrado no painel deles. É uma proteção: impede que outro site use a sua credencial fingindo ser o seu. Como o endereço do túnel é sorteado pelo Cloudflare, eles ainda não o conhecem, e é você quem precisa informar.
+
+**Qual endereço usar.** No fim do `scripts/subir.sh` aparece um bloco assim:
+
+```
+  Feirinha Top (a sua)
+      https://quatro-palavras-sorteadas.trycloudflare.com
+      entre com a sua conta
 ```
 
-O que já está feito ele não refaz: num banco que já tem tabelas, não toca em tabela nem em segredo. Ele liga as duas feirinhas, abre os túneis e imprime os endereços. Se o sistema tinha sido desligado, os endereços são novos e os da vez anterior deixam de valer. Os dados da vez anterior continuam lá.
+É esse o endereço que você vai cadastrar: o da **sua** feirinha. Não use o da Feirinha do Vale, nem os que aparecem como "API da A" e "API da B". Copie sem barra no final.
 
-O script só funciona se o terminal estiver **dentro da pasta `feirinha_top`** e com o Docker ligado. Em cada sistema:
+#### No Google, para o botão "Entrar com Google"
 
-**Linux**, no terminal:
+1. Abra https://console.cloud.google.com/apis/credentials, com a mesma conta Google que criou a credencial.
+2. Na lista "IDs do cliente OAuth 2.0", clique no nome do cliente que você criou no passo 3.
+3. No campo **"Origens JavaScript autorizadas"**, clique em "Adicionar URI" e cole o endereço da sua feirinha, por exemplo `https://quatro-palavras-sorteadas.trycloudflare.com`.
+4. O campo "URIs de redirecionamento autorizados" fica vazio. O botão não usa.
+5. Clique em **Salvar**.
 
-```bash
-cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
-scripts/subir.sh                           # liga tudo e imprime os endereços
-```
+Não é preciso mexer nos arquivos de ambiente nem ligar o sistema de novo. O Google pode levar de alguns minutos a algumas horas para aceitar o endereço novo; se o botão der erro logo depois de salvar, espere um pouco e recarregue a página.
 
-**Mac**, no Terminal:
+#### No Melhor Envio, para cotar frete e gerar etiquetas
 
-```bash
-open -a Docker                             # abre o Docker Desktop; espere o ícone da baleia parar de se mexer
-cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
-scripts/subir.sh                           # liga tudo e imprime os endereços
-```
+Aqui são dois lugares: o painel do Melhor Envio e o seu arquivo de ambiente. O endereço tem de ser **idêntico** nos dois, letra por letra.
 
-**Windows:** abra o Docker Desktop pelo menu Iniciar e espere ele terminar de carregar. Depois abra o aplicativo **Ubuntu** (o mesmo terminal da instalação) e rode:
+1. Abra o painel onde você cadastrou o aplicativo: https://sandbox.melhorenvio.com.br/ (o de testes) ou https://melhorenvio.com.br/ (o de verdade).
+2. Vá em **Integrações → Área Dev.** e abra o aplicativo que você cadastrou no passo 3.
+3. No campo **"URL de redirecionamento"**, coloque o endereço da sua feirinha seguido de `/melhor-envio/retorno`, por exemplo `https://quatro-palavras-sorteadas.trycloudflare.com/melhor-envio/retorno`. Salve.
+4. Abra o `API/.env.docker` e ponha o mesmo endereço na variável `MELHOR_ENVIO_REDIRECT_URI` (seção 13):
 
-```bash
-cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
-scripts/subir.sh                           # liga tudo e imprime os endereços
-```
+   ```
+   MELHOR_ENVIO_REDIRECT_URI=https://quatro-palavras-sorteadas.trycloudflare.com/melhor-envio/retorno
+   ```
 
-Se aparecer "No such file or directory", o terminal não está na pasta certa: `pwd` mostra onde ele está, e `ls` deve listar as pastas `API`, `frontend` e `scripts`.
+5. Rode `scripts/subir.sh` de novo, para o servidor ler o arquivo. **Não rode o `parar` antes:** enquanto os túneis estão abertos, o script reaproveita os mesmos, e o endereço continua igual.
 
-Todos os comandos dos dois scripts, dados da mesma pasta:
+Depois disso, cada pessoa que vende conecta a conta dela do Melhor Envio pela tela do próprio sistema.
 
-```bash
-# scripts/subir.sh: liga o sistema
-scripts/subir.sh                   # com túneis: endereços públicos, abre no celular
-scripts/subir.sh --sem-tuneis      # sem túneis: só no próprio computador (http://localhost:5173 e http://127.0.0.1:5174)
+#### Toda vez que o endereço mudar
 
-# scripts/federacao-dev.sh: cuida das duas feirinhas depois de ligadas
-scripts/federacao-dev.sh estado    # mostra o que está ligado
-scripts/federacao-dev.sh buscar    # faz uma feirinha buscar os anúncios da outra agora, sem esperar os 30 minutos
-scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha do ar
-scripts/federacao-dev.sh apagar    # o mesmo que parar, e ainda APAGA o banco da feirinha de exemplo (o da sua não)
-```
+O endereço do túnel muda sempre que os túneis são fechados (ao rodar `scripts/federacao-dev.sh parar` ou ao desligar o computador). O endereço antigo deixa de valer, e este passo precisa ser refeito com o novo: trocar a origem no Google, e trocar a URL de redirecionamento no Melhor Envio e no `API/.env.docker`. Aproveite para apagar do painel os endereços antigos.
+
+Isso só acontece com os endereços sorteados. Numa instalação de verdade, com domínio próprio, o endereço é fixo e o cadastro é feito uma vez só.
 
 ### 7. Carregar o risco ZARC (opcional)
 
@@ -489,6 +488,59 @@ Dois detalhes:
 
 - O script carrega só a **sua** feirinha. A Feirinha do Vale, de exemplo, fica sem o ZARC.
 - Para a cidade ser achada sozinha pelo GPS nas telas do risco ZARC, preencha a `LOCATIONIQ_API_KEY` (seção 11 do `API/.env.docker`, passo 3). Sem ela, a cidade é escolhida à mão na própria tela.
+
+
+### 8. Das próximas vezes
+
+Para ligar o sistema de novo, é o mesmo script da primeira vez:
+
+```bash
+scripts/subir.sh
+```
+
+O que já está feito ele não refaz: num banco que já tem tabelas, não toca em tabela nem em segredo. Ele liga as duas feirinhas, abre os túneis e imprime os endereços. Se o sistema tinha sido desligado, os endereços são novos e os da vez anterior deixam de valer. Nesse caso, se você usa o "Entrar com Google" ou o Melhor Envio, refaça o passo 6 com o endereço novo. Os dados da vez anterior continuam lá.
+
+O script só funciona se o terminal estiver **dentro da pasta `feirinha_top`** e com o Docker ligado. Em cada sistema:
+
+**Linux**, no terminal:
+
+```bash
+cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
+scripts/subir.sh                           # liga tudo e imprime os endereços
+```
+
+**Mac**, no Terminal:
+
+```bash
+open -a Docker                             # abre o Docker Desktop; espere o ícone da baleia parar de se mexer
+cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
+scripts/subir.sh                           # liga tudo e imprime os endereços
+```
+
+**Windows:** abra o Docker Desktop pelo menu Iniciar e espere ele terminar de carregar. Depois abra o aplicativo **Ubuntu** (o mesmo terminal da instalação) e rode:
+
+```bash
+cd ~/feirinha_top                          # entra na pasta do projeto (troque pelo caminho onde você clonou)
+scripts/subir.sh                           # liga tudo e imprime os endereços
+```
+
+Se aparecer "No such file or directory", o terminal não está na pasta certa: `pwd` mostra onde ele está, e `ls` deve listar as pastas `API`, `frontend` e `scripts`.
+
+Todos os comandos dos dois scripts, dados da mesma pasta:
+
+```bash
+# scripts/subir.sh: liga o sistema
+scripts/subir.sh                   # com túneis: endereços públicos, abre no celular
+scripts/subir.sh --sem-tuneis      # sem túneis: só no próprio computador (http://localhost:5173 e http://127.0.0.1:5174)
+
+# scripts/federacao-dev.sh: cuida das duas feirinhas depois de ligadas
+scripts/federacao-dev.sh estado    # mostra o que está ligado
+scripts/federacao-dev.sh buscar    # faz uma feirinha buscar os anúncios da outra agora, sem esperar os 30 minutos
+scripts/federacao-dev.sh parar     # fecha os túneis e tira a segunda feirinha do ar
+scripts/federacao-dev.sh apagar    # o mesmo que parar, e ainda APAGA o banco da feirinha de exemplo (o da sua não)
+```
+
+
 
 
 ## Para entender a arquitetura do sistema:

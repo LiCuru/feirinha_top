@@ -26,6 +26,14 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **Passo 6 novo no `README.md` da raiz: cadastrar o endereço do túnel no
+  Google e no Melhor Envio.** Diz qual endereço usar (o da feirinha A, não os
+  da API), onde colar em cada painel ("Origens JavaScript autorizadas" no
+  Google; "URL de redirecionamento" no Melhor Envio, mais a
+  `MELHOR_ENVIO_REDIRECT_URI` e um `subir.sh` sem `parar` antes) e que o passo
+  se refaz a cada endereço novo. O ZARC virou passo 7 e "Das próximas vezes",
+  passo 8. A mensagem final do `federacao-dev.sh subir` passou a apontar para
+  esse passo. **Não percorrido:** nenhum dos dois logins foi testado por túnel.
 - **Três acréscimos pequenos no `README.md` da raiz:** no passo 3, a explicação
   do que é um arquivo de ambiente (guarda credenciais, que agem em nome de quem
   as gerou; por que não vêm no código; cada uma abre um serviço só; cuidados);

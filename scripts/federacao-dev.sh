@@ -438,8 +438,9 @@ estiverem abertos. Quando terminar o teste, rode
 com túnel aberto, o seu banco de desenvolvimento está na internet.
 API da A: $TUNEL_A_API
 API da B: $TUNEL_B_API
-Nestes endereços o login do Google e a conexão com o Melhor Envio não
-funcionam: os dois só aceitam endereço cadastrado no painel deles.
+Nestes endereços o login do Google e a conexão com o Melhor Envio só
+funcionam depois que o endereço da sua feirinha (acima) for cadastrado no
+painel de cada um. O passo 6 do README.md mostra onde.
 FIM
     else
         cat <<FIM

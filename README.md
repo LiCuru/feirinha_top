@@ -246,7 +246,7 @@ Do zero até o sistema aberto no navegador ou no celular.
 
 **Onde isto já foi testado:** os scripts da pasta `scripts/` foram escritos para rodar no Linux e no Mac, mas até agora só foram rodados de verdade no Linux. No Mac, e no Windows pelo Ubuntu do WSL, ainda ninguém rodou. Se você rodar num deles e algo falhar, abra uma issue contando o erro.
 
-**Só quer olhar o sistema? O caminho curto:** faça os passos 1, 2 e 4 e pule o passo 3 inteiro. No fim, o script do passo 4 imprime o endereço da Feirinha do Vale (a feirinha de exemplo) e, logo abaixo dele, o e-mail e a senha de uma conta pronta, que vende e modera nela. Abra esse endereço, entre com essa conta e passeie pelas telas. Não precisa criar conta em site nenhum. O que fica faltando sem o passo 3: criar contas novas (precisa do e-mail ou do "Entrar com Google") e enviar fotos. Dá para voltar e preencher depois.
+**Só quer olhar o sistema? O caminho curto:** faça os passos 1, 2 e 4 e pule o passo 3 inteiro. No fim, o script do passo 4 imprime o endereço da Feirinha do Vale (a feirinha de exemplo) e, logo abaixo dele, o e-mail e a senha de uma conta pronta, que vende e modera nela. Abra esse endereço, entre com essa conta e passeie pelas telas. A lista de todas as contas de exemplo está no passo 5. Não precisa criar conta em site nenhum. O que fica faltando sem o passo 3: criar contas novas (precisa do e-mail ou do "Entrar com Google") e enviar fotos. Dá para voltar e preencher depois.
 
 ### 1. Instalar o git, o Docker e o cloudflared
 
@@ -419,6 +419,28 @@ São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. C
 - **Para abrir no celular:** mande o endereço para o seu próprio WhatsApp (uma conversa com o seu número) e toque nele no celular.
 - **São temporários:** só funcionam com o computador ligado e o sistema no ar. Depois que os túneis são fechados (ao desligar o sistema ou o computador), o Cloudflare sorteia outros endereços na próxima vez.
 - **São públicos:** qualquer pessoa que tiver o endereço abre o site. A Feirinha do Vale tem contas de exemplo; com túnel, o script sorteia uma senha nova para elas a cada vez e a imprime junto com os endereços. Mande os endereços (e essa senha) só para quem você quer que veja, e desligue quando terminar.
+
+#### As contas de exemplo, para entrar e passear
+
+A Feirinha do Vale já vem com oito contas prontas, de pessoas inventadas. Elas existem só nela; a sua feirinha começa vazia, sem conta nenhuma. Abra o endereço da Feirinha do Vale, toque em entrar e use um dos e-mails abaixo:
+
+| E-mail para entrar | Quem é | O que dá para ver com ela |
+|---|---|---|
+| `maria.seller@example.com` | Maria Vendedora | Vende hortaliças (tomate, alface, cenoura, manjericão). **É também a moderadora** da Feirinha do Vale: é com ela que se abre a moderação. |
+| `jose.seller@example.com` | José Vendedor | Vende mel, café, ovos e queijo. |
+| `ana.seller@example.com` | Ana Vendedora | Vende frutas, raízes, mudas e sementes. |
+| `pedro.buyer@example.com` | Pedro Comprador | Só compra: o carrinho e os pedidos de quem é cliente. |
+| `lia.buyer@example.com` | Lia Compradora | Só compra, como o Pedro. |
+| `carlos.entregador@example.com` | Carlos Entregador | Faz entregas pelo grupo de exemplo (a Associação); não vende. |
+| `duda.entregadora@example.com` | Duda Entregadora | Faz entregas pelo grupo de exemplo; não vende. |
+| `rafa.entregador@example.com` | Rafa Entregador | Faz entregas pelo grupo de exemplo; não vende. |
+
+**A senha é a mesma para as oito**, e depende de como você subiu:
+
+- **com túneis** (`scripts/subir.sh`): é a senha sorteada que o script imprime no fim, ao lado do e-mail da Maria. Ela muda a cada vez que você roda o script;
+- **sem túneis** (`scripts/subir.sh --sem-tuneis`): é `Senha123!`. Essa senha fixa está escrita no código, à vista de todo mundo, e por isso só vale quando o sistema está fechado no seu computador.
+
+Para ver uma compra dos dois lados, entre como Pedro num navegador e como Maria em outro (ou numa janela anônima): um compra, a outra recebe o pedido.
 
 Deixe o sistema ligado se for fazer os passos 6 e 7: os dois precisam dele no ar, e desligar faz os endereços mudarem. Como desligar está no passo 8.
 

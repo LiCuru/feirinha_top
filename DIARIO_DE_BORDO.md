@@ -26,6 +26,11 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **Contas de exemplo listadas no `README.md`**, no passo 5: as oito contas
+  do `seed-marketplace.ts` (três vendedoras, dois compradores, três
+  entregadores), quem é cada uma, e a senha (a sorteada com túneis;
+  `Senha123!` sem túneis). Conferido no seed e no script; não entrei com
+  cada conta para olhar as telas.
 - **`CONTRIBUTING.md` e `SECURITY.md` saíram da raiz para `docs/rascunhos/`**,
   a pedido dela, para o GitHub deixar de mostrá-los como abas do repositório
   até ela revisar. Saíram também da árvore dos dois READMEs; o link do

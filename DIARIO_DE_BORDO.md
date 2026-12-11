@@ -26,6 +26,11 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **A senha das contas de exemplo voltou a ser sempre `Senha123!`**, com ou
+  sem túnel, por decisão dela (o `federacao-dev.sh subir` deixou de sortear
+  uma senha quando abre túneis; isso desfaz essa parte da D118). O README
+  mostra a senha em destaque. Consequência conhecida: com túnel aberto, quem
+  tiver o endereço entra nas contas `*@example.com` das duas feirinhas.
 - **Contas de exemplo listadas no `README.md`**, no passo 5: as oito contas
   do `seed-marketplace.ts` (três vendedoras, dois compradores, três
   entregadores), quem é cada uma, e a senha (a sorteada com túneis;

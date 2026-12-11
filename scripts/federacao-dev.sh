@@ -209,13 +209,11 @@ SELECT '$nome', '$site', '$catalogo' WHERE NOT EXISTS (SELECT 1 FROM atualizada)
 SQL
 }
 
-# senha_das_contas_de_exemplo <senha> : troca a senha de TODAS as contas de
+# senha_das_contas_de_exemplo <senha> : põe a senha de TODAS as contas de
 # exemplo (*@example.com, criadas pelo seed) nas duas feirinhas e encerra as
-# sessões abertas delas. O seed cria essas contas com uma senha fixa, escrita
-# no código: com túnel as feirinhas ficam abertas à internet, e qualquer
-# pessoa que leia o repositório entraria nelas (na B, como moderadora). Por
-# isso, com --tuneis a senha é sorteada a cada `subir`; sem túnel volta a ser
-# a fixa, que só serve dentro deste computador.
+# sessões abertas delas. A senha é sempre a fixa abaixo, a mesma do seed, com
+# ou sem túnel. Atenção: ela está escrita no código, então com túnel aberto
+# quem tiver o endereço entra nessas contas (na B, como moderadora).
 SENHA_FIXA='Senha123!'
 SENHA_EXEMPLO="$SENHA_FIXA"
 senha_das_contas_de_exemplo() {
@@ -402,12 +400,9 @@ SQL
         esperar "a API da B (reiniciada depois do seed)" "$API_B/recursos" api-b
     fi
 
-    if [ "$tuneis" = 1 ]; then
-        diga "Sorteando a senha das contas de exemplo (as feirinhas vão ficar abertas à internet)"
-        senha_das_contas_de_exemplo "Feira-$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')"
-    else
-        senha_das_contas_de_exemplo "$SENHA_FIXA"
-    fi
+    # A senha das contas de exemplo é sempre a fixa, com ou sem túnel (decisão
+    # de 2026-12-10; antes, com túnel, era sorteada a cada `subir`).
+    senha_das_contas_de_exemplo "$SENHA_FIXA"
 
     diga "Cadastrando uma na lista de confiança da outra"
     cadastrar sql_a "$NOME_B" "$SITE_B" "$CATALOGO_B"
@@ -432,8 +427,8 @@ pelo túnel, com as conferências de produção ligadas. Os endereços valem at�
 os túneis fecharem; na próxima vez o Cloudflare sorteia outros.
 
 A senha acima vale para todas as contas de exemplo (*@example.com) das duas
-feirinhas e foi sorteada agora; a fixa do seed não entra enquanto os túneis
-estiverem abertos. Quando terminar o teste, rode
+feirinhas. Ela é fixa e está escrita no código: quem tiver estes endereços
+entra nessas contas. Quando terminar o teste, rode
   scripts/federacao-dev.sh parar
 com túnel aberto, o seu banco de desenvolvimento está na internet.
 API da A: $TUNEL_A_API

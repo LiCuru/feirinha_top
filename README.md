@@ -418,20 +418,13 @@ São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. C
 
 - **Para abrir no celular:** mande o endereço para o seu próprio WhatsApp (uma conversa com o seu número) e toque nele no celular.
 - **São temporários:** só funcionam com o computador ligado e o sistema no ar. Depois que os túneis são fechados (ao desligar o sistema ou o computador), o Cloudflare sorteia outros endereços na próxima vez.
-- **São públicos:** qualquer pessoa que tiver o endereço abre o site. A Feirinha do Vale tem contas de exemplo; com túnel, o script sorteia uma senha nova para elas a cada vez e a imprime junto com os endereços. Mande os endereços (e essa senha) só para quem você quer que veja, e desligue quando terminar.
+- **São públicos:** qualquer pessoa que tiver o endereço abre o site. A Feirinha do Vale tem contas de exemplo com uma senha fixa, que está escrita neste README: quem tiver o endereço consegue entrar nelas. Mande os endereços só para quem você quer que veja, e desligue quando terminar.
 
 #### As contas de exemplo, para entrar e passear
 
 A Feirinha do Vale já vem com oito contas prontas, de pessoas inventadas. Elas existem só nela; a sua feirinha começa vazia, sem conta nenhuma. Abra o endereço da Feirinha do Vale, toque em entrar e use um dos e-mails da lista mais abaixo.
 
-**A senha é a mesma para as oito contas:**
-
-| Como você subiu o sistema | Senha das contas de exemplo |
-|---|---|
-| Com túneis: `scripts/subir.sh` | A senha sorteada que o script imprime no fim, ao lado do e-mail da Maria (começa com `Feira-`). Muda a cada vez que você roda o script. |
-| Sem túneis: `scripts/subir.sh --sem-tuneis` | **`Senha123!`** |
-
-Com túneis a `Senha123!` não entra, de propósito: ela está escrita no código, à vista de todo mundo, e com túnel a Feirinha do Vale fica aberta na internet. Qualquer pessoa que lesse o repositório entraria como Maria, que é moderadora.
+**A senha das oito contas é `Senha123!`**
 
 | E-mail para entrar | Quem é | O que dá para ver com ela |
 |---|---|---|

@@ -20,7 +20,7 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
  - Esse README (esse texto que você lê agora), foi feito com auxílio de IA, obviamente. Mas ele foi lido e relido e reescrito muitas e muitas vezes pensando na didática do conteúdo. Espero que quem quer que leia esse texto e seja um iniciante possa entender esses conceitos para conseguir rodar o sistema no seu próprio computador. É uma jornada longa.
 
- - Caso você tenha alguma dificuldade ou queira mais informações, fique à vontade para me mandar uma mensagem no WhatsApp: [telefone removido]
+ - Caso você tenha alguma dificuldade ou queira mais informações, fique à vontade para abrir uma issue aqui no GitHub.
 
 ## Quando o sistema fica pronto
 

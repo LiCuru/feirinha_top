@@ -19,6 +19,11 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-11 — o telefone sai do README
+
+- **README:** o aviso que trazia um número de WhatsApp agora manda abrir uma issue no GitHub.
+- **Histórico do git:** o número também aparecia em commits antigos (no README e em dois arquivos SQL do começo do projeto). O histórico das quatro branches foi reescrito com o `git filter-repo`, trocando o número por `[telefone removido]`. Todos os commits ganharam identificador novo. O push forçado para o GitHub e o GitLab fica por conta da dona do repositório; até ele ser feito, o histórico antigo continua nos dois sites. Quem já clonou precisa clonar de novo.
+
 ## 2026-12-10 — os dois scripts de subida ficam separados, com uma trava e um quadro; `primeira-vez.sh` vira `subir.sh`
 `sem commit ainda`
 

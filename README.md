@@ -246,7 +246,7 @@ Do zero até o sistema aberto no navegador ou no celular.
 
 **Onde isto já foi testado:** os scripts da pasta `scripts/` foram escritos para rodar no Linux e no Mac, mas até agora só foram rodados de verdade no Linux. No Mac, e no Windows pelo Ubuntu do WSL, ainda ninguém rodou. Se você rodar num deles e algo falhar, abra uma issue contando o erro.
 
-**Só quer olhar o sistema? O caminho curto:** faça os passos 1, 2 e 4 e pule o passo 3 inteiro. No fim, o script do passo 4 imprime o endereço da Feirinha do Vale (a feirinha de exemplo) e, logo abaixo dele, o e-mail e a senha de uma conta pronta, que vende e modera nela. Abra esse endereço, entre com essa conta e passeie pelas telas. A lista de todas as contas de exemplo está no passo 5. Não precisa criar conta em site nenhum. O que fica faltando sem o passo 3: criar contas novas (precisa do e-mail ou do "Entrar com Google") e enviar fotos. Dá para voltar e preencher depois.
+**Só quer olhar o sistema? O caminho curto:** faça os passos 1, 2 e 4 e pule o passo 3 inteiro. No fim, o script do passo 4 imprime o endereço das duas feirinhas (a sua e a Feirinha do Vale) e, logo abaixo de cada um, o e-mail e a senha de uma conta pronta, que vende e modera nela. Abra um dos endereços, entre com essa conta e passeie pelas telas. A lista de todas as contas de exemplo está no passo 5. Não precisa criar conta em site nenhum. O que fica faltando sem o passo 3: criar contas novas (precisa do e-mail ou do "Entrar com Google") e enviar fotos. Dá para voltar e preencher depois.
 
 ### 1. Instalar o git, o Docker e o cloudflared
 
@@ -349,7 +349,7 @@ Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variá
 
 **Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site, e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
 
-- **Para ver o sistema abrir e olhar as telas, não preencha nada** e entre com a conta de exemplo da Feirinha do Vale, que o script do passo 4 imprime. Esse script também põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
+- **Para ver o sistema abrir e olhar as telas, não preencha nada** e entre com a conta de exemplo que o script do passo 4 imprime. Esse script também põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
 - **Para criar conta e entrar**, preencha o e-mail (seção 7) **ou** o "Entrar com Google" (seção 4).
 - **Para enviar fotos**, preencha o armazenamento de arquivos (seção 8).
 - O resto pode ficar para depois.
@@ -382,7 +382,7 @@ As tabelas abaixo listam só as variáveis que dependem de um serviço de fora, 
 
 Três avisos:
 
-- **Sem a seção 8 nenhuma foto sobe**, e a segunda feirinha de exemplo aparece sem fotos.
+- **Sem a seção 8 nenhuma foto sobe**, e os anúncios de exemplo das duas feirinhas aparecem sem fotos.
 - **O "Entrar com Google" e o Melhor Envio não funcionam logo de cara**: os dois só aceitam endereços cadastrados no painel deles. Então, para funcionar, você precisaria, depois de subir a aplicação e gerar os links de acesso, cadastrar o link gerado dentro do painel de cada um desses serviços. Cada vez que cair o túnel (o link), se quiser que o serviço de login com o Google e o do Melhor Envio funcionem, você precisa ir no painel deles (do Google e do Melhor Envio) e informar o link do aplicativo. O passo 6 mostra onde.
 - **Guarde uma cópia do `API/.env.docker` fora do computador** depois de pronto. Sem o `PASSWORD_PEPPER` que estiver nele, nenhuma conta consegue mais entrar.
 
@@ -394,7 +394,7 @@ Sempre que editar um desses arquivos com o sistema no ar, rode o script do passo
 scripts/subir.sh
 ```
 
-Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda, de exemplo (a "Feirinha do Vale", já com contas e anúncios), ligadas uma à outra pela federação. No fim imprime o endereço de cada uma.
+Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda (a "Feirinha do Vale"), ligadas uma à outra pela federação. Numa instalação nova, as duas já vêm com contas e anúncios de exemplo. No fim imprime o endereço de cada uma.
 
 Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`. Mas se você fizer isso, vai ter muita dor de cabeça para conseguir abrir no celular com um link sem entender de redes. Então suba com os túneis e facilite sua vida.
 
@@ -418,17 +418,19 @@ São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. C
 
 - **Para abrir no celular:** mande o endereço para o seu próprio WhatsApp (uma conversa com o seu número) e toque nele no celular.
 - **São temporários:** só funcionam com o computador ligado e o sistema no ar. Depois que os túneis são fechados (ao desligar o sistema ou o computador), o Cloudflare sorteia outros endereços na próxima vez.
-- **São públicos:** qualquer pessoa que tiver o endereço abre o site. A Feirinha do Vale tem contas de exemplo com uma senha fixa, que está escrita neste README: quem tiver o endereço consegue entrar nelas. Mande os endereços só para quem você quer que veja, e desligue quando terminar.
+- **São públicos:** qualquer pessoa que tiver o endereço abre o site. As duas feirinhas têm contas de exemplo com uma senha fixa, que está escrita neste README: quem tiver o endereço consegue entrar nelas, inclusive como moderadora. Mande os endereços só para quem você quer que veja, e desligue quando terminar.
 
 #### As contas de exemplo, para entrar e passear
 
-A Feirinha do Vale já vem com oito contas prontas, de pessoas inventadas. Elas existem só nela; a sua feirinha começa vazia, sem conta nenhuma. Abra o endereço da Feirinha do Vale, toque em entrar e use um dos e-mails da lista mais abaixo.
+Numa instalação nova, **as duas feirinhas** já vêm com as mesmas oito contas prontas, de pessoas inventadas, e com os mesmos anúncios, grupos e pedidos de exemplo: a sua (a Feirinha Top) e a Feirinha do Vale. Dá para entrar em qualquer uma das duas.
+
+O script só põe os dados de exemplo na sua feirinha quando ela ainda não tem **nenhuma** conta. Uma feirinha que já tem contas nunca é mexida. Se você quer começar com a sua vazia, rode da primeira vez `FEIRINHA_SEM_EXEMPLOS=1 scripts/subir.sh`. Abra o endereço de uma das feirinhas, toque em entrar e use um dos e-mails da lista mais abaixo.
 
 **A senha das oito contas é `Senha123!`**
 
 | E-mail para entrar | Quem é | O que dá para ver com ela |
 |---|---|---|
-| `maria.seller@example.com` | Maria Vendedora | Vende hortaliças (tomate, alface, cenoura, manjericão). **É também a moderadora** da Feirinha do Vale: é com ela que se abre a moderação. |
+| `maria.seller@example.com` | Maria Vendedora | Vende hortaliças (tomate, alface, cenoura, manjericão). **É também a moderadora** das duas feirinhas: é com ela que se abre a moderação. |
 | `jose.seller@example.com` | José Vendedor | Vende mel, café, ovos e queijo. |
 | `ana.seller@example.com` | Ana Vendedora | Vende frutas, raízes, mudas e sementes. |
 | `pedro.buyer@example.com` | Pedro Comprador | Só compra: o carrinho e os pedidos de quem é cliente. |
@@ -452,7 +454,7 @@ Só faça este passo se você preencheu, no passo 3, as credenciais do "Entrar c
 ```
   Feirinha Top (a sua)
       https://quatro-palavras-sorteadas.trycloudflare.com
-      entre com a sua conta
+      maria.seller@example.com  /  Senha123!   (vende e modera nela)
 ```
 
 É esse o endereço que você vai cadastrar: o da **sua** feirinha. Não use o da Feirinha do Vale, nem os que aparecem como "API da A" e "API da B". Copie sem barra no final.

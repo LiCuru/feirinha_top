@@ -159,6 +159,42 @@ esperar() { # esperar <nome> <url> : até a API responder (a primeira subida com
     return 1
 }
 
+# na_api_a <comando...> : roda um comando num contêiner descartável da API da
+# A, com a pasta API/scripts montada. O contêiner `api` em si não tem essa
+# pasta (a imagem não a copia; só a `api-b` a recebe do compose da federação).
+na_api_a() {
+    COMPOSE_IGNORE_ORPHANS=1 "${UMA[@]}" run --rm --no-deps -T \
+        -v "$RAIZ/API/scripts:/repo/API/scripts:ro" \
+        server "$@" < /dev/null
+}
+
+# semear_a_se_vazia : numa feirinha A que ainda não tem NENHUMA conta
+# (instalação nova), põe nela o mesmo seed da B: contas, anúncios, grupos e
+# pedidos de exemplo. Uma A que já tem qualquer conta nunca é tocada. Para
+# começar com a A vazia: FEIRINHA_SEM_EXEMPLOS=1 scripts/subir.sh
+SEMEOU_A=0
+semear_a_se_vazia() {
+    [ "${FEIRINHA_SEM_EXEMPLOS:-0}" = 1 ] && return 0
+    [ "$(echo "SELECT count(*) FROM usuario;" | sql_a)" = "0" ] || return 0
+    SEMEOU_A=1
+    diga "Semeando a sua feirinha, que está vazia (as mesmas contas e anúncios de exemplo; uns dois minutos)"
+    na_api_a pnpm exec ts-node --transpile-only scripts/seed-marketplace.ts --fotos-no-acervo > "$REGISTRO.a" 2>&1 \
+        || { tail -30 "$REGISTRO.a" >&2; echo "A semeadura da sua feirinha falhou. Registro inteiro em $REGISTRO.a" >&2; exit 1; }
+    # Os mesmos acertos da B: sem janela de horário (para ter o que mostrar a
+    # qualquer hora), perfil público para quem vende, e a Maria na moderação.
+    # Só rodam aqui, logo depois do seed, quando tudo no banco é de exemplo.
+    sql_a <<'SQL'
+UPDATE usuario SET horario_pedidos_inicio = NULL, horario_pedidos_fim = NULL, horario_pedidos_dias = NULL;
+UPDATE grupo   SET horario_pedidos_inicio = NULL, horario_pedidos_fim = NULL, horario_pedidos_dias = NULL;
+UPDATE usuario SET perfil_publico = TRUE WHERE email LIKE '%.seller@example.com';
+SQL
+    na_api_a pnpm exec ts-node --transpile-only scripts/grant-moderacao.ts "$MODERADORA_B" >> "$REGISTRO.a" 2>&1 \
+        || { tail -15 "$REGISTRO.a" >&2; echo "Não consegui dar a moderação da sua feirinha a $MODERADORA_B." >&2; exit 1; }
+    # Joga fora o catálogo que a API guardou de antes do seed.
+    docker restart api > /dev/null
+    esperar "a API da A (reiniciada depois do seed)" "$API_A/recursos" api
+}
+
 # abrir_tunel <apelido> <porta> : abre (ou reaproveita) um túnel rápido e
 # devolve o endereço https que o Cloudflare sorteou.
 abrir_tunel() {
@@ -365,6 +401,8 @@ subir() {
     esperar "a API da A" "$API_A/recursos" api
     esperar "a API da B" "$API_B/recursos" api-b
 
+    semear_a_se_vazia
+
     local semeou=0
     if [ "$(echo "SELECT count(*) FROM usuario WHERE email = '$MODERADORA_B';" | sql_b)" = "0" ]; then
         semeou=1
@@ -418,7 +456,11 @@ SQL
     buscar
 
     printf '\nPronto.\n\n'
-    printf '  %s\n      %s\n      entre com a sua conta\n\n' "$NOME_A (a sua)" "$SITE_A"
+    if [ "$(echo "SELECT count(*) FROM usuario WHERE email = '$MODERADORA_B';" | sql_a)" != "0" ]; then
+        printf '  %s\n      %s\n      %s  /  %s   (vende e modera nela)\n\n' "$NOME_A (a sua)" "$SITE_A" "$MODERADORA_B" "$SENHA_EXEMPLO"
+    else
+        printf '  %s\n      %s\n      entre com a sua conta\n\n' "$NOME_A (a sua)" "$SITE_A"
+    fi
     printf '  %s\n      %s\n      %s  /  %s   (vende e modera nela)\n\n' "$NOME_B" "$SITE_B" "$MODERADORA_B" "$SENHA_EXEMPLO"
     if [ "$tuneis" = 1 ]; then
         cat <<FIM

@@ -26,6 +26,17 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **A feirinha A passa a nascer com o mesmo seed da B**, a pedido dela: o
+  `federacao-dev.sh subir` roda o `seed-marketplace.ts` na A quando ela não
+  tem NENHUMA conta (função `semear_a_se_vazia`), tira a janela de horário,
+  abre o perfil de quem vende e põe a Maria na moderação, como já fazia na B.
+  Uma A com qualquer conta não é tocada; `FEIRINHA_SEM_EXEMPLOS=1` pula. O
+  seed roda num contêiner descartável da API com `API/scripts` montada. O
+  README foi acertado. **Não rodado:** a semeadura da A em si (o banco de dev
+  tem 41 contas, então a trava não dispara); conferi a sintaxe, a trava e
+  que o contêiner enxerga os scripts. A conferir numa instalação limpa: as
+  duas feirinhas com o mesmo catálogo mostram, pela federação, cada anúncio
+  duas vezes (o local e o "De outra feirinha").
 - **A senha das contas de exemplo voltou a ser sempre `Senha123!`**, com ou
   sem túnel, por decisão dela (o `federacao-dev.sh subir` deixou de sortear
   uma senha quando abre túneis; isso desfaz essa parte da D118). O README

@@ -169,7 +169,7 @@ fi
 
 # ── 6. As duas feirinhas, federadas ─────────────────────────────────────────
 diga "6/6  Subindo a sua feirinha e a Feirinha do Vale, federadas"
-echo "Na primeira vez isto constrói as imagens e semeia a segunda feirinha:"
+echo "Na primeira vez isto constrói as imagens e semeia as duas feirinhas:"
 echo "conte de 10 a 20 minutos, conforme a internet e o computador."
 opcoes=()
 [ "$tuneis" = 1 ] && opcoes+=(--tuneis)
@@ -180,8 +180,9 @@ cat <<'FIM'
 ──────────────────────────────────────────────────────────────────────────────
 O QUE FAZER AGORA
 
-1. Abra o endereço da SUA feirinha (acima) e crie a sua conta.
-   Para a conta ser confirmada você precisa de e-mail configurado (seção 7 do
+1. Abra o endereço da SUA feirinha (acima). Numa instalação nova ela já vem
+   com as contas de exemplo: entre com o e-mail e a senha mostrados acima.
+   Para criar a SUA conta você precisa de e-mail configurado (seção 7 do
    API/.env.docker) ou do "Entrar com Google" (seção 4).
 
 2. Dê a si mesma os acessos de administração (troque pelo e-mail da conta):

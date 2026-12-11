@@ -4,13 +4,22 @@ Mercado online (marketplace) federado em software livre, focado em agroecologia 
 
 Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
+## Por onde começar
+
+- **Quero ver como o sistema é:** [as telas do sistema](#telas-do-sistema)
+- **Quero saber o que ele faz:** [o que o sistema faz](#o-que-o-sistema-faz)
+- **Quero rodar no meu computador:** [como rodar na sua máquina](#como-rodar-na-sua-máquina) (tem um caminho curto, para só olhar)
+- **Nunca ouvi falar de Docker:** [como o sistema roda](#como-o-sistema-roda)
+- **Quero entender as pastas e o código:** [como o repositório é organizado](#como-o-repositório-é-organizado) e [a arquitetura explicada](#para-entender-a-arquitetura-do-sistema)
+- **Quero saber o que posso fazer com o código:** [licença e usos](#licença-e-usos)
+
 ## Avisos importantes
 
  - O sistema roda completo no seu computador se você seguir os passos abaixo. É possível usar o sistema e apresentar para outras pessoas só compartilhando o link gerado. Mas atenção: ele não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
 
  - Esse README (esse texto que você lê agora), foi feito com auxílio de IA, obviamente. Mas ele foi lido e relido e reescrito muitas e muitas vezes pensando na didática do conteúdo. Espero que quem quer que leia esse texto e seja um iniciante possa entender esses conceitos para conseguir rodar o sistema no seu próprio computador. É uma jornada longa.
 
- - Caso você tenha alguma dificuldade ou queira mais informações, fique a vontade para me mandar uma mensagem no WhatsApp: [telefone removido]
+ - Caso você tenha alguma dificuldade ou queira mais informações, fique à vontade para me mandar uma mensagem no WhatsApp: [telefone removido]
 
 ## Licença e usos
 
@@ -28,7 +37,7 @@ Se você distribuir o programa ou oferecê-lo a outras pessoas pela internet, mo
 
 Quer ver antes de ler? [Pule para as telas do sistema](#telas-do-sistema).
 
-- Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, correios ou retirada na loja.
+- Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, envio por transportadora ou retirada na loja.
 - Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
 - Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
 - Provê a estrutura para fazer diferentes tipos de entrega: delivery, envio ou retirada na loja.
@@ -37,7 +46,7 @@ Quer ver antes de ler? [Pule para as telas do sistema](#telas-do-sistema).
 - O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco EFI ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco EFI ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
 - Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site. 
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
-- Para poder vender no site, os usuários ou grupos que pretender vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
+- Para poder vender no site, os usuários ou grupos que pretendem vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
 
 
 ## Como o sistema roda
@@ -48,7 +57,7 @@ O sistema roda com Docker, então, para entender o sistema, é necessário enten
 
 Um sistema como este não é um programa só. Ele precisa de um banco de dados instalado, de uma versão certa do Node.js, de dezenas de bibliotecas, cada uma na versão certa, e de várias configurações. Instalar tudo isso à mão no seu computador dá trabalho, demora, e costuma dar errado: o que funciona no computador de uma pessoa não funciona no de outra, porque cada um tem um sistema operacional e versões diferentes das coisas.
 
-O **Docker** é um programa que resolve isso através de **conteineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda esse kit já pré configurado e aí é só alegria.
+O **Docker** é um programa que resolve isso através de **contêineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda esse kit já pré configurado e aí é só alegria.
 
 No seu computador você instala só o Docker; o resto fica lá dentro.
 
@@ -74,33 +83,33 @@ Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes del
 
 - **o sistema operacional + banco de dados.**
 
-A relação entre o **container** e **imagem**:
+A relação entre o **contêiner** e **imagem**:
 
 - a **imagem** é o molde, parado, guardado no disco (seria tipo o pendrive com o sistema operacional + programas dentro)
 - o **contêiner** é o computador rodando depois de você instalar o sistema operacional com os programas que vem dentro do pendrive
 
-Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesma receita de bolo saem vários bolos, ou de um pendrive com Linux (**imagem**), você liga vários computadores rodando aquele mesmo linux do pendrive (**container**).
+Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesma receita de bolo saem vários bolos, ou de um pendrive com Linux (**imagem**), você liga vários computadores rodando aquele mesmo linux do pendrive (**contêiner**).
 
 ### De onde vem a imagem: o Dockerfile e a fase de build
 
-Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile`. e que, dentro da pasta `frontend`, existe outro arquivo `Dockerfile`. Ele é a receita, escrita passo a passo: 
+Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile`, e que, dentro da pasta `frontend` (na subpasta `dockerfile_development`), existe outro arquivo `Dockerfile`. Ele é a receita, escrita passo a passo: 
 
 - "baixe e instale um Linux com o Node.js"
 - "copie o código do programa para dentro da imagem",
 - "instale as bibliotecas"
 - "quando ligar, rode este comando"
 
-O `Dockerfile` é literalmente um série de instruções que vai gerar uma **imagem**. Pra fins didáricos, é como se ele gerasse um arquivo .iso, igual esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
+O `Dockerfile` é literalmente uma série de instruções que vai gerar uma **imagem**. Pra fins didáticos, é como se ele gerasse um arquivo .iso, igual esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
 
-O Docker lê esse `Dockerfile` e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up` (não se preocupe, está explicado o que é esse comando mais abaixo), porque, da primeira vez, ele faz o **build**: roda os comandos do `Dockerfile`, baixando tudo da internet e efetuando as configuração. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner usando a imagem que já está guardada no seu computador.
+O Docker lê esse `Dockerfile` e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up` (não se preocupe, está explicado o que é esse comando mais abaixo), porque, da primeira vez, ele faz o **build**: roda os comandos do `Dockerfile`, baixando tudo da internet e efetuando as configurações. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner usando a imagem que já está guardada no seu computador.
 
 Acontece assim:
 
 - **Dockerfile** (a receita) está lá guardada nas pastas `API` e `frontend`
 - Você manda o Docker subir a aplicação
 - O Docker constrói (**build**) cada **imagem** usando o seu respectivo **Dockerfile**
-- O Docker pega cada **imagem** e roda cada uma em um **container**
-- O Docker cria redes de comunicação entre os 3 conteineres (API, frontend, e banco de dados)
+- O Docker pega cada **imagem** e roda cada uma em um **contêiner**
+- O Docker cria redes de comunicação entre os 3 contêineres (API, frontend, e banco de dados)
 
 
 ### Os 3 contêineres deste sistema
@@ -113,17 +122,17 @@ A Feirinha roda em 3 contêineres, cada um com um trabalho:
 | `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
 | `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
 
-Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** que é lido pelo processo de **build** (etapa de construção da **imagem**). `API`, `frontend` e `database` cada uma dessas imagens roda em um conteiner.
+Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** que é lido pelo processo de **build** (etapa de construção da **imagem**). `API`, `frontend` e `database` cada uma dessas imagens roda em um contêiner.
 
-O banco de dados também roda em um container, mas a imagem dele vem pronto, ou seja, ela não passa pelo processo de **build**, não é construída, dentro do seu computador. A **imagem** do banco de dados é simplesmente baixada pronta. Ela é feita por outras pessoas e usado no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
+O banco de dados também roda em um contêiner, mas a imagem dele vem pronta, ou seja, ela não passa pelo processo de **build**, não é construída, dentro do seu computador. A **imagem** do banco de dados é simplesmente baixada pronta. Ela é feita por outras pessoas e usada no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
 
 ### O que é o `compose.yaml`
 
 Três contêineres precisam ser ligados na ordem certa, com as configurações certas, e precisam conseguir conversar entre si. Fazer isso digitando um comando para cada um seria trabalhoso e é a mesma coisa que pedir pra errar e ter dor de cabeça. Então existem arquivos prontos com as instruções do tipo:
 
-- construa a imagem do container
-- suba o container
-- ligue os conteineres
+- construa a imagem do contêiner
+- suba o contêiner
+- ligue os contêineres
 
 Cada instrução dessas é uma burocracia pra fazer manualmente.
 
@@ -138,7 +147,7 @@ No `compose.yaml` está escrito:
 - **os arquivos de configuração e a senha** que cada contêiner recebe ao nascer;
 - **onde os dados ficam guardados**: num espaço do Docker chamado volume, que continua existindo quando o contêiner é desligado. Por isso desligar o sistema não apaga as contas nem os anúncios.
 
-Com esse arquivo, um comando só (`docker compose up`) , o Docker lẽ o arquivo `compose.yaml` (que está na pasta raíz desse repositório) e constrói as imagens que faltam, cria as redes e liga os três contêineres.
+Com esse arquivo, um comando só (`docker compose up`) , o Docker lê o arquivo `compose.yaml` (que está na pasta raiz desse repositório) e constrói as imagens que faltam, cria as redes e liga os três contêineres.
 
 O script `scripts/subir.sh`, do passo 4 mais abaixo, usa esse mesmo Docker Compose por baixo, mas faz mais do que o `docker compose up` sozinho:
 
@@ -198,7 +207,7 @@ feirinha_top/
 ├── frontend/                 # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
-├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
+├── docs/                     # a documentação: explicador, decisões, guias, roteiros de teste
 ├── scripts/                  # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar)
 │                             #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
@@ -210,7 +219,7 @@ feirinha_top/
 
 https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4
 
-Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site do DBdiagram.
+Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas.sql` no site do DBdiagram.
 
 
 ## Como rodar na sua máquina
@@ -218,6 +227,8 @@ Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas` no site
 Do zero até o sistema aberto no navegador ou no celular.
 
 **Onde isto já foi testado:** os scripts da pasta `scripts/` foram escritos para rodar no Linux e no Mac, mas até agora só foram rodados de verdade no Linux. No Mac, e no Windows pelo Ubuntu do WSL, ainda ninguém rodou. Se você rodar num deles e algo falhar, abra uma issue contando o erro.
+
+**Só quer olhar o sistema? O caminho curto:** faça os passos 1, 2 e 4 e pule o passo 3 inteiro. No fim, o script do passo 4 imprime o endereço da Feirinha do Vale (a feirinha de exemplo) e, logo abaixo dele, o e-mail e a senha de uma conta pronta, que vende e modera nela. Abra esse endereço, entre com essa conta e passeie pelas telas. Não precisa criar conta em site nenhum. O que fica faltando sem o passo 3: criar contas novas (precisa do e-mail ou do "Entrar com Google") e enviar fotos. Dá para voltar e preencher depois.
 
 ### 1. Instalar o git, o Docker e o cloudflared
 
@@ -320,7 +331,7 @@ Abra `API/.env.docker` e `frontend/.env.docker` num editor de texto. Cada variá
 
 **Reserve mais de uma hora para preencher tudo.** Quase todo valor é uma chave que você gera criando conta num site, e cada cadastro leva de 5 a 20 minutos. Não precisa fazer tudo de uma vez:
 
-- **Para ver o sistema abrir e olhar as telas, não preencha nada.** O script do passo 4 põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
+- **Para ver o sistema abrir e olhar as telas, não preencha nada** e entre com a conta de exemplo da Feirinha do Vale, que o script do passo 4 imprime. O script do passo 4 põe a senha do banco no `DATABASE_URL` (seção 1) e sorteia os segredos da seção 3 do `API/.env.docker`. Essas duas seções não dependem de site nenhum.
 - **Para criar conta e entrar**, preencha o e-mail (seção 7) **ou** o "Entrar com Google" (seção 4).
 - **Para enviar fotos**, preencha o armazenamento de arquivos (seção 8).
 - O resto pode ficar para depois.
@@ -367,7 +378,7 @@ scripts/subir.sh
 
 Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda, de exemplo (a "Feirinha do Vale", já com contas e anúncios), ligadas uma à outra pela federação. No fim imprime o endereço de cada uma.
 
-Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`. Mas se você fizer isso, vai ter muita dor de cabeça para conseguir abrir no celular com um link sem entender de redes. Então suba com os tuneis e facilite sua vida.
+Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`. Mas se você fizer isso, vai ter muita dor de cabeça para conseguir abrir no celular com um link sem entender de redes. Então suba com os túneis e facilite sua vida.
 
 **São dois scripts na pasta `scripts/`, e cada um tem um papel.** Não confunda os dois:
 
@@ -544,7 +555,7 @@ scripts/federacao-dev.sh apagar    # o mesmo que parar, e ainda APAGA o banco da
 
 
 ## Para entender a arquitetura do sistema:
-Recomendo ler o arquivo abaixo. Nesse documento, eu listei para o Claude os conceitos e as definições que considero importantes para entender como está construído e como funciona esse sistema. Pedi para o Claude explicar esses conceitos para que um iniciante em TI possa entender. Apesar dele ter sido gerado com IA, eu li ele e achei que está bom. Se você dominar os conceitos que a IA explica nesse arquivo, você vai entender a arquitetura geral do sistema. Vale a pena ir pedindo para uma IA ir tirando suas dúvidas acerca de cada conceito apresentado no arquivo. Lembrando que apesar desse documento ter sido escrito por uma IA, os conceitos que ele explica foram escolhidos por mim, um humana, que acha que esses conceitos são importantes de serem compreendidos para entender o sistema.
+Recomendo ler o arquivo abaixo. Nesse documento, eu listei para o Claude os conceitos e as definições que considero importantes para entender como está construído e como funciona esse sistema. Pedi para o Claude explicar esses conceitos para que um iniciante em TI possa entender. Apesar dele ter sido gerado com IA, eu li ele e achei que está bom. Se você dominar os conceitos que a IA explica nesse arquivo, você vai entender a arquitetura geral do sistema. Vale a pena ir pedindo para uma IA ir tirando suas dúvidas acerca de cada conceito apresentado no arquivo. Lembrando que apesar desse documento ter sido escrito por uma IA, os conceitos que ele explica foram escolhidos por mim, uma humana, que acha que esses conceitos são importantes de serem compreendidos para entender o sistema.
 
 - **Arquitetura explicada para quem está começando (escrito para iniciantes em TI):** [`docs/ARQUITETURA_E_EXPLICACOES.md`](docs/ARQUITETURA_E_EXPLICACOES.md)
 

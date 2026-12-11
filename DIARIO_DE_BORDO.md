@@ -26,6 +26,13 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **Revisão do `README.md` da raiz pensando em quem é iniciante:** sumário
+  "Por onde começar" no topo; "caminho curto" em "Como rodar" (passos 1, 2 e
+  4, entrando com a conta de exemplo da Feirinha do Vale, sem preencher o
+  passo 3); "correios" saiu da lista de entregas (o despacho é por
+  transportadora, D117); `docs/` deixou de ser "esta pasta" na árvore; o
+  caminho do Dockerfile do app e o nome `tabelas_para_diagramas.sql`
+  acertados; "contêiner" numa grafia só e erros de digitação corrigidos.
 - **Passo 6 novo no `README.md` da raiz: cadastrar o endereço do túnel no
   Google e no Melhor Envio.** Diz qual endereço usar (o da feirinha A, não os
   da API), onde colar em cada painel ("Origens JavaScript autorizadas" no

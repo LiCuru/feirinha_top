@@ -12,14 +12,32 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 - **Nunca ouvi falar de Docker:** [como o sistema roda](#como-o-sistema-roda)
 - **Quero entender as pastas e o código:** [como o repositório é organizado](#como-o-repositório-é-organizado) e [a arquitetura explicada](#para-entender-a-arquitetura-do-sistema)
 - **Quero saber o que posso fazer com o código:** [licença e usos](#licença-e-usos)
+- **Quero saber quando fica pronto:** [quando o sistema fica pronto](#quando-o-sistema-fica-pronto)
 
 ## Avisos importantes
 
- - O sistema roda completo no seu computador se você seguir os passos abaixo. É possível usar o sistema e apresentar para outras pessoas só compartilhando o link gerado. Mas atenção: ele não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto.
+ - O sistema roda completo no seu computador se você seguir os passos abaixo. É possível usar o sistema e apresentar para outras pessoas só compartilhando o link gerado. Mas atenção: ele não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto. A estimativa de quando isso acontece está em [Quando o sistema fica pronto](#quando-o-sistema-fica-pronto).
 
  - Esse README (esse texto que você lê agora), foi feito com auxílio de IA, obviamente. Mas ele foi lido e relido e reescrito muitas e muitas vezes pensando na didática do conteúdo. Espero que quem quer que leia esse texto e seja um iniciante possa entender esses conceitos para conseguir rodar o sistema no seu próprio computador. É uma jornada longa.
 
  - Caso você tenha alguma dificuldade ou queira mais informações, fique à vontade para me mandar uma mensagem no WhatsApp: [telefone removido]
+
+## Quando o sistema fica pronto
+
+Estimativa feita em dezembro de 2026. O sistema só vai ser considerado pronto depois de três coisas, nesta ordem: percorrer todas as jornadas, passar o sistema a limpo e fazer um bom scan de vulnerabilidade.
+
+**Onde as jornadas estão:** das 43 jornadas de [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), 12 estão percorridas e aprovadas e 31 ainda faltam (8 pela metade e 23 não começadas).
+
+**Quando elas terminam**, pelo ritmo de trabalho até aqui:
+
+| Cenário | Sessões de trabalho por semana nas jornadas | As jornadas terminam por volta de |
+|---|---|---|
+| Quase todo o tempo vai para as jornadas | 2 a 3 | fim de março de 2027 |
+| Metade do tempo para as jornadas, metade para ideias novas (o ritmo atual) | 1 a 1,5 | maio a julho de 2027 |
+
+**Quando o sistema fica pronto:** por volta de **setembro de 2027**. Depois das jornadas ainda vêm o "passar a limpo", o scan de vulnerabilidade e o conserto do que o scan encontrar. O scan fica por último de propósito: cada conserto feito durante as jornadas muda o código e pode abrir uma falha nova.
+
+É uma estimativa, não uma promessa. O projeto é tocado nas horas vagas, e a data anda conforme o tempo que sobra.
 
 ## Licença e usos
 

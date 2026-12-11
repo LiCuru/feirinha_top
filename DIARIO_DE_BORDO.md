@@ -26,6 +26,12 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **Seção "Quando o sistema fica pronto" no `README.md`**, depois dos avisos:
+  43 jornadas, 12 aprovadas, 31 por fechar; a tabela dos dois cenários (fim
+  de março de 2027 com quase todo o tempo nas jornadas; maio a julho de 2027
+  no ritmo atual); e sistema pronto por volta de setembro de 2027, depois do
+  "passar a limpo" e do scan. A conta das sessões é estimativa minha; setembro
+  é a expectativa dela.
 - **No `README.md`, "como desligar" saiu do passo 5 e foi para o passo 8**
   (agora "Desligar, e ligar das próximas vezes"), porque os passos 6 e 7
   precisam do sistema no ar e desligar troca os endereços. Mais quatro acertos

@@ -230,7 +230,6 @@ feirinha_top/
 ├── scripts/                  # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar)
 │                             #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
-├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
 ```
 

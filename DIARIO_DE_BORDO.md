@@ -26,6 +26,13 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigo sugeria que só servia uma vez, e ele é o comando de subir sempre. Os
   guias, os modelos de ambiente e as mensagens dos scripts foram acertados; as
   entradas antigas deste diário guardam o nome da época.
+- **`CONTRIBUTING.md` e `SECURITY.md` saíram da raiz para `docs/rascunhos/`**,
+  a pedido dela, para o GitHub deixar de mostrá-los como abas do repositório
+  até ela revisar. Saíram também da árvore dos dois READMEs; o link do
+  `docs/DEPLOY_VPS.md` foi acertado. Para voltarem a aparecer, basta movê-los
+  de volta para a raiz. Na revisão: o `CONTRIBUTING.md` ainda diz que o
+  serviço é gratuito (D78), o que deixou de valer com a mensalidade (D93), e
+  manda rodar pelo `docs/README.md`.
 - **Seção "Quando o sistema fica pronto" no `README.md`**, depois dos avisos:
   43 jornadas, 12 aprovadas, 31 por fechar; a tabela dos dois cenários (fim
   de março de 2027 com quase todo o tempo nas jornadas; maio a julho de 2027

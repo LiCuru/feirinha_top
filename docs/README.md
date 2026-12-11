@@ -36,7 +36,6 @@ feirinha_top/
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
 ├── scripts/                  # subir.sh (sobe tudo depois do clone) e federacao-dev.sh (duas feirinhas federadas)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
-├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
 ```
 

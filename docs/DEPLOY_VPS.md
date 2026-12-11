@@ -14,7 +14,7 @@ HTTPS e backup, e o que precisa de cuidado humano para ela continuar segura.
 > comandos foram conferidos contra o código, mas a sequência inteira nunca
 > rodou. Se um passo falhar, o mais provável é que o erro seja do guia: avise
 > (uma issue serve; se for falha de segurança, siga o
-> [`SECURITY.md`](../SECURITY.md)).
+> [`SECURITY.md`](rascunhos/SECURITY.md)).
 >
 > Pelo mesmo motivo: **não ponha dados de pessoas reais numa instalação feita
 > hoje.** Use para testar e aprender.

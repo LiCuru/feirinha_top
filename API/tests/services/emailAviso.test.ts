@@ -38,6 +38,27 @@ describe('EmailAvisoService', () => {
         expect(send).toHaveBeenCalledTimes(1);
     });
 
+    it('D125: a aprovação (e a recusa) do documento de identidade sai por e-mail, com o link da página do entregador e descadastro próprio', async () => {
+        const send = jest.spyOn(emailService, 'sendAvisoEmail').mockResolvedValue(undefined);
+        await NotificacaoService.create({ usuarioId: userId, tipo: 'identidade_aprovada', titulo: 'Identidade aprovada', corpo: 'Seu documento de identidade foi aprovado.', refTipo: 'usuario_identidade' });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(send).toHaveBeenCalledTimes(1);
+        const [, aviso] = send.mock.calls[0] as any[];
+        expect(aviso.titulo).toBe('Identidade aprovada');
+        expect(aviso.url).toMatch(/\/entregador(\?lente=eu)?$/);
+        expect(aviso.descadastroUrl).toMatch(/\/avisos\/descadastrar\?token=/);
+        // A categoria é própria: descadastrar dela não mexe nos e-mails de repasse.
+        expect((await EmailAvisoService.estado(userId)).map((c) => c.categoria).sort()).toEqual(['identidade', 'repasses']);
+        await EmailAvisoService.definir(userId, 'identidade', false);
+        await NotificacaoService.create({ usuarioId: userId, tipo: 'identidade_rejeitada', titulo: 'Documento não aceito', corpo: 'foto ilegível', refTipo: 'usuario_identidade' });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(send).toHaveBeenCalledTimes(1);
+        await EmailAvisoService.definir(userId, 'identidade', true);
+        await NotificacaoService.create({ usuarioId: userId, tipo: 'identidade_rejeitada', titulo: 'Documento não aceito', corpo: 'foto ilegível', refTipo: 'usuario_identidade' });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(send).toHaveBeenCalledTimes(2);
+    });
+
     it('o link do e-mail descadastra a categoria; token adulterado é recusado; religar pela conta volta a enviar', async () => {
         const token = EmailAvisoService.tokenDescadastro(userId, 'repasses')!;
         expect(token).toBeTruthy();

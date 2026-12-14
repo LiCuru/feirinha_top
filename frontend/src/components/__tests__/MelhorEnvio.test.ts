@@ -97,12 +97,80 @@ describe('MelhorEnvioConta — Configurações', () => {
     })
 })
 
+// 2026-12-13: a caixa diz de quem é a conta do Melhor Envio e avisa quando a
+// mesma conta está conectada em outro lugar. Mostra e avisa; não proíbe.
+describe('MelhorEnvioConta — de quem é a conta', () => {
+    const base = { disponivel: true, conectada: true, desde: '2026-12-13T12:00:00.000Z' }
+
+    it('mostra o nome e o e-mail da conta do Melhor Envio; sem outra conexão, sem aviso', async () => {
+        apiMock.get.mockResolvedValue(ok({ ...base, conta: { email: 'maria@exemplo.test', nome: 'Maria das Dores' }, tambem_em: [] }))
+        const w = montar(MelhorEnvioConta, {})
+        await flushPromises()
+        const linha = w.find('[data-test="melhor-envio-de-quem"]').text()
+        expect(linha).toContain('Maria das Dores')
+        expect(linha).toContain('maria@exemplo.test')
+        expect(w.find('[data-test="melhor-envio-tambem-em"]').exists()).toBe(false)
+        expect(w.find('[data-test="melhor-envio-sem-identificacao"]').exists()).toBe(false)
+    })
+
+    it('a mesma conta em outra pessoa e num grupo: avisa com os nomes, e o botão de desconectar continua', async () => {
+        apiMock.get.mockResolvedValue(ok({ ...base, conta: { email: 'maria@exemplo.test', nome: 'Maria' }, tambem_em: [{ tipo: 'pessoa', nome: 'Outra Conta' }, { tipo: 'grupo', nome: 'Ateliê' }] }))
+        const w = montar(MelhorEnvioConta, {})
+        await flushPromises()
+        const aviso = w.find('[data-test="melhor-envio-tambem-em"]').text()
+        expect(aviso).toContain('Outra Conta (pessoa), Ateliê (grupo)')
+        expect(aviso).toContain('mesma carteira')
+        expect(w.find('[data-test="melhor-envio-desconectar"]').exists()).toBe(true)
+    })
+
+    it('conexão antiga, sem identificação: explica e sugere conectar de novo', async () => {
+        apiMock.get.mockResolvedValue(ok({ ...base, conta: null, tambem_em: [] }))
+        const w = montar(MelhorEnvioConta, {})
+        await flushPromises()
+        expect(w.find('[data-test="melhor-envio-sem-identificacao"]').text()).toContain('conecte de novo')
+        expect(w.find('[data-test="melhor-envio-de-quem"]').exists()).toBe(false)
+    })
+})
+
 describe('EtiquetaFrete — card da fila de Entregas', () => {
+    // 2026-12-13: com a etiqueta comprada, o código de rastreio aparece com o link para acompanhar.
+    it('etiqueta comprada: mostra o código de rastreio e o link do Melhor Rastreio (Correios, o site deles)', () => {
+        const jad = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Jadlog .Com', coleta: false, rastreioInicial: '604802117' })
+        expect(jad.find('[data-test="etiqueta-rastreio"]').text()).toContain('604802117')
+        expect(jad.find('[data-test="etiqueta-rastreio-link"]').attributes('href')).toBe('https://www.melhorrastreio.com.br/rastreio/604802117')
+        jad.unmount()
+        const cor = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Correios PAC', coleta: false, rastreioInicial: 'AA123456789BR' })
+        expect(cor.find('[data-test="etiqueta-rastreio-link"]').attributes('href')).toContain('rastreamento.correios.com.br')
+        cor.unmount()
+        const sem = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Jadlog .Com', coleta: false })
+        expect(sem.find('[data-test="etiqueta-rastreio"]').exists()).toBe(false)
+        sem.unmount()
+    })
+
+    // 2026-12-13: a cotação diz sempre se o serviço tem coleta ou não.
+    it('antes de gerar a etiqueta: diz "sem coleta" quando o serviço não busca; pedido antigo, sem a informação, não diz nada', () => {
+        const sem = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: false, servico: 'Correios PAC', coleta: false })
+        expect(sem.find('[data-test="etiqueta-coleta"]').text()).toBe('Sem coleta: você leva o pacote a um ponto de postagem.')
+        // 2026-12-13: "ponto de postagem" é link para o mapa de pontos parceiros.
+        const link = sem.find('[data-test="etiqueta-pontos"]')
+        expect(link.text()).toBe('ponto de postagem')
+        expect(link.attributes('href')).toBe('https://lp.melhorenvio.com.br/ponto-parceiro/')
+        expect(link.attributes('target')).toBe('_blank')
+        const comprada = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Jadlog .Com', coleta: false })
+        expect(comprada.find('[data-test="etiqueta-pontos"]').text()).toBe('ponto de postagem da transportadora')
+        expect(comprada.find('[data-test="etiqueta-pontos"]').attributes('href')).toBe('https://lp.melhorenvio.com.br/ponto-parceiro/')
+        comprada.unmount()
+        sem.unmount()
+        const antigo = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: false, servico: 'Correios PAC', coleta: null })
+        expect(antigo.find('[data-test="etiqueta-coleta"]').exists()).toBe(false)
+        antigo.unmount()
+    })
+
     it('sem etiqueta: gerar pede confirmação (sai dinheiro da carteira) e avisa o card', async () => {
         apiMock.post.mockResolvedValue(ok({ id: 'c-1' }))
         const w = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: false, servico: 'Jadlog .Package', coleta: true })
         expect(w.text()).toContain('Jadlog .Package')
-        expect(w.text()).toContain('com coleta')
+        expect(w.find('[data-test="etiqueta-coleta"]').text()).toContain('Com coleta')
         await w.find('[data-test="etiqueta-gerar"]').trigger('click')
         await flushPromises()
         expect(apiMock.post).not.toHaveBeenCalled()

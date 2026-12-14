@@ -419,6 +419,9 @@ export class ImageService {
       prisma.usuarioIdentidade.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
       prisma.vendedorDocumentoImagem.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
       prisma.documentoImagem.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      // Comprovante de gasto no cofre (2026-12-12): o vínculo, mesmo retirado, é histórico do livro.
+      // Só o arquivo privado conta; a foto comum de um ganho continua apagável por quem enviou.
+      prisma.atividadeFinanceiraImagem.findFirst({ where: { imagem_id: imageId, imagem: { NOT: { imagem_url: { startsWith: 'http' } } } }, select: { id: true } }),
     ]);
     return achou.some(Boolean);
   }

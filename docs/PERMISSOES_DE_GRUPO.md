@@ -29,7 +29,7 @@ oferece — só pares que significam algo).
 |---|---|---|
 | `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). Desde 2026-10-16 vale também na **tela de detalhe da produção**: `GET /auth/atividades/:id` devolve `pode_gerenciar` (= `canManage`) e o front liga os controles por ele, não mais por `is_owner`. Desde 2026-10-31 (D76) `visualizar` também decide **quem assina** no detalhe: membro com `producao / visualizar` (e dona, e raiz) vê o `@` de quem postou cada foto/anotação e quem definiu a visibilidade; quem é de fora vê o **grupo** (nome e logo) como autor de tudo, sem `@` nem id de membro. *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo. Desde 2026-11-23 quem tem `gerenciar` recebe o aviso (sino + push) de cada venda do grupo quando o comprador anexa o comprovante, e o de entrega não realizada — junto com quem criou o grupo, quem tem `perfil / gerenciar` e a produtora do item. `visualizar` e `aprovar` não recebem. |
-| `financeiro` | visualizar, gerenciar (+ `consultar`, implícito, só no grupo da plataforma — D79/D107) | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
+| `financeiro` | visualizar, gerenciar (+ `consultar`, implícito, só no grupo da plataforma — D79/D107) | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ). Desde 2026-12-12 (D131, a ALT-5 da revisão de segurança) `gerenciar` é também quem dá a **baixa do Pix com comprovante** numa venda do grupo: confirmar, "não confere" e desfazer (`CompraService.assertPodeMexerNaBaixa`); `produtos / gerenciar` deixou de bastar. Quem tem `gerenciar` aqui abre o pedido de venda do grupo; para ver a lista de vendas ainda precisa de `produtos / visualizar` |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
 | `entrega_local` / `entrega_correios` / `entrega_retirada` | entregar, gerenciar | dar baixa nas entregas daquele método; `gerenciar` abre histórico + totais |
 | `compras` | visualizar, gerenciar | **Compras do grupo** (sprint fiscal, 2026-08-22): `visualizar` lê as compras feitas em nome do grupo (só sob a lente); `gerenciar` fecha pedido **em nome do grupo** (CNPJ do grupo, endereço do grupo, nota fiscal em nome do grupo), anexa comprovante, contesta reembolso, confirma reembolso, reporta não-entregue, cancela e pede nota. `compras / aprovar` não existe. Exige `cnpj` no cadastro fiscal do grupo. Ver `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md` etapas 8–10 e D38. |
@@ -289,15 +289,24 @@ serviço de compras.
   continua, só como marca de qual grupo é o da plataforma.
 - **Prestação de contas — nível implícito `consultar` (D79, 2026-11-01; saiu
   em 2026-11-18 com a D94; voltou em 2026-11-27 com a D107, sem o link de
-  doação).** Só no grupo da plataforma (`GRUPO_PLATAFORMA_ID`; `plataforma:
-  true` no payload). Qualquer pessoa logada que NÃO tem `financeiro /
-  visualizar` nele entra em consulta: sem linha de acesso, sem convite, sem
-  identidade aprovada (`GrupoAuthService.ehConsultaPublica`, resolver
-  `resolveGrupoContextoConsulta`). Libera **só** `GET /auth/gastos/resumo`,
+  doação; desde 2026-12-12, com a D128, só para quem vende).** Só no grupo
+  da plataforma (`GRUPO_PLATAFORMA_ID`; `plataforma: true` no payload).
+  **Quem vende** (pessoa com a última solicitação de vendedora `aprovada`,
+  ou criadora/integrante com acesso aceito de um grupo cuja última
+  solicitação está `aprovada`) e quem é do próprio grupo da plataforma, se
+  NÃO tem `financeiro / visualizar` nele, entra em consulta: sem linha de
+  acesso, sem convite, sem identidade aprovada
+  (`GrupoAuthService.podeConsultar` e `ehQuemVende`, resolver
+  `resolveGrupoContextoConsulta`). Quem só compra recebe Forbidden no
+  resumo, erro em `minhas-permissoes` e `grupo: null` em
+  `GET /auth/grupos/consulta` (a entrada some do seletor). Libera **só** `GET /auth/gastos/resumo`,
   mascarado (`GastoService.mascararParaConsulta`: sem "de quem é", quem
   comprou, quem lançou, pedidos do frete e **horas** (D89); o lançamento
   "Mensalidade de <quem pagou>" sai só como "Mensalidade" (D107); fotos dos
-  cards ficam; o filtro `dono` é ignorado). Todas as outras rotas de
+  cards ficam; as fotos dos lançamentos, que são comprovantes, saem vazias
+  desde 2026-12-12, e o arquivo da foto de qualquer lançamento (gasto ou ganho) mora no bucket
+  privado, servido só por `GET /auth/gastos/comprovantes/:imagemId/arquivo`
+  a quem tem `financeiro / visualizar` ou é a dona do lançamento (D129); o filtro `dono` é ignorado). Todas as outras rotas de
   `financeiro / visualizar` seguem em `resolveGrupoContexto` e recusam quem
   consulta. `minhas-permissoes` devolve `consulta: true` + `financeiro /
   consultar`; `GET /auth/grupos/consulta` dá o card do grupo para o seletor

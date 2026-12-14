@@ -1,11 +1,12 @@
 import { Request, Response } from 'express';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
-import { GastoService } from '../services/gasto/gastoService';
+import { GastoService, caminhoComprovanteGasto } from '../services/gasto/gastoService';
 import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
 import { resolveGrupoContexto, resolveGrupoContextoFinanceiro, resolveGrupoContextoConsulta } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { prisma } from '../prismaClient';
+import { ImageService } from '../services/content/imageService';
 
 /**
  * Lente para HORAS (2026-10-23): as horas são da pessoa (created_by), não do
@@ -163,6 +164,41 @@ export const addImagemAtividadeFinanceira = async (req: Request, res: Response):
         const { imagem_id } = req.body ?? {};
         if (typeof imagem_id !== 'string') { res.status(400).json({ error: 'imagem_id é obrigatório' }); return; }
         res.status(201).json(await GastoService.addImagemAtividade(userId, req.params.atividadeId, imagem_id));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Comprovante de gasto: sobe direto para o cofre (bucket privado), antes de
+ * existir o lançamento — o formulário manda o id no POST do gasto, ou o
+ * anexa a um gasto já gravado. A resposta não traz endereço de arquivo: só o
+ * id e o caminho do proxy autenticado.
+ */
+export const enviarComprovanteGasto = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+        const imagem = await ImageService.createComprovante({ file: req.file, userId });
+        res.status(201).json({ imagem: { id: imagem.id, url: caminhoComprovanteGasto(imagem.id), privado: true, is_pdf: (imagem.mime_type ?? '').toLowerCase() === 'application/pdf' } });
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Leitura do comprovante de gasto: proxy autenticado; a regra de quem abre está em GastoService.comprovanteArquivo. */
+export const baixarComprovanteGasto = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const arquivo = await GastoService.comprovanteArquivo(userId, req.params.imagemId);
+        res.setHeader('Content-Type', arquivo.contentType);
+        if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+        res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante${arquivo.isPdf ? '.pdf' : ''}"`);
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+        arquivo.body!.on('error', (err: Error) => {
+            console.error('[baixarComprovanteGasto] stream error:', err.message);
+            if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+            else res.destroy(err);
+        });
+        arquivo.body!.pipe(res);
     } catch (e) { handleServiceError(e, res); }
 };
 

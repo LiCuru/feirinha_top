@@ -60,6 +60,11 @@ const props = defineProps<{
    * nos Correios (mesmo proxy privado, mesma leitura imagem × PDF).
    */
   rotulo?: string
+  /**
+   * Nome de cada item na linha numerada do modo aberto ("Documento 1"). Sem
+   * a prop continua "Comprovante N", como sempre foi, seja qual for o `rotulo`.
+   */
+  rotuloItem?: string
   /** Carimbos com data E hora ("dd/mm/yyyy às HH:mm") — Meus repasses mostra assim. */
   comHora?: boolean
   /**
@@ -89,8 +94,10 @@ const props = defineProps<{
   emLista?: boolean
   /**
    * As urls são públicas (foto comum do app, não documento bancário atrás do
-   * proxy autenticado): vão direto no <img>, sem baixar via api. É o caso do
-   * comprovante de um gasto na prestação de contas (2026-12-04).
+   * proxy autenticado): vão direto no <img>, sem baixar via api. O
+   * comprovante de gasto usou isto de 04/12 a 12/12/2026; hoje mora no cofre
+   * e vem como caminho /auth. Um endereço http antigo é tratado como público
+   * mesmo sem esta prop.
    */
   publico?: boolean
 }>()
@@ -103,6 +110,7 @@ function formatData(s?: string | null): string {
   return `${data} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
 }
 const nome = computed(() => props.rotulo ?? 'Comprovante')
+const nomeDoItem = computed(() => props.rotuloItem ?? 'Comprovante')
 // Cabeçalho do collapse (modo com dropdown). Nome distinto da prop `titulo`:
 // no <script setup> um binding local com o mesmo nome esconde a prop no
 // template, e o título do modo aberto saía "📎 Comprovante enviado dd/mm".
@@ -162,7 +170,8 @@ async function resolver() {
   await Promise.all(props.comprovantes.map(async (cp, i) => {
     const url = cp.imagem_url
     if (!url) return
-    if (props.publico || url.startsWith('data:')) {
+    // Endereço completo (http) é foto pública antiga; só o caminho /auth passa pelo proxy.
+    if (props.publico || url.startsWith('data:') || /^https?:/i.test(url)) {
       if (g === geracao) resolvidas.value[i] = url
       return
     }
@@ -209,7 +218,7 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
         <!-- Modo aberto (Meus repasses): data do envio e estado nas mesmas
              linhas rótulo/valor do cabeçalho do card. -->
         <div v-if="semDropdown && emLista" class="cp-linha" data-test="cp-linha">
-          <span class="cp-linha-nome" data-test="cp-numero">Comprovante {{ numeroDe(i) }}</span>
+          <span class="cp-linha-nome" data-test="cp-numero">{{ nomeDoItem }} {{ numeroDe(i) }}</span>
           <span class="cp-linha-det">
             <template v-if="cp.enviado_em">enviado em {{ formatData(cp.enviado_em) }}</template><template v-if="cp.herdado_de"> · pagamento anterior<template v-if="cp.herdado_pago_em"> de {{ formatData(cp.herdado_pago_em) }}</template></template>
           </span>
@@ -217,7 +226,7 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
         </div>
         <dl v-else-if="semDropdown" class="cp-dados">
           <div class="cp-dado cp-numero" data-test="cp-numero">
-            <dt>Comprovante {{ numeroDe(i) }}</dt>
+            <dt>{{ nomeDoItem }} {{ numeroDe(i) }}</dt>
           </div>
           <div class="cp-dado">
             <dt>Data do envio:</dt>
@@ -233,7 +242,7 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
           </div>
         </dl>
         <div v-else class="cp-meta">
-          <strong data-test="cp-numero">Comprovante {{ numeroDe(i) }}</strong> · {{ formatData(cp.enviado_em) }}
+          <strong data-test="cp-numero">{{ nomeDoItem }} {{ numeroDe(i) }}</strong> · {{ formatData(cp.enviado_em) }}
           <n-tag v-if="cp.herdado_de" size="tiny" round data-test="cp-herdado">pagamento anterior</n-tag>
           <n-tag v-if="i === idxConferido" size="tiny" type="success" round>conferido na baixa</n-tag>
           <n-tag v-else-if="pago && !cp.conferido && !cp.rejeitado_em" size="tiny" round>após a confirmação</n-tag>

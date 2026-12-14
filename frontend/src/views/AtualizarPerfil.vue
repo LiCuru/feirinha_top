@@ -1447,7 +1447,7 @@ const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection
 /** Frase de estado sob o switch — o que está acontecendo e o que fazer. */
 const vendedorStatusTexto = computed(() => {
   if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
-  if (vendedorInscricaoFechada.value) return `A ${NOME_DA_FEIRINHA} está em fase de teste: por enquanto só vende quem foi convidado. As inscrições abrem para todo mundo ao fim do teste.`
+  if (vendedorInscricaoFechada.value) return `A ${NOME_DA_FEIRINHA} está em fase de teste: por enquanto só vende quem foi convidado. As inscrições para todo mundo ainda estão sem data marcada.`
   if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
   if (vendedorFaltaDocumento.value) return `A moderação pediu um documento: ${vendedorSolicitacao.value?.documento_pedido ?? 'veja a mensagem'}. Ligue para ler a mensagem e enviar a foto.`
   if (vendedorRecusado.value) {

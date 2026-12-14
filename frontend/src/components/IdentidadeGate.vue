@@ -96,6 +96,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { NModal, NAlert, NButton, NSpace, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { prepararArquivoParaEnvio } from '../utils/imageCompression'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { on as onRealtime } from '../utils/realtime'
 
@@ -137,6 +138,10 @@ async function enviar(e: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  // A pessoa vê a foto (ou o PDF) que escolheu e confirma antes de enviar,
+  // como em todo envio de arquivo do aplicativo. "Escolher outro" não envia
+  // nada: o botão de enviar continua na tela para escolher de novo.
+  if (!(await confirmarArquivo(file, { titulo: 'Enviar este documento de identidade?', confirmar: 'É este, enviar' }))) return
   enviando.value = true
   erro.value = null
   try {

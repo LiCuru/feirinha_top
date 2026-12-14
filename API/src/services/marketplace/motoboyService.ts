@@ -5,16 +5,18 @@ import crypto from 'crypto';
  *
  * Quem entrega toca em "Chamar motoboy" no pedido de Delivery. O site monta
  * uma mensagem com bairros, distância, valor e um LINK; a pessoa envia ao
- * grupo de WhatsApp dos motoboys pelo próprio WhatsApp. O primeiro motoboy
- * que abrir o link e aceitar (nome + WhatsApp, sem conta) leva a corrida, e
- * só ele passa a ver os endereços completos e os contatos.
+ * grupo de WhatsApp dos motoboys pelo próprio WhatsApp.
+ *
+ * Desde a D125 (2026-12-11): só pede a corrida quem tem conta com o documento
+ * de identidade aprovado; quem vende confirma ou recusa; só o entregador
+ * confirmado vê os endereços completos e os contatos. Quem é o dono da
+ * corrida é a conta (compra.frete_motoboy_usuario_id); a antiga "chave"
+ * guardada no aparelho deixou de existir.
  *
  * O link é `/corrida/<id do pedido>.<assinatura>`. A assinatura é um HMAC do
  * id com um `nonce` sorteado a cada chamada (compra.frete_motoboy_nonce) e o
  * segredo do servidor: o banco não guarda o link, e cancelar a chamada (que
- * apaga o nonce) mata o link antigo. O motoboy que aceitou recebe uma segunda
- * assinatura, a CHAVE, guardada no aparelho dele: é ela que abre os detalhes.
- * Quem só tem o link do grupo vê "corrida já aceita".
+ * apaga o nonce) mata o link antigo.
  *
  * Segredo: EMAIL_VERIFY_SECRET (obrigatório no servidor; mesmo uso dos links
  * de descadastro de avisos), com rótulo próprio em cada assinatura.
@@ -57,16 +59,6 @@ export function lerRef(ref: unknown): { compraId: string; assinatura: string } |
 export function refConfere(compraId: string, nonce: string | null, assinatura: string): boolean {
     if (!nonce) return false;
     return iguais(assinar(`motoboy:${compraId}:${nonce}`), assinatura);
-}
-
-/** A chave de quem aceitou: muda a cada aceite (depende do instante dele). */
-export function chaveDoAceite(compraId: string, nonce: string, aceitoEm: Date): string {
-    return assinar(`motoboy-aceite:${compraId}:${nonce}:${aceitoEm.getTime()}`);
-}
-
-export function chaveConfere(compraId: string, nonce: string | null, aceitoEm: Date | null, chave: unknown): boolean {
-    if (!nonce || !aceitoEm || typeof chave !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(chave)) return false;
-    return iguais(chaveDoAceite(compraId, nonce, aceitoEm), chave);
 }
 
 /** WhatsApp brasileiro só com dígitos (DDD + número), ou null. */

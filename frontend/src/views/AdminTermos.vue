@@ -28,6 +28,10 @@
 import { ref } from 'vue'
 import DocSection from '../components/AdminTermos/DocSection.vue'
 import { TEXTO_TERMOS_DE_USO, TEXTO_POLITICA_DE_PRIVACIDADE, DATA_REDACAO } from '../legal'
+import { useAdminNoCelular } from '../utils/adminNoCelular'
+
+// Leitura confortável no celular (ver utils/adminNoCelular.ts).
+useAdminNoCelular()
 
 const activeTab = ref<'termos' | 'politica'>('termos')
 </script>
@@ -37,5 +41,12 @@ const activeTab = ref<'termos' | 'politica'>('termos')
   padding: 1.5rem;
   max-width: 1100px;
   margin: 0 auto;
+}
+
+/* Celular: menos margem dos lados, para o texto ter largura. */
+@media (max-width: 700px) {
+  .dashboard {
+    padding: 1rem 0.5rem;
+  }
 }
 </style>

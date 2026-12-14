@@ -190,6 +190,55 @@ describe('Melhor Envio — guarda dos tokens e do state', () => {
         await MelhorEnvioService.desconectar({ usuarioId: vendedor.id });
         expect(await MelhorEnvioService.conectada({ usuarioId: vendedor.id })).toBeNull();
     });
+
+    // 2026-12-13: de quem é a conta do Melhor Envio, e onde mais ela está conectada.
+    const TOKENS = { data: { token_type: 'Bearer', expires_in: 2592000, access_token: 'acc', refresh_token: 'ref' } } as any;
+    const conta = (id: string, email: string) => ({ data: { id, email, firstname: 'Maria', lastname: 'das Dores', document: '00000000000' } } as any);
+
+    it('a URL de autorização pede também a leitura dos dados da conta', () => {
+        const url = new URL(MelhorEnvioService.urlDeAutorizacao({ usuarioId: vendedor.id }, vendedor.id));
+        expect((url.searchParams.get('scope') as string).split(' ')).toContain('users-read');
+    });
+
+    it('na conexão, pergunta ao Melhor Envio de quem é a conta e guarda id, e-mail e nome (nada além)', async () => {
+        ax.post.mockResolvedValueOnce(TOKENS);
+        ax.get.mockResolvedValueOnce(conta('779f4d62-c5b4-41e3-b0b0-ae2eb1509825', 'Maria@Exemplo.Test'));
+        await MelhorEnvioService.concluirConexao({ usuarioId: vendedor.id }, 'c1', vendedor.id);
+        const [url, cfg] = ax.get.mock.calls[ax.get.mock.calls.length - 1] as any[];
+        expect(url).toBe('https://sandbox.melhorenvio.com.br/api/v2/me');
+        expect(cfg.headers.Authorization).toBe('Bearer acc');
+        const linha = await prisma.melhorEnvioConta.findFirstOrThrow({ where: { usuario_id: vendedor.id } });
+        expect(linha).toMatchObject({ me_conta_id: '779f4d62-c5b4-41e3-b0b0-ae2eb1509825', me_email: 'maria@exemplo.test', me_nome: 'Maria das Dores' });
+        expect(JSON.stringify(linha)).not.toContain('00000000000');
+        expect(await MelhorEnvioService.conectadaComIdentidade({ usuarioId: vendedor.id })).toMatchObject({
+            conta: { email: 'maria@exemplo.test', nome: 'Maria das Dores' }, tambem_em: [],
+        });
+    });
+
+    it('a mesma conta conectada em outra pessoa: as duas são avisadas, cada uma com o nome da outra; conta diferente não avisa', async () => {
+        await prisma.usuarioNome.create({ data: { usuario_id: vendedor.id, nome: 'Vendedora da Feira' } });
+        await prisma.usuarioNome.create({ data: { usuario_id: comprador.id, nome: 'Outra Conta' } });
+        ax.post.mockResolvedValueOnce(TOKENS); ax.get.mockResolvedValueOnce(conta('me-1', 'a@exemplo.test'));
+        await MelhorEnvioService.concluirConexao({ usuarioId: vendedor.id }, 'c1', vendedor.id);
+        ax.post.mockResolvedValueOnce(TOKENS); ax.get.mockResolvedValueOnce(conta('me-1', 'a@exemplo.test'));
+        await MelhorEnvioService.concluirConexao({ usuarioId: comprador.id }, 'c2', comprador.id);
+        expect((await MelhorEnvioService.conectadaComIdentidade({ usuarioId: vendedor.id }))!.tambem_em).toEqual([{ tipo: 'pessoa', nome: 'Outra Conta' }]);
+        expect((await MelhorEnvioService.conectadaComIdentidade({ usuarioId: comprador.id }))!.tambem_em).toEqual([{ tipo: 'pessoa', nome: 'Vendedora da Feira' }]);
+        // A outra reconecta com OUTRA conta do Melhor Envio: o aviso some dos dois lados.
+        ax.post.mockResolvedValueOnce(TOKENS); ax.get.mockResolvedValueOnce(conta('me-2', 'b@exemplo.test'));
+        await MelhorEnvioService.concluirConexao({ usuarioId: comprador.id }, 'c3', comprador.id);
+        expect((await MelhorEnvioService.conectadaComIdentidade({ usuarioId: vendedor.id }))!.tambem_em).toEqual([]);
+        expect((await MelhorEnvioService.conectadaComIdentidade({ usuarioId: comprador.id }))!.tambem_em).toEqual([]);
+        await prisma.melhorEnvioConta.deleteMany({ where: { usuario_id: comprador.id } });
+    });
+
+    it('se o Melhor Envio não informar a conta, a conexão vale do mesmo jeito, só fica sem identificação e sem aviso', async () => {
+        ax.post.mockResolvedValueOnce(TOKENS);
+        ax.get.mockRejectedValueOnce(new Error('403'));
+        await MelhorEnvioService.concluirConexao({ usuarioId: vendedor.id }, 'c1', vendedor.id);
+        expect(await MelhorEnvioService.conectada({ usuarioId: vendedor.id })).not.toBeNull();
+        expect(await MelhorEnvioService.conectadaComIdentidade({ usuarioId: vendedor.id })).toMatchObject({ conta: null, tambem_em: [] });
+    });
 });
 
 describe('Melhor Envio — cotação', () => {
@@ -396,6 +445,15 @@ describe('Melhor Envio — etiqueta do pedido', () => {
         const entregue: any = await CompraService.marcarEntregue(compra.id, vendedor.id);
         expect(entregue.status).toBe('entregue');
         expect(entregue.frete).toMatchObject({ rastreio: 'AA123456789BR', custo_real: 28.9 });
+        // 2026-12-13: no despacho o aviso a quem comprou diz POSTADO, com o rastreio.
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: comprador.id, tipo: 'pedido_entregue', ref_id: compra.id }, orderBy: { created_at: 'desc' } });
+        expect(aviso?.titulo).toBe('Pedido postado');
+        expect(aviso?.corpo).toContain('postado na transportadora');
+        expect(aviso?.corpo).toContain('AA123456789BR');
+        // Com o link para acompanhar: código no formato dos Correios vai ao site deles; os outros, ao Melhor Rastreio.
+        expect(aviso?.corpo).toContain('https://rastreamento.correios.com.br/app/index.php?objetos=AA123456789BR');
+        expect(CompraService.linkDeRastreio(' 604802117 ')).toBe('https://www.melhorrastreio.com.br/rastreio/604802117');
+        expect(aviso?.corpo).not.toContain('entregue');
         // Despachado: a etiqueta não se cancela mais por aqui.
         await expect(CompraService.cancelarEtiqueta(compra.id, vendedor.id)).rejects.toThrow();
     });

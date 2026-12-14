@@ -130,9 +130,17 @@ export function useBackButtonClose(open: Ref<boolean>): void {
         // user straight off the login page again. When the popover is already
         // closed the stale entry is harmless (the documented trade-off) and
         // pressing Back consumes it invisibly, since the URL never changed.
+        //
+        // E só quando a NOSSA entrada ainda é o topo do histórico (2026-12-13).
+        // Se a tela está sendo desmontada porque a pessoa tocou num link de
+        // dentro da gaveta aberta (o título do item, no card de entregas
+        // pendentes), o vue-router já empilhou a rota nova por cima: voltar
+        // aqui desfazia a navegação e a pessoa caía de volta no Mercado. O
+        // topo do histórico diz quem chegou por último: sem `popoverOpen`
+        // nele, a entrada de cima não é a nossa e não mexemos.
         if (pushed && open.value) {
             pushed = false
-            history.back()
+            if (history.state?.popoverOpen) history.back()
         }
     })
 }

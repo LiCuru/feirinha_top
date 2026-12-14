@@ -111,7 +111,7 @@
          há algo válido ainda não gravado (o motivo, se inválido, aparece em
          vermelho acima). Sem ele, quem não sabia do Enter ficava sem saída. -->
     <div v-if="!somenteLeitura" class="acoes">
-      <n-button strong
+      <n-button v-if="!semBotao" strong
         type="primary"
         size="small"
         :disabled="!pendente"
@@ -160,7 +160,10 @@ const props = withDefaults(defineProps<{
   /** CPF já gravado em Dados financeiros (só dígitos ou mascarado; '' = não
    *  informado). Ausente = a tela de fora não tem CPF a mostrar (grupo). */
   cpf?: string | null
-}>(), { inicial: null, somenteLeitura: false, cpf: undefined })
+  /** Sem o botão "Salvar" próprio: a tela de fora tem um botão só para tudo
+   *  e chama `salvarAgora()` (formulário "Quero vender", 2026-12-13). */
+  semBotao?: boolean
+}>(), { inicial: null, somenteLeitura: false, cpf: undefined, semBotao: false })
 
 const emit = defineEmits<{ (e: 'salvo', dto: CadastroFiscalDto): void }>()
 /** CPF completo e mascarado para mostrar; '' se ainda não há CPF válido gravado. */
@@ -428,7 +431,17 @@ async function salvar() {
   }
 }
 
-defineExpose({ perfilDerivado, erroLocal, respondido })
+/**
+ * Grava já o que estiver pendente (sem esperar o atraso da digitação) e diz
+ * se o cadastro ficou respondido. Para a tela que tem um botão só para tudo.
+ */
+async function salvarAgora(): Promise<boolean> {
+  if (salvarTimer) { clearTimeout(salvarTimer); salvarTimer = null }
+  await salvar()
+  return respondido.value && !erroLocal.value && !erroServidor.value
+}
+
+defineExpose({ perfilDerivado, erroLocal, respondido, salvarAgora })
 </script>
 
 <style scoped>

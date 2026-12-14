@@ -3,8 +3,9 @@ import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
 import { grupoContexto, setGrupoContexto } from './stores/GrupoContexto'
 import { aplicarLente, destinoNaConsulta } from './utils/lente'
-import { preCarregarAbas } from './utils/preCarregarAbas'
+import { preCarregarAbas, carregadoresDeAdministracao } from './utils/preCarregarAbas'
 import { instalarVigiaDeVersao } from './utils/paginaVelha'
+import { carregarRecursos, destinoComRecursoDesligado, rotaDependeDeRecurso } from './utils/recursos'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
 // becomes its own chunk that Vite fetches only when the route is first visited,
@@ -57,8 +58,11 @@ const routes: RouteRecordRaw[] = [
   { path: '/termos-de-uso',   name: 'termos-de-uso',   component: () => import('./views/Privacidade.vue') },
   // Volta do OAuth do Melhor Envio (2026-11-29): entrega code+state ao servidor.
   { path: '/melhor-envio/retorno', name: 'melhor-envio-retorno', component: () => import('./views/MelhorEnvioRetorno.vue'), meta: { requiresAuth: true } },
-  // Pública (2026-11-30): o link da corrida enviado ao grupo de motoboys. Motoboy não tem conta.
+  // Pública (2026-11-30): o link da corrida enviado ao grupo de motoboys.
+  // Abrir é livre; pedir a corrida exige conta com identidade aprovada (D125).
   { path: '/corrida/:ref', name: 'corrida', component: () => import('./views/Corrida.vue') },
+  // Pública (2026-12-11, D125): cadastro de entregador. Quem vende envia o link aos motoboys dela.
+  { path: '/entregador', name: 'entregador', component: () => import('./views/Entregador.vue') },
   { path: '/perfil',          name: 'perfil',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   // "Meu perfil" (2026-10-22): a vitrine da própria pessoa como o comprador a
   // vê, sub-aba da aba Perfil (hospedada por AtualizarPerfil, que embute
@@ -157,6 +161,16 @@ router.beforeEach(async (to) => {
     authInitialized = await authStore.checkAuth()
   }
 
+  // Motoboy e risco ZARC podem estar desligados neste servidor (2026-12-12,
+  // utils/recursos.ts): as rotas nem existem lá, então a página não abre aqui.
+  // Só pergunta ao servidor quando o destino é uma dessas páginas.
+  if (rotaDependeDeRecurso(to.name)) {
+    await carregarRecursos()
+    const desvio = destinoComRecursoDesligado(to.name)
+    if (desvio === 'inicio') return INICIO
+    if (desvio === 'plantas') return { name: 'plantas' }
+  }
+
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     // Chegou pela raiz (`/` → INICIO): não há destino "específico" a
     // preservar, e um ?redirect= faria o login abrir na aba Entrar. Sem ele, a
@@ -242,12 +256,24 @@ router.beforeEach(async (to) => {
 // tela aberta, baixa em segundo plano o código das outras abas, para a
 // primeira troca de aba não esperar o download. Os import() são os mesmos das
 // rotas acima, então reaproveitam o mesmo pedaço (nada é baixado duas vezes).
+// 2026-12-13: as abas de administração entram na fila, depois das principais,
+// só para a conta que as tem no menu. Antes ficavam de fora e abriam devagar.
 router.afterEach((to) => {
-  if (!to.meta.requiresAuth || !useAuthStore().isAuthenticated) return
+  const authStore = useAuthStore()
+  if (!to.meta.requiresAuth || !authStore.isAuthenticated) return
   preCarregarAbas([
     () => import('./views/Mercado.vue'),
     () => import('./views/AtualizarPerfil.vue'),
     () => import('./views/MinhasPlantas.vue'),
     () => import('./views/AtualizarGrupo.vue'),
+    ...carregadoresDeAdministracao(
+      { termos: authStore.hasLegalAccess, seguranca: authStore.isAdmin, moderacao: authStore.hasModerationAccess, mensalidades: authStore.hasMensalidadesAccess },
+      {
+        termos: () => import('./views/AdminTermos.vue'),
+        seguranca: () => import('./views/SecurityDashboard.vue'),
+        moderacao: () => import('./views/Moderacao.vue'),
+        mensalidades: () => import('./views/Mensalidades.vue'),
+      },
+    ),
   ])
 })

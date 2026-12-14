@@ -126,3 +126,66 @@ describe('GrupoVendedorAutorizacaoService — reativar e histórico', () => {
         await expect(GrupoVendedorAutorizacaoService.reactivate(req.id, admin.id, 'de novo')).rejects.toThrow(/revogada/i);
     });
 });
+
+// D136 (2026-12-13): a moderação pede um documento ao grupo antes de aprovar.
+describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', () => {
+    let grupo3: string;
+    let estranho: { id: string };
+    beforeAll(async () => {
+        grupo3 = (await GrupoService.create(dono.id, { nome: 'Grupo Documento' })).id;
+        estranho = await createUserWithPassword({ email: `gva-estranho-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    });
+    afterAll(async () => {
+        await prisma.imagem.deleteMany({ where: { uploaded_by: estranho.id } });
+        await prisma.usuario.deleteMany({ where: { id: estranho.id } });
+    });
+
+    it('pedir → o pedido espera o grupo; quem administra envia → volta à fila com o documento; aprovar limpa o pedido', async () => {
+        const req = await GrupoVendedorAutorizacaoService.request(grupo3, dono.id);
+        await expect(GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, '', 'x')).rejects.toThrow(/qual documento/i);
+        await expect(GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'Contrato social', ' ')).rejects.toThrow(/mensagem/i);
+
+        const pedido = await GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, ' Contrato social ', 'Precisamos ver quem responde pelo grupo.');
+        expect(pedido).toMatchObject({ status: 'aguardando_documento', documento_pedido: 'Contrato social', documento_pedido_mensagem: 'Precisamos ver quem responde pelo grupo.' });
+        // Quem pediu a venda foi avisado.
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: dono.id, ref_id: req.id }, orderBy: { created_at: 'desc' } });
+        expect(aviso?.titulo).toContain('Contrato social');
+        // Esperando documento: o grupo não faz OUTRO pedido de venda.
+        await expect(GrupoVendedorAutorizacaoService.request(grupo3, dono.id)).rejects.toThrow(/envie o documento/i);
+        // O grupo vê o que foi pedido.
+        const st = await GrupoVendedorAutorizacaoService.statusDoGrupo(grupo3, dono.id);
+        expect(st.ultima).toMatchObject({ status: 'aguardando_documento', documento_pedido: 'Contrato social' });
+
+        // Quem não administra o grupo não envia (e não descobre que o pedido existe).
+        const alheia = await novaImagem(estranho.id);
+        await expect(GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.id, estranho.id, alheia)).rejects.toThrow(/Solicitação/);
+        // Imagem que não é de quem envia: recusada.
+        await expect(GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.id, dono.id, alheia)).rejects.toThrow(/você mesmo enviou/i);
+
+        const doc = await novaImagem(dono.id);
+        expect(await GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.id, dono.id, doc)).toEqual({ id: req.id, status: 'pendente' });
+        // Não está mais esperando: segundo envio é recusado.
+        await expect(GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.id, dono.id, doc)).rejects.toThrow(/não está esperando/i);
+
+        const naFila = (await GrupoVendedorAutorizacaoService.list({ status: 'pendente' })).find((a) => a.id === req.id)!;
+        expect(naFila.documento_pedido).toBeNull();
+        expect(naFila.documentos).toHaveLength(1);
+        expect(naFila.documentos[0]).toMatchObject({ descricao: 'Contrato social', imagem_url: `/auth/grupo-vendedor/autorizacao/${req.id}/documentos/${naFila.documentos[0].id}/arquivo` });
+        expect(naFila.historico.map((h: any) => h.acao)).toEqual(['documento_pedido', 'documento_enviado']);
+        // O arquivo só sai pelo vínculo documento → pedido.
+        await expect(GrupoVendedorAutorizacaoService.documentoArquivo(randomUUID(), naFila.documentos[0].id)).rejects.toThrow(/Documento/);
+
+        const aprovada = await GrupoVendedorAutorizacaoService.approve(req.id, admin.id);
+        expect(aprovada.status).toBe('aprovada');
+        expect(aprovada.documentos).toHaveLength(1);
+        await expect(GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'Outro', 'x')).rejects.toThrow(/já está aprovada/i);
+    });
+
+    it('aguardando documento também pode ser rejeitado (a moderação desiste de esperar)', async () => {
+        const g = (await GrupoService.create(dono.id, { nome: 'Grupo Documento 2' })).id;
+        const req = await GrupoVendedorAutorizacaoService.request(g, dono.id);
+        await GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'Ata', 'Envie a ata.');
+        const rej = await GrupoVendedorAutorizacaoService.reject(req.id, admin.id, 'Sem resposta');
+        expect(rej).toMatchObject({ status: 'rejeitada', documento_pedido: null });
+    });
+});

@@ -1,12 +1,14 @@
 import { ImageService } from '../content/imageService';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, isValidCpf, origemDoDono, municipioResolvivel } from './marketplaceUtils';
+import { fetchUserProfiles, fetchOrigensUsuarios, isValidCpf, origemDoDono, municipioResolvivel, estadoDaEntrega, formaDeEntregaExigida } from './marketplaceUtils';
 import { NotificacaoService } from './notificacaoService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { TermsService } from '../user/termsService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { TesteFechadoService } from './testeFechadoService';
+import { VendedorContatoService } from './vendedorContatoService';
+import { IdentidadeService } from '../user/identidadeService';
 
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
@@ -56,6 +58,51 @@ interface RequestInput {
     observacao?: string | null;
 }
 
+/** O que a moderação lê de quem pede para vender. CPF e WhatsApp vão inteiros:
+ *  a rota é só de quem tem `moderacao / gerenciar` (requireGrant). */
+export interface CadastroParaModeracao {
+    nome: string | null;
+    cpf: string | null;
+    whatsapp: string | null;
+    cidade: string | null;
+    uf: string | null;
+}
+
+async function nomeAtual(usuarioId: string): Promise<string | null> {
+    const n = await prisma.usuarioNome.findFirst({
+        where: { usuario_id: usuarioId },
+        orderBy: { timestamp: 'desc' },
+        select: { nome: true },
+    });
+    return n?.nome?.trim() || null;
+}
+
+async function cadastroParaModeracao(usuarioIds: string[]): Promise<Map<string, CadastroParaModeracao>> {
+    const mapa = new Map<string, CadastroParaModeracao>();
+    if (!usuarioIds.length) return mapa;
+    const [usuarios, whatsapps, origens] = await Promise.all([
+        prisma.usuario.findMany({ where: { id: { in: usuarioIds } }, select: { id: true, cpf: true } }),
+        prisma.usuarioWhatsapp.findMany({
+            where: { usuario_id: { in: usuarioIds }, deleted_at: null },
+            orderBy: { added_at: 'desc' },
+            select: { usuario_id: true, whatsapp_number: true },
+        }),
+        fetchOrigensUsuarios(usuarioIds),
+    ]);
+    for (const u of usuarios) {
+        const origem = origens.get(u.id) ?? null;
+        mapa.set(u.id, {
+            nome: await nomeAtual(u.id),
+            cpf: u.cpf ?? null,
+            // O mais recente ainda ativo.
+            whatsapp: whatsapps.find((w) => w.usuario_id === u.id)?.whatsapp_number ?? null,
+            cidade: origem?.localidade ?? null,
+            uf: origem?.uf ?? null,
+        });
+    }
+    return mapa;
+}
+
 async function hydrate(rows: any[]) {
     const userIds = new Set<string>();
     for (const r of rows) {
@@ -64,12 +111,16 @@ async function hydrate(rows: any[]) {
         for (const e of r.eventos ?? []) if (e.por) userIds.add(e.por);
     }
     const profiles = await fetchUserProfiles([...userIds]);
+    const cadastros = await cadastroParaModeracao([...new Set(rows.map((r) => r.usuario_id))]);
     // Moderação vê o perfil fiscal + documentos MASCARADOS do solicitante.
     const fiscais = new Map<string, Awaited<ReturnType<typeof FiscalService.resumoModeracao>>>();
     for (const id of new Set(rows.map((r) => r.usuario_id))) fiscais.set(id, await FiscalService.resumoModeracao(id));
     return rows.map((r) => ({
         id: r.id,
         usuario: profiles.get(r.usuario_id) ?? null,
+        // Nome, CPF, WhatsApp e cidade de quem pede (2026-12-13): é com eles
+        // que a moderação decide e chama a pessoa para conversar.
+        cadastro: cadastros.get(r.usuario_id) ?? null,
         fiscal: fiscais.get(r.usuario_id) ?? null,
         status: r.status,
         observacao: r.observacao,
@@ -131,7 +182,7 @@ const fullSelect = {
 } as const;
 
 /** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
-async function moderadores(): Promise<string[]> {
+export async function moderadores(): Promise<string[]> {
     const [f, a] = await Promise.all([
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' }, select: { id: true } }),
         prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
@@ -180,6 +231,11 @@ export class VendedorAutorizacaoService {
             throw new ValidationError(
                 'Cadastre um CPF válido no seu perfil antes de solicitar aprovação como vendedor',
             );
+        }
+        // Nome exigido (2026-12-13): a moderação aprova uma pessoa, e é pelo
+        // nome que ela confere o documento e chama para conversar.
+        if (!(await nomeAtual(userId))) {
+            throw new ValidationError('Informe o seu nome antes de solicitar aprovação como vendedor');
         }
         const consent = await TermsService.getUserConsentStatus(userId);
         if (consent.consentRequired) {
@@ -293,11 +349,19 @@ export class VendedorAutorizacaoService {
         if (!EM_ANALISE.includes(existing.status)) {
             throw new ValidationError(`Solicitação já está ${existing.status}`);
         }
+        // D132 (2026-12-13): ninguém é aprovado sem que a moderação tenha
+        // falado com a pessoa e registrado (conversa, vídeo ou visita).
+        if (!(await VendedorContatoService.temContato(existing.usuario_id))) {
+            throw new ValidationError('Registre a conversa com a pessoa antes de aprovar');
+        }
         await prisma.usuarioVendedorAutorizacao.update({
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date(), ...SEM_PENDENCIA },
         });
         await registrarEvento(id, 'aprovada', moderatorId, null);
+        // O documento que acabou de ser conferido vale como identidade: a
+        // pessoa não é chamada a enviar de novo ao criar ou entrar num grupo.
+        await IdentidadeService.aproveitarDocumentoDeVendedor(existing.usuario_id);
         await NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_autorizado',
@@ -534,7 +598,7 @@ export class VendedorAutorizacaoService {
      * vender" do frontend. Cada tier diz o que falta em vez de só bloquear.
      */
     static async tierStatus(userId: string) {
-        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem, testeFechado] = await Promise.all([
+        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem, testeFechado, nome, entrega] = await Promise.all([
             prisma.usuario.findUnique({
                 where: { id: userId },
                 select: {
@@ -561,6 +625,8 @@ export class VendedorAutorizacaoService {
             SementesAutorizacaoService.isAuthorized(userId),
             origemDoDono(userId, null),
             TesteFechadoService.estadoPessoa(userId),
+            nomeAtual(userId),
+            estadoDaEntrega(userId, null),
         ]);
         if (!usuario) throw new NotFoundError('Usuário');
 
@@ -574,19 +640,27 @@ export class VendedorAutorizacaoService {
         const enderecoDefinido = municipioResolvivel(origem);
         // Ao menos uma forma de entrega escolhida: entrega na cidade (valor
         // definido, mesmo que 0 = grátis), Correios ou retirada no local.
-        // Informativo no checklist — não bloqueia o tier hoje.
-        const entregaConfigurada =
-            usuario.entrega_local_valor != null || usuario.envio_correios || usuario.retirada_local;
+        // Desde 2026-12-13 bloqueia o anúncio (liberado, abaixo), e o despacho
+        // só conta com a conta do Melhor Envio conectada (estadoDaEntrega).
+        const entregaConfigurada = entrega.configurada;
 
         return {
             // Tier 0 — pode anunciar?
             anunciar: {
-                liberado: (exigido ? aprovado : true) && enderecoDefinido,
+                // 2026-12-13: sem forma de entrega valendo também não anuncia.
+                liberado: (exigido ? aprovado : true) && enderecoDefinido && (entregaConfigurada || !formaDeEntregaExigida()),
+                // Anunciar PELO GRUPO pede só a aprovação da pessoa: o endereço e
+                // a forma de entrega que valem são os do grupo, conferidos na
+                // publicação (produtoVendaService). Sem isto, quem vende só pelo
+                // grupo ficaria travada por não ter entrega pessoal.
+                liberado_pelo_grupo: exigido ? aprovado : true,
                 aprovacao_exigida: exigido,
                 // Teste fechado (D100): com o modo ligado, só convidados pedem a
                 // autorização. A tela troca o formulário pela mensagem de teste.
                 teste_fechado: testeFechado,
                 requisitos: {
+                    // Exigido para PEDIR a aprovação (request); não trava quem já vende.
+                    nome_preenchido: Boolean(nome),
                     cpf_valido: cpfValido,
                     termos_assinados: termosAssinados,
                     // Recomendado (contato com o comprador), não bloqueante.
@@ -596,6 +670,8 @@ export class VendedorAutorizacaoService {
                     cadastro_fiscal_respondido: usuario.perfil_fiscal_em != null,
                     endereco_definido: enderecoDefinido,
                     entrega_configurada: entregaConfigurada,
+                    // Despacho ligado sem a conta do Melhor Envio conectada: não vale.
+                    despacho_sem_conta: entrega.despacho_sem_conta,
                 },
                 solicitacao: ultimaSolicitacao
                     ? {

@@ -45,6 +45,9 @@ const PUSH_TIPOS = new Set([
     'mensalidade_vence', 'mensalidade_vencida', 'mensalidade_suspensa',
     // D95: a moderação pediu um documento a quem quer vender / o documento chegou.
     'vendedor_documento_pedido', 'vendedor_documento_enviado',
+    // D125: quem enviou o documento (entregador, ou quem age por um grupo)
+    // fica sabendo do resultado no celular.
+    'identidade_aprovada', 'identidade_rejeitada',
 ]);
 
 /**
@@ -58,7 +61,9 @@ export const EMAIL_CATEGORIA_POR_TIPO: Record<string, string> = Object.fromEntri
         'repasse_lembrete', 'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
         'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
         'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d', 'repasse_contestar_prazo',
-    ].map((t) => [t, 'repasses']),
+    ].map((t) => [t, 'repasses'] as [string, string])
+        // D125: o resultado da conferência do documento também vai por e-mail.
+        .concat([['identidade_aprovada', 'identidade'], ['identidade_rejeitada', 'identidade']]),
 );
 
 /** Tipos cujo evento o Mercado explica num modal ao abrir o pedido (`&evento=`). */
@@ -114,6 +119,10 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     cpf_correcao_pedida: () => '/moderacao?aba=vendedores',
     cpf_correcao_aprovada: () => '/perfil',
     cpf_correcao_recusada: () => '/perfil',
+    // D125: a página do entregador mostra o estado do documento de qualquer
+    // conta e é onde se envia outro quando o primeiro é recusado.
+    identidade_aprovada: () => '/entregador',
+    identidade_rejeitada: () => '/entregador',
 };
 
 /**

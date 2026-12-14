@@ -470,17 +470,232 @@ link), `compraService.ts` (`chamarMotoboy`, `cancelarMotoboy`, `verCorrida`,
 2. No checkout, o site mede o caminho entre o endereço de quem vende e o de
    quem compra e cobra `taxa + km × valor por km`. A tela mostra o valor e
    os km. O comprador paga tudo no Pix, para quem vende.
-3. Com o pedido pago, na fila de Entregas, quem entrega toca em **Chamar
+3. **Antes da primeira corrida**, quem vende envia aos motoboys dela o
+   **link de cadastro de entregador** (`/entregador`; o card do pedido tem
+   o atalho que abre o WhatsApp). Cada um cria a conta e envia um documento
+   de identidade, que a moderação confere (D125).
+4. Com o pedido pago, na fila de Entregas, quem entrega toca em **Chamar
    motoboy**, confere o valor oferecido pela corrida e recebe a mensagem
    pronta. Toca em **Enviar no WhatsApp**, escolhe o grupo dos motoboys e
    envia.
-4. Um motoboy abre o link da mensagem, vê bairros, distância e valor,
-   informa nome e WhatsApp e toca em **Aceitar corrida**. O primeiro leva.
-   Só ele vê os endereços completos, os contatos e os itens.
-5. O card do pedido passa a mostrar quem aceitou, com o link para conversar
-   com ele. Quem vende paga o motoboy por fora (Pix ou dinheiro).
-6. Feita a entrega, a baixa é em **Registrar entrega**, como em qualquer
-   Delivery.
+5. Um entregador abre o link, vê bairros, distância e valor e toca em
+   **Quero esta corrida**. Só consegue quem está logado numa conta com a
+   identidade aprovada. O primeiro a pedir reserva a corrida, mas **ainda
+   não vê endereço nenhum**.
+6. Quem vende recebe o aviso "Entregador quer a corrida". O card do pedido
+   mostra o nome da conta dele e o WhatsApp, com **Confirmar** e
+   **Recusar**. Recusado, a corrida volta a ficar aberta no mesmo link.
+7. Confirmado, o entregador é avisado e a página dele passa a mostrar os
+   endereços completos, os contatos e os itens. Quem vende paga a corrida
+   por fora (Pix ou dinheiro).
+8. Feita a entrega, o entregador toca em **Avisar que entreguei**. Quem
+   vende recebe o aviso, e o card mostra "avisou que entregou às …".
+9. A baixa continua em **Registrar entrega**, com quem vende, como em
+   qualquer Delivery. Só depois dela o pedido entra no Histórico de
+   entregas, com a linha "levado pelo motoboy …".
+
+O método continua `local`: cidades atendidas, permissões, baixa e
+tentativas sem sucesso são as mesmas. Chamar motoboy é uma escolha por
+pedido.
+
+### A distância (`RotaService`)
+
+| Variável | Provedor | Como mede |
+|---|---|---|
+| `GOOGLE_MAPS_API_KEY` | Google Routes API (`computeRoutes`, sucessora da Distance Matrix) | uma chamada, com os dois endereços em texto |
+| `LOCATIONIQ_API_KEY` | LocationIQ (a mesma chave do ZARC; plano grátis, sem cartão) | endereço → coordenada (`/search`) dos dois lados, depois a rota (`/directions/driving`) |
+
+- Com as duas chaves, o Google tem prioridade. Sem nenhuma, o campo "Valor
+  por km" não aparece e o servidor recusa gravá-lo.
+- **O que sai do servidor:** rua, bairro, cidade, UF e CEP dos dois
+  endereços. Nome, telefone e complemento não saem.
+- A rota medida fica em memória por um dia (até 2.000 trechos), e a
+  coordenada de cada endereço também: o endereço de quem vende se repete a
+  cada comprador.
+- O plano grátis do LocationIQ recusa chamadas muito juntas (erro 429). O
+  serviço espera 1,1 s e repete, até três tentativas. A primeira medição de
+  um trecho leva cerca de 2 segundos; as seguintes são imediatas.
+- Distância acima de 300 km é tratada como erro.
+- `GET /recursos` devolve `delivery_por_km: true` quando há provedor.
+
+### O valor
+
+`valor = entrega_local_valor + entrega_local_km_valor × km`, arredondado ao
+centavo (`valorDelivery`). Sem valor por km o mapa nem é consultado.
+
+**Mapa fora do ar ou endereço não localizado:** o checkout cobra só a taxa
+fixa (a opção volta com `estimado: true` e `distancia_km: null`). A
+diferença fica com quem vende, como no despacho estimado. O checkout nunca
+cai por causa do mapa.
+
+Os km medidos ficam em `compra.frete_distancia_km`.
+
+### O link da corrida
+
+`/corrida/<id do pedido>.<assinatura>`. A assinatura é um HMAC-SHA256 de
+`motoboy:<id>:<nonce>` com o `EMAIL_VERIFY_SECRET`. O `nonce` é sorteado ao
+chamar e fica em `compra.frete_motoboy_nonce`.
+
+- O banco não guarda o link. Quem lê o banco não consegue montá-lo sem o
+  segredo do servidor.
+- "Enviar de novo" devolve o mesmo link.
+- Cancelar a chamada apaga o nonce: o link antigo deixa de existir.
+- O link sozinho não dá acesso a endereço. O dono da corrida é a **conta**
+  do entregador (`compra.frete_motoboy_usuario_id`), e os dados só abrem
+  depois da confirmação de quem vende. A corrida abre em qualquer aparelho
+  em que ele estiver logado. (Até 2026-12-11 havia uma "chave" guardada no
+  aparelho de quem aceitava, sem conta; deixou de existir na D125.)
+
+### Rotas
+
+| Rota | Quem | O que faz |
+|---|---|---|
+| `POST /auth/compras/:id/motoboy` | quem pode dar a baixa | Chama (corpo `{ valor }`, opcional) ou devolve a chamada que já existe. Resposta: `ref`, `motoboy`, `resumo` |
+| `DELETE /auth/compras/:id/motoboy` | quem pode dar a baixa | Cancela a chamada ou troca de motoboy. Mata o link e avisa o entregador |
+| `POST /auth/compras/:id/motoboy/confirmar` | quem pode dar a baixa | Confirma o entregador que pediu. Os endereços abrem para ele |
+| `POST /auth/compras/:id/motoboy/recusar` | quem pode dar a baixa | Recusa o entregador que pediu (só antes de confirmar). O link volta a ficar aberto |
+| `POST /corrida/:ref/ver` | público, login opcional | Devolve a situação. Logado e com a corrida aberta, devolve também `voce` (nome, WhatsApp e estado do documento da própria conta) |
+| `POST /corrida/:ref/pedir` | logado, com identidade aprovada | Corpo `{ whatsapp }`. O primeiro reserva; os outros recebem 409. Não devolve endereço |
+| `POST /corrida/:ref/avisar-entrega` | o entregador confirmado | Grava a hora do aviso e notifica quem vende. Não muda o estado do pedido. Repetir não notifica de novo |
+| `GET /auth/entregador` | logado | Nome, WhatsApp e estado do documento, para a página de cadastro |
+
+Situações da página da corrida:
+
+| Situação | Quando | O que mostra |
+|---|---|---|
+| `aberta` | ninguém pediu | loja, bairros, distância, valor, volumes; logado, o botão de pedir ou o passo que falta (conta, nome, documento) |
+| `aguardando` | quem abre pediu e espera quem vende | o mesmo resumo, sem endereço |
+| `reservada` | outro entregador pediu e espera | nada |
+| `sua` | quem vende confirmou quem abre | o resumo, endereços completos, nome e WhatsApp dos dois lados, itens, e o botão de avisar a entrega |
+| `aceita` | quem vende confirmou outro | nada |
+| `encerrada` | pedido entregue ou cancelado | nada |
+
+Link errado, adulterado, de outro pedido ou cancelado responde 404.
+
+- **Quando dá para chamar:** pedido de Delivery, pago e ainda não
+  entregue, com endereço e WhatsApp de quem vende cadastrados.
+- **Valor oferecido:** por padrão, a taxa que o comprador pagou. Quem vende
+  pode mudar enquanto ninguém pediu a corrida (`compra.frete_motoboy_valor`).
+- **Pedido de taxa fixa:** ao chamar, o site tenta medir a rota para a
+  mensagem dizer a distância. Se não conseguir, a linha da distância some.
+- **Quem pode pedir:** conta com nome, CPF e identidade aprovada
+  (`usuario_identidade.status = 'aprovada'`; `IDENTIDADE_EXIGIR=false`
+  desliga a exigência em desenvolvimento). Quem comprou e quem vende o
+  pedido não pedem a corrida dele.
+- **Conta nova a partir do cadastro:** quem cria a conta vindo de
+  `/entregador` ou de um link de corrida volta para lá depois de confirmar
+  o e-mail, entrar e aceitar os termos. O cadastro envia `destino`; o
+  servidor só aproveita esses dois caminhos (`destinoDoCadastro`) e os põe
+  no link do e-mail como `redirect`. O nome se cadastra na própria tela do
+  entregador, com botão Salvar, junto do envio do documento.
+- **CPF do entregador:** cadastrado na tela do entregador, pelo mesmo
+  caminho do perfil (`PUT /auth/profile/recebimento`; um CPF não entra em
+  duas contas). Só a moderação o vê: o cartão da identidade, em
+  `/moderacao`, mostra o CPF cadastrado para conferir com o documento.
+- **"Dados enviados":** quando a pessoa completa nome, CPF e documento na
+  mesma visita, a tela abre um modal que confirma o envio, convida a ligar
+  as notificações do aparelho e, ao fechar, leva à tela inicial.
+- **Resultado da conferência:** "Identidade aprovada" e "Documento não
+  aceito" chegam pelo sino, pelo push e por **e-mail** (categoria de aviso
+  `identidade`, com link de descadastro próprio). O toque no aviso abre
+  `/entregador`.
+- **Foto do documento:** antes de subir, a pessoa vê o arquivo e confirma
+  (a mesma janela dos comprovantes).
+- **Nome do entregador:** é o da conta, não um nome digitado na corrida. O WhatsApp
+  vem da conta e ele pode corrigir.
+- **Pedido e confirmação:** atualizações condicionais no banco; dois
+  pedidos ao mesmo tempo não viram duas reservas.
+- **Colunas:** `frete_motoboy_pedido_em` (pediu), `frete_motoboy_aceito_em`
+  (quem vende confirmou), `frete_motoboy_avisou_em` (avisou a entrega),
+  `frete_motoboy_usuario_id` (a conta). Três migrações de 2026-12-11.
+- **Limites por IP:** 60 consultas por minuto; 10 pedidos ou avisos a cada
+  10 minutos.
+- **Avisos a quem vende:** "Entregador quer a corrida" e "Motoboy avisou
+  que entregou". **Avisos ao entregador:** "Corrida confirmada", "Corrida
+  não confirmada" e "Corrida cancelada".
+- **Histórico do pedido:** `chamar_motoboy`, `motoboy_pediu`,
+  `confirmar_motoboy`, `recusar_motoboy`, `motoboy_avisou`,
+  `cancelar_motoboy`. (`motoboy_aceitou` aparece só em pedidos de antes da
+  D125.)
+- **Quem comprou** vê "Entrega por motoboy" com o nome do entregador
+  confirmado.
+
+### O que NÃO existe
+
+- **Mensagem enviada pelo site.** O site não tem número de WhatsApp nem
+  robô. Quem envia é a pessoa, pelo WhatsApp dela. O WhatsApp não deixa um
+  link escolher o grupo: a pessoa escolhe na hora.
+- **Corrida distribuída pela plataforma.** Não há lista de corridas nem de
+  entregadores, nota, ranking ou bloqueio de entregador por desempenho. O
+  entregador só vê a corrida que recebeu por link de quem vende, e quem
+  vende escolhe a cada vez.
+- **Pagamento do motoboy pelo site.** É por fora.
+- **Baixa pelo motoboy.** "Registrar entrega" é de quem vende. O motoboy
+  só avisa. A razão: a baixa começa o prazo de arrependimento e libera o
+  repasse.
+- **Motoboy para compra em nome de grupo.**
+
+### Limites conhecidos
+
+- **Nada disto foi exercitado contra o Melhor Envio de verdade.** Os
+  testes automáticos usam respostas simuladas, montadas a partir da
+  documentação. A primeira prova real é no sandbox, com um aplicativo
+  cadastrado.
+- **Queda de rede bem na hora do pagamento.** Se o Melhor Envio cobrar e
+  a resposta não chegar, o site entende que falhou e libera nova
+  tentativa: pode haver uma etiqueta paga que o pedido não conhece. Ela
+  aparece no painel do Melhor Envio e pode ser cancelada lá.
+- **Desconectar a conta** não cancela etiquetas já compradas; elas
+  continuam valendo, mas deixam de ser impressas e canceladas pelo site.
+- **Pedido cotado pela estimativa** (a conta foi conectada depois da
+  compra): a etiqueta escolhe o serviço na hora, e o valor pode diferir
+  do frete cobrado.
+
+## 8. Delivery por km e motoboy pelo WhatsApp (2026-11-30, D114)
+
+> **Chave (2026-12-12, D126):** o motoboy só existe com `MOTOBOY=true` no
+> arquivo de ambiente do servidor. Sem a linha, as rotas do motoboy não são
+> registradas (404) e o app esconde o botão e as páginas `/corrida` e
+> `/entregador`. O `compose.yaml` de desenvolvimento liga. O Delivery por km
+> não depende desta chave.
+
+Código: `API/src/services/marketplace/rotaService.ts` (distância de rota),
+`freteService.ts` (valor do Delivery), `motoboyService.ts` (assinatura do
+link), `compraService.ts` (`chamarMotoboy`, `cancelarMotoboy`, `verCorrida`,
+`aceitarCorrida`), `motoboy.controllers.ts`; no site, `DeliveryPorKm.vue`,
+`ChamarMotoboy.vue`, `Corrida.vue` e `utils/motoboy.ts`. Migração:
+`API/banco_de_dados/migracao_2026-11-30_motoboy.sql`.
+
+### O que é, em uma volta completa
+
+1. Em Configurações, com o Delivery ligado, quem vende define a **Taxa do
+   Delivery** (como sempre) e, se quiser, um **Valor por km**.
+2. No checkout, o site mede o caminho entre o endereço de quem vende e o de
+   quem compra e cobra `taxa + km × valor por km`. A tela mostra o valor e
+   os km. O comprador paga tudo no Pix, para quem vende.
+3. **Antes da primeira corrida**, quem vende envia aos motoboys dela o
+   **link de cadastro de entregador** (`/entregador`; o card do pedido tem
+   o atalho que abre o WhatsApp). Cada um cria a conta e envia um documento
+   de identidade, que a moderação confere (D125).
+4. Com o pedido pago, na fila de Entregas, quem entrega toca em **Chamar
+   motoboy**, confere o valor oferecido pela corrida e recebe a mensagem
+   pronta. Toca em **Enviar no WhatsApp**, escolhe o grupo dos motoboys e
+   envia.
+5. Um entregador abre o link, vê bairros, distância e valor e toca em
+   **Quero esta corrida**. Só consegue quem está logado numa conta com a
+   identidade aprovada. O primeiro a pedir reserva a corrida, mas **ainda
+   não vê endereço nenhum**.
+6. Quem vende recebe o aviso "Entregador quer a corrida". O card do pedido
+   mostra o nome da conta dele e o WhatsApp, com **Confirmar** e
+   **Recusar**. Recusado, a corrida volta a ficar aberta no mesmo link.
+7. Confirmado, o entregador é avisado e a página dele passa a mostrar os
+   endereços completos, os contatos e os itens. Quem vende paga a corrida
+   por fora (Pix ou dinheiro).
+8. Feita a entrega, o entregador toca em **Avisar que entreguei**. Quem
+   vende recebe o aviso, e o card mostra "avisou que entregou às …".
+9. A baixa continua em **Registrar entrega**, com quem vende, como em
+   qualquer Delivery. Só depois dela o pedido entra no Histórico de
+   entregas, com a linha "levado pelo motoboy …".
 
 O método continua `local`: cidades atendidas, permissões, baixa e
 tentativas sem sucesso são as mesmas. Chamar motoboy é uma escolha por
@@ -538,15 +753,16 @@ chamar e fica em `compra.frete_motoboy_nonce`.
 |---|---|---|
 | `POST /auth/compras/:id/motoboy` | quem pode dar a baixa | Chama (corpo `{ valor }`, opcional) ou devolve a chamada que já existe. Resposta: `ref`, `motoboy`, `resumo` |
 | `DELETE /auth/compras/:id/motoboy` | quem pode dar a baixa | Cancela a chamada ou troca de motoboy |
-| `POST /corrida/:ref/ver` | público | Corpo `{ chave }` opcional. Devolve a situação |
-| `POST /corrida/:ref/aceitar` | público | Corpo `{ nome, whatsapp }`. O primeiro leva; os outros recebem 409 |
+| `POST /corrida/:ref/ver` | público, login opcional | Corpo `{ chave }` opcional. Devolve a situação. Logado e com a corrida aberta, devolve também `voce` (nome e WhatsApp da própria conta) |
+| `POST /corrida/:ref/aceitar` | público, login opcional | Corpo `{ nome, whatsapp }`. O primeiro leva; os outros recebem 409. Logado, grava a conta em `compra.frete_motoboy_usuario_id` |
+| `POST /corrida/:ref/avisar-entrega` | público, só quem aceitou (chave do aceite, ou a conta que aceitou) | Corpo `{ chave }` opcional. Grava a hora do aviso e notifica quem vende. Não muda o estado do pedido. Repetir não notifica de novo. Sem aceite ou com chave errada: 404. Pedido já entregue ou cancelado: 409 |
 
 Situações da página pública:
 
 | Situação | Quando | O que mostra |
 |---|---|---|
 | `aberta` | ninguém aceitou | loja, bairros, distância, valor, volumes |
-| `sua` | quem abre tem a chave do aceite | o resumo, endereços completos, nome e WhatsApp dos dois lados, itens |
+| `sua` | quem abre tem a chave do aceite, ou está logado na conta que aceitou | o resumo, endereços completos, nome e WhatsApp dos dois lados, itens |
 | `aceita` | outro aceitou | nada |
 | `encerrada` | pedido entregue ou cancelado | nada |
 
@@ -560,10 +776,15 @@ Link errado, adulterado, de outro pedido ou cancelado responde 404.
   mensagem dizer a distância. Se não conseguir, a linha da distância some.
 - **Aceite:** uma atualização condicional no banco decide quem levou; dois
   toques ao mesmo tempo não viram dois aceites.
-- **Limites por IP:** 60 consultas por minuto; 10 aceites a cada 10 minutos.
-- **Avisos:** quem vende recebe a notificação "Motoboy aceitou a corrida".
+- **Limites por IP:** 60 consultas por minuto; 10 aceites a cada 10
+  minutos; os avisos de entrega contam no mesmo limite dos aceites.
+- **Avisos:** quem vende recebe as notificações "Motoboy aceitou a
+  corrida" e "Motoboy avisou que entregou".
+- **Aviso de entrega:** fica em `compra.frete_motoboy_avisou_em`
+  (`migracao_2026-12-11_motoboy_avisou_entrega.sql`). Cancelar a chamada
+  ou trocar de motoboy apaga o aviso.
 - **Histórico do pedido:** `chamar_motoboy`, `motoboy_aceitou`,
-  `cancelar_motoboy`.
+  `motoboy_avisou`, `cancelar_motoboy`.
 - **Quem comprou** vê "Entrega por motoboy" com o nome de quem aceitou.
 
 ### O que NÃO existe
@@ -571,21 +792,32 @@ Link errado, adulterado, de outro pedido ou cancelado responde 404.
 - **Mensagem enviada pelo site.** O site não tem número de WhatsApp nem
   robô. Quem envia é a pessoa, pelo WhatsApp dela. O WhatsApp não deixa um
   link escolher o grupo: a pessoa escolhe na hora.
-- **Cadastro de motoboys.** Qualquer pessoa com o link pode aceitar. Quem
-  vende vê o nome e o WhatsApp informados e pode trocar de motoboy.
+- **Cadastro de motoboys.** Qualquer pessoa com o link pode aceitar, com
+  ou sem conta. Quem vende vê o nome e o WhatsApp informados (e se o
+  aceite veio de uma conta) e pode trocar de motoboy. Não há lista de
+  "minhas corridas" para o motoboy, nem aviso a ele quando a chamada é
+  cancelada.
 - **Pagamento do motoboy pelo site.** É por fora.
-- **Baixa pelo motoboy.** "Registrar entrega" é de quem vende.
+- **Baixa pelo motoboy.** "Registrar entrega" é de quem vende. O motoboy
+  só avisa. A razão: a página dele é pública e o nome de quem aceitou não
+  é conferido, e a baixa começa o prazo de arrependimento e libera o
+  repasse.
 - **Motoboy para compra em nome de grupo.**
 - **Aviso automático de que alguém aceitou enquanto a tela está aberta.**
   O card tem o botão "Atualizar"; o aviso chega pelo sino.
 
 ### Limites conhecidos
 
-- **O link vale para quem o tiver.** Se a mensagem for repassada para fora
-  do grupo, quem abrir primeiro e aceitar vê o endereço e o WhatsApp de
-  quem comprou. O nome e o número informados no aceite não são conferidos.
-  A defesa é quem vende olhar quem aceitou e, se não reconhecer, tocar em
-  "Trocar de motoboy", que tira o acesso na hora.
+- **A conferência do documento é feita por uma pessoa.** A moderação olha
+  a foto do documento; não há validação automática nem consulta a base
+  oficial. A identidade aprovada diz que alguém enviou um documento que
+  pareceu verdadeiro, e deixa rastro de quem é a conta.
+- **A última palavra é de quem vende.** Ela vê o nome da conta e o
+  WhatsApp antes de confirmar, e pode conversar com o entregador antes.
+  Depois de confirmado, "Trocar de motoboy" tira o acesso na hora.
+- **Revisão jurídica pendente.** O texto do item 7.3-B dos Termos diz que
+  a conferência de identidade não é seleção nem contratação de
+  entregadores; falta um advogado confirmar que isso basta.
 - **Google Routes não foi exercitado.** O servidor de desenvolvimento só
   tem a chave do LocationIQ, que foi testada com dois endereços públicos de
   São Paulo (Sé → Av. Paulista: 3,01 km).

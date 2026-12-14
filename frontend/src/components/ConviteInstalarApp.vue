@@ -23,11 +23,10 @@ import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 // só ensina o caminho manual (Compartilhar → Adicionar à Tela de Início),
 // na mesma cadência.
 //
-// FIREFOX ANDROID (e qualquer navegador mobile sem beforeinstallprompt —
-// o evento é família-Chromium apenas): também não há prompt programático,
-// então o convite ensina o caminho pelo menu do navegador, na mesma cadência.
-// Detecção por capacidade ('onbeforeinstallprompt' in window), não por UA:
-// cobre qualquer navegador nessa situação sem lista de nomes.
+// FIREFOX (e qualquer navegador sem beforeinstallprompt, que é só da família
+// Chromium): SEM convite, a pedido da operadora (2026-12-11). Antes o convite
+// abria ensinando o caminho pelo menu do navegador e voltava a cada dez
+// toques. Quem quiser instalar pelo Firefox usa o menu dele, como sempre.
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -57,9 +56,6 @@ const mostrar = ref(false)
 useBackButtonClose(mostrar)
 watch(mostrar, (aberto) => { if (!aberto) cliques = 0 })
 const ehIos = ref(false)
-// Navegador mobile SEM beforeinstallprompt (Firefox Android & cia): convite
-// instrucional — o caminho é o menu do próprio navegador.
-const semPromptNativo = ref(false)
 const promptEvent = ref<BeforeInstallPromptEvent | null>(null)
 const instalando = ref(false)
 let cliques = 0
@@ -80,9 +76,9 @@ function dispensar() {
   mostrar.value = false
 }
 
-/** Tem algo a oferecer? (evento segurado no Chromium, instruções no resto) */
+/** Tem algo a oferecer? (evento segurado no Chromium, instruções no iPhone) */
 function temConvite(): boolean {
-  return promptEvent.value !== null || ehIos.value || semPromptNativo.value
+  return promptEvent.value !== null || ehIos.value
 }
 
 // Instalação CONCLUÍDA — o Chrome Android dispara `appinstalled` DUAS vezes:
@@ -164,12 +160,9 @@ onMounted(() => {
   if (ios && !emStandalone()) {
     ehIos.value = true
     mostrar.value = true
-  } else if (ehMobile() && !emStandalone() && !('onbeforeinstallprompt' in window)) {
-    // Firefox Android & cia: o beforeinstallprompt nunca vai disparar (é
-    // Chromium-only), então sem este ramo o convite ficava mudo para sempre.
-    semPromptNativo.value = true
-    mostrar.value = true
   }
+  // Firefox e outros navegadores sem beforeinstallprompt: nada a fazer, o
+  // convite não aparece (ver o comentário no topo).
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
@@ -188,9 +181,9 @@ onBeforeUnmount(() => {
     @close="dispensar"
     @mask-click="dispensar"
   >
-    <!-- Introdução só nos ramos instrucionais (iOS / Firefox & cia) — no
-         Chromium o texto do convite é o do ramo v-else abaixo. -->
-    <p v-if="ehIos || semPromptNativo" class="convite-texto">
+    <!-- Introdução só no ramo instrucional (iPhone) — no Chromium o texto
+         do convite é o do ramo v-else abaixo. -->
+    <p v-if="ehIos" class="convite-texto">
       Instalada, a Feirinha abre direto da tela inicial — e no Android o
       comprovante do Pix pode ser <strong>compartilhado do app do banco
       direto para ela</strong>, como no WhatsApp.
@@ -200,17 +193,6 @@ onBeforeUnmount(() => {
         No iPhone: toque em <strong>Compartilhar</strong>
         <span aria-hidden="true">⎋</span> no Safari e escolha
         <strong>Adicionar à Tela de Início</strong>.
-      </p>
-      <n-button block style="margin-top: 8px;" @click="dispensar">Entendi</n-button>
-    </template>
-    <template v-else-if="semPromptNativo">
-      <p class="convite-texto">
-        Toque no menu <strong>⋮</strong> do navegador e escolha
-        <strong>Instalar</strong> (ou <strong>Adicionar à tela de início</strong>).
-      </p>
-      <p class="convite-texto">
-        Dica: instalando pelo <strong>Chrome</strong>, o comprovante do Pix pode
-        ser compartilhado do app do banco direto para a Feirinha.
       </p>
       <n-button block style="margin-top: 8px;" @click="dispensar">Entendi</n-button>
     </template>

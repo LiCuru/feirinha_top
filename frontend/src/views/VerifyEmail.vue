@@ -27,8 +27,8 @@
         <p class="dica">Não foi você quem fez este cadastro? Então não confirme: é só fechar esta página.</p>
       </form>
       <div v-else-if="status === 'success'" class="center">
-        <n-result status="success" title="Email verificado!" description="Seu email foi verificado com sucesso. Você já pode entrar." />
-        <n-button type="primary" @click="goToLogin">Ir para o login</n-button>
+        <n-result status="success" title="Email verificado!" :description="destinoEntregador ? 'Agora entre na sua conta para continuar o cadastro de entregador.' : 'Seu email foi verificado com sucesso. Você já pode entrar.'" />
+        <n-button type="primary" data-test="verify-continuar" @click="goToLogin">{{ destinoEntregador ? 'Entrar e continuar o cadastro' : 'Ir para o login' }}</n-button>
       </div>
       <div v-else class="center">
         <n-result status="error" title="Link inválido ou vencido" description="O link de verificação vale 24 horas. Peça um novo: é só informar o e-mail do cadastro." />
@@ -43,8 +43,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { redirectSeguro } from '../router'
 import { useMessage } from 'naive-ui'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
@@ -59,11 +60,16 @@ const confirmando = ref(false)
 const emailReenvio = ref('')
 const reenviando = ref(false)
 const reenvioMsg = ref<string | null>(null)
+// O link do e-mail traz o destino de quem criou a conta a partir do cadastro
+// de entregador ou de um link de corrida (D125). Segue para o login, que o
+// leva pelo aceite dos termos até a página.
+const destino = computed(() => redirectSeguro(route.query.redirect))
+const destinoEntregador = computed(() => !!destino.value && (destino.value === '/entregador' || destino.value.startsWith('/corrida/')))
 async function reenviar() {
   reenviando.value = true
   try {
     const r = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/resend-verification`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: emailReenvio.value.trim() }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(destino.value ? { email: emailReenvio.value.trim(), destino: destino.value } : { email: emailReenvio.value.trim() }),
     })
     const d = await r.json().catch(() => ({}))
     reenvioMsg.value = d.message || 'Se esse e-mail tiver um cadastro aguardando verificação, enviamos um link novo.'
@@ -74,7 +80,8 @@ async function reenviar() {
 function goToLogin() {
   // Straight to the sign-in form — the visitor just verified their e-mail to
   // log in, so skip the default Feirinha landing tab.
-  router.push({ name: 'login', query: { tab: 'entrar' } })
+  // replace: o Voltar não devolve a pessoa a um link de verificação já usado.
+  router.replace({ name: 'login', query: destino.value ? { tab: 'entrar', redirect: destino.value } : { tab: 'entrar' } })
 }
 
 /**
@@ -98,8 +105,14 @@ async function confirmar(senhaDigitada: string | null) {
     })
     const data = await res.json().catch(() => ({}))
     if (res.ok) {
+      // Deu certo: vai direto para a tela de entrar, com o aviso por cima
+      // (2026-12-11). A tela de sucesso com botão fica só de reserva, para o
+      // caso de a navegação falhar.
       status.value = 'success'
-      message.success('Email verificado com sucesso!')
+      message.success(destinoEntregador.value
+        ? 'E-mail confirmado! Entre na sua conta para continuar o cadastro de entregador.'
+        : 'E-mail confirmado! Agora é só entrar na sua conta.', { duration: 8000 })
+      goToLogin()
     } else if (data?.code === 'SENHA_NECESSARIA' || data?.code === 'SENHA_INCORRETA') {
       status.value = 'senha'
       errorMsg.value = data.code === 'SENHA_INCORRETA' ? (data.error || 'Senha incorreta') : ''

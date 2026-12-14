@@ -33,27 +33,31 @@ afterAll(async () => {
 describe('D102 — registro de conversa e visita com quem vende', () => {
     it('registra conversa e visita de uma pessoa e devolve do mais recente para o mais antigo', async () => {
         await VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'conversa', feito_em: '2026-11-20', nota: '  Falamos por áudio.  ' }, moderadora.id);
-        await VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'visita', feito_em: hoje() }, moderadora.id);
+        await VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'visita', feito_em: hoje(), nota: 'Visita na banca.' }, moderadora.id);
         const lista = await VendedorContatoService.doAlvo({ usuario_id: pessoa.id });
         expect(lista.map((c) => c.tipo)).toEqual(['visita', 'conversa']);
         expect(lista[1]).toMatchObject({ feito_em: '2026-11-20', nota: 'Falamos por áudio.' });
-        expect(lista[0]!.nota).toBeNull();
+        expect(lista[0]!.nota).toBe('Visita na banca.');
         // Quem registrou aparece pelo nome — nunca pelo e-mail.
         expect(JSON.stringify(lista)).not.toContain('@example.com');
     });
 
     it('grupo tem o seu próprio registro, separado do da pessoa', async () => {
-        await VendedorContatoService.registrar({ grupo_id: grupoId }, { tipo: 'video', feito_em: '2026-11-21' }, moderadora.id);
+        await VendedorContatoService.registrar({ grupo_id: grupoId }, { tipo: 'video', feito_em: '2026-11-21', nota: 'Vídeo com a coordenadora.' }, moderadora.id);
         expect((await VendedorContatoService.doAlvo({ grupo_id: grupoId })).map((c) => c.tipo)).toEqual(['video']);
         expect(await VendedorContatoService.doAlvo({ usuario_id: pessoa.id })).toHaveLength(2);
     });
 
     it('recusa data no futuro, data torta, tipo desconhecido, alvo duplo ou ausente e alvo que não existe', async () => {
-        const ok = { tipo: 'conversa', feito_em: '2026-11-20' };
+        const ok = { tipo: 'conversa', feito_em: '2026-11-20', nota: 'Conversa.' };
         await expect(VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'conversa', feito_em: '2999-01-01' }, moderadora.id)).rejects.toThrow(/futuro/);
         await expect(VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'conversa', feito_em: '2026-02-30' }, moderadora.id)).rejects.toThrow(/data/);
         await expect(VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'conversa', feito_em: '20/11/2026' }, moderadora.id)).rejects.toThrow(/data/);
         await expect(VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'telefonema', feito_em: '2026-11-20' }, moderadora.id)).rejects.toThrow(/Tipo inválido/);
+        // 2026-12-13: sem anotação (ausente, vazia ou só espaços) não registra.
+        for (const nota of [undefined, null, '', '   \n ']) {
+            await expect(VendedorContatoService.registrar({ usuario_id: pessoa.id }, { tipo: 'conversa', feito_em: '2026-11-20', nota }, moderadora.id)).rejects.toThrow(/Escreva na anotação/);
+        }
         await expect(VendedorContatoService.registrar({ usuario_id: pessoa.id, grupo_id: grupoId }, ok, moderadora.id)).rejects.toThrow(/um dos dois/);
         await expect(VendedorContatoService.registrar({}, ok, moderadora.id)).rejects.toThrow(/um dos dois/);
         await expect(VendedorContatoService.registrar({ usuario_id: randomUUID() }, ok, moderadora.id)).rejects.toThrow();

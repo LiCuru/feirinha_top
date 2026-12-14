@@ -19,6 +19,11 @@ HTTPS e backup, e o que precisa de cuidado humano para ela continuar segura.
 > Pelo mesmo motivo: **não ponha dados de pessoas reais numa instalação feita
 > hoje.** Use para testar e aprender.
 
+O que conferir em volta do deploy, antes de deixar pessoas reais usarem a
+instalação (jornadas, rodada de segurança, backup restaurado, plano de
+incidente), está em
+[`ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](./ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md).
+
 Para só ver o sistema funcionando, não precisa de nada disto: o
 [`README.md`](./README.md) sobe tudo no seu computador em um comando.
 
@@ -223,6 +228,7 @@ Confira estas, uma por uma:
 | `SPACES_*` | O acervo de arquivos. Com Cloudflare R2, `SPACES_PRIVATE_BUCKET` é obrigatória. |
 | `SIGHTENGINE_API_USER`, `SIGHTENGINE_API_SECRET` | Preenchidas. Sem elas as fotos entram **sem conferência**. |
 | `NOME_DA_FEIRINHA` | O mesmo nome dado na imagem das telas. |
+| `MOTOBOY`, `ZARC_E_CLIMA` | **Sem a linha**, se a sua feirinha não vai usar o motoboy pelo WhatsApp ou as telas do risco ZARC. Num servidor as duas vêm desligadas: as rotas dessas partes não existem (respondem 404) e o app esconde as telas. `=true` liga cada uma. |
 
 Com `NODE_ENV=production` a API **se recusa a subir** se faltar
 `TURNSTILE_SECRET_KEY`, `FRONTEND_BASE_URL`, `EMAIL_VERIFY_SECRET` ou, com
@@ -251,6 +257,23 @@ tabelas a partir de `init/criacao_das_tabelas.sql`. Isso acontece **uma vez
 só**; depois, mudança de esquema chega por migração (seção 10).
 
 Agora faça a prova de fora da seção 2 e a conferência da seção 14.
+
+**Anote no git o que foi para o servidor.** Com a conferência aprovada, no
+seu computador, na raiz do repositório:
+
+```sh
+scripts/marcar-producao.sh marcar
+```
+
+O script marca o commit das imagens com a branch `producao` ("o que está no
+servidor agora") e com uma etiqueta datada (`producao-AAAA-MM-DD`). São só
+marcas: o código continua um só, e o desenvolvimento segue na `main`. Daqui
+em diante ninguém precisa lembrar de cabeça qual versão está no ar: o
+`scripts/marcar-producao.sh ver` mostra, e mostra também o que mudou desde
+então. Ele só envia as marcas para o GitHub se você responder que sim.
+
+O que é uma etiqueta, a rotina passo a passo e como consertar um engano
+estão em [`ETIQUETAS_E_VERSAO_DO_SERVIDOR.md`](./ETIQUETAS_E_VERSAO_DO_SERVIDOR.md).
 
 ## 7. A primeira conta, as permissões e os Termos
 
@@ -362,8 +385,15 @@ camada.
 
 ## 10. Atualizar para uma versão nova
 
-1. Leia o que mudou (`DIARIO_DE_BORDO.md` e `docs/DECISION_LOG.md`) e veja se
-   apareceu arquivo novo em `API/banco_de_dados/migracao_*.sql`.
+1. Veja o que vai entrar. No seu computador, na raiz do repositório:
+
+   ```sh
+   scripts/marcar-producao.sh ver
+   ```
+
+   Ele mostra a versão que está no servidor, os commits novos desde ela e
+   **as migrações de banco que ainda não foram aplicadas lá**. Leia também
+   o `DIARIO_DE_BORDO.md` e o `docs/DECISION_LOG.md` desse período.
 2. Construa as imagens do commit novo (seção 4) e copie de novo os arquivos
    de `deploy/vps/` (seção 5), refazendo a troca do endereço das imagens no
    `compose.yaml`.
@@ -376,14 +406,37 @@ docker compose exec -T database sh -c \
   < migracao_AAAA-MM-DD_nome.sql
 ```
 
-   O banco não guarda quais migrações já rodaram: **anote você** a data da
-   última aplicada. Uma instalação nova já nasce com todas as migrações que
+   O banco não guarda quais migrações já rodaram. Quem sabe é o git: a
+   lista do passo 1 são exatamente as que entraram depois da última versão
+   marcada. Uma instalação nova já nasce com todas as migrações que
    existiam no dia em que foi criada.
 5. Troque `IMAGE_TAG` no `.env` e rode `docker compose pull && docker compose up -d`.
 6. Faça a conferência da seção 14.
+7. Com a conferência aprovada, marque a versão nova:
+   `scripts/marcar-producao.sh marcar`. **Não pule este passo:** é ele que
+   faz a lista do passo 1 estar certa na próxima atualização.
+
+**Só para quem já tinha a feirinha no ar antes de 12/12/2026:** até essa
+data a foto de um lançamento de Finanças (gasto ou ganho) era guardada como foto comum, com
+endereço público. Daí em diante ela vai para o bucket privado. Para levar
+as antigas para lá, rode uma vez, depois de subir a versão nova:
+
+```sh
+# primeiro sem alterar nada: só conta e lista
+docker compose exec -T api node -e "require('./dist/services/gasto/moverComprovantesParaCofre').moverComprovantesAntigosParaCofre({}).then(r => { console.log(JSON.stringify(r, null, 2)); process.exit(0) })"
+# depois, para valer
+docker compose exec -T api node -e "require('./dist/services/gasto/moverComprovantesParaCofre').moverComprovantesAntigosParaCofre({ aplicar: true }).then(r => { console.log(JSON.stringify(r, null, 2)); process.exit(0) })"
+```
+
+A rotina copia cada arquivo para o bucket privado, confere a cópia e só
+então apaga o público. Pode ser rodada de novo sem risco. O que ela não
+move (uma imagem que também é foto de anúncio ou de perfil) sai na lista
+`puladas`. Instalação nova não precisa disto.
 
 **Voltar atrás:** ponha o `IMAGE_TAG` anterior no `.env` e
-`docker compose up -d`. Isso desfaz o código, não o banco: se a versão nova
+`docker compose up -d`. O `IMAGE_TAG` de cada deploy está anotado na etiqueta
+dele (`git tag -n3 --list 'producao-*'`); depois de voltar, marque de novo
+com `scripts/marcar-producao.sh marcar <commit>`. Isso desfaz o código, não o banco: se a versão nova
 aplicou migração, a volta completa é restaurar o backup do passo 3.
 
 **Nunca** rode `rebuild-db-from-schema.sh` num banco com dados de pessoas
@@ -513,7 +566,9 @@ Coisas que este guia sabe que não resolve:
 
 - **Ninguém percorreu este caminho inteiro** (ver o aviso do topo).
 - **Não há automação de deploy neste repositório**: os passos são à mão.
-- **Não há tabela de migrações aplicadas** (seção 10, passo 4).
+- **Não há tabela de migrações aplicadas** no banco (seção 10, passo 4). O
+  `scripts/marcar-producao.sh` cobre isso pelo git, desde que cada deploy
+  seja marcado.
 - **O Pix conferido pelo banco (13.1) nunca foi ligado a um banco de
   verdade.** Funciona nos testes e com o banco de mentira. O passo a passo
   do banco escolhido no guia foi escrito pela documentação pública, sem abrir

@@ -46,6 +46,11 @@ services:
       - NODE_ENV=development  # Changed to development for local Docker
       - HOST=0.0.0.0
       - RUNNING_IN_DOCKER=true  # Indicate we're in Docker for prisma client
+      # Em desenvolvimento, tudo ligado: quem está conhecendo o sistema vê o
+      # motoboy e o risco ZARC. Num servidor, as duas vêm desligadas (ver a
+      # seção 12 do API/exemplo.env.docker).
+      - MOTOBOY=true
+      - ZARC_E_CLIMA=true
     # The dev image lays the app out under /repo/API (pnpm workspace), so the
     # live-reload bind mounts target there. Selective mounts (not the whole dir)
     # keep the image's node_modules intact.

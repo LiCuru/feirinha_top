@@ -1665,7 +1665,7 @@
                 </n-text>
               </n-space>
             </template>
-            <n-table :bordered="false" size="small">
+            <n-table :bordered="false" size="small" class="cel-quebra">
               <thead>
                 <tr>
                   <th style="width: 22%">Campo</th>
@@ -2686,6 +2686,7 @@ import { linhasDoMotivo, temDetalheDoMotivo } from '../utils/motivoBloqueio'
 import { ref, computed, onMounted, watch, h } from 'vue'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useAdminNoCelular } from '../utils/adminNoCelular'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
@@ -2829,6 +2830,10 @@ const statusCodeOptions = [
   { label: '404 Not Found',     value: '404' },
   { label: '500 Server Error',  value: '500' },
 ]
+
+// Leitura confortável no celular: tabelas viram cartões e as gavetas cabem
+// na tela (ver utils/adminNoCelular.ts). No computador nada muda.
+useAdminNoCelular()
 
 onMounted(() => {
   if (!authStore.isAdmin) return
@@ -7042,6 +7047,11 @@ useBackButtonClose(ipBlockHistoryDrawerOpen)
 .dashboard
   padding: 1.5rem 0
 
+// Celular: um respiro dos lados, para filtros e textos não colarem na borda.
+@media (max-width: 700px)
+  .dashboard
+    padding: 1rem 8px
+
 .toolbar
   display: flex
   gap: 1rem
@@ -7341,6 +7351,14 @@ useBackButtonClose(ipBlockHistoryDrawerOpen)
     padding: 2px 12px
     border-left: 3px solid rgba(127, 127, 127, 0.5)
     opacity: 0.9
+  // Celular: as tabelas do guia têm 5 colunas; rolam de lado em vez de
+  // espremer uma sílaba por linha.
+  @media (max-width: 700px)
+    :deep(table)
+      display: block
+      overflow-x: auto
+    :deep(th), :deep(td)
+      min-width: 130px
 
 .alerts-container
   display: flex

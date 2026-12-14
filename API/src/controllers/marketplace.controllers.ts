@@ -1361,6 +1361,17 @@ export const registrarVendedorContato = async (req: Request, res: Response): Pro
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** Histórico completo de conversas de uma pessoa ou grupo, com os registros tirados. */
+export const historicoVendedorContatos = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const q = req.query ?? {};
+    // Só aceita identificador no formato certo: o que não for vira "não informado".
+    const uuid = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null);
+    res.json(await VendedorContatoService.historico({ usuario_id: uuid(q.usuario_id), grupo_id: uuid(q.grupo_id) }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const removerVendedorContato = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

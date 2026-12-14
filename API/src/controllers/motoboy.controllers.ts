@@ -31,17 +31,53 @@ export const cancelarMotoboy = async (req: Request, res: Response): Promise<void
   } catch (e) { handleServiceError(e, res); }
 };
 
-// Público. A página mostra dados de um pedido: nunca em cache de navegador ou proxy.
-export const verCorrida = async (req: Request, res: Response): Promise<void> => {
+export const confirmarMotoboy = async (req: Request, res: Response): Promise<void> => {
   try {
-    res.set('Cache-Control', 'no-store');
-    res.json(await CompraService.verCorrida(req.params.ref, req.body?.chave ?? null));
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.confirmarMotoboy(req.params.compraId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 
-export const aceitarCorrida = async (req: Request, res: Response): Promise<void> => {
+export const recusarMotoboy = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.recusarMotoboy(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// Abrir a corrida é público, com login opcional (optionalAuth): quem só tem o
+// link vê bairros, distância e valor. A página mostra dados de um pedido:
+// nunca em cache de navegador ou proxy.
+export const verCorrida = async (req: Request, res: Response): Promise<void> => {
   try {
     res.set('Cache-Control', 'no-store');
-    res.json(await CompraService.aceitarCorrida(req.params.ref, { nome: req.body?.nome, whatsapp: req.body?.whatsapp }));
+    res.json(await CompraService.verCorrida(req.params.ref, req.user ? String(req.user.id) : null));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// D125: pedir a corrida exige login (e, no serviço, identidade aprovada).
+export const pedirCorrida = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.set('Cache-Control', 'no-store');
+    res.json(await CompraService.pedirCorrida(req.params.ref, userId, { whatsapp: req.body?.whatsapp }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// O entregador confirmado avisa que entregou; a baixa continua com quem vende.
+export const avisarEntregaDaCorrida = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.set('Cache-Control', 'no-store');
+    res.json(await CompraService.avisarEntregaDaCorrida(req.params.ref, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// Página de cadastro de entregador: nome, WhatsApp e estado do documento de quem está logado.
+export const situacaoDoEntregador = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.set('Cache-Control', 'no-store');
+    res.json(await CompraService.situacaoDoEntregador(userId));
   } catch (e) { handleServiceError(e, res); }
 };

@@ -4,6 +4,7 @@ import { ContaAnteriorService } from '../services/user/contaAnteriorService';
 import { ContaExclusaoHistoricoService } from '../services/user/contaExclusaoHistoricoService';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
+import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
 import { TesteFechadoService } from '../services/marketplace/testeFechadoService';
 import { ImageService } from '../services/content/imageService';
 import { handleServiceError } from '../middleware/errorHandler';
@@ -57,7 +58,8 @@ export const listIdentidades = async (req: Request, res: Response): Promise<void
         const userId = requireAuth(req, res); if (!userId) return;
         const status = typeof req.query.status === 'string' && ['pendente', 'aprovada', 'rejeitada'].includes(req.query.status)
             ? (req.query.status as 'pendente' | 'aprovada' | 'rejeitada') : 'pendente';
-        res.json(await IdentidadeService.listar(status));
+        const busca = typeof req.query.q === 'string' ? req.query.q : null;
+        res.json(await IdentidadeService.listar(status, 50, busca));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -140,6 +142,32 @@ export const enviarDocumentoPedidoVendedor = async (req: Request, res: Response)
 };
 
 /** Arquivo de um documento da solicitação (rota já exige moderacao/gerenciar). */
+// D136 (2026-12-13): o grupo responde ao pedido de documento da moderação.
+export const enviarDocumentoPedidoGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+        const imagem = await ImageService.createDocumento({ file: req.file, userId });
+        const out = await ImageService.descartarSeFalhar(imagem.id, () =>
+            GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.params.autorizacaoId, userId, imagem.id));
+        res.status(201).json(out);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const pedirDocumentoGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await GrupoVendedorAutorizacaoService.pedirDocumento(req.params.autorizacaoId, userId, String(req.body?.documento ?? ''), String(req.body?.mensagem ?? '')));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const baixarDocumentoGrupoVendedor = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        servirArquivo(res, await GrupoVendedorAutorizacaoService.documentoArquivo(req.params.id, req.params.docId), 'documento-grupo');
+    } catch (e) { handleServiceError(e, res); }
+};
+
 export const baixarDocumentoVendedor = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;

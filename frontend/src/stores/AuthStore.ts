@@ -68,10 +68,10 @@ export const useAuthStore = defineStore('auth', () => {
   const emailNaoVerificado = ref<string | null>(null)
 
   /** POST /auth/resend-verification — resposta sempre neutra (não revela cadastro). */
-  const reenviarVerificacao = async (email: string): Promise<string> => {
+  const reenviarVerificacao = async (email: string, destino: string | null = null): Promise<string> => {
     try {
       const r = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/resend-verification`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(destino ? { email, destino } : { email }),
       })
       const d = await r.json().catch(() => ({}))
       return d.message || 'Se esse e-mail tiver um cadastro aguardando verificação, enviamos um link novo.'
@@ -258,7 +258,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
   };
 
-  const register = async (email: string, senha: string): Promise<RegisterResponse> => {
+  // `destino`: para onde a pessoa ia quando resolveu criar a conta (cadastro
+  // de entregador, link de corrida). O servidor só aceita esses dois caminhos
+  // e os põe no link do e-mail de verificação.
+  const register = async (email: string, senha: string, destino: string | null = null): Promise<RegisterResponse> => {
     isLoading.value = true;
     error.value = null;
 
@@ -271,7 +274,7 @@ export const useAuthStore = defineStore('auth', () => {
         // O cadastro deixa um cookie httpOnly que marca ESTE navegador: abrir
         // aqui o link de verificação não pede a senha de novo (VerifyEmail.vue).
         credentials: 'include',
-        body: JSON.stringify({ email, senha }),
+        body: JSON.stringify(destino ? { email, senha, destino } : { email, senha }),
       });
 
       const data = await response.json();

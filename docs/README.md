@@ -402,6 +402,8 @@ cd API && PGPASSWORD="$(cat secrets/db-password.txt)" pnpm test -- tests/service
 
 **Rodar, operar e testar**
 - [`DEPLOY_VPS.md`](./DEPLOY_VPS.md) — pôr a feirinha num servidor próprio: firewall, imagens, segredos, backup e as conferências de segurança. Ainda não percorrido de ponta a ponta.
+- [`ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](./ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md) — a lista de conferência antes de deixar pessoas reais usarem a sua feirinha: jornadas, segurança, backup restaurado, vigia, LGPD e plano de incidente, explicados para iniciantes. Ainda não percorrida de ponta a ponta.
+- [`ETIQUETAS_E_VERSAO_DO_SERVIDOR.md`](./ETIQUETAS_E_VERSAO_DO_SERVIDOR.md) — o que é uma etiqueta do git e a rotina de anotar qual versão está no servidor (`scripts/marcar-producao.sh`): primeiro deploy, cada atualização, voltar atrás e como consertar um engano.
 - [`ATUALIZAR_TUNEL_CLOUDFLARE.md`](./ATUALIZAR_TUNEL_CLOUDFLARE.md) — quando o endereço do túnel muda.
 - [`JORNADAS_A_PERCORRER.md`](./JORNADAS_A_PERCORRER.md) — as jornadas por persona.
 - [`estudos/dominar_o_sistema/`](./estudos/dominar_o_sistema/00_GUIA_GERAL.md) — treze roteiros, tela a tela.

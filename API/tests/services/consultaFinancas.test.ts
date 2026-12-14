@@ -14,9 +14,11 @@ import { ehGrupoPlataforma } from '../../src/services/grupo/plataforma';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // D79 (2026-11-01): prestação de contas. As finanças do grupo da PLATAFORMA
-// (GRUPO_PLATAFORMA_ID) são abertas a qualquer pessoa logada, em "consulta":
-// um nível implícito, sem linha de acesso, que só libera o resumo de Finanças
-// mascarado. Aqui: a porta (resolver), a máscara, as permissões e o card do
+// (GRUPO_PLATAFORMA_ID) são abertas em "consulta": um nível implícito, sem
+// linha de acesso, que só libera o resumo de Finanças mascarado. Desde a
+// D128 (2026-12-12) a porta vale só para QUEM VENDE (pessoa aprovada, ou
+// alguém de um grupo autorizado a vender); `estranhoId` é uma vendedora
+// aprovada que não é do grupo da plataforma. Aqui: a porta (resolver), a máscara, as permissões e o card do
 // seletor; e que NADA disso vale para outro grupo nem para as outras rotas
 // de `financeiro / visualizar`.
 
@@ -28,6 +30,10 @@ const reqWith = (header?: string): Request =>
 let criadorId: string;
 let membroId: string;
 let estranhoId: string;
+let compradoraId: string;
+let doGrupoVendedorId: string;
+let emAnaliseId: string;
+let grupoVendedorId: string;
 let plataformaId: string;
 let outroGrupoId: string;
 let pessoaMembroId: string;
@@ -46,10 +52,19 @@ beforeAll(async () => {
     criadorId = await makeUser('criador');
     membroId = await makeUser('membro');
     estranhoId = await makeUser('estranho');
+    compradoraId = await makeUser('compradora');
+    doGrupoVendedorId = await makeUser('do-grupo-vendedor');
+    emAnaliseId = await makeUser('em-analise');
+    // D128: a "estranha" é vendedora aprovada; a compradora não pediu nada;
+    // a terceira só é de um grupo autorizado a vender; a quarta está na fila.
+    await prisma.usuarioVendedorAutorizacao.create({ data: { usuario_id: estranhoId, status: 'aprovada' } });
+    await prisma.usuarioVendedorAutorizacao.create({ data: { usuario_id: emAnaliseId, status: 'pendente' } });
     await aprovarIdentidade(criadorId);
     plataformaId = (await GrupoService.create(criadorId, { nome: 'Feirinha de teste' })).id;
     outroGrupoId = (await GrupoService.create(criadorId, { nome: 'Outro grupo' })).id;
     process.env.GRUPO_PLATAFORMA_ID = plataformaId;
+    grupoVendedorId = (await GrupoService.create(doGrupoVendedorId, { nome: 'Grupo que vende' })).id;
+    await prisma.grupoVendedorAutorizacao.create({ data: { grupo_id: grupoVendedorId, requested_by: doGrupoVendedorId, status: 'aprovada' } });
     // Membro com acesso a produção (sem financeiro) — vira pessoa do grupo.
     const [f, a] = await Promise.all([
         prisma.funcionalidade.findFirst({ where: { funcionalidade: 'producao' }, select: { id: true } }),
@@ -66,20 +81,21 @@ beforeAll(async () => {
 
 afterAll(async () => {
     if (envAntes === undefined) delete process.env.GRUPO_PLATAFORMA_ID; else process.env.GRUPO_PLATAFORMA_ID = envAntes;
-    const ids = [criadorId, membroId, estranhoId];
+    const ids = [criadorId, membroId, estranhoId, compradoraId, doGrupoVendedorId, emAnaliseId];
     await prisma.cardHistorico.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { grupo_id: plataformaId }] } }).catch(() => {});
     await prisma.trabalhoRegistro.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.produtoArtesanal.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.atividadeFinanceira.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.atividadeAvulsa.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
-    await prisma.grupo.deleteMany({ where: { id: { in: [plataformaId, outroGrupoId] } } }).catch(() => {});
+    await prisma.grupo.deleteMany({ where: { id: { in: [plataformaId, outroGrupoId, grupoVendedorId] } } }).catch(() => {});
     await prisma.usuarioIdentidade.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
+    await prisma.atividadeFinanceiraImagem.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.imagem.deleteMany({ where: { uploaded_by: { in: ids } } }).catch(() => {});
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } }).catch(() => {});
 });
 
 describe('D79 — a porta da consulta', () => {
-    it('quem não é do grupo da plataforma entra em consulta, sem identidade aprovada', async () => {
+    it('quem vende e não é do grupo da plataforma entra em consulta, sem identidade aprovada', async () => {
         await expect(resolveGrupoContextoConsulta(reqWith(plataformaId), estranhoId)).resolves.toEqual({ grupoId: plataformaId, consulta: true });
     });
     it('a gestora entra como gestora (consulta: false)', async () => {
@@ -190,7 +206,7 @@ describe('D79 — o resumo em consulta', () => {
 });
 
 describe('D79 — permissões e seletor de lente', () => {
-    it('minhas-permissoes de quem não é membro do grupo da plataforma: consulta, nível "consultar"', async () => {
+    it('minhas-permissoes de quem vende e não é membro do grupo da plataforma: consulta, nível "consultar"', async () => {
         await expect(GrupoService.getOwnPermissions(plataformaId, estranhoId)).resolves.toEqual({
             can_manage: false, is_creator: false, consulta: true,
             permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }],
@@ -212,6 +228,103 @@ describe('D79 — permissões e seletor de lente', () => {
         expect(card).toMatchObject({ id: plataformaId, nome: 'Feirinha de teste', consulta: true, membro: false });
         expect((await GrupoService.consultaPublica(membroId))?.membro).toBe(true);
         expect((await GrupoService.consultaPublica(criadorId))?.membro).toBe(true);
+    });
+});
+
+// D128 (2026-12-12): a prestação de contas é para quem vende. Quem só compra
+// não vê a entrada no seletor, não recebe o nível "consultar" e é recusada no
+// resumo, mesmo mandando o id do grupo da plataforma à mão no cabeçalho.
+describe('D128 — só quem vende consulta', () => {
+    it('quem só compra: sem card no seletor, sem permissão, recusada no resumo', async () => {
+        expect(await GrupoAuthService.podeConsultar(compradoraId, plataformaId)).toBe(false);
+        expect(await GrupoService.consultaPublica(compradoraId)).toBeNull();
+        await expect(GrupoService.getOwnPermissions(plataformaId, compradoraId)).rejects.toThrow();
+        await expect(resolveGrupoContextoConsulta(reqWith(plataformaId), compradoraId)).rejects.toThrow(/não tem acesso/);
+    });
+    it('pedido de vendedora ainda em análise não abre a porta', async () => {
+        expect(await GrupoAuthService.podeConsultar(emAnaliseId, plataformaId)).toBe(false);
+        expect(await GrupoService.consultaPublica(emAnaliseId)).toBeNull();
+        await expect(resolveGrupoContextoConsulta(reqWith(plataformaId), emAnaliseId)).rejects.toThrow(/não tem acesso/);
+    });
+    it('quem é de um grupo autorizado a vender consulta, mesmo sem aprovação pessoal', async () => {
+        expect(await GrupoAuthService.podeConsultar(doGrupoVendedorId, plataformaId)).toBe(true);
+        expect(await GrupoService.consultaPublica(doGrupoVendedorId)).toMatchObject({ id: plataformaId, consulta: true, membro: false });
+        await expect(resolveGrupoContextoConsulta(reqWith(plataformaId), doGrupoVendedorId)).resolves.toEqual({ grupoId: plataformaId, consulta: true });
+    });
+    it('grupo com a autorização revogada deixa de contar: a última solicitação decide', async () => {
+        const rev = await prisma.grupoVendedorAutorizacao.create({ data: { grupo_id: grupoVendedorId, requested_by: doGrupoVendedorId, status: 'revogada', submitted_at: new Date(Date.now() + 60_000) } });
+        try {
+            expect(await GrupoAuthService.podeConsultar(doGrupoVendedorId, plataformaId)).toBe(false);
+        } finally { await prisma.grupoVendedorAutorizacao.delete({ where: { id: rev.id } }); }
+    });
+    it('vendedora com a aprovação revogada perde a consulta', async () => {
+        const rev = await prisma.usuarioVendedorAutorizacao.create({ data: { usuario_id: estranhoId, status: 'revogada', submitted_at: new Date(Date.now() + 60_000) } });
+        try {
+            expect(await GrupoAuthService.podeConsultar(estranhoId, plataformaId)).toBe(false);
+            await expect(resolveGrupoContextoConsulta(reqWith(plataformaId), estranhoId)).rejects.toThrow(/não tem acesso/);
+        } finally { await prisma.usuarioVendedorAutorizacao.delete({ where: { id: rev.id } }); }
+    });
+    it('a porta não existe para outro grupo, nem para quem vende', async () => {
+        expect(await GrupoAuthService.podeConsultar(estranhoId, outroGrupoId)).toBe(false);
+    });
+});
+
+// 2026-12-12: comprovante só vê quem é do grupo com acesso a finanças. Em
+// consulta as fotos dos lançamentos saem vazias; as dos cards continuam.
+describe('comprovantes fora da prestação de contas', () => {
+    it('a máscara esvazia as fotos de gasto e de ganho, em qualquer profundidade, e mantém as dos cards', () => {
+        const bruto = {
+            atividades: [
+                { tipo: 'gasto', nome: 'servidor', valor: 150, imagens: [{ id: 'c1', url: 'recibo.jpg', enviado_em: '2026-12-01' }] },
+                { tipo: 'ganho', nome: 'Mensalidade de Fulana', valor: 30, imagens: [{ id: 'c2', url: 'pix.jpg' }] },
+            ],
+            por_especie: [{ nome: 'site', imagens: ['card.jpg'], atividades: [{ tipo: 'gasto', valor: 76, imagens: [{ id: 'c3', url: 'nota.jpg' }] }] }],
+        };
+        const m = GastoService.mascararParaConsulta(bruto) as any;
+        expect(m.atividades[0].imagens).toEqual([]);
+        expect(m.atividades[1].imagens).toEqual([]);
+        expect(m.por_especie[0].atividades[0].imagens).toEqual([]);
+        expect(m.por_especie[0].imagens).toEqual(['card.jpg']);
+        expect(JSON.stringify(m)).not.toMatch(/recibo\.jpg|pix\.jpg|nota\.jpg/);
+        expect(m.atividades[0].valor).toBe(150);
+    });
+    it('no resumo de verdade: a gestora vê o comprovante do gasto, quem consulta não recebe a url', async () => {
+        const aberto0 = await GastoService.resumo(criadorId, {}, plataformaId) as any;
+        const gasto = aberto0.atividades.find((a: any) => a.nome === 'servidor do mês');
+        const img = await prisma.imagem.create({ data: { imagem_url: `comprovante-servidor-${Date.now()}.jpg`, uploaded_by: criadorId }, select: { id: true, imagem_url: true } });
+        await GastoService.addImagemAtividade(criadorId, gasto.id, img.id);
+        const aberto = await GastoService.resumo(criadorId, {}, plataformaId) as any;
+        // Desde 2026-12-12 o comprovante mora no cofre: a gestora recebe o caminho do proxy autenticado, nunca a chave do arquivo.
+        expect(JSON.stringify(aberto)).toContain(`/auth/gastos/comprovantes/${img.id}/arquivo`);
+        expect(JSON.stringify(aberto)).not.toContain(img.imagem_url);
+        const consulta = await GastoService.resumo(estranhoId, {}, plataformaId, null, { consulta: true }) as any;
+        expect(JSON.stringify(consulta)).not.toContain(img.imagem_url);
+        expect(JSON.stringify(consulta)).not.toContain('/auth/gastos/comprovantes/');
+        expect(consulta.atividades.find((a: any) => a.nome === 'servidor do mês').imagens).toEqual([]);
+        expect(consulta.total_geral).toBe(aberto.total_geral);
+    });
+    it('quem consulta e quem só compra não anexam, não tiram, não editam e não apagam: o comprovante e o gasto ficam como estavam', async () => {
+        const aberto = await GastoService.resumo(criadorId, {}, plataformaId) as any;
+        const gasto = aberto.atividades.find((a: any) => a.nome === 'servidor do mês');
+        const link = await prisma.atividadeFinanceiraImagem.findFirstOrThrow({ where: { atividade_financeira_id: gasto.id, deleted: false }, select: { id: true } });
+        for (const invasor of [estranhoId, compradoraId, emAnaliseId]) {
+            // Uma foto DELA mesma, para a recusa não ser "imagem não encontrada".
+            const propria = await prisma.imagem.create({ data: { imagem_url: `foto-do-invasor-${invasor}.jpg`, uploaded_by: invasor }, select: { id: true } });
+            await expect(GastoService.addImagemAtividade(invasor, gasto.id, propria.id)).rejects.toThrow();
+            await expect(GastoService.removeImagemAtividade(invasor, gasto.id, link.id)).rejects.toThrow();
+            await expect(GastoService.updateAtividade(invasor, gasto.id, { nome: 'adulterado', valor: 1 } as any)).rejects.toThrow();
+            await expect(GastoService.removeAtividade(invasor, gasto.id)).rejects.toThrow();
+        }
+        const depois = await prisma.atividadeFinanceira.findUniqueOrThrow({ where: { id: gasto.id }, select: { nome: true, valor: true, deleted_at: true } });
+        expect(depois.nome).toBe('servidor do mês');
+        expect(Number(depois.valor)).toBe(150);
+        expect(depois.deleted_at).toBeNull();
+        const fotos = await prisma.atividadeFinanceiraImagem.findMany({ where: { atividade_financeira_id: gasto.id, deleted: false }, select: { id: true } });
+        expect(fotos.map((f) => f.id)).toEqual([link.id]);
+    });
+    it('o histórico do card (que registra "Foto anexada") não abre para quem não é do grupo', async () => {
+        // A porta da rota (controller) é isMembro; aqui a mesma regra, no serviço de autorização.
+        for (const invasor of [estranhoId, compradoraId]) expect(await GrupoAuthService.isMembro(invasor, plataformaId)).toBe(false);
     });
 });
 

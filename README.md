@@ -16,7 +16,7 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 ## Avisos importantes
 
- - O sistema roda completo no seu computador se você seguir os passos abaixo. É possível usar o sistema e apresentar para outras pessoas só compartilhando o link gerado. Mas atenção: ele não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto. A estimativa de quando isso acontece está em [Quando o sistema fica pronto](#quando-o-sistema-fica-pronto).
+ - O sistema roda completo no seu computador se você seguir os passos abaixo. É possível usar o sistema e apresentar para outras pessoas só compartilhando o link gerado. Mas atenção: ele não está pronto para fazer deploy e rodar em produção! Não foram percorridas todas as jornadas dos usuários listadas em [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), cada uma com seu status. Só depois de percorrer todas as jornadas, "passar a limpo" todo o sistema, e depois ainda fazer mais um scan de vulnerabilidade, é que ele vai estar pronto. A estimativa de quando isso acontece, e os passos até lá, estão em [Quando o sistema fica pronto](#quando-o-sistema-fica-pronto).
 
  - Esse README (esse texto que você lê agora), foi feito com auxílio de IA, obviamente. Mas ele foi lido e relido e reescrito muitas e muitas vezes pensando na didática do conteúdo. Espero que quem quer que leia esse texto e seja um iniciante possa entender esses conceitos para conseguir rodar o sistema no seu próprio computador. É uma jornada longa.
 
@@ -24,20 +24,33 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 ## Quando o sistema fica pronto
 
-Estimativa feita em dezembro de 2026. O sistema só vai ser considerado pronto depois de três coisas, nesta ordem: percorrer todas as jornadas, passar o sistema a limpo e fazer um bom scan de vulnerabilidade.
+Estimativa refeita em dezembro de 2026. O sistema só vai ser considerado pronto depois de três coisas, nesta ordem: percorrer todas as jornadas, passar o sistema a limpo e fazer um bom scan de vulnerabilidade. A abertura ao público está marcada para **25 de março de 2028**.
 
 **Onde as jornadas estão:** das 43 jornadas de [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), 12 estão percorridas e aprovadas e 31 ainda faltam (8 pela metade e 23 não começadas).
 
-**Quando elas terminam**, pelo ritmo de trabalho até aqui:
+**Como ele vai ao ar:** em passos, e não de uma vez. Quem decide cada passo é uma lista de conferência, não o calendário: as datas abaixo são previsões pelo ritmo de trabalho até aqui.
 
-| Cenário | Sessões de trabalho por semana nas jornadas | As jornadas terminam por volta de |
+| Passo | O que é | Previsão |
 |---|---|---|
-| Quase todo o tempo vai para as jornadas | 2 a 3 | fim de março de 2027 |
-| Metade do tempo para as jornadas, metade para ideias novas (o ritmo atual) | 1 a 1,5 | maio a julho de 2027 |
+| 1. Servidor no ar, vazio | Só eu uso, com contas inventadas. Serve para ensaiar o deploy e para o teste de segurança | fevereiro de 2027 |
+| 2. Teste fechado com uma pessoa que vende sozinha | Só vende quem foi convidado. Entra com as jornadas de comprar e de vender como pessoa percorridas | a partir de 11 de abril de 2027; pelo ritmo atual, até agosto de 2027 |
+| 3. Teste fechado com um grupo | Entra depois que a primeira pessoa tiver feito uma venda inteira, e com as jornadas de grupo e de repasse percorridas | de junho a outubro de 2027 |
+| 4. Abertura ao público | Todas as 43 jornadas percorridas e o scan de vulnerabilidade completo | 25 de março de 2028 |
 
-**Quando o sistema fica pronto:** por volta de **setembro de 2027**. Depois das jornadas ainda vêm o "passar a limpo", o scan de vulnerabilidade e o conserto do que o scan encontrar. O scan fica por último de propósito: cada conserto feito durante as jornadas muda o código e pode abrir uma falha nova.
+**O que precisa estar conferido antes de entrar a primeira pessoa de fora** (a lista completa, explicada item por item para quem está começando, está em [`docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md)):
 
-É uma estimativa, não uma promessa. O projeto é tocado nas horas vagas, e a data anda conforme o tempo que sobra.
+- nenhuma funcionalidade nova, só conserto do que as jornadas revelarem;
+- as jornadas que essa pessoa e quem compra dela vão usar, percorridas no celular;
+- o servidor montado pelo [`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md), com o firewall provado de fora;
+- uma rodada de segurança: bibliotecas com falha conhecida, segredos no histórico, scan automático, revisão do código e uma tentativa de ver os dados de uma conta a partir de outra;
+- backup diário, com uma restauração feita de verdade;
+- aviso no celular se o site cair ou o disco encher;
+- Termos de Uso e Política de Privacidade publicados, e um plano escrito do que fazer se houver incidente;
+- uma venda inteira ensaiada no servidor.
+
+No teste fechado ficam desligados a federação, a compra pelo grupo, o motoboy e o risco ZARC. O Pix conferido pelo banco entra ligado para quem vende e tiver a conta conectada, depois de testado com um banco de verdade. Desligado quer dizer que as rotas dessas partes nem existem no servidor; no computador de quem está conhecendo o sistema, tudo continua ligado. O scan completo fica para o começo de 2028, de propósito: cada conserto feito durante as jornadas muda o código e pode abrir uma falha nova.
+
+É uma estimativa, não uma promessa. O projeto é tocado nas horas vagas, e as previsões andam conforme o tempo que sobra.
 
 ## Licença e usos
 
@@ -227,7 +240,8 @@ feirinha_top/
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # a documentação: explicador, decisões, guias, roteiros de teste
-├── scripts/                  # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar)
+├── scripts/                  # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar),
+│                             #   marcar-producao.sh (anota no git qual versão está no servidor)
 │                             #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria

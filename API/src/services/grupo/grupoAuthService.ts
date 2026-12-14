@@ -100,17 +100,59 @@ export class GrupoAuthService {
     }
 
     /**
-     * Prestação de contas (D79, 2026-11-01): as finanças do grupo da
-     * PLATAFORMA (`GRUPO_PLATAFORMA_ID`) são abertas a qualquer pessoa
-     * logada — sem ser membro, sem linha de acesso, sem identidade aprovada.
+     * Prestação de contas (D79, 2026-11-01; D128, 2026-12-12): as finanças do
+     * grupo da PLATAFORMA (`GRUPO_PLATAFORMA_ID`) são abertas em "consulta" a
+     * QUEM VENDE na feirinha — sem linha de acesso e sem convite. Até a D128
+     * a porta valia para qualquer pessoa logada; passou a valer só para quem
+     * paga (ou vai pagar) a mensalidade: presta-se contas a quem sustenta o
+     * site. Quem é do próprio grupo da plataforma também consulta.
      * É um nível próprio, "consultar", mais estreito que `financeiro /
      * visualizar`: só o resumo de Finanças, mascarado
      * (GastoService.mascararParaConsulta). Pix, repasses, pessoas, horas,
      * comprovantes e "de quem é" continuam atrás do grant de verdade. Nenhum
      * outro grupo tem essa porta.
      */
-    static ehConsultaPublica(grupoId: string): boolean {
-        return ehGrupoPlataforma(grupoId);
+    static async podeConsultar(usuarioId: string, grupoId: string): Promise<boolean> {
+        if (!ehGrupoPlataforma(grupoId)) return false;
+        if (await this.isMembro(usuarioId, grupoId)) return true;
+        return this.ehQuemVende(usuarioId);
+    }
+
+    /**
+     * "Quem vende" para a prestação de contas (D128): a pessoa com o pedido de
+     * vendedora APROVADO agora (a última solicitação decide, como em
+     * VendedorAutorizacaoService.isApproved), ou quem é de um grupo
+     * autorizado a vender (criadora ou com acesso aceito; a última
+     * solicitação do grupo decide). Pedido em análise, recusado ou revogado
+     * não conta. As consultas ficam aqui, direto no banco, para este serviço
+     * não depender dos serviços de autorização.
+     */
+    static async ehQuemVende(usuarioId: string): Promise<boolean> {
+        const pessoal = await prisma.usuarioVendedorAutorizacao.findFirst({
+            where: { usuario_id: usuarioId },
+            orderBy: { submitted_at: 'desc' },
+            select: { status: true },
+        });
+        if (pessoal?.status === 'aprovada') return true;
+
+        const [criados, acessos] = await Promise.all([
+            prisma.grupo.findMany({ where: { created_by: usuarioId }, select: { id: true } }),
+            prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                where: { usuario_id: usuarioId, deleted_at: null, accepted_at: { not: null } },
+                select: { grupo_id: true },
+                distinct: ['grupo_id'],
+            }),
+        ]);
+        const grupoIds = [...new Set([...criados.map((g) => g.id), ...acessos.map((a) => a.grupo_id)])];
+        for (const grupoId of grupoIds) {
+            const ultima = await prisma.grupoVendedorAutorizacao.findFirst({
+                where: { grupo_id: grupoId },
+                orderBy: { submitted_at: 'desc' },
+                select: { status: true },
+            });
+            if (ultima?.status === 'aprovada') return true;
+        }
+        return false;
     }
 
     static async canView(usuarioId: string, grupoId: string): Promise<boolean> {

@@ -865,6 +865,12 @@
                         <template v-if="vendaGrupoStatus">
                             <n-tag v-if="vendaGrupoStatus.autorizado" type="success">Grupo autorizado a vender</n-tag>
                             <n-tag v-else-if="vendaGrupoStatus.ultima?.status === 'pendente'" type="warning">Solicitação em análise pela plataforma</n-tag>
+                            <!-- D136 (2026-12-13): a moderação pediu um documento ao grupo. -->
+                            <template v-else-if="vendaGrupoStatus.ultima?.status === 'aguardando_documento'">
+                                <n-tag type="warning" data-test="venda-grupo-doc-pedido">A moderação pediu um documento do grupo</n-tag>
+                                <p class="split-explicacao">O pedido de venda fica parado até o documento chegar.</p>
+                                <n-button size="small" type="primary" data-test="venda-grupo-doc-abrir" @click="showGrupoVendedorOnboarding = true">Ver o pedido e enviar o documento</n-button>
+                            </template>
                             <template v-else>
                                 <n-tag>Ainda não autorizado</n-tag>
                                 <p
@@ -883,7 +889,7 @@
                                      moderação pedem a autorização; o servidor recusa os outros. -->
                                 <p v-if="vendaGrupoFechada" class="split-explicacao" style="margin-top: 6px;" data-test="venda-grupo-fechada">
                                     A {{ NOME_DA_FEIRINHA }} está em fase de teste: por enquanto só vendem os
-                                    grupos convidados. As inscrições abrem para todos ao fim do teste.
+                                    grupos convidados. As inscrições para todos ainda estão sem data marcada.
                                     O grupo continua funcionando para todo o resto.
                                 </p>
                                 <template v-else-if="vendaGrupoStatus.pode_solicitar">
@@ -969,6 +975,7 @@
           o Mercado usa, em vez de uma fila separada de grupo.
         -->
         <VendedorOnboarding v-model:show="showVendedorAutorizacao" />
+        <GrupoVendedorOnboarding v-model:show="showGrupoVendedorOnboarding" :grupo-id="grupoId" :grupo-nome="grupo?.nome ?? null" @mudou="carregarVendaGrupoStatus" />
     </n-dialog-provider>
 </template>
 
@@ -1007,6 +1014,7 @@ import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaC
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import GrupoVendedorOnboarding from '../components/GrupoVendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
 interface GrupoData {
@@ -1297,6 +1305,7 @@ function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
 // marca a intenção no formulário e abre o pedido de autorização na mesma hora
 // — desligar não abre nada.
 const showVendedorAutorizacao = ref(false)
+const showGrupoVendedorOnboarding = ref(false)
 // Reload (F5 / pull-to-refresh) não fecha o onboarding de vendedor.
 persistRef('grupo:vendedorOnboarding:show', showVendedorAutorizacao)
 function onToggleVendedor(v: boolean) {

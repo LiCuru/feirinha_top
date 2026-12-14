@@ -33,8 +33,12 @@ export const melhorEnvioStatus = async (req: Request, res: Response): Promise<vo
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     if (!MelhorEnvioService.isConfigured()) { res.json({ disponivel: false, conectada: false, desde: null }); return; }
-    const c = await MelhorEnvioService.conectada(await donoDoPedido(userId, req.query.grupo_id));
-    res.json({ disponivel: true, conectada: !!c, desde: c?.desde ?? null, sandbox: process.env.MELHOR_ENVIO_SANDBOX === 'true' });
+    const c = await MelhorEnvioService.conectadaComIdentidade(await donoDoPedido(userId, req.query.grupo_id));
+    res.json({
+      disponivel: true, conectada: !!c, desde: c?.desde ?? null, sandbox: process.env.MELHOR_ENVIO_SANDBOX === 'true',
+      // 2026-12-13: de quem é a conta do Melhor Envio e onde mais ela está conectada.
+      conta: c?.conta ?? null, tambem_em: c?.tambem_em ?? [],
+    });
   } catch (e) { handleServiceError(e, res); }
 };
 

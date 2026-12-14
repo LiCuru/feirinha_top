@@ -45,6 +45,8 @@ describe('mensagem da corrida', () => {
     expect(t).toContain('Distância: 4,5 km')
     expect(t).toMatch(/Valor da corrida: R\$\s14,00/)
     expect(t.endsWith(link)).toBe(true)
+    // D125: a mensagem avisa que é preciso cadastro e que quem vende confirma.
+    expect(t).toContain('cadastro de entregador')
     expect(linkCompartilharWhatsapp(t)).toBe(`https://wa.me/?text=${encodeURIComponent(t)}`)
   })
 
@@ -84,6 +86,53 @@ describe('ChamarMotoboy', () => {
     await w.setProps({ motoboy: aceito })
     expect(w.find('[data-test="motoboy-aceito"]').text()).toContain('Zé Moto')
     expect(w.find('[data-test="motoboy-conversar"]').attributes('href')).toBe('https://wa.me/5531988887777')
+  })
+
+  it('motoboy avisou que entregou: o card mostra o aviso e manda registrar a entrega', async () => {
+    const aceito = { chamado_em: '2026-11-30T12:00:00Z', valor: 14, aceito_em: '2026-11-30T12:05:00Z', nome: 'Zé Moto', whatsapp: '31988887777', avisou_entrega_em: null as string | null }
+    const w = mount(ChamarMotoboy, { props: { compraId: 'c1', motoboy: aceito }, global: { stubs } })
+    expect(w.find('[data-test="motoboy-avisou"]').exists()).toBe(false)
+    await w.setProps({ motoboy: { ...aceito, avisou_entrega_em: '2026-11-30T12:40:00Z' } })
+    const aviso = w.find('[data-test="motoboy-avisou"]').text()
+    expect(aviso).toContain('Zé Moto avisou que entregou')
+    expect(aviso).toContain('Registrar entrega')
+    // Entregador com documento conferido: o card diz.
+    expect(w.find('[data-test="motoboy-identificado"]').exists()).toBe(false)
+    await w.setProps({ motoboy: { ...aceito, identificado: true } })
+    expect(w.find('[data-test="motoboy-identificado"]').exists()).toBe(true)
+  })
+
+  it('D125: um entregador pediu a corrida; quem vende confirma ou recusa', async () => {
+    const pediu = { chamado_em: '2026-12-11T12:00:00Z', valor: 14, pedido_em: '2026-12-11T12:03:00Z', aceito_em: null, nome: 'Zé Moto da Silva', whatsapp: '31988887777', identificado: true }
+    const w = mount(ChamarMotoboy, { props: { compraId: 'c1', motoboy: pediu }, global: { stubs } })
+    expect(w.find('[data-test="motoboy-pediu"]').text()).toContain('Zé Moto da Silva quer fazer esta entrega')
+    expect(w.find('[data-test="chamar-motoboy"]').text()).toContain('documento de identidade conferido')
+    // Ainda não é dele: nada de "Corrida com…".
+    expect(w.find('[data-test="motoboy-aceito"]').exists()).toBe(false)
+
+    const confirmado = { ...pediu, aceito_em: '2026-12-11T12:04:00Z' }
+    post.mockResolvedValueOnce(resp(true, { motoboy: confirmado }))
+    await w.find('[data-test="motoboy-confirmar-entregador"]').trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/auth/compras/c1/motoboy/confirmar')
+    expect(w.emitted('mudou')?.[0]).toEqual([confirmado])
+
+    // Recusar: o card volta a "aguardando alguém pedir".
+    const aberto = { ...pediu, pedido_em: null, nome: null, whatsapp: null, identificado: false }
+    post.mockResolvedValueOnce(resp(true, { motoboy: aberto }))
+    await w.find('[data-test="motoboy-recusar-entregador"]').trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenLastCalledWith('/auth/compras/c1/motoboy/recusar')
+    await w.setProps({ motoboy: aberto })
+    expect(w.find('[data-test="motoboy-aguardando"]').exists()).toBe(true)
+  })
+
+  it('D125: o card oferece o link de cadastro de entregador para enviar ao grupo', () => {
+    const w = mount(ChamarMotoboy, { props: { compraId: 'c1', motoboy: null }, global: { stubs } })
+    const href = decodeURIComponent(w.find('[data-test="motoboy-convidar"]').attributes('href') ?? '')
+    expect(href.startsWith('https://wa.me/?text=')).toBe(true)
+    expect(href).toContain('/entregador')
+    expect(href).toContain('documento de identidade')
   })
 
   it('cancelar pede confirmação e solta o pedido', async () => {

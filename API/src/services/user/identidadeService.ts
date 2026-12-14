@@ -53,8 +53,52 @@ export class IdentidadeService {
         return this.status(usuarioId);
     }
 
+    /**
+     * O documento do pedido de venda vale como identidade (2026-12-13).
+     *
+     * Quem pede para vender já envia um documento com foto, e a moderação só
+     * aprova depois de conferir (e, desde a D132, de conversar com a pessoa).
+     * Pedir o mesmo documento outra vez, quando ela cria ou entra num grupo,
+     * era trabalho dobrado para ela e para a moderação. Se a autorização de
+     * venda mais recente está APROVADA e tem documento, a identidade passa a
+     * constar como aprovada, apontando para aquele mesmo arquivo e para quem
+     * aprovou a venda.
+     *
+     * Não mexe em identidade já aprovada, nem em REJEITADA (a moderação disse
+     * não àquele documento de propósito; a pessoa reenvia). Chamado na
+     * aprovação da venda e, para quem foi aprovada antes desta data, na
+     * primeira vez que a identidade é consultada. Devolve se aproveitou.
+     */
+    static async aproveitarDocumentoDeVendedor(usuarioId: string): Promise<boolean> {
+        const atual = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: usuarioId }, select: { status: true } });
+        if (atual?.status === 'aprovada' || atual?.status === 'rejeitada') return false;
+        const venda = await prisma.usuarioVendedorAutorizacao.findFirst({
+            where: { usuario_id: usuarioId },
+            orderBy: { submitted_at: 'desc' },
+            select: {
+                status: true, reviewed_by: true, reviewed_at: true,
+                documentos: { orderBy: { uploaded_at: 'asc' }, take: 1, select: { imagem_id: true } },
+            },
+        });
+        const imagemId = venda?.documentos[0]?.imagem_id;
+        if (venda?.status !== 'aprovada' || !imagemId) return false;
+        const dados = { imagem_id: imagemId, status: 'aprovada', reviewed_by: venda.reviewed_by, reviewed_at: venda.reviewed_at ?? new Date(), rejection_reason: null };
+        const linha = await prisma.usuarioIdentidade.upsert({
+            where: { usuario_id: usuarioId },
+            create: { usuario_id: usuarioId, ...dados },
+            update: dados,
+            select: { id: true },
+        });
+        await ModeracaoEventoService.registrar({
+            alvoTipo: 'identidade', alvoId: linha.id, acao: 'identidade_aprovada', usuarioId,
+            por: venda.reviewed_by ?? usuarioId, motivo: 'Documento do pedido de venda aprovado: vale como identidade',
+        });
+        return true;
+    }
+
     /** Estado do próprio usuário — o que o modal da lente lê. */
     static async status(usuarioId: string): Promise<{ status: IdentidadeStatus; enviado_em: Date | null; motivo: string | null }> {
+        await this.aproveitarDocumentoDeVendedor(usuarioId);
         const r = await prisma.usuarioIdentidade.findUnique({
             where: { usuario_id: usuarioId },
             select: { status: true, enviado_em: true, rejection_reason: true },
@@ -66,8 +110,11 @@ export class IdentidadeService {
     /** Gate da lente: sem identidade aprovada, nenhuma ação em nome do grupo. */
     static async exigirAprovada(usuarioId: string): Promise<void> {
         if (GATE_DESLIGADO()) return;
-        const r = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: usuarioId }, select: { status: true } });
+        let r = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: usuarioId }, select: { status: true } });
         if (r?.status === 'aprovada') return;
+        // Vendedora já aprovada com documento: ele vale como identidade.
+        if (await this.aproveitarDocumentoDeVendedor(usuarioId)) return;
+        r = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: usuarioId }, select: { status: true } });
         // Mensagem estável — o frontend NÃO parseia isto (ele lê GET
         // /auth/identidade), mas quem bater na API crua entende o porquê.
         throw new ForbiddenError(
@@ -78,9 +125,21 @@ export class IdentidadeService {
     }
 
     /** Fila da moderação: pendentes primeiro, depois decididas recentes. */
-    static async listar(status: 'pendente' | 'aprovada' | 'rejeitada' = 'pendente', limit = 50) {
+    static async listar(status: 'pendente' | 'aprovada' | 'rejeitada' = 'pendente', limit = 50, busca: string | null = null) {
+        // Busca pelo nome ou pelo @ da pessoa (2026-12-13). Com busca, olha
+        // todas as identidades daquele estado, não só as 50 mais recentes.
+        const termo = (busca ?? '').trim().replace(/^@+/, '').slice(0, 100);
+        let idsDaBusca: string[] | null = null;
+        if (termo) {
+            const [porArroba, porNome] = await Promise.all([
+                prisma.usuario.findMany({ where: { username_slug: { contains: termo, mode: 'insensitive' } }, select: { id: true }, take: 300 }),
+                prisma.usuarioNome.findMany({ where: { nome: { contains: termo, mode: 'insensitive' } }, select: { usuario_id: true }, take: 300 }),
+            ]);
+            idsDaBusca = [...new Set([...porArroba.map((u) => u.id), ...porNome.map((n) => n.usuario_id)])];
+            if (idsDaBusca.length === 0) return [];
+        }
         const rows = await prisma.usuarioIdentidade.findMany({
-            where: { status },
+            where: { status, ...(idsDaBusca ? { usuario_id: { in: idsDaBusca } } : {}) },
             orderBy: { enviado_em: status === 'pendente' ? 'asc' : 'desc' },
             take: Math.min(Math.max(limit, 1), 100),
             select: { id: true, usuario_id: true, status: true, enviado_em: true, reviewed_at: true, rejection_reason: true },
@@ -90,7 +149,7 @@ export class IdentidadeService {
         // de aprovar o documento, se liga o histórico à conta nova.
         const vinculos = await prisma.usuario.findMany({
             where: { id: { in: rows.map((r) => r.usuario_id) } },
-            select: { id: true, conta_anterior_id: true, conta_anterior_vinculada_em: true },
+            select: { id: true, cpf: true, conta_anterior_id: true, conta_anterior_vinculada_em: true },
         });
         const vinculoPor = new Map(vinculos.map((v) => [v.id, v]));
         const candidatas = new Map<string, ContaAnteriorCandidata | null>();
@@ -105,6 +164,9 @@ export class IdentidadeService {
             enviado_em: r.enviado_em,
             reviewed_at: r.reviewed_at,
             rejection_reason: r.rejection_reason,
+            // CPF cadastrado na conta, para conferir com o do documento (D125:
+            // o entregador informa o CPF; pode faltar em conta antiga).
+            cpf: vinculoPor.get(r.usuario_id)?.cpf ?? null,
             arquivo_url: `/auth/moderacao/identidades/${r.id}/arquivo`,
             conta_anterior_candidata: candidatas.get(r.usuario_id) ?? null,
             conta_anterior_vinculada_em: vinculoPor.get(r.usuario_id)?.conta_anterior_vinculada_em ?? null,
@@ -131,7 +193,7 @@ export class IdentidadeService {
             usuarioId: r.usuario_id,
             tipo: 'identidade_aprovada',
             titulo: 'Identidade aprovada',
-            corpo: 'Seu documento foi aprovado — você já pode agir em nome dos seus grupos.',
+            corpo: 'Seu documento de identidade foi aprovado. Você já pode agir em nome dos seus grupos e pedir corridas como entregador.',
             refTipo: 'usuario_identidade', refId: id, createdBy: moderadorId,
         });
         return { ok: true };
@@ -151,7 +213,7 @@ export class IdentidadeService {
             usuarioId: r.usuario_id,
             tipo: 'identidade_rejeitada',
             titulo: 'Documento não aceito',
-            corpo: `Seu documento de identidade não foi aceito: ${limpo.slice(0, 200)}. Envie de novo pelo aviso na lente do grupo.`,
+            corpo: `Seu documento de identidade não foi aceito: ${limpo.slice(0, 200)}. Toque neste aviso para enviar outro.`,
             refTipo: 'usuario_identidade', refId: id, createdBy: moderadorId,
         });
         return { ok: true };

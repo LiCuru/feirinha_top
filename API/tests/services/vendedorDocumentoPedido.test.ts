@@ -99,6 +99,7 @@ describe('Vendedor — documento pedido pela moderação', () => {
 
     it('durante a espera a moderação ainda decide: aprovar dispensa o documento, rejeitar encerra', async () => {
         await VendedorAutorizacaoService.pedirDocumento(solicitacaoId, moderadoraId, 'Comprovante de endereço', 'Só para conferir a cidade.');
+        await prisma.vendedorContato.create({ data: { usuario_id: donaId, tipo: 'conversa', feito_em: new Date('2026-12-01T00:00:00.000Z'), registrado_por: moderadoraId } }); // D132: sem conversa registrada não aprova
         const aprovada = await VendedorAutorizacaoService.approve(solicitacaoId, moderadoraId);
         expect(aprovada).toMatchObject({ status: 'aprovada', documento_pedido: null });
         expect(await VendedorAutorizacaoService.isApproved(donaId)).toBe(true);

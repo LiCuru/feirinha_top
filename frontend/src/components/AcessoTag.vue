@@ -66,7 +66,7 @@ const rotulo = computed(() =>
   props.soVoce ? 'Só você pode acessar'
     : props.nivel === 'gerenciar' ? props.rotuloGerenciar
     : props.nivel === 'visualizar' ? props.rotuloVisualizar
-    // D79: prestação de contas do grupo da plataforma — quem não é membro consulta.
+    // D79/D128: prestação de contas do grupo da plataforma — quem vende e não é membro consulta.
     : props.nivel === 'consultar' ? 'Prestação de contas: você pode consultar'
     : 'Você não tem acesso',
 )

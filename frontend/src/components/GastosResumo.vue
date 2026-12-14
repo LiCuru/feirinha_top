@@ -369,7 +369,7 @@
                 </div>
                 <!-- Conferência simples (2026-10-13): quantos gastos do período
                      estão sem foto, e um toque para ver só esses. -->
-                <div v-if="grupoContexto" class="sem-comprovante-resumo" :class="{ ok: !gastosSemComprovante.length }" data-test="sem-comprovante-resumo">
+                <div v-if="grupoContexto && !somenteConsulta" class="sem-comprovante-resumo" :class="{ ok: !gastosSemComprovante.length }" data-test="sem-comprovante-resumo">
                     <span v-if="gastosSemComprovante.length">
                         ⚠ {{ gastosSemComprovante.length }} {{ gastosSemComprovante.length === 1 ? 'gasto sem comprovante' : 'gastos sem comprovante' }} · {{ brl(gastosSemComprovante.reduce((t, g) => t + g.valor, 0)) }}
                     </span>
@@ -965,21 +965,20 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div v-if="a.tipo === 'gasto' && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
+                                                <div v-if="a.tipo === 'gasto' && !somenteConsulta && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
                                                     <span v-if="!a.imagens?.length && grupoContexto">⚠ sem comprovante</span>
                                                 </div>
                                                 <!-- Mesmo desenho do comprovante nos cards de compra e venda
                                                      (2026-12-04): aberto, centrado, "Comprovante N" + data, a
                                                      imagem inteira e toque para ampliar. -->
                                                 <ComprovantesPix
-                                                    v-if="a.tipo === 'gasto' && a.imagens?.length"
+                                                    v-if="a.imagens?.length"
                                                     :comprovantes="comprovantesDoGasto(a)"
                                                     :pago="false"
                                                     sem-dropdown
                                                     centralizado
                                                     em-lista
                                                     sem-estado
-                                                    publico
                                                     data-test="comprovante-fotos"
                                                 />
                                                 <BotaoAdicionarFoto v-if="podeGerirLanc(a)" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarAtividade(a)" />
@@ -1237,21 +1236,20 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div v-if="a.tipo === 'gasto' && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
+                                                <div v-if="a.tipo === 'gasto' && !somenteConsulta && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
                                                     <span v-if="!a.imagens?.length && grupoContexto">⚠ sem comprovante</span>
                                                 </div>
                                                 <!-- Mesmo desenho do comprovante nos cards de compra e venda
                                                      (2026-12-04): aberto, centrado, "Comprovante N" + data, a
                                                      imagem inteira e toque para ampliar. -->
                                                 <ComprovantesPix
-                                                    v-if="a.tipo === 'gasto' && a.imagens?.length"
+                                                    v-if="a.imagens?.length"
                                                     :comprovantes="comprovantesDoGasto(a)"
                                                     :pago="false"
                                                     sem-dropdown
                                                     centralizado
                                                     em-lista
                                                     sem-estado
-                                                    publico
                                                     data-test="comprovante-fotos"
                                                 />
                                                 <BotaoAdicionarFoto v-if="podeGerirLanc(a)" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarAtividade(a)" />
@@ -1514,11 +1512,12 @@
                     class="novo-foto-carousel carousel-fit"
                 >
                     <div v-for="(f, i) in atividadeForm.fotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
-                        <img :src="f.url" alt="" />
+                        <div v-if="f.is_pdf" class="foto-pdf" data-test="foto-pdf">📄 Comprovante em PDF</div>
+                        <img v-else :src="fotoSrc(f.url)" alt="" />
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="atividadeFotoOcupada" @click="removerFotoEdicao(i)">×</button>
                     </div>
                 </n-carousel>
-                <BotaoAdicionarFoto multiple class="foto-add-atividade" :loading="atividadeFotoOcupada" :rotulo="atividadeForm.tipo === 'gasto' && !atividadeForm.fotos.length ? '+ comprovante (opcional)' : '+ foto'" @change="onFotoEdicao" />
+                <BotaoAdicionarFoto multiple class="foto-add-atividade" :loading="atividadeFotoOcupada" :rotulo="atividadeForm.fotos.length ? '+ foto' : '+ comprovante (opcional)'" @change="onFotoEdicao" />
 
                 <n-radio-group v-model:value="atividadeForm.tipo" style="align-self: center;">
                     <n-radio-button value="gasto">Gasto</n-radio-button>
@@ -1767,7 +1766,8 @@
                     class="novo-foto-carousel carousel-fit"
                 >
                     <div v-for="(f, i) in novoGastoFotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
-                        <img :src="f.url" alt="" />
+                        <div v-if="f.is_pdf" class="foto-pdf" data-test="foto-pdf">📄 Comprovante em PDF</div>
+                        <img v-else :src="fotoSrc(f.url)" alt="" />
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novoGastoEnviandoFoto || salvandoLanc" @click="novoGastoFotos.splice(i, 1)">×</button>
                     </div>
                 </n-carousel>
@@ -2151,7 +2151,8 @@ interface AtividadeManual {
     processo_rotulo: string | null
     /** Photos on this entry ({link id, url}) — cards aggregate the urls;
      *  the edit modal removes by link id. */
-    imagens?: { id: string; url: string; enviado_em?: string | null }[]
+    /** `privado`: comprovante de gasto no cofre — `url` é o caminho do proxy autenticado, não um endereço público (2026-12-12). */
+    imagens?: { id: string; url: string; enviado_em?: string | null; privado?: boolean; is_pdf?: boolean }[]
     processo_data: string | null
     valor: number
     data_atividade: string | null
@@ -2391,7 +2392,7 @@ function fotosDaLinha(e: PorEspecie): string[] {
         // não entra no carrossel do card (2026-12-04).
         if (a.tipo === 'gasto') continue
         for (const foto of a.imagens ?? []) {
-            if (foto.url && urls.length < 8 && !urls.includes(foto.url)) urls.push(foto.url)
+            if (foto.url && !foto.privado && urls.length < 8 && !urls.includes(foto.url)) urls.push(foto.url)
         }
     }
     // Face "Minhas finanças" da lente (2026-10-17): o card do produto também
@@ -2433,7 +2434,7 @@ const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
         else c.ganho += a.valor
         // Comprovante de gasto não vai para o carrossel do card (2026-12-04).
         for (const foto of a.tipo === 'gasto' ? [] : a.imagens ?? []) {
-            if (foto.url && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
+            if (foto.url && !foto.privado && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
         }
         c.entries.push(a)
     }
@@ -3096,11 +3097,37 @@ function irParaProducao() {
 // the "+ Atividade" modal upload right away (standalone imagem rows) and their
 // ids wait client-side keyed by category name; salvarLancamento sends them
 // with the category's FIRST lançamento, which links them server-side.
-interface FotoPendente { id: string; url: string }
+interface FotoPendente { id: string; url: string; privado?: boolean; is_pdf?: boolean }
 const novaAtividadeFotos = ref<FotoPendente[]>([])
 const novaAtividadeEnviandoFoto = ref(false)
 
-async function uploadFotoAtividade(file: File): Promise<FotoPendente> {
+// Arquivos do cofre (comprovante de gasto, 2026-12-12): o caminho do proxy
+// precisa do Authorization, que um <img src> puro não manda. Cada um é
+// baixado uma vez pela api e vira um endereço local (blob), guardado aqui.
+const blobsDoCofre = ref<Record<string, string>>({})
+const blobsPedidos = new Set<string>()
+function fotoSrc(url: string | null | undefined): string {
+    if (!url) return ''
+    if (!url.startsWith('/auth/')) return url
+    const pronto = blobsDoCofre.value[url]
+    if (pronto) return pronto
+    if (!blobsPedidos.has(url)) {
+        blobsPedidos.add(url)
+        api.get(url)
+            .then((r) => (r.ok ? r.blob() : null))
+            .then((b) => { if (b) blobsDoCofre.value = { ...blobsDoCofre.value, [url]: URL.createObjectURL(b) } })
+            .catch(() => { blobsPedidos.delete(url) })
+    }
+    return ''
+}
+onBeforeUnmount(() => { for (const u of Object.values(blobsDoCofre.value)) URL.revokeObjectURL(u) })
+
+/**
+ * Envia uma foto de lançamento. `cofre`: comprovante de GASTO — sobe para o
+ * bucket privado e volta só com o id e o caminho do proxy autenticado; a
+ * prévia usa o próprio arquivo local, sem baixar de volta.
+ */
+async function uploadFotoAtividade(file: File, cofre = false): Promise<FotoPendente> {
     // Resolved lazily (not at setup): the component tests mount without pinia,
     // and only this user-triggered path needs the session token.
     const authStore = useAuthStore()
@@ -3108,7 +3135,7 @@ async function uploadFotoAtividade(file: File): Promise<FotoPendente> {
     const arquivo = await prepararArquivoParaEnvio(file)
     form.append('file', arquivo, arquivo.name)
     const di = getDeviceInfo()
-    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}${cofre ? '/auth/gastos/comprovante/arquivo' : '/imagens'}`, {
         method: 'POST',
         headers: {
             'Authorization': `Bearer ${authStore.sessionToken}`,
@@ -3122,6 +3149,12 @@ async function uploadFotoAtividade(file: File): Promise<FotoPendente> {
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data?.imagem?.id) throw new Error(data?.error ?? `Falha ao enviar "${file.name}"`)
+    if (cofre) {
+        const url: string = data.imagem.url ?? ''
+        // A prévia já existe aqui: evita baixar de volta o que acabou de subir.
+        if (url && !data.imagem.is_pdf) blobsDoCofre.value = { ...blobsDoCofre.value, [url]: URL.createObjectURL(arquivo) }
+        return { id: data.imagem.id, url, privado: true, is_pdf: !!data.imagem.is_pdf }
+    }
     return { id: data.imagem.id, url: data.imagem.imagem_url ?? '' }
 }
 
@@ -3152,7 +3185,7 @@ function abrirNovaAtividade() {
 const showAtividadeModal = ref(false)
 const salvandoAtividade = ref(false)
 useBackButtonClose(showAtividadeModal)
-const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: { id: string; url: string }[]; quantidade: number | null; valorUnitario: number | null; responsavelPessoaId?: string | null }>(
+const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: FotoPendente[]; quantidade: number | null; valorUnitario: number | null; responsavelPessoaId?: string | null }>(
     { tipo: 'gasto', nome: null, valor: null, data: null, editId: null, fotos: [], quantidade: null, valorUnitario: null, responsavelPessoaId: null },
 )
 /** Editing a venda manual: the form edits units × price, valor is derived. */
@@ -3162,12 +3195,12 @@ const editVendaTotal = computed(() => (editandoVenda.value && atividadeForm.valu
 // Fotos do gasto no formato do visor de comprovantes (ComprovantesPix). O
 // cache por lista evita entregar um array novo a cada render — o visor
 // recarregaria as imagens toda vez.
-const comprovantesCache = new WeakMap<object, { imagem_url: string; enviado_em: string | null }[]>()
+const comprovantesCache = new WeakMap<object, { imagem_url: string; enviado_em: string | null; is_pdf: boolean }[]>()
 function comprovantesDoGasto(a: AtividadeManual) {
     const fotos = a.imagens ?? []
     let lista = comprovantesCache.get(fotos)
     if (!lista) {
-        lista = fotos.map((f) => ({ imagem_url: f.url, enviado_em: f.enviado_em ?? null }))
+        lista = fotos.map((f) => ({ imagem_url: f.url, enviado_em: f.enviado_em ?? null, is_pdf: !!f.is_pdf }))
         comprovantesCache.set(fotos, lista)
     }
     return lista
@@ -3193,7 +3226,7 @@ function abrirEditarAtividade(a: AtividadeManual) {
 const atividadeFotoOcupada = ref(false)
 
 /** Keep the card carousels in sync without a full reload. */
-function sincronizarFotosDoLancamento(editId: string, fotos: { id: string; url: string }[]) {
+function sincronizarFotosDoLancamento(editId: string, fotos: FotoPendente[]) {
     const alvo = atividades.value.find((a) => a.id === editId)
     if (alvo) alvo.imagens = [...fotos]
     for (const e of data.value?.por_especie ?? []) {
@@ -3212,11 +3245,12 @@ async function onFotoEdicao(e: Event) {
     try {
         for (const f of files) {
             try {
-                const enviada = await uploadFotoAtividade(f)
+                // Foto de lançamento (gasto ou ganho) vai para o cofre (2026-12-12).
+                const enviada = await uploadFotoAtividade(f, true)
                 const res = await api.post(`/auth/gastos/atividades/${editId}/imagens`, { imagem_id: enviada.id })
                 const link = await res.json().catch(() => ({}))
                 if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar foto'); continue }
-                atividadeForm.value.fotos.push({ id: link.id, url: link.url ?? enviada.url })
+                atividadeForm.value.fotos.push({ id: link.id, url: link.url ?? enviada.url, privado: link.privado ?? enviada.privado, is_pdf: link.is_pdf ?? enviada.is_pdf })
             } catch (err) { message.error((err as Error).message) }
         }
         sincronizarFotosDoLancamento(editId, atividadeForm.value.fotos)
@@ -3266,7 +3300,7 @@ watch(showNovoGasto, (aberto) => {
     else novoGastoFotos.value = []
 })
 // Comprovante no "+ gasto" (2026-10-24): sobe antes, vincula no POST.
-const novoGastoFotos = ref<{ id: string; url: string }[]>([])
+const novoGastoFotos = ref<FotoPendente[]>([])
 const novoGastoEnviandoFoto = ref(false)
 async function onFotoNovoGasto(e: Event) {
     const input = e.target as HTMLInputElement
@@ -3276,7 +3310,7 @@ async function onFotoNovoGasto(e: Event) {
     novoGastoEnviandoFoto.value = true
     try {
         for (const f of files) {
-            try { novoGastoFotos.value.push(await uploadFotoAtividade(f)) }
+            try { novoGastoFotos.value.push(await uploadFotoAtividade(f, true)) }
             catch (err) { message.error((err as Error).message) }
         }
     } finally { novoGastoEnviandoFoto.value = false }
@@ -4553,6 +4587,7 @@ onMounted(load)
 /* Comprovante do gasto: miniaturas + "comprovante", ou o aviso âmbar. */
 .comprovante-linha { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: rgba(255, 255, 255, 0.6); }
 .comprovante-linha.sem-comprovante { color: #e8a24a; }
+.foto-pdf { display: flex; align-items: center; justify-content: center; min-height: 120px; padding: 16px; color: #cfd8dc; }
 .sem-comprovante-resumo {
     display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
     margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px;

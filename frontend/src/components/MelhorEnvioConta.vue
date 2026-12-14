@@ -19,6 +19,20 @@
         pedido, na fila de Entregas. O valor da etiqueta sai do saldo da sua
         carteira no Melhor Envio.
       </p>
+      <!-- De quem é a conta (2026-12-13): quem conectou no navegador de outra
+           pessoa, já logado no Melhor Envio, vê aqui que a conta não é a dela. -->
+      <p v-if="estado.conta" class="campo-explicacao" data-test="melhor-envio-de-quem">
+        Conta do Melhor Envio: <strong>{{ estado.conta.nome || 'sem nome' }}</strong><template v-if="estado.conta.email"> ({{ estado.conta.email }})</template>.
+        As etiquetas saem da carteira dessa conta. Se não for a sua, desconecte e conecte de novo com o seu login de lá.
+      </p>
+      <p v-else class="campo-explicacao" data-test="melhor-envio-sem-identificacao">
+        Não sabemos dizer de quem é esta conta do Melhor Envio (ela foi conectada antes de o site guardar isso). Para aparecer aqui, desconecte e conecte de novo.
+      </p>
+      <n-alert v-if="estado.tambem_em?.length" type="warning" :show-icon="false" class="me-aviso" data-test="melhor-envio-tambem-em">
+        Esta mesma conta do Melhor Envio também está conectada em:
+        <strong>{{ estado.tambem_em.map((o) => `${o.nome} (${o.tipo})`).join(', ') }}</strong>.
+        As etiquetas de todas saem da mesma carteira. Se isso é o combinado (a sua conta e o seu grupo, por exemplo), não precisa fazer nada.
+      </n-alert>
       <n-button v-if="podeEditar" size="small" type="error" ghost :loading="ocupado" data-test="melhor-envio-desconectar" @click="confirmarSaida = true">
         Desconectar a conta
       </n-button>
@@ -60,7 +74,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
-import { NButton, NModal, useMessage } from 'naive-ui'
+import { NAlert, NButton, NModal, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 
 const props = withDefaults(defineProps<{
@@ -69,7 +83,13 @@ const props = withDefaults(defineProps<{
   podeEditar?: boolean
 }>(), { grupoId: null, podeEditar: true })
 
-interface Estado { disponivel: boolean; conectada: boolean; desde: string | null; sandbox?: boolean }
+interface Estado {
+  disponivel: boolean; conectada: boolean; desde: string | null; sandbox?: boolean
+  /** De quem é a conta do Melhor Envio; null = não identificada (conexão antiga). */
+  conta?: { email: string | null; nome: string | null } | null
+  /** Outras pessoas e grupos da Feirinha com a MESMA conta do Melhor Envio conectada. */
+  tambem_em?: { tipo: 'pessoa' | 'grupo'; nome: string }[]
+}
 const emit = defineEmits<{ (e: 'estado', v: { disponivel: boolean; conectada: boolean }): void }>()
 const estado = ref<Estado | null>(null)
 const ocupado = ref(false)
@@ -131,6 +151,7 @@ watch(() => props.grupoId, carregar)
 <style scoped>
 .me-conta { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .me-conta .campo-explicacao { margin: 0; }
+.me-aviso { align-self: stretch; font-size: 0.85rem; }
 .confirm-form { display: flex; flex-direction: column; gap: 12px; }
 .confirm-acoes { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

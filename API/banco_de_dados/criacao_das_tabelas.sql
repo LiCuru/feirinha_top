@@ -1548,12 +1548,19 @@ CREATE TABLE grupo_vendedor_autorizacao (
     grupo_id UUID NOT NULL,
     requested_by UUID NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'pendente'
-        CHECK (status IN ('pendente', 'aprovada', 'rejeitada', 'revogada')),
+        CHECK (status IN ('pendente', 'aguardando_documento', 'aprovada', 'rejeitada', 'revogada')),
     observacao TEXT,
     submitted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reviewed_by UUID,
     reviewed_at TIMESTAMP(3),
-    rejection_reason TEXT
+    rejection_reason TEXT,
+    -- D136 (2026-12-13): documento que a moderação pediu ao grupo (status
+    -- aguardando_documento). NULL fora desse estado.
+    -- Ver migracao_2026-12-13_grupo_documento_pedido.sql.
+    documento_pedido VARCHAR(120),
+    documento_pedido_mensagem TEXT,
+    documento_pedido_em TIMESTAMP(3),
+    documento_pedido_por UUID
 );
 
 CREATE INDEX idx_grupo_vendedor_autorizacao_grupo_status
@@ -1573,11 +1580,26 @@ CREATE TABLE grupo_vendedor_autorizacao_evento (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     autorizacao_id UUID NOT NULL,
     acao VARCHAR(20) NOT NULL
-        CHECK (acao IN ('aprovada', 'rejeitada', 'revogada', 'reativada')),
+        CHECK (acao IN ('aprovada', 'rejeitada', 'revogada', 'reativada', 'documento_pedido', 'documento_enviado')),
     motivo TEXT,
     por UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Documentos que a moderação pediu ao grupo antes de aprovar a venda (D136).
+CREATE TABLE grupo_vendedor_documento_imagem (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    autorizacao_id UUID NOT NULL,
+    imagem_id UUID NOT NULL,
+    descricao VARCHAR(255),
+    enviado_por UUID,
+    uploaded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_grupo_vendedor_documento_imagem_autorizacao
+    ON grupo_vendedor_documento_imagem (autorizacao_id);
+
+COMMENT ON TABLE grupo_vendedor_documento_imagem IS 'Documentos que a moderação pediu ao grupo antes de aprovar a venda (D136). Arquivo no bucket privado.';
 
 CREATE INDEX idx_grupo_vendedor_autorizacao_evento_aut
     ON grupo_vendedor_autorizacao_evento (autorizacao_id, created_at);
@@ -2222,6 +2244,18 @@ CREATE TABLE compra (
     frete_motoboy_nome VARCHAR(80),
     frete_motoboy_whatsapp VARCHAR(20),
     frete_motoboy_aceito_em TIMESTAMP(3),
+    -- Quando o motoboy que aceitou avisou que entregou
+    -- (migracao_2026-12-11_motoboy_avisou_entrega.sql). O aviso não dá a
+    -- baixa: quem vende confere e registra a entrega. NULL = não avisou.
+    frete_motoboy_avisou_em TIMESTAMP(3),
+    -- A conta do entregador que pediu a corrida
+    -- (migracao_2026-12-11_motoboy_conta.sql). Desde a D125 só pede quem tem
+    -- conta com identidade aprovada.
+    frete_motoboy_usuario_id UUID,
+    -- Quando o entregador pediu a corrida
+    -- (migracao_2026-12-11_motoboy_identificado.sql, D125). aceito_em passa a
+    -- ser o instante em que quem vende confirmou; só então os endereços abrem.
+    frete_motoboy_pedido_em TIMESTAMP(3),
     -- Reembolso por fora (modo manual): comprovante do vendedor + confirmação
     -- do comprador (ver compraService.anexarComprovanteReembolso).
     reembolso_comprovante_imagem_id UUID,
@@ -3966,6 +4000,25 @@ ADD CONSTRAINT fk_vendedor_documento_imagem
     REFERENCES imagem(id)
     ON DELETE CASCADE;
 
+-- grupo_vendedor_documento_imagem FKs (D136)
+ALTER TABLE grupo_vendedor_documento_imagem
+ADD CONSTRAINT fk_grupo_vendedor_documento_autorizacao
+    FOREIGN KEY (autorizacao_id)
+    REFERENCES grupo_vendedor_autorizacao(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_vendedor_documento_imagem
+ADD CONSTRAINT fk_grupo_vendedor_documento_imagem
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE grupo_vendedor_documento_imagem
+ADD CONSTRAINT fk_grupo_vendedor_documento_enviado_por
+    FOREIGN KEY (enviado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 -- grupo_vendedor_autorizacao FKs (autorização de venda do grupo)
 ALTER TABLE grupo_vendedor_autorizacao
 ADD CONSTRAINT fk_grupo_vendedor_autorizacao_grupo
@@ -4073,6 +4126,13 @@ CREATE TABLE melhor_envio_conta (
     conectado_por UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- De quem é a conta do Melhor Envio (2026-12-13, GET /api/v2/me na
+    -- conexão): para mostrar em Configurações e avisar quando a mesma conta
+    -- está conectada em outro lugar. NULL = não identificada.
+    -- Ver migracao_2026-12-13_melhor_envio_identidade.sql.
+    me_conta_id VARCHAR(64),
+    me_email VARCHAR(255),
+    me_nome VARCHAR(255),
     CONSTRAINT melhor_envio_conta_dono_check CHECK (
         (usuario_id IS NOT NULL AND grupo_id IS NULL)
         OR (usuario_id IS NULL AND grupo_id IS NOT NULL)
@@ -4081,6 +4141,7 @@ CREATE TABLE melhor_envio_conta (
 
 CREATE UNIQUE INDEX uq_melhor_envio_conta_usuario ON melhor_envio_conta (usuario_id) WHERE usuario_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_melhor_envio_conta_grupo ON melhor_envio_conta (grupo_id) WHERE grupo_id IS NOT NULL;
+CREATE INDEX idx_melhor_envio_conta_me_conta ON melhor_envio_conta (me_conta_id) WHERE me_conta_id IS NOT NULL;
 
 COMMENT ON TABLE melhor_envio_conta IS 'Conta do Melhor Envio conectada por um vendedor (pessoa) ou grupo, via OAuth. Tokens cifrados com MELHOR_ENVIO_TOKEN_KEY.';
 
@@ -4380,6 +4441,10 @@ ADD CONSTRAINT fk_compra_status_evento_ator_id
 ALTER TABLE compra
 ADD CONSTRAINT fk_compra_frete_comprovante_imagem_id
 FOREIGN KEY (frete_comprovante_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_frete_motoboy_usuario_id
+FOREIGN KEY (frete_motoboy_usuario_id) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE compra
 ADD CONSTRAINT compra_reembolso_comprovante_imagem_fk

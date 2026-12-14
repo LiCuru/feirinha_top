@@ -10,8 +10,8 @@
 
 Os Termos de Uso valem entre o site e todo mundo que tem conta. Este termo é
 outra coisa: é o combinado entre a responsável pelo site e quem trabalha com
-ela no grupo **Feirinha Top**, o grupo cujas contas são abertas a qualquer
-pessoa com conta (prestação de contas, Termos 10.4).
+ela no grupo **Feirinha Top**, o grupo cujas contas são abertas a quem
+vende no site (prestação de contas, Termos 10.8).
 
 Um termo descreve o combinado. Se um dia houver discussão, o que vale é o que
 aconteceu de fato. Por isso ele só protege se a prática seguir o que está

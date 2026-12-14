@@ -110,6 +110,8 @@ services:
       - DEV_CORS_ALLOW_ORIGINS=http://127.0.0.1:5174
       - FEDERACAO=true
       - FEDERACAO_NOME=${NOME_B:-Feirinha do Vale}
+      - MOTOBOY=true
+      - ZARC_E_CLIMA=true
       - NOME_DA_FEIRINHA=${NOME_B:-Feirinha do Vale}
       - FEDERACAO_DEV_INSEGURO=true
       # O que é da SUA feirinha e não existe no banco da B:

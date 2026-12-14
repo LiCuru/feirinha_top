@@ -13,6 +13,7 @@ const router = createRouter({
     history: createMemoryHistory(),
     routes: [
         { path: '/mercado', name: 'mercado', component: Mercado },
+        { path: '/produto/:id', name: 'produto', component: { template: '<div />' } },
         { path: '/:resto(.*)*', component: { template: '<div />' } },
     ],
 })
@@ -99,6 +100,39 @@ describe('Mercado — gaveta de entrega pendente no desenho do card da compra (2
             expect(corpo.querySelector('[data-test="entrega-pendente-foto"] img')).not.toBeNull()
             // Os botões de quem entrega continuam no fim da gaveta.
             expect(corpo.querySelector('[data-test="entrega-nao-realizada"]')).not.toBeNull()
+        } finally { wrapper.unmount() }
+    })
+})
+
+// 2026-12-13: o título do item é um link azul para o anúncio do produto.
+describe('Mercado — item da entrega pendente abre o anúncio', () => {
+    it('com o anúncio ligado ao item, o título é link e o toque leva à página do produto; sem ele, texto simples', async () => {
+        fila = [entrega({ itens: [{ id: 'i1', post_id: 'prod-1', titulo: 'Brinco azul', quantidade: 2, unidade: 'un' }, { id: 'i2', post_id: null, titulo: 'Item antigo', quantidade: 1, unidade: 'un' }] })]
+        const { wrapper } = await abrirFila()
+        try {
+            const links = [...document.querySelectorAll('[data-test="entrega-pendente-item-link"]')]
+            expect(links.map((l) => l.textContent!.trim())).toEqual(['Brinco azul'])
+            await clicar(links[0])
+            await flushPromises()
+            expect(router.currentRoute.value.fullPath).toBe('/produto/prod-1')
+        } finally { wrapper.unmount() }
+    })
+})
+
+// 2026-12-13: no despacho por transportadora a baixa é a POSTAGEM, não a entrega.
+describe('Mercado — despacho: "postagem" no lugar de "entrega"', () => {
+    it('despacho: o botão e a janela de confirmação falam em postagem; entrega na cidade continua "entrega"', async () => {
+        fila = [
+            entrega({ id: 'e-desp', frete_metodo: 'correios', etiqueta: true, melhor_envio: true }),
+            entrega({ id: 'e-local', frete_metodo: 'local' }),
+        ]
+        const { wrapper } = await abrirFila()
+        try {
+            const botoes = [...document.querySelectorAll('[data-test="entrega-registrar"]')].map((b) => b.textContent!.trim())
+            expect(botoes).toEqual(['Registrar postagem ✓', 'Registrar entrega ✓'])
+            await clicar(document.querySelectorAll('[data-test="entrega-registrar"]')[0])
+            expect(document.body.textContent).toContain('Confirmar postagem?')
+            expect(document.querySelector('[data-test="checkout-estado"]')!.textContent).toBe('postado')
         } finally { wrapper.unmount() }
     })
 })

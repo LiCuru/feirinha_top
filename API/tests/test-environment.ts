@@ -11,6 +11,9 @@ process.env.PORT = process.env.TEST_PORT || '3001';
 // these same env vars (see vendedorAutorizacao.test.ts).
 process.env.MARKETPLACE_EXIGIR_VENDEDOR_APROVADO = process.env.MARKETPLACE_EXIGIR_VENDEDOR_APROVADO ?? 'false';
 process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR = process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR ?? 'false';
+// Forma de entrega para anunciar (2026-12-13): mesmo padrão, ligada por teste
+// em vendedorAutorizacaoService.test.ts.
+process.env.MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA = process.env.MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA ?? 'false';
 // Cadastro fiscal ("qual destes você tem?"): mesmo padrão — desligado no
 // global, ligado localmente por fiscalCadastro.test.ts.
 process.env.FISCAL_EXIGIR_CADASTRO = process.env.FISCAL_EXIGIR_CADASTRO ?? 'false';

@@ -9,8 +9,9 @@ import { sendAvisoEmail } from './emailService';
  * Ligado por padrão (base legal: execução dos termos — o aviso é parte do
  * serviço que a pessoa aceitou ao entrar num grupo vendedor), e cada e-mail
  * traz um link assinado que grava o descadastro daquela categoria. Religar
- * é pela conta (PUT /auth/avisos/email/:categoria). Só a categoria
- * 'repasses' existe hoje; a lista abaixo é a fonte de verdade.
+ * é pela conta (PUT /auth/avisos/email/:categoria). As categorias são
+ * 'repasses' e, desde 2026-12-11, 'identidade'; a lista abaixo é a fonte
+ * de verdade.
  *
  * O token do descadastro é HMAC(usuario.categoria) com o mesmo segredo da
  * verificação de e-mail — sem validade: o link de um e-mail antigo continua
@@ -18,6 +19,10 @@ import { sendAvisoEmail } from './emailService';
  */
 export const CATEGORIAS_EMAIL: Record<string, { rotulo: string }> = {
     repasses: { rotulo: 'repasses do grupo' },
+    // 2026-12-11 (D125): o resultado da conferência do documento. Quem se
+    // cadastra como entregador fecha o site e espera; o e-mail é o aviso que
+    // chega mesmo sem o aplicativo instalado.
+    identidade: { rotulo: 'conferência do documento de identidade' },
 };
 
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');

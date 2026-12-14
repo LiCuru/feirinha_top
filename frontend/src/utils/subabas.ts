@@ -9,7 +9,12 @@
  *    esquerda quando Finanças do grupo foi para a ponta direita);
  *  - os testes, que conferem a faixa desenhada contra esta lista.
  * A faixa de `<n-tab-pane>` em cada tela precisa seguir a mesma ordem.
+ *
+ * 2026-12-12: a sub-aba `zarc` só existe com o risco ZARC ligado no servidor
+ * (ZARC_E_CLIMA=true, utils/recursos.ts). `subabasDe` é quem tira a aba da
+ * lista quando ele está desligado; use-a em vez das constantes.
  */
+import { zarcEClima } from './recursos'
 export const SUBABAS_PLANTAS_LENTE = ['zarc', 'repasses', 'plantas', 'minhas-financas', 'gastos'] as const
 export const SUBABAS_PLANTAS_PESSOAL = ['zarc', 'plantas', 'gastos'] as const
 // Lente de CONSULTA (D79, 2026-11-01): o grupo da plataforma visto por quem
@@ -60,7 +65,10 @@ export function pousoDaAba(tab: string, dir: 1 | -1, lente: { id: string; consul
 }
 
 export function subabasDe(tab: string, lente: TipoLente): readonly string[] {
-    if (tab === 'plantas') return lente === 'consulta' ? SUBABAS_PLANTAS_CONSULTA : lente ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL
+    if (tab === 'plantas') {
+        const lista: readonly string[] = lente === 'consulta' ? SUBABAS_PLANTAS_CONSULTA : lente ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL
+        return zarcEClima.value ? lista : lista.filter((s) => s !== 'zarc')
+    }
     if (tab === 'perfil') return lente ? SUBABAS_PERFIL_LENTE : SUBABAS_PERFIL
     // Abas sem faixa (mercado, admin): a própria rota.
     return [tab]

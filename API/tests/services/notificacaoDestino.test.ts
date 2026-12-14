@@ -103,9 +103,18 @@ describe('destinosDe — lente e URL de cada notificação', () => {
     });
 
     it('aviso sem tela própria: url null', async () => {
-        const [d] = await destinosDe([{ usuario_id: vendedor.id, tipo: 'identidade_aprovada', ref_tipo: 'usuario_identidade', ref_id: randomUUID(), dados: null }]);
+        const [d] = await destinosDe([{ usuario_id: vendedor.id, tipo: 'tipo_sem_tela', ref_tipo: 'usuario_identidade', ref_id: randomUUID(), dados: null }]);
         expect(d.lente).toBe('eu');
         expect(d.url).toBeNull();
+    });
+
+    it('resultado da conferência do documento (D125): abre a página do entregador, onde se vê o estado e se envia outro', async () => {
+        const destinos = await destinosDe([
+            { usuario_id: vendedor.id, tipo: 'identidade_aprovada', ref_tipo: 'usuario_identidade', ref_id: randomUUID(), dados: null },
+            { usuario_id: vendedor.id, tipo: 'identidade_rejeitada', ref_tipo: 'usuario_identidade', ref_id: randomUUID(), dados: null },
+        ]);
+        expect(destinos.map((d) => d.url)).toEqual(['/entregador', '/entregador']);
+        expect(destinos.every((d) => d.lente === 'eu')).toBe(true);
     });
 });
 

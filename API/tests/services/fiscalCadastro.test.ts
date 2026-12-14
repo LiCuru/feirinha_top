@@ -166,6 +166,7 @@ describe('FiscalService.exigirCadastro — gate, kill-switch e grace', () => {
     it('grace: vendedor aprovado antes da data passa até a data; depois não', async () => {
         const doc = await novaImagem(u.id);
         const req = await VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] });
+        await prisma.vendedorContato.create({ data: { usuario_id: u.id, tipo: 'conversa', feito_em: new Date('2026-12-01T00:00:00.000Z'), registrado_por: ator.id } }); // D132: sem conversa registrada não aprova
         await VendedorAutorizacaoService.approve(req.id, ator.id);
         // Dois dias para cada lado: toISOString é UTC e, à noite no Brasil, "ontem"
         // em UTC ainda é hoje em -03 (o grace vale até 23:59 -03 da data).

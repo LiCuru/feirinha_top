@@ -32,7 +32,8 @@
                      ZARC e Repasses (só lente) ficam à esquerda de Produção.
                      A ordem do swipe (useSubTabSwipe) espelha esta faixa. -->
                 <!-- D79: na lente de CONSULTA (prestação de contas) só Finanças existe. -->
-                <n-tab-pane v-if="!emConsulta" name="zarc">
+                <!-- 2026-12-12: só com o risco ZARC ligado no servidor (ZARC_E_CLIMA). -->
+                <n-tab-pane v-if="!emConsulta && zarcEClima" name="zarc">
                     <template #tab>
                         <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
                             <svg viewBox="0 0 15 15" fill="none">
@@ -983,7 +984,8 @@ const podeEditar = computed(() => podeGerenciar('producao'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
 const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas, emConsulta } from '../stores/GrupoPermissoes'
-import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL, SUBABAS_PLANTAS_CONSULTA } from '../utils/subabas'
+import { subabasDe } from '../utils/subabas'
+import { zarcEClima, carregarRecursos } from '../utils/recursos'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -1153,11 +1155,14 @@ watch([mostrarRepasses, activeSubTab, emConsulta], () => {
 // (lente), e Finanças na ponta direita. Swiping past either end is declined and propagates
 // to TopMenu, which steps to the neighbouring top-level tab.
 useSubTabSwipe({
-    subViews: () => (emConsulta.value ? SUBABAS_PLANTAS_CONSULTA : mostrarRepasses.value ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL),
+    // subabasDe tira a `zarc` quando o risco ZARC está desligado no servidor.
+    subViews: () => subabasDe('plantas', emConsulta.value ? 'consulta' : mostrarRepasses.value),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
 const authStore = useAuthStore()
+// A aba "Risco ZARC" depende do que o servidor tem ligado (GET /recursos).
+void carregarRecursos()
 
 // Track viewport width so the detail modals can drop n-card's huge default
 // padding on mobile only — Naive UI sets that padding via CSS vars + inline

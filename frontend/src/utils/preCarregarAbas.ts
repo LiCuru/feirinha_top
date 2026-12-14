@@ -28,6 +28,19 @@ function quandoOcioso(fn: () => void, espera: number) {
   else setTimeout(fn, Math.min(espera, 1500))
 }
 
+/** Os acessos de administração da conta (os mesmos que mostram as abas no menu). */
+export interface AcessosDeAdministracao { termos: boolean; seguranca: boolean; moderacao: boolean; mensalidades: boolean }
+
+/**
+ * Abas de administração na pré-carga (2026-12-13). Elas ficavam de fora, e por
+ * isso abriam mais devagar que as outras: o código só era baixado no toque.
+ * Entram só as que a conta enxerga no menu, na mesma ordem dele; quem não
+ * administra nada não baixa nada a mais.
+ */
+export function carregadoresDeAdministracao(acessos: AcessosDeAdministracao, abas: Record<keyof AcessosDeAdministracao, Carregador>): Carregador[] {
+  return (['termos', 'seguranca', 'moderacao', 'mensalidades'] as const).filter((a) => acessos[a]).map((a) => abas[a])
+}
+
 let agendada = false
 /** Para os testes. */
 export function reiniciarPreCarga() { agendada = false }

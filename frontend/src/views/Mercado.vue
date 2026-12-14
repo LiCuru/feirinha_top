@@ -343,6 +343,11 @@
                     <a v-if="ehCodigoDosCorreios(c.frete.rastreio)" class="rastreio-site" :href="linkRastreioCorreios(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
                       <span>Site dos</span><span>Correios</span>
                     </a>
+                    <!-- Outras transportadoras (2026-12-13): o Melhor Rastreio, do
+                         Melhor Envio, acompanha os códigos das etiquetas compradas por lá. -->
+                    <a v-else class="rastreio-site" :href="linkMelhorRastreio(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no Melhor Rastreio" data-test="rastreio-melhor-rastreio">
+                      <span>Acompanhar</span><span>a entrega</span>
+                    </a>
                   </div>
                 </template>
 
@@ -1217,9 +1222,24 @@
                          confere antes de sair. -->
                     <template v-if="e.itens?.length">
                       <div class="pedido-sub pedido-sub-titulo entrega-titulo">Itens da entrega</div>
-                      <ul class="batch-itens" data-test="entrega-pendente-itens">
+                      <!-- 2026-12-13: itens no meio do card; o título em azul
+                           (azul = dá para tocar) abre o anúncio do produto,
+                           como no card da venda. Sem anúncio ligado ao item
+                           (pedido antigo), fica o texto simples. -->
+                      <ul class="batch-itens entrega-itens-centro" data-test="entrega-pendente-itens">
                         <li v-for="it in e.itens" :key="it.id" class="batch-item batch-item-separar">
-                          <span class="batch-item-nome" :style="estiloItemSeparar">{{ it.titulo || 'Item' }}</span>
+                          <a
+                            v-if="it.post_id"
+                            class="batch-item-nome batch-item-link"
+                            :style="estiloItemClicavel"
+                            role="link"
+                            tabindex="0"
+                            title="Ver o anúncio deste produto"
+                            data-test="entrega-pendente-item-link"
+                            @click.stop="router.push({ name: 'produto', params: { id: it.post_id } })"
+                            @keydown.enter.prevent="router.push({ name: 'produto', params: { id: it.post_id } })"
+                          >{{ it.titulo || 'Item' }}</a>
+                          <span v-else class="batch-item-nome" :style="estiloItemSeparar">{{ it.titulo || 'Item' }}</span>
                           <span class="batch-item-qtd" :style="estiloItemSeparar">{{ formatQuantidadeItem(it) }}</span>
                         </li>
                       </ul>
@@ -1298,6 +1318,7 @@
                       :tem-etiqueta="!!e.etiqueta"
                       :servico="e.frete_servico"
                       :coleta="e.frete_coleta"
+                      :rastreio-inicial="e.frete_rastreio ?? null"
                       @mudou="(v: boolean) => { e.etiqueta = v }"
                     />
                     <!-- D117: despacho sem etiqueta e sem conta conectada (ela
@@ -1316,7 +1337,7 @@
                          aceitou e cancelar aqui. A baixa continua no
                          "Registrar entrega". -->
                     <ChamarMotoboy
-                      v-if="e.frete_metodo === 'local' && podeEntregarMetodo('local')"
+                      v-if="motoboyLigado && e.frete_metodo === 'local' && podeEntregarMetodo('local')"
                       :compra-id="e.id"
                       :motoboy="e.motoboy ?? null"
                       :frete-valor="e.frete_valor"
@@ -1350,10 +1371,13 @@
                         class="entrega-fila-registrar"
                         :disabled="!podeEntregarMetodo(e.frete_metodo)"
                         :loading="checkoutPendente === e.id"
-                        :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
+                        :title="podeEntregarMetodo(e.frete_metodo) ? (e.frete_metodo === 'correios' ? 'Registrar que o pacote foi postado na transportadora' : 'Registrar a entrega deste pedido') : 'Você não tem permissão para entregas desse tipo'"
+                        data-test="entrega-registrar"
                         @click="pedirCheckout(e)"
                       >
-                        Registrar entrega ✓
+                        <!-- Despacho: o pacote vai para a transportadora, não
+                             para quem comprou — "postagem", não "entrega" (2026-12-13). -->
+                        {{ e.frete_metodo === 'correios' ? 'Registrar postagem ✓' : 'Registrar entrega ✓' }}
                       </n-button>
                     </div>
                   </div>
@@ -1621,6 +1645,11 @@
                       </button>
                       <a v-if="ehCodigoDosCorreios(e.frete_rastreio)" class="rastreio-site" :href="linkRastreioCorreios(e.frete_rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
                         <span>Site dos</span><span>Correios</span>
+                      </a>
+                      <!-- Outras transportadoras (2026-12-13): o Melhor Rastreio, do
+                           Melhor Envio, acompanha os códigos das etiquetas compradas por lá. -->
+                      <a v-else class="rastreio-site" :href="linkMelhorRastreio(e.frete_rastreio)" target="_blank" rel="noopener" title="Acompanhar no Melhor Rastreio" data-test="rastreio-melhor-rastreio">
+                        <span>Acompanhar</span><span>a entrega</span>
                       </a>
                     </div>
                   </template>
@@ -1985,6 +2014,11 @@
                     <a v-if="ehCodigoDosCorreios(c.frete.rastreio)" class="rastreio-site" :href="linkRastreioCorreios(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no site dos Correios">
                       <span>Site dos</span><span>Correios</span>
                     </a>
+                    <!-- Outras transportadoras (2026-12-13): o Melhor Rastreio, do
+                         Melhor Envio, acompanha os códigos das etiquetas compradas por lá. -->
+                    <a v-else class="rastreio-site" :href="linkMelhorRastreio(c.frete.rastreio)" target="_blank" rel="noopener" title="Acompanhar no Melhor Rastreio" data-test="rastreio-melhor-rastreio">
+                      <span>Acompanhar</span><span>a entrega</span>
+                    </a>
                   </div>
                 </template>
 
@@ -2104,7 +2138,7 @@
                       :title="step.key === 'separado' && notaPendente(c) ? 'A lei exige nota fiscal nesta venda — anexe quando puder' : undefined"
                       @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
                     >
-                      {{ step.label }}
+                      {{ step.key === 'entregue' && ehDespacho(c) ? 'Postado' : step.label }}
                     </n-checkbox>
                   </template>
                 </div>
@@ -2308,10 +2342,17 @@
                   <div v-else-if="c.pix.comprovante.e2e_id" class="pedido-sub">
                     Procure o identificador <code>{{ c.pix.comprovante.e2e_id }}</code> no extrato do seu banco.
                   </div>
+                  <!-- ALT-5 (2026-12-12): numa venda do grupo, a baixa do Pix é
+                       de quem cuida do financeiro. Quem só cadastra produto
+                       vê o aviso no lugar dos dois botões. -->
+                  <div v-if="!podeMexerNaBaixa" class="pedido-sub" data-test="baixa-so-financeiro">
+                    Quem confirma ou recusa o Pix desta venda é quem cuida do financeiro do grupo.
+                  </div>
                   <!-- Mesmo esquema do "Pagar com PIX" (fundo preto, borda e
                        letras na cor, largura do texto, centrado), mantendo a
                        cor: verde para confirmar, vermelho para "não confere". -->
                   <n-button
+                    v-if="podeMexerNaBaixa"
                     type="primary"
                     ghost
                     size="small"
@@ -2326,7 +2367,7 @@
                        ainda não recusado. O pedido continua pendente. 20px de
                        respiro por cima para não colar no confirmar. -->
                   <n-button
-                    v-if="c.pix?.comprovante && !c.pix.comprovante.rejeitado_em"
+                    v-if="podeMexerNaBaixa && c.pix?.comprovante && !c.pix.comprovante.rejeitado_em"
                     type="error"
                     ghost
                     size="small"
@@ -2536,7 +2577,7 @@
           <!-- Onde o pedido está AGORA, depois da história toda: centrado e
                isolado por 35px de cada lado. -->
           <div v-if="eventoPedidoCompra" class="evento-status-atual">
-            <strong>Status atual:</strong> {{ statusLabel(eventoPedidoCompra.status) }}
+            <strong>Status atual:</strong> {{ statusLabel(eventoPedidoCompra.status, ehDespacho(eventoPedidoCompra)) }}
           </div>
           <!-- Mesmo esquema do "Pagar com PIX" (fundo preto, borda e letras
                azuis, largura do texto, centrado). Aberto do card diz "Fechar";
@@ -3219,6 +3260,10 @@
                   — R$ {{ op.valor.toFixed(2) }}
                   <span v-if="op.prazo_dias"> · {{ op.prazo_dias }} dia(s) útil(eis)</span>
                   <n-tag v-if="op.estimado" size="tiny" type="warning" style="margin-left: 6px;">estimado</n-tag>
+                  <!-- Coleta ou não, na cotação (2026-12-13). Dito do ponto de
+                       vista de quem vende, para não confundir com "Retirada". -->
+                  <div v-if="op.coleta === true" class="frete-coleta" data-test="frete-coleta">Com coleta: a transportadora busca o pacote com quem vende.</div>
+                  <div v-else-if="op.coleta === false" class="frete-coleta" data-test="frete-coleta">Sem coleta: quem vende leva o pacote a um ponto de postagem.</div>
                 </template>
               </n-radio>
             </n-space>
@@ -3445,6 +3490,8 @@
 
       <!-- ══════════════ ONBOARDING DE VENDEDOR (Tier 0) ══════════════ -->
       <VendedorOnboarding v-model:show="showVendedorOnboarding" />
+      <!-- O mesmo formulário, para o GRUPO sem a venda aprovada (2026-12-13). -->
+      <GrupoVendedorOnboarding v-model:show="showGrupoVendedorOnboarding" :grupo-id="grupoContexto?.id ?? null" :grupo-nome="grupoContexto?.nome ?? null" />
 
       <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
       <n-modal :mask-closable="false"
@@ -3961,7 +4008,7 @@
       <n-modal :mask-closable="false"
         v-model:show="entregaCheckoutOpen"
         preset="card"
-        title="Confirmar entrega?"
+        :title="entregaToCheckout?.frete_metodo === 'correios' ? 'Confirmar postagem?' : 'Confirmar entrega?'"
         style="width: min(92vw, 420px);"
         size="small"
         :bordered="false"
@@ -3970,7 +4017,8 @@
           <span class="confirm-hint">
             O pedido de <strong>{{ nomeUser(entregaToCheckout?.comprador ?? null) }}</strong>
             ({{ metodoLabel(entregaToCheckout?.frete_metodo ?? null) }})
-            será marcado como <strong>entregue</strong> e o comprador será avisado.
+            será marcado como <strong data-test="checkout-estado">{{ entregaToCheckout?.frete_metodo === 'correios' ? 'postado' : 'entregue' }}</strong>
+            e o comprador será avisado<template v-if="entregaToCheckout?.frete_metodo === 'correios'"> de que o pacote foi postado</template>.
           </span>
           <!-- Correios: a baixa é a POSTAGEM — quem postou cola aqui o código
                de rastreio do comprovante. Obrigatório (como o valor e o
@@ -4039,7 +4087,7 @@
               :disabled="(precisaDadosDoBalcao(entregaToCheckout) && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem || (!!grupoContexto && !custoPagoPorCheckout))) || freteComprovanteUploading"
               @click="confirmarCheckout"
             >
-              Confirmar entrega
+              {{ entregaToCheckout?.frete_metodo === 'correios' ? 'Confirmar postagem' : 'Confirmar entrega' }}
             </n-button>
           </div>
         </div>
@@ -4849,7 +4897,7 @@ import CartaoFederado, { type ItemFederado } from '../components/CartaoFederado.
 import FiltroEtiquetas, { type EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
 import { useVoltarAoTopoDoFeed } from '../utils/voltarAoTopoDoFeed'
 import { abrirNaLente } from '../utils/lente'
-import { compraPorGrupo, carregarRecursos } from '../utils/recursos'
+import { compraPorGrupo, motoboy as motoboyLigado, carregarRecursos } from '../utils/recursos'
 import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import { DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
@@ -4859,6 +4907,7 @@ import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoes
 import AcessoTag from '../components/AcessoTag.vue'
 import EnderecoObrigatorioModal from '../components/EnderecoObrigatorioModal.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import GrupoVendedorOnboarding from '../components/GrupoVendedorOnboarding.vue'
 import ArrependimentoAcao from '../components/ArrependimentoAcao.vue'
 import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBloco.vue'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
@@ -5472,6 +5521,10 @@ async function removerItensInformais() {
 function ehCodigoDosCorreios(codigo?: string | null): boolean {
   return /^[A-Z]{2}\d{9}[A-Z]{2}$/.test((codigo ?? '').trim().toUpperCase())
 }
+/** Rastreio das outras transportadoras: o site de rastreio do Melhor Envio (aceita o código sem login). */
+function linkMelhorRastreio(codigo: string): string {
+  return `https://www.melhorrastreio.com.br/rastreio/${encodeURIComponent(codigo.trim())}`
+}
 function linkRastreioCorreios(codigo: string): string {
   return `https://rastreamento.correios.com.br/app/index.php?objetos=${encodeURIComponent(codigo)}`
 }
@@ -5898,6 +5951,8 @@ const finalizandoVendedorKey = ref<string | null>(null)
 type FreteMetodo = 'local' | 'correios' | 'retirada'
 interface FreteOpcao {
   metodo: FreteMetodo; valor: number; prazo_dias?: number | null; servico?: string; estimado?: boolean
+  /** Só no despacho: o serviço cotado busca o pacote no endereço de quem vende? */
+  coleta?: boolean | null
   /** Só em 'local' com valor por km: os km de rota e o R$ por km. */
   distancia_km?: number | null; por_km?: number | null
   /** Só em 'retirada': onde o comprador busca. */
@@ -6520,10 +6575,16 @@ function irParaVitrineDoCarrinho(navegar: () => void) {
 function tituloPedido(c: Compra): string {
   return c.itens?.[0]?.titulo ?? 'Pedido'
 }
-function statusLabel(s: string): string {
+/** Pedido de despacho por transportadora? Nele, a última etapa é "postado":
+ *  o pacote foi entregue à transportadora, não a quem comprou (2026-12-13).
+ *  O status gravado continua `entregue`; muda só o nome na tela. */
+function ehDespacho(c: { frete?: { metodo?: string | null } | null; frete_metodo?: string | null } | null | undefined): boolean {
+  return (c?.frete?.metodo ?? c?.frete_metodo) === 'correios'
+}
+function statusLabel(s: string, despacho = false): string {
   const m: Record<string, string> = {
     pending: 'aguardando pagamento', pago: 'pago', separado: 'separado',
-    conferido: 'conferido', entregue: 'entregue', cancelado: 'cancelado',
+    conferido: 'conferido', entregue: despacho ? 'postado' : 'entregue', cancelado: 'cancelado',
     reembolsado: 'reembolsado', devolucao_solicitada: 'devolução solicitada',
   }
   return m[s] ?? s
@@ -7272,7 +7333,7 @@ useBackButtonClose(workflowPromptOpen)
 // payment belongs to the PSP).
 const STATUS_REVERTIVEL = ['pago', 'separado', 'conferido']
 function podeDesfazer(c: Compra): boolean { return STATUS_REVERTIVEL.includes(c.status) }
-function labelDoStatus(s: string): string { return s === 'pending' ? 'Aguardando pagamento' : (workflowSteps.find((w) => w.key === s)?.label ?? s) }
+function labelDoStatus(s: string, despacho = false): string { return s === 'pending' ? 'Aguardando pagamento' : s === 'entregue' && despacho ? 'Postado' : (workflowSteps.find((w) => w.key === s)?.label ?? s) }
 function statusAnterior(s: string): string {
   const order = ['pending', 'pago', 'separado', 'conferido', 'entregue']
   const i = order.indexOf(s)
@@ -7469,7 +7530,7 @@ const workflowPrecisaCustoCorreios = computed(() =>
 /** Unchecking the current step → ask before stepping the status back one. */
 function pedirDesfazer(c: Compra) {
   if (acaoVendaPendente.value || !podeDesfazer(c)) return
-  workflowPrompt.value = { kind: 'undo', compra: c, fromLabel: labelDoStatus(c.status), toLabel: labelDoStatus(statusAnterior(c.status)) }
+  workflowPrompt.value = { kind: 'undo', compra: c, fromLabel: labelDoStatus(c.status, ehDespacho(c)), toLabel: labelDoStatus(statusAnterior(c.status), ehDespacho(c)) }
   workflowShow.value = true
 }
 function cancelarWorkflow() { workflowShow.value = false }
@@ -7490,7 +7551,7 @@ function compraStatusLabel(c: Compra, lado: 'comprador' | 'vendedor' = 'comprado
     }
     if (c.status === 'pago') return 'pagamento confirmado'
   }
-  return statusLabel(c.status)
+  return statusLabel(c.status, ehDespacho(c))
 }
 function compraStatusType(c: Compra): 'success' | 'warning' | 'error' | 'info' | 'default' {
   if (compraManual(c) && c.status === 'pending' && c.pix?.comprovante) return 'info'
@@ -7508,6 +7569,9 @@ function compraStatusTypeComprador(c: Compra): 'success' | 'warning' | 'error' |
 // fora; aqui o vendedor confirma o que conferiu no extrato. Confirmação em
 // modal, como nos passos do workflow — uma baixa errada vende estoque.
 const confirmarPagCompra = ref<Compra | null>(null)
+// ALT-5: na lente de um grupo, a baixa do Pix exige `financeiro / gerenciar`.
+// Fora da lente é a venda pessoal: quem vende dá a baixa.
+const podeMexerNaBaixa = computed(() => podeGerenciar('financeiro'))
 // Show flag separado do payload: fechar derruba só o flag e o payload fica
 // até a próxima abertura, então a animação de saída ainda tem o conteúdo.
 // Derrubar o payload junto (:show="payload !== null") deixava um "casco"
@@ -7643,7 +7707,7 @@ const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null
   { label: '2. Pagamento confirmado', value: 'pago' },
   { label: '3. Separado',             value: 'separado' },
   { label: '4. Conferido',            value: 'conferido' },
-  { label: '5. Entregue',             value: 'entregue' },
+  { label: '5. Entregue ou postado',  value: 'entregue' },
   { label: 'Com nota fiscal',       value: 'com_nota' },
   { label: 'Sem nota fiscal',       value: 'sem_nota' },
   { label: 'Reembolsado',           value: 'reembolsado' },
@@ -7866,11 +7930,13 @@ function auditoriaRows(c: Compra, paraComprador = false): Array<{ key: string; l
   const rows = evs.map((e, i) => ({
     key: `${e.acao}-${i}`,
     label: e.acao === 'reverter'
-      ? `Desfeito — voltou para ${STATUS_LABEL_PT[e.para_status] ?? e.para_status}`
+      ? `Desfeito — voltou para ${e.para_status === 'entregue' && ehDespacho(c) ? 'Postado' : (STATUS_LABEL_PT[e.para_status] ?? e.para_status)}`
       // Entrega não realizada: o motivo vai junto, é o que interessa na linha.
       : e.acao === 'tentativa_entrega'
         ? `Entrega não realizada${e.nota ? ` — ${e.nota}` : ''}`
-        : (ACAO_LABEL[e.acao] ?? e.para_status),
+        : e.acao === 'entregar' && ehDespacho(c)
+          ? 'Postado'
+          : (ACAO_LABEL[e.acao] ?? e.para_status),
     at: e.at as string | null,
     por: e.por,
     tone: (ACAO_TONE[e.acao] ?? 'ok') as 'ok' | 'error' | 'muted',
@@ -8192,6 +8258,7 @@ interface EntregaPendente {
   balcao?: boolean
   frete_servico?: string | null
   frete_coleta?: boolean | null
+  frete_rastreio?: string | null
   /** Nota anexada num pedido cotado sem seguro: a etiqueta vai custar mais que o frete. */
   seguro_fora_da_cotacao?: boolean
   frete_seguro?: boolean | null
@@ -8203,7 +8270,7 @@ interface EntregaPendente {
   /** Tentativas de entrega que não deram certo (mais recente primeiro). */
   tentativas?: Array<{ em: string | null; motivo: string | null; por: UserRef | null }>
   /** O que vai na sacola: nome e quantidade, sem preço. */
-  itens?: Array<{ id: string; titulo: string | null; quantidade: number; unidade: string | null; quantidade_por_unidade?: number | null; rotulo?: string | null }>
+  itens?: Array<{ id: string; post_id?: string | null; titulo: string | null; quantidade: number; unidade: string | null; quantidade_por_unidade?: number | null; rotulo?: string | null }>
   /** Foto do pedido na conferência (só com o pedido conferido). */
   conferencia_foto?: { imagem_url: string; em: string | null; por: UserRef | null } | null
 }
@@ -8740,7 +8807,11 @@ async function abrirNovoProduto(origem: AnunciarPrefill | null = null) {
     const r = await api.get('/auth/vendedor/tier')
     if (r.ok) {
       const t = await r.json()
-      if (!t?.anunciar?.liberado) {
+      // Sob a lente de um grupo vale a aprovação da pessoa; endereço e forma
+      // de entrega são os do grupo, e o servidor confere na publicação
+      // (2026-12-13). Servidor antigo não manda o campo: cai no `liberado`.
+      const liberado = grupoContexto.value ? (t?.anunciar?.liberado_pelo_grupo ?? t?.anunciar?.liberado) : t?.anunciar?.liberado
+      if (!liberado) {
         showVendedorOnboarding.value = true
         return
       }
@@ -8755,10 +8826,13 @@ async function abrirNovoProduto(origem: AnunciarPrefill | null = null) {
       const rg = await api.get(`/auth/grupos/${grupoContexto.value.id}/vendedor-autorizacao/status`)
       if (rg.ok) {
         const st = await rg.json()
-        if (!st?.autorizado) {
-          message.warning(st?.ultima?.status === 'pendente'
-            ? 'A autorização de venda do grupo ainda está em análise pela plataforma.'
-            : 'O grupo ainda não tem autorização de venda — quem criou o grupo solicita na página do grupo.')
+        // 2026-12-13: em vez de só avisar, abre o formulário "Vender pelo
+        // grupo", que mostra o que falta e manda o pedido. Também abre para
+        // grupo autorizado que ainda não completou endereço, entrega, Pix,
+        // cadastro fiscal ou dia do repasse (o servidor recusaria o anúncio).
+        const falta = st?.requisitos_grupo ? Object.entries(st.requisitos_grupo).some(([k, v]) => k !== 'despacho_sem_conta' && v === false) : false
+        if (!st?.autorizado || falta) {
+          showGrupoVendedorOnboarding.value = true
           return
         }
       }
@@ -8852,6 +8926,7 @@ function removerNovaImagem(i: number) {
 // Onboarding de vendedor (Tier 0) — aberto quando o usuário tenta anunciar
 // sem cadastro aprovado; ver components/VendedorOnboarding.vue.
 const showVendedorOnboarding = ref(false)
+const showGrupoVendedorOnboarding = ref(false)
 useBackButtonClose(showVendedorOnboarding)
 // F5 / pull-to-refresh não fecha o onboarding: quem está no meio do cadastro
 // (anexando documentos, conferindo requisitos) volta para onde estava.
@@ -9510,11 +9585,52 @@ async function abreEmVendas(): Promise<boolean> {
   } catch { return false }
 }
 
+/**
+ * O grupo da lente pode entrar na área de vender? (2026-12-13, pedido da
+ * operadora.) Grupo sem a venda aprovada se comporta como a pessoa sem
+ * aprovação: não entra, e abre o formulário "Vender pelo grupo". Só barra
+ * quando o servidor diz com todas as letras que NÃO está autorizado; sem
+ * resposta (rede, servidor antigo) deixa entrar, e o servidor barra as ações.
+ * O "sim" fica guardado por grupo; o "não" é perguntado de novo a cada vez,
+ * porque a aprovação pode ter saído entre um toque e outro.
+ */
+const grupoVendaLiberada = ref<Record<string, boolean>>({})
+async function grupoPodeEntrarVenda(grupoId: string): Promise<boolean> {
+  if (grupoVendaLiberada.value[grupoId]) return true
+  try {
+    const r = await api.get(`/auth/grupos/${grupoId}/vendedor-autorizacao/status`)
+    if (!r.ok) return true
+    const st = await r.json()
+    if (st?.autorizado === false) return false
+    grupoVendaLiberada.value[grupoId] = true
+    return true
+  } catch { return true }
+}
+// Rede de segurança para os outros caminhos que levam a Vender (link de
+// aviso, abertura do app, Voltar do celular): chegou em Vender com um grupo
+// sem a venda aprovada, volta para Comprar e abre o formulário.
+watch([() => modo.value, () => grupoContexto.value?.id], async ([m, gid]) => {
+  if (m !== 'vender' || !gid || grupoContexto.value?.consulta) return
+  if (await grupoPodeEntrarVenda(gid)) return
+  if (modo.value !== 'vender' || grupoContexto.value?.id !== gid) return
+  modo.value = 'comprar'
+  comprarView.value = 'produtos'
+  showGrupoVendedorOnboarding.value = true
+}, { immediate: true })
+
 function setModo(m: 'comprar' | 'vender') {
-  // Under a lens Venda always opens (the locked surface explains itself in
-  // place — GrupoAcessoPainel); the personal onboarding only applies to the
-  // person's own selling.
-  if (m === 'vender' && grupoContexto.value) { aplicarModo('vender'); return }
+  // Sob a lente: o grupo com a venda aprovada entra; o que ainda não tem vê
+  // o formulário "Vender pelo grupo" no lugar (como a pessoa sem aprovação
+  // vê o "Quero vender"). Dentro de Vender, cada superfície continua
+  // explicando a própria trava de permissão (GrupoAcessoPainel).
+  if (m === 'vender' && grupoContexto.value) {
+    const gid = grupoContexto.value.id
+    void (async () => {
+      if (await grupoPodeEntrarVenda(gid)) aplicarModo('vender')
+      else showGrupoVendedorOnboarding.value = true
+    })()
+    return
+  }
   if (m === 'vender') {
     void (async () => {
       if (await podeEntrarVenda()) aplicarModo('vender')
@@ -9750,7 +9866,7 @@ const EVENTO_PEDIDO_INFO: Record<string, EventoPedidoInfo> = {
   },
   pedido_entregue: {
     icone: '📦', titulo: 'Pedido entregue',
-    explicacao: 'O vendedor marcou o pedido como entregue (nos Correios, isso significa postado — o código de rastreio fica no pedido). Se algo não chegou, use "Não recebi" no item.',
+    explicacao: 'O vendedor marcou o pedido como entregue. Se algo não chegou, use "Não recebi" no item.',
   },
   pedido_entrega_falhou: {
     icone: '⚠️', titulo: 'Entrega não realizada',
@@ -9785,8 +9901,18 @@ function abrirHistoricoCompra(c: Compra) {
   eventoPedidoModal.value = { tipo: 'historico', compraId: c.id }
   showEventoPedidoModal.value = true
 }
-const eventoPedidoInfo = computed(() => eventoPedidoModal.value ? EVENTO_PEDIDO_INFO[eventoPedidoModal.value.tipo] ?? null : null)
 const eventoPedidoCompra = computed(() => eventoPedidoModal.value ? compras.value.find((c) => c.id === eventoPedidoModal.value!.compraId) ?? null : null)
+/** Aviso "pedido entregue" de um despacho: o pacote foi POSTADO (2026-12-13). */
+const EVENTO_PEDIDO_POSTADO: EventoPedidoInfo = {
+  icone: '📦', titulo: 'Pedido postado',
+  explicacao: 'O vendedor entregou o seu pacote à transportadora: ele está a caminho, ainda não chegou. O código de rastreio fica no pedido. Se passar do prazo e nada chegar, use "Não recebi" no item.',
+}
+const eventoPedidoInfo = computed(() => {
+  const tipo = eventoPedidoModal.value?.tipo
+  if (!tipo) return null
+  if (tipo === 'pedido_entregue' && ehDespacho(eventoPedidoCompra.value)) return EVENTO_PEDIDO_POSTADO
+  return EVENTO_PEDIDO_INFO[tipo] ?? null
+})
 // Qual linha da timeline o aviso se refere: a última com a ação correspondente
 // ao tipo da notificação (o aviso chega depois do evento ser gravado).
 const EVENTO_ACAO: Record<string, string> = {
@@ -10765,6 +10891,11 @@ $tablet: 640px
     margin-top: 23px
 
 // Endereço da retirada dentro do radio de escolha de entrega.
+.frete-coleta
+  font-size: 0.8rem
+  opacity: 0.75
+  margin-top: 2px
+
 .frete-retirada-endereco
   font-size: 0.78rem
   color: rgba(255, 255, 255, 0.6)
@@ -10968,6 +11099,20 @@ $tablet: 640px
   white-space: normal
   overflow-wrap: anywhere
   font-weight: 500
+
+// Card da entrega pendente: os itens ficam no meio (2026-12-13).
+.entrega-itens-centro
+  align-items: stretch
+  text-align: center
+  .batch-item
+    justify-content: center
+    width: 100%
+  // O título ocupa a linha inteira do item e fica no meio (no celular ele
+  // aparecia encostado à esquerda da quantidade).
+  .batch-item-nome,
+  .batch-item-qtd
+    flex: 0 0 100%
+    text-align: center
 
 // Item titles are links to the product page — underline on hover so the
 // affordance is discoverable without shouting on every row.
@@ -11853,11 +11998,35 @@ $tablet: 640px
   gap: 8px
 
 // Linha de ações da entrega: falha à esquerda, registrar à direita.
+// 2026-12-13: os dois ficam SEMPRE na mesma linha, com a mesma largura; no
+// celular o texto quebra dentro do botão em vez de o segundo botão cair
+// para a linha de baixo. Com um botão só (sem permissão), ele fica à direita.
 .entrega-fila-acoes
+  flex-wrap: nowrap
   justify-content: space-between
+  align-items: stretch
+  gap: 10px
+
+  :deep(.n-button)
+    flex: 1 1 0
+    min-width: 0
+    height: auto
+    min-height: 28px
+    padding-top: 6px
+    padding-bottom: 6px
+    white-space: normal
+    line-height: 1.25
+
+  :deep(.n-button__content)
+    white-space: normal
+    text-align: center
 
   .entrega-fila-registrar
     margin-left: auto
+
+  // Sozinho, não estica a linha inteira.
+  :deep(.n-button:only-child)
+    flex: 0 1 auto
 
 // Cards de Vendas feitas e de Compras feitas no desenho do Histórico de
 // entregas (2026-11-19):

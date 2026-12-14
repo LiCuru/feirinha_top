@@ -225,7 +225,7 @@ export interface EntregaOwnerConfig {
 }
 
 /** Endereço "atual" de cada usuário: último evento não-DELETE por endereço. */
-async function fetchOrigensUsuarios(ids: string[]): Promise<Map<string, LocalRef>> {
+export async function fetchOrigensUsuarios(ids: string[]): Promise<Map<string, LocalRef>> {
     if (ids.length === 0) return new Map();
     const events = await prisma.usuarioEndereco.findMany({
         where: { usuario_id: { in: ids } },
@@ -313,6 +313,45 @@ async function fetchCidadesCobertura(
  * cidades declaradas), para o selo de entrega local / retirada só aparecer
  * para quem está dentro dela.
  */
+/**
+ * Forma de entrega de quem vende (2026-12-13): sem nenhuma, não vende.
+ * `configurada` usa a régua do card (fetchEntregaConfigs): o despacho por
+ * transportadora só conta com a conta do Melhor Envio conectada AGORA.
+ * `despacho_sem_conta`: a chave de despacho está ligada, mas a conta não
+ * está conectada, então ele não vale como forma de entrega.
+ */
+export async function estadoDaEntrega(usuarioId: string | null, grupoId: string | null): Promise<{ configurada: boolean; despacho_sem_conta: boolean }> {
+    const configs = await fetchEntregaConfigs(grupoId ? [] : [usuarioId], grupoId ? [grupoId] : []);
+    const c = grupoId ? configs.grupos.get(grupoId) : (usuarioId ? configs.usuarios.get(usuarioId) : undefined);
+    if (!c) return { configurada: false, despacho_sem_conta: false };
+    const bruto = grupoId
+        ? await prisma.grupo.findUnique({ where: { id: grupoId }, select: { envio_correios: true } })
+        : await prisma.usuario.findUnique({ where: { id: usuarioId! }, select: { envio_correios: true } });
+    return {
+        configurada: c.entrega_local || c.retirada_local || c.envio_correios,
+        despacho_sem_conta: Boolean(bruto?.envio_correios) && !c.envio_correios,
+    };
+}
+
+/** A trava da forma de entrega está ligada? Padrão: sim. `false` só em dev e
+ *  nos testes antigos, que criam anúncio sem montar a entrega. */
+export function formaDeEntregaExigida(): boolean {
+    return process.env.MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA !== 'false';
+}
+
+/** Recusa a publicação de anúncio de quem não tem forma de entrega valendo. */
+export async function exigirFormaDeEntrega(usuarioId: string | null, grupoId: string | null): Promise<void> {
+    if (!formaDeEntregaExigida()) return;
+    const e = await estadoDaEntrega(usuarioId, grupoId);
+    if (e.configurada) return;
+    const onde = grupoId ? 'nas Configurações do grupo' : 'em Configurações do perfil';
+    throw new ValidationError(
+        e.despacho_sem_conta
+            ? `O despacho por transportadora só vale com a conta do Melhor Envio conectada. Conecte a conta ${onde} (ou escolha outra forma de entrega) antes de anunciar.`
+            : `Escolha ao menos uma forma de entrega ${onde} antes de anunciar: retirada, entrega na cidade ou despacho pelo Melhor Envio.`,
+    );
+}
+
 export async function fetchEntregaConfigs(
     userIds: (string | null | undefined)[],
     grupoIds: (string | null | undefined)[],

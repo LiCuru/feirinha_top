@@ -65,10 +65,10 @@ export interface ContextoConsulta {
  *   - sem header → lente pessoal;
  *   - com o grant `financeiro / visualizar` → gestora, como
  *     resolveGrupoContexto (identidade aprovada exigida, como em toda lente);
- *   - sem o grant, no grupo da PLATAFORMA → `consulta: true`: a pessoa só
- *     lê o resumo mascarado. Não exige identidade: consultar as contas não é
- *     agir em nome do grupo;
- *   - sem o grant, em qualquer outro grupo → Forbidden.
+ *   - sem o grant, no grupo da PLATAFORMA, sendo QUEM VENDE (D128) ou do
+ *     próprio grupo → `consulta: true`: a pessoa só lê o resumo mascarado.
+ *     Não exige identidade: consultar as contas não é agir em nome do grupo;
+ *   - sem o grant, quem não vende, ou em qualquer outro grupo → Forbidden.
  *
  * Só o resumo passa por aqui. As demais rotas de `financeiro / visualizar`
  * (excluídos, alvos, comissão, horas, repasses, pessoas) seguem em
@@ -86,7 +86,7 @@ export async function resolveGrupoContextoConsulta(req: Request, usuarioId: stri
         await IdentidadeService.exigirAprovada(usuarioId);
         return { grupoId, consulta: false };
     }
-    if (GrupoAuthService.ehConsultaPublica(grupoId)) return { grupoId, consulta: true };
+    if (await GrupoAuthService.podeConsultar(usuarioId, grupoId)) return { grupoId, consulta: true };
     throw new ForbiddenError('Você não tem acesso a esses dados do grupo');
 }
 

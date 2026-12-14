@@ -49,6 +49,9 @@ const ESCOPOS = [
     'shipping-tracking',
     'shipping-cancel',
     'orders-read',
+    // 2026-12-13: ler de quem é a conta (GET /api/v2/me), para mostrar em
+    // Configurações e avisar da mesma conta conectada em outro lugar.
+    'users-read',
 ].join(' ');
 
 /** Validade do `state` do OAuth: o tempo de a pessoa autorizar no site deles. */
@@ -310,11 +313,52 @@ export class MelhorEnvioService {
             console.error('MelhorEnvioService: falha ao trocar o code', mensagemDoErro(e));
             throw new ValidationError('O Melhor Envio não aceitou a autorização — tente conectar de novo');
         }
+        const identidade = await this.identidadeDaConta(decifrar(tokens.access_token_cifrado));
         const w = whereDono(dono);
         await prisma.$transaction(async (tx) => {
             await tx.melhorEnvioConta.deleteMany({ where: w });
-            await tx.melhorEnvioConta.create({ data: { ...w, ...tokens, conectado_por: userId } });
+            await tx.melhorEnvioConta.create({ data: { ...w, ...tokens, ...identidade, conectado_por: userId } });
         });
+    }
+
+    /**
+     * De quem é a conta que acabou de autorizar (2026-12-13). Falha aqui não
+     * derruba a conexão: fica "não identificada" e a tela sugere reconectar.
+     */
+    private static async identidadeDaConta(accessToken: string): Promise<{ me_conta_id: string | null; me_email: string | null; me_nome: string | null }> {
+        const vazio = { me_conta_id: null, me_email: null, me_nome: null };
+        try {
+            const { data } = await axios.get(`${this.baseUrl()}/api/v2/me`, { headers: this.headers(accessToken), timeout: 15000 });
+            const texto = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number') && String(v).trim() ? String(v).trim().slice(0, max) : null;
+            const nome = [texto(data?.firstname, 120), texto(data?.lastname, 120)].filter(Boolean).join(' ').slice(0, 255) || null;
+            return { me_conta_id: texto(data?.id, 64), me_email: texto(data?.email, 255)?.toLowerCase() ?? null, me_nome: nome };
+        } catch (e) {
+            console.error('MelhorEnvioService: não deu para ler os dados da conta', mensagemDoErro(e));
+            return vazio;
+        }
+    }
+
+    /**
+     * Onde mais a MESMA conta do Melhor Envio está conectada (outras pessoas e
+     * grupos da Feirinha). Quem pergunta autorizou aquela conta lá no Melhor
+     * Envio, então pode saber quem mais usa a carteira dela.
+     */
+    private static async tambemConectadaEm(meContaId: string, proprioId: string): Promise<{ tipo: 'pessoa' | 'grupo'; nome: string }[]> {
+        const outras = await prisma.melhorEnvioConta.findMany({
+            where: { me_conta_id: meContaId, id: { not: proprioId }, refresh_expira_em: { gt: new Date() } },
+            select: { usuario_id: true, grupo_id: true },
+        });
+        if (!outras.length) return [];
+        const uIds = outras.map((o) => o.usuario_id).filter((x): x is string => !!x);
+        const gIds = outras.map((o) => o.grupo_id).filter((x): x is string => !!x);
+        const [nomesU, nomesG] = await Promise.all([
+            uIds.length ? prisma.usuarioNome.findMany({ where: { usuario_id: { in: uIds } }, orderBy: { timestamp: 'desc' }, select: { usuario_id: true, nome: true } }) : Promise.resolve([]),
+            gIds.length ? prisma.grupoNome.findMany({ where: { grupo_id: { in: gIds } }, orderBy: { created_at: 'desc' }, select: { grupo_id: true, nome: true } }) : Promise.resolve([]),
+        ]);
+        return [
+            ...uIds.map((id) => ({ tipo: 'pessoa' as const, nome: nomesU.find((n) => n.usuario_id === id)?.nome ?? 'conta sem nome' })),
+            ...gIds.map((id) => ({ tipo: 'grupo' as const, nome: nomesG.find((n) => n.grupo_id === id)?.nome ?? 'grupo sem nome' })),
+        ];
     }
 
     /**
@@ -357,6 +401,29 @@ export class MelhorEnvioService {
         const c = await prisma.melhorEnvioConta.findFirst({ where: whereDono(dono), select: { created_at: true, refresh_expira_em: true } });
         if (!c || c.refresh_expira_em.getTime() < Date.now()) return null;
         return { desde: c.created_at };
+    }
+
+    /**
+     * O mesmo que `conectada`, com o que a tela de Configurações mostra
+     * (2026-12-13): de quem é a conta do Melhor Envio e onde mais ela está
+     * conectada. `conta` null = não identificada (conexão antiga).
+     */
+    static async conectadaComIdentidade(dono: DonoConta): Promise<{
+        desde: Date;
+        conta: { email: string | null; nome: string | null } | null;
+        tambem_em: { tipo: 'pessoa' | 'grupo'; nome: string }[];
+    } | null> {
+        if (!this.isConfigured()) return null;
+        const c = await prisma.melhorEnvioConta.findFirst({
+            where: whereDono(dono),
+            select: { id: true, created_at: true, refresh_expira_em: true, me_conta_id: true, me_email: true, me_nome: true },
+        });
+        if (!c || c.refresh_expira_em.getTime() < Date.now()) return null;
+        return {
+            desde: c.created_at,
+            conta: c.me_conta_id ? { email: c.me_email, nome: c.me_nome } : null,
+            tambem_em: c.me_conta_id ? await this.tambemConectadaEm(c.me_conta_id, c.id) : [],
+        };
     }
 
     /** Access token válido da conta (renova quando está perto de vencer). */

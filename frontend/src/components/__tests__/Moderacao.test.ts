@@ -47,7 +47,9 @@ const SUSPENSO = {
     usuario: { id: 'u-sus', username_slug: 'sicrano', nome: 'Sicrano Suspenso', avatar_url: null },
     suspenso_em: '2026-08-01T12:00:00.000Z', suspenso_motivo: 'golpe confirmado', suspenso_por: MOD,
 }
+// D132: com conversa registrada (sem ela o "Aprovar" fica desligado).
 const VENDEDOR_PENDENTE = {
+    contatos: [{ id: 'ct-1', tipo: 'conversa', feito_em: '2026-09-01', nota: null, registrado_por_nome: 'Moderadora', created_at: '2026-09-01T10:00:00.000Z' }],
     id: 'vend-1', usuario: DENUNCIADO, status: 'pendente', observacao: null,
     submitted_at: '2026-09-01T10:00:00.000Z', reviewed_at: null, reviewer: null, rejection_reason: null, documentos: [],
 }
@@ -115,6 +117,151 @@ beforeEach(() => {
     }
     // Modais teleportados de testes anteriores.
     document.body.querySelectorAll('.n-modal-container').forEach((el) => el.remove())
+})
+
+// 2026-12-13: o card de quem pede para vender mostra nome, CPF, WhatsApp e
+// cidade, e um botão que abre a conversa no WhatsApp.
+describe('Moderacao — dados de quem pede para vender', () => {
+    const comCadastro = (cadastro: Record<string, unknown> | null) => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/vendedor/autorizacao')) return ok([{ ...VENDEDOR_PENDENTE, cadastro }])
+            if (url.startsWith('/auth/moderacao/usuarios/suspensos')) return ok([])
+            return ok([])
+        })
+    }
+
+    it('mostra os quatro dados formatados e o botão leva ao WhatsApp da pessoa, com o 55', async () => {
+        comCadastro({ nome: 'Maria das Dores', cpf: '52998224725', whatsapp: '43999998888', cidade: 'Londrina', uf: 'PR' })
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        expect(wrapper.find('[data-test="vend-cadastro-nome"]').text()).toBe('Maria das Dores')
+        expect(wrapper.find('[data-test="vend-cadastro-cpf"]').text()).toBe('529.982.247-25')
+        expect(wrapper.find('[data-test="vend-cadastro-whatsapp"]').text()).toContain('99999-8888')
+        expect(wrapper.find('[data-test="vend-cadastro-cidade"]').text()).toBe('Londrina / PR')
+        const botao = wrapper.find('[data-test="vend-conversar-whatsapp"]')
+        expect(botao.text()).toBe('Conversar no WhatsApp')
+        expect(botao.attributes('href')).toBe('https://wa.me/5543999998888')
+        expect(botao.attributes('target')).toBe('_blank')
+        wrapper.unmount()
+    })
+
+    it('sem WhatsApp cadastrado: diz "não informado" e não há botão', async () => {
+        comCadastro({ nome: null, cpf: null, whatsapp: null, cidade: null, uf: null })
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        expect(wrapper.find('[data-test="vend-cadastro-nome"]').text()).toBe('não informado')
+        expect(wrapper.find('[data-test="vend-cadastro-whatsapp"]').text()).toBe('não informado')
+        expect(wrapper.find('[data-test="vend-cadastro-cidade"]').text()).toBe('não informada')
+        expect(wrapper.find('[data-test="vend-conversar-whatsapp"]').exists()).toBe(false)
+        wrapper.unmount()
+    })
+
+    it('D132: sem conversa registrada o "Aprovar" fica desligado, com o aviso; "Rejeitar" continua', async () => {
+        apiMock.get.mockImplementation(async (url: string) => (url.startsWith('/auth/vendedor/autorizacao') ? ok([{ ...VENDEDOR_PENDENTE, contatos: [] }]) : ok([])))
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        expect(wrapper.find('[data-test="vend-aprovar"]').attributes('disabled')).toBeDefined()
+        expect(wrapper.find('[data-test="vend-sem-conversa"]').exists()).toBe(true)
+        expect(wrapper.find('[data-test="vend-rejeitar"]').attributes('disabled')).toBeUndefined()
+        wrapper.unmount()
+    })
+
+    it('com conversa registrada o "Aprovar" liga e o aviso some', async () => {
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        expect(wrapper.find('[data-test="vend-aprovar"]').attributes('disabled')).toBeUndefined()
+        expect(wrapper.find('[data-test="vend-sem-conversa"]').exists()).toBe(false)
+        wrapper.unmount()
+    })
+
+    it('o documento enviado aparece aberto, como o comprovante no card da venda', async () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/vendedor/autorizacao?') || url === '/auth/vendedor/autorizacao') return ok([{ ...VENDEDOR_PENDENTE, documentos: [{ id: 'd1', descricao: 'rg.jpg', imagem_url: 'data:image/png;base64,AAAA', uploaded_at: '2026-09-01T10:00:00.000Z' }] }])
+            return ok([])
+        })
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        const bloco = wrapper.find('[data-test="vend-documentos"]')
+        expect(bloco.text()).toContain('Documentos enviados')
+        expect(bloco.find('img').attributes('src')).toBe('data:image/png;base64,AAAA')
+        wrapper.unmount()
+    })
+
+    it('servidor antigo, sem o campo: o card continua aparecendo, sem o bloco', async () => {
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        expect(wrapper.find('[data-test="vend-cadastro"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="vend-aprovar"]').exists()).toBe(true)
+        wrapper.unmount()
+    })
+})
+
+// D136 (2026-12-13): "Pedir documento" também para o pedido de venda do grupo.
+describe('Moderacao — pedir documento ao grupo', () => {
+    it('grupo pendente: o botão pede pelo endpoint do grupo; aguardando documento continua na fila, com o que foi pedido e os documentos enviados', async () => {
+        const esperando = { ...GRUPO_PENDENTE, id: 'grp-doc', status: 'aguardando_documento', documento_pedido: 'Contrato social', documento_pedido_mensagem: 'Envie o contrato.', documento_pedido_em: '2026-12-13T12:00:00.000Z', documentos: [{ id: 'd1', descricao: 'Ata', imagem_url: 'data:image/png;base64,AAAA', uploaded_at: '2026-12-12T10:00:00.000Z' }] }
+        apiMock.get.mockImplementation(async (url: string) => (url.startsWith('/auth/grupo-vendedor/autorizacao') ? ok([GRUPO_PENDENTE, esperando]) : ok([])))
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'grupos'
+        await flushPromises()
+        // Os dois na fila de "aprovar" (o que espera documento não some).
+        expect(wrapper.findAll('[data-test="grupo-aprovar"]')).toHaveLength(2)
+        const pedido = wrapper.find('[data-test="grupo-doc-pedido"]')
+        expect(pedido.text()).toContain('Contrato social')
+        expect(pedido.text()).toContain('Envie o contrato.')
+        expect(wrapper.find('[data-test="grupo-documentos"] img').attributes('src')).toBe('data:image/png;base64,AAAA')
+        // Pedir documento no primeiro (pendente).
+        const abrir = wrapper.findAll('[data-test="pedir-doc-abrir"]')
+        expect(abrir.map((b) => b.text())).toEqual(['Pedir documento', 'Pedir outro documento'])
+        await abrir[0]!.trigger('click')
+        await wrapper.find('[data-test="pedir-doc-documento"] input').setValue('Cartão do CNPJ')
+        await wrapper.find('[data-test="pedir-doc-mensagem"] textarea').setValue('Falta o cartão do CNPJ do grupo.')
+        await wrapper.find('[data-test="pedir-doc-enviar"]').trigger('click')
+        await flushPromises()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/grupo-vendedor/autorizacao/grp-1/pedir-documento', { documento: 'Cartão do CNPJ', mensagem: 'Falta o cartão do CNPJ do grupo.' })
+        wrapper.unmount()
+    })
+})
+
+// 2026-12-13: busca pelo nome ou pelo @ na aba Identidades.
+describe('Moderacao — busca na aba Identidades', () => {
+    const IDENT = (slug: string | null) => ({ id: 'i1', usuario: { id: 'u1', nome: 'Maria das Dores', username_slug: slug, avatar_url: null }, status: 'pendente', enviado_em: '2026-12-13T10:00:00.000Z', reviewed_at: null, rejection_reason: null, cpf: null, arquivo_url: 'data:image/png;base64,AAAA', conta_anterior_candidata: null, conta_anterior_vinculada_em: null })
+
+    it('o termo digitado vai ao servidor em `q`; o @ do cartão é link para o perfil', async () => {
+        const pedidos: string[] = []
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/moderacao/identidades')) { pedidos.push(url); return ok([IDENT('maria-das-dores')]) }
+            return ok([])
+        })
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'identidades'
+        await flushPromises()
+        const link = wrapper.find('a.item-handle')
+        expect(link.text()).toBe('@maria-das-dores')
+        expect(link.attributes('href')).toBe('/u/maria-das-dores')
+        expect(wrapper.find('[data-test="ident-sem-arroba"]').exists()).toBe(false)
+        await wrapper.find('[data-test="ident-busca-campo"] input').setValue('@Maria ')
+        await wrapper.find('[data-test="ident-busca-botao"]').trigger('click')
+        await flushPromises()
+        expect(pedidos[pedidos.length - 1]).toBe('/auth/moderacao/identidades?status=pendente&q=%40Maria')
+        wrapper.unmount()
+    })
+
+    it('pessoa ainda sem @: o cartão diz isso, sem link quebrado; busca sem resultado diz o termo', async () => {
+        let vazio = false
+        apiMock.get.mockImplementation(async (url: string) => (url.startsWith('/auth/moderacao/identidades') ? ok(vazio ? [] : [IDENT(null)]) : ok([])))
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'identidades'
+        await flushPromises()
+        expect(wrapper.find('[data-test="ident-sem-arroba"]').exists()).toBe(true)
+        expect(wrapper.find('a.item-handle').exists()).toBe(false)
+        vazio = true
+        await wrapper.find('[data-test="ident-busca-campo"] input').setValue('zzz')
+        await wrapper.find('[data-test="ident-busca-botao"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.text()).toContain('Ninguém encontrado com “zzz”')
+        wrapper.unmount()
+    })
 })
 
 describe('Moderacao — aba Usuários', () => {

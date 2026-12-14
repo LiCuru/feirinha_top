@@ -19,6 +19,10 @@
 
 <script setup lang="ts">
 import MensalidadesPlataforma from '../components/MensalidadesPlataforma.vue'
+import { useAdminNoCelular } from '../utils/adminNoCelular'
+
+// Leitura confortável no celular (ver utils/adminNoCelular.ts).
+useAdminNoCelular()
 </script>
 
 <style scoped lang="sass">

@@ -55,7 +55,7 @@ describe('VendedorOnboarding — teste fechado', () => {
         montar(VendedorOnboarding, { show: true })
         await flushPromises()
         expect(noCorpo('[data-test="inscricao-fechada"]')).toBeNull()
-        expect(document.body.textContent).toContain('Cadastrar o CPF')
+        expect(noCorpo('[data-test="onboarding-form"]')).not.toBeNull()
     })
 
     it('modo desligado (ou servidor antigo, sem o campo): formulário normal', async () => {
@@ -63,7 +63,7 @@ describe('VendedorOnboarding — teste fechado', () => {
         montar(VendedorOnboarding, { show: true })
         await flushPromises()
         expect(noCorpo('[data-test="inscricao-fechada"]')).toBeNull()
-        expect(document.body.textContent).toContain('Cadastrar o CPF')
+        expect(noCorpo('[data-test="onboarding-form"]')).not.toBeNull()
     })
 
     it('pedido já em análise não some por falta de convite', async () => {

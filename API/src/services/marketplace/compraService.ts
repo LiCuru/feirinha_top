@@ -18,7 +18,8 @@ import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { MelhorEnvioService, DonoConta, PessoaEtiqueta, valorSegurado } from './melhorEnvioService';
 import { seguroForaDaCotacao } from './pacoteFrete';
 import { RotaService } from './rotaService';
-import { novoNonce, refDaCorrida, lerRef, refConfere, chaveDoAceite, chaveConfere, whatsappBr } from './motoboyService';
+import { novoNonce, refDaCorrida, lerRef, refConfere, whatsappBr } from './motoboyService';
+import { IdentidadeService } from '../user/identidadeService';
 import { PESO_DEFAULT_GRAMAS, DIM_MINIMA } from './pacoteFrete';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { GrupoRepasseService } from './grupoRepasseService';
@@ -1311,7 +1312,10 @@ export class CompraService {
             !(await this.podeEntregar(
                 { id: c.id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id, frete_metodo: c.frete_metodo },
                 userId,
-            ))
+            )) &&
+            // ALT-5 (2026-12-12): quem cuida do financeiro do grupo dá a baixa
+            // do Pix, então precisa conseguir abrir o pedido que confirmou.
+            !(c.grupo_vendedor_id && (await GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, 'financeiro', 'gerenciar')))
         ) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
         }
@@ -1636,9 +1640,11 @@ export class CompraService {
                 frete_comprovante_imagem_id: true,
                 frete_servico: true,
                 frete_coleta: true,
+                frete_rastreio: true,
                 frete_me_ordem_id: true, frete_me_servico_id: true, frete_seguro: true, grupo_comprador_id: true,
                 frete_distancia_km: true, frete_motoboy_nonce: true, frete_motoboy_chamado_em: true,
                 frete_motoboy_nome: true, frete_motoboy_whatsapp: true, frete_motoboy_aceito_em: true, frete_motoboy_valor: true,
+                frete_motoboy_avisou_em: true, frete_motoboy_usuario_id: true, frete_motoboy_pedido_em: true,
                 usuario_vendedor_id: true, grupo_vendedor_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_imagem_id: true, nota_fiscal_anexada_em: true,
@@ -1647,7 +1653,7 @@ export class CompraService {
                 // O que vai na sacola (2026-11-19): nome e quantidade, sem
                 // preço — quem entrega confere o pedido, o dinheiro mora em
                 // Vendas feitas. Mesmo recorte do histórico de entregas.
-                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
+                itens: { select: { id: true, post_id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
                 // Tentativas de entrega que não deram certo e a conferência
                 // (pela foto do pedido), mais recente primeiro.
                 eventos: {
@@ -1722,6 +1728,8 @@ export class CompraService {
             motoboy: r.frete_metodo === 'local' ? CompraService.motoboyDto(r) : null,
             frete_servico: r.frete_servico ?? null,
             frete_coleta: r.frete_coleta ?? null,
+            // Código de rastreio já guardado (2026-12-13): o card mostra com o link para acompanhar.
+            frete_rastreio: r.frete_rastreio ?? null,
             // Nota anexada num pedido cotado SEM seguro: a etiqueta vai sair
             // com seguro (exigência do Melhor Envio) e custar mais que o frete.
             seguro_fora_da_cotacao: seguroForaDaCotacao(r),
@@ -1730,7 +1738,7 @@ export class CompraService {
             itens_count: r._count.itens,
             // `quantidade` é o nº de embalagens; o tamanho de cada uma vai junto
             // (sem ele a tela lia "1 g" num pacote de 500 g).
-            itens: r.itens.map((i) => ({ id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot, quantidade_por_unidade: decToNum(i.quantidade_por_unidade_snapshot), rotulo: i.rotulo_snapshot })),
+            itens: r.itens.map((i) => ({ id: i.id, post_id: i.post_id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot, quantidade_por_unidade: decToNum(i.quantidade_por_unidade_snapshot), rotulo: i.rotulo_snapshot })),
             // Foto do pedido na conferência: só enquanto o pedido ESTÁ
             // conferido (conferência desfeita não deixa foto valendo), e a
             // da conferência mais recente.
@@ -1777,7 +1785,7 @@ export class CompraService {
                 frete_comprovante_em: true,
                 frete_motoboy_nome: true, frete_motoboy_aceito_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
-                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
+                itens: { select: { id: true, post_id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
                 // Todos os passos do workflow, não só a baixa: o histórico
                 // mostra quem separou / conferiu / entregou cada pedido.
                 eventos: {
@@ -2100,7 +2108,17 @@ export class CompraService {
             await this.estamparLiberacao(id, tx);
         });
         const res = await this.getById(id, userId);
-        await this.notifyBuyers(id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.');
+        // Despacho por transportadora (2026-12-13): quem vende entregou o
+        // pacote à transportadora, não a quem comprou. O aviso diz "postado"
+        // e leva o código de rastreio, quando há. O tipo do aviso e o status
+        // gravado continuam os mesmos ('pedido_entregue' / 'entregue').
+        if (atual?.frete_metodo === 'correios') {
+            const rastreio = codigo || codigoDaEtiqueta || atual.frete_rastreio || null;
+            await this.notifyBuyers(id, userId, 'pedido_entregue', 'Pedido postado',
+                `Seu pedido foi postado na transportadora e está a caminho.${rastreio ? ` Código de rastreio: ${rastreio}. Acompanhe em ${CompraService.linkDeRastreio(rastreio)}` : ''}`);
+        } else {
+            await this.notifyBuyers(id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.');
+        }
         return res;
     }
 
@@ -2773,9 +2791,12 @@ export class CompraService {
      * delivery mark shouldn't erase what the buyer reported.
      */
     static async reverterStatus(id: string, userId: string) {
-        await this.assertSeller(id, userId);
-        const c = await prisma.compra.findUnique({ where: { id }, select: { status: true } });
+        const c = await prisma.compra.findUnique({ where: { id }, select: { id: true, status: true, usuario_vendedor_id: true, grupo_vendedor_id: true } });
         if (!c) throw new NotFoundError('Pedido');
+        // ALT-5: desfazer a BAIXA ('pago' → 'pending') é mexer no caixa, e é de
+        // quem cuida do financeiro; as outras etapas continuam de quem vende.
+        if (c.status === 'pago') await this.assertPodeMexerNaBaixa(c, userId);
+        else await this.assertSeller(id, userId);
         // 'entregue' NÃO se desfaz: a entrega é o gatilho do repasse e do
         // relógio do arrependimento — voltar atrás reabriria dinheiro já em
         // movimento. Erro na entrega vira disputa (não recebi / devolução).
@@ -2925,9 +2946,7 @@ export class CompraService {
             },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (!(await this.isSellerParty({ id: compraId, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId))) {
-            throw new ForbiddenError('Só quem vende pode recusar um comprovante');
-        }
+        await this.assertPodeMexerNaBaixa({ id: compraId, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId);
         if (c.pagamento?.split_mode !== 'manual') throw new ValidationError('Este pedido não usa pagamento manual');
         if (c.status !== 'pending' || c.pagamento.pix_status === 'paid') {
             throw new ValidationError('O pedido já teve a baixa — para voltar atrás, desfaça a confirmação do pagamento');
@@ -3809,6 +3828,34 @@ export class CompraService {
         return !!item;
     }
 
+    /**
+     * ALT-5 (decidida em 2026-12-12): quem mexe na BAIXA do Pix manual —
+     * confirmar que o dinheiro chegou, dizer que o comprovante não confere,
+     * desfazer uma baixa.
+     *   • venda PESSOAL: quem vende (a conta é dela);
+     *   • venda de GRUPO: só quem tem `financeiro / gerenciar` no grupo —
+     *     quem cuida do caixa e vê o extrato da conta do grupo. Antes
+     *     bastava `produtos / gerenciar` (quem cadastra anúncio), e quem
+     *     cadastra produto não é necessariamente quem vê a conta: "duas
+     *     pessoas para mexer com dinheiro". Ser a produtora de um item
+     *     também não basta. Criadora do grupo e `perfil / gerenciar` passam,
+     *     como em todo grant (GrupoAuthService.hasGrupoGrant).
+     * A trava "quem comprou não confirma o próprio pagamento" continua em
+     * confirmarPagamento e vale para qualquer pessoa, com ou sem o grant.
+     */
+    private static async assertPodeMexerNaBaixa(
+        c: { id: string; usuario_vendedor_id: string | null; grupo_vendedor_id: string | null },
+        userId: string,
+    ): Promise<void> {
+        if (!c.grupo_vendedor_id) {
+            if (!(await this.isSellerParty(c, userId))) throw new ForbiddenError('Só quem vende (o vendedor do pedido) pode confirmar ou recusar o pagamento');
+            return;
+        }
+        if (!(await GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, 'financeiro', 'gerenciar'))) {
+            throw new ForbiddenError('Numa venda do grupo, quem confirma ou recusa o Pix é quem cuida do financeiro do grupo');
+        }
+    }
+
     private static async assertSeller(id: string, userId: string) {
         const c = await prisma.compra.findUnique({
             where: { id },
@@ -3964,6 +4011,19 @@ export class CompraService {
      * baixa da entrega. O pedido precisa estar pago e ainda não despachado.
      * Uma etiqueta por pedido: tocar de novo devolve a que já existe.
      */
+    /**
+     * Onde acompanhar um código de rastreio (2026-12-13): código no formato
+     * dos Correios abre o rastreamento deles; qualquer outro vai ao Melhor
+     * Rastreio, o site de rastreio do Melhor Envio (aceita o código sem login).
+     * A mesma regra do link ao lado do código, na tela.
+     */
+    static linkDeRastreio(codigo: string): string {
+        const c = codigo.trim().toUpperCase();
+        return /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c)
+            ? `https://rastreamento.correios.com.br/app/index.php?objetos=${encodeURIComponent(c)}`
+            : `https://www.melhorrastreio.com.br/rastreio/${encodeURIComponent(c)}`;
+    }
+
     /** Postagem digitada (sem etiqueta) ainda vale para este pedido? Ver a baixa da entrega. */
     static postagemDeBalcaoPermitida(c: { frete_metodo?: string | null; frete_me_servico_id?: number | null; grupo_comprador_id?: string | null }): boolean {
         return c.frete_metodo === 'correios' && (c.frete_me_servico_id == null || !!c.grupo_comprador_id);
@@ -4151,23 +4211,37 @@ export class CompraService {
         id: true, status: true, frete_metodo: true, frete_valor: true, frete_distancia_km: true,
         usuario_vendedor_id: true, grupo_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true,
         frete_motoboy_nonce: true, frete_motoboy_chamado_em: true, frete_motoboy_valor: true,
-        frete_motoboy_nome: true, frete_motoboy_whatsapp: true, frete_motoboy_aceito_em: true,
+        frete_motoboy_nome: true, frete_motoboy_whatsapp: true, frete_motoboy_aceito_em: true, frete_motoboy_avisou_em: true,
+        frete_motoboy_usuario_id: true, frete_motoboy_pedido_em: true,
         endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } },
         itens: { select: { titulo_snapshot: true, quantidade: true, nao_entregue: true } },
     } as const;
 
-    /** O estado da chamada para quem vende (fila de Entregas). */
+    /**
+     * O estado da chamada para quem vende (fila de Entregas).
+     *   pedido_em sem aceito_em : um entregador pediu e espera a confirmação
+     *                             (nome e WhatsApp já aparecem, para decidir);
+     *   aceito_em               : quem vende confirmou; os endereços abriram.
+     */
     private static motoboyDto(c: {
         frete_motoboy_nonce: string | null; frete_motoboy_chamado_em: Date | null; frete_motoboy_valor: unknown;
         frete_motoboy_nome: string | null; frete_motoboy_whatsapp: string | null; frete_motoboy_aceito_em: Date | null;
+        frete_motoboy_avisou_em: Date | null; frete_motoboy_usuario_id: string | null; frete_motoboy_pedido_em: Date | null;
     }) {
         if (!c.frete_motoboy_nonce) return null;
+        const alguem = !!(c.frete_motoboy_pedido_em || c.frete_motoboy_aceito_em);
         return {
             chamado_em: c.frete_motoboy_chamado_em,
             valor: decToNum(c.frete_motoboy_valor as any),
+            pedido_em: c.frete_motoboy_pedido_em,
             aceito_em: c.frete_motoboy_aceito_em,
-            nome: c.frete_motoboy_aceito_em ? c.frete_motoboy_nome : null,
-            whatsapp: c.frete_motoboy_aceito_em ? c.frete_motoboy_whatsapp : null,
+            nome: alguem ? c.frete_motoboy_nome : null,
+            whatsapp: alguem ? c.frete_motoboy_whatsapp : null,
+            // O entregador avisou que entregou. Não é a baixa: falta "Registrar entrega".
+            avisou_entrega_em: c.frete_motoboy_aceito_em ? c.frete_motoboy_avisou_em : null,
+            // Tem conta com documento de identidade aprovado pela moderação
+            // (falso só com IDENTIDADE_EXIGIR=false, em desenvolvimento).
+            identificado: alguem && !!c.frete_motoboy_usuario_id && IdentidadeService.exigida(),
         };
     }
 
@@ -4237,9 +4311,10 @@ export class CompraService {
             } else {
                 await this.logEvento(prisma, id, c.status, c.status, 'chamar_motoboy', userId, `R$ ${oferta.toFixed(2)}`);
             }
-        } else if (valor != null && !c.frete_motoboy_aceito_em) {
+        } else if (valor != null && !c.frete_motoboy_aceito_em && !c.frete_motoboy_pedido_em) {
+            // O valor só muda enquanto ninguém pediu a corrida.
             await prisma.compra.updateMany({
-                where: { id, frete_motoboy_nonce: nonce, frete_motoboy_aceito_em: null },
+                where: { id, frete_motoboy_nonce: nonce, frete_motoboy_aceito_em: null, frete_motoboy_pedido_em: null },
                 data: { frete_motoboy_valor: Math.round(valor * 100) / 100 },
             });
         }
@@ -4258,19 +4333,23 @@ export class CompraService {
      */
     static async cancelarMotoboy(id: string, userId: string) {
         await this.assertPodeEntregar(id, userId);
-        const c = await prisma.compra.findUnique({ where: { id }, select: { status: true, frete_motoboy_nonce: true, frete_motoboy_nome: true } });
+        const c = await prisma.compra.findUnique({ where: { id }, select: { status: true, frete_motoboy_nonce: true, frete_motoboy_nome: true, frete_motoboy_usuario_id: true, frete_motoboy_aceito_em: true } });
         if (!c) throw new NotFoundError('Pedido');
         if (!c.frete_motoboy_nonce) return { motoboy: null };
         await prisma.$transaction(async (tx) => {
             await tx.compra.update({ where: { id }, data: CompraService.MOTOBOY_LIMPO });
-            await this.logEvento(tx, id, c.status, c.status, 'cancelar_motoboy', userId, c.frete_motoboy_nome ? `Tinha aceitado: ${c.frete_motoboy_nome}` : 'Ninguém tinha aceitado');
+            const nota = !c.frete_motoboy_nome ? 'Ninguém tinha pedido' : c.frete_motoboy_aceito_em ? `Estava com: ${c.frete_motoboy_nome}` : `Tinha pedido: ${c.frete_motoboy_nome}`;
+            await this.logEvento(tx, id, c.status, c.status, 'cancelar_motoboy', userId, nota);
         });
+        // O entregador tem conta: fica sabendo que a corrida não é mais dele.
+        await this.notify(c.frete_motoboy_usuario_id, userId, 'corrida_cancelada', 'Corrida cancelada', 'Quem vende cancelou a chamada desta entrega. Você não precisa mais ir.', id);
         return { motoboy: null };
     }
 
     private static readonly MOTOBOY_LIMPO = {
         frete_motoboy_nonce: null, frete_motoboy_chamado_em: null, frete_motoboy_valor: null,
         frete_motoboy_nome: null, frete_motoboy_whatsapp: null, frete_motoboy_aceito_em: null,
+        frete_motoboy_avisou_em: null, frete_motoboy_usuario_id: null, frete_motoboy_pedido_em: null,
     } as const;
 
     /** O pedido do link, se o link ainda vale. Link errado, cancelado ou de outro pedido: "não existe". */
@@ -4283,7 +4362,7 @@ export class CompraService {
         return c;
     }
 
-    /** Endereços completos e contatos: só para o motoboy que aceitou, enquanto o pedido aguarda entrega. */
+    /** Endereços completos e contatos: só para o entregador que quem vende confirmou, enquanto o pedido aguarda entrega. */
     private static async detalhesDaCorrida(c: Prisma.CompraGetPayload<{ select: typeof CompraService.MOTOBOY_SELECT }>) {
         const v = await this.dadosDeQuemVende(c);
         const [nomeComprador, zapComprador] = await Promise.all([
@@ -4297,45 +4376,176 @@ export class CompraService {
         };
     }
 
-    /**
-     * A página pública da corrida (sem login). `chave` = a do motoboy que
-     * aceitou, guardada no aparelho dele.
-     *   aberta    : ninguém aceitou — resumo (bairros, distância, valor).
-     *   sua       : quem pede é quem aceitou — resumo + endereços e contatos.
-     *   aceita    : outro motoboy aceitou — nenhum dado.
-     *   encerrada : o pedido já foi entregue ou cancelado — nenhum dado.
-     */
-    static async verCorrida(ref: unknown, chave: unknown) {
-        const c = await this.corridaPorRef(ref);
-        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) return { situacao: 'encerrada' as const };
-        if (!c.frete_motoboy_aceito_em) return { situacao: 'aberta' as const, resumo: await this.resumoDaCorrida(c) };
-        if (!chaveConfere(c.id, c.frete_motoboy_nonce, c.frete_motoboy_aceito_em, chave)) return { situacao: 'aceita' as const };
-        return { situacao: 'sua' as const, resumo: await this.resumoDaCorrida(c), detalhes: await this.detalhesDaCorrida(c) };
+    /** Quem está logado é o entregador que pediu (ou levou) esta corrida? */
+    private static corridaEhDe(c: { frete_motoboy_usuario_id: string | null }, userId: string | null): boolean {
+        return !!userId && c.frete_motoboy_usuario_id === userId;
     }
 
-    /** O motoboy aceita a corrida. O primeiro leva; os outros recebem "já aceita". */
-    static async aceitarCorrida(ref: unknown, entrada: { nome?: unknown; whatsapp?: unknown }) {
+    /**
+     * O que a página da corrida e a de cadastro mostram a quem está logado:
+     * nome, CPF e WhatsApp da conta e o estado do documento de identidade.
+     * `pode` = já pode pedir corridas (nome, CPF e identidade aprovada). O
+     * CPF é o da própria pessoa; ninguém mais recebe este retorno.
+     */
+    static async situacaoDoEntregador(userId: string) {
+        const [nome, conta, zap, identidade] = await Promise.all([
+            prisma.usuarioNome.findFirst({ where: { usuario_id: userId }, orderBy: { timestamp: 'desc' }, select: { nome: true } }),
+            prisma.usuario.findUnique({ where: { id: userId }, select: { cpf: true } }),
+            prisma.usuarioWhatsapp.findFirst({ where: { usuario_id: userId, deleted_at: null }, orderBy: { added_at: 'asc' }, select: { whatsapp_number: true } }),
+            IdentidadeService.status(userId),
+        ]);
+        const nomeDaConta = (nome?.nome ?? '').replace(/\s+/g, ' ').trim() || null;
+        const identidadeOk = identidade.status === 'aprovada' || !IdentidadeService.exigida();
+        const cpf = conta?.cpf ?? null;
+        return {
+            nome: nomeDaConta,
+            cpf,
+            whatsapp: zap?.whatsapp_number ?? null,
+            identidade: identidade.status,
+            identidade_motivo: identidade.motivo,
+            pode: identidadeOk && !!nomeDaConta && !!cpf,
+        };
+    }
+
+    /**
+     * A página da corrida. Abrir é público (o login é opcional): quem só tem
+     * o link vê bairros, distância e valor. `userId` = quem está logado.
+     *   aberta     : ninguém pediu — resumo; logado, também `voce`.
+     *   aguardando : quem pede é o entregador que pediu e espera quem vende.
+     *   reservada  : outro entregador pediu e espera — nenhum dado.
+     *   sua        : quem vende confirmou você — resumo + endereços e contatos.
+     *   aceita     : quem vende confirmou outro — nenhum dado.
+     *   encerrada  : o pedido já foi entregue ou cancelado — nenhum dado.
+     */
+    static async verCorrida(ref: unknown, userId: string | null = null) {
         const c = await this.corridaPorRef(ref);
-        const nome = String(entrada?.nome ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-        if (nome.length < 2) throw new ValidationError('Informe o seu nome');
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) return { situacao: 'encerrada' as const };
+        const meu = this.corridaEhDe(c, userId);
+        if (c.frete_motoboy_aceito_em) {
+            if (!meu) return { situacao: 'aceita' as const };
+            return {
+                situacao: 'sua' as const, avisou_entrega_em: c.frete_motoboy_avisou_em,
+                resumo: await this.resumoDaCorrida(c), detalhes: await this.detalhesDaCorrida(c),
+            };
+        }
+        if (c.frete_motoboy_pedido_em) {
+            if (!meu) return { situacao: 'reservada' as const };
+            return { situacao: 'aguardando' as const, resumo: await this.resumoDaCorrida(c) };
+        }
+        return { situacao: 'aberta' as const, resumo: await this.resumoDaCorrida(c), voce: userId ? await this.situacaoDoEntregador(userId) : null };
+    }
+
+    /**
+     * O entregador pede a corrida (D125). Só com conta e documento de
+     * identidade aprovado pela moderação. O nome é o da conta; o WhatsApp é o
+     * que ele confirma no formulário. O primeiro a pedir reserva a corrida,
+     * mas NÃO vê endereço nenhum: quem vende confirma ou recusa.
+     */
+    static async pedirCorrida(ref: unknown, userId: string, entrada: { whatsapp?: unknown }) {
+        const c = await this.corridaPorRef(ref);
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ConflictError('Esta corrida já foi encerrada');
+        // Quem comprou e quem vende este pedido não são o entregador dele.
+        if (c.usuario_comprador_id === userId) throw new ValidationError('Este pedido é seu: quem comprou não pode pedir a corrida da própria entrega');
+        if (await this.isSellerParty(c, userId)) throw new ValidationError('Você é quem vende este pedido: para entregar por conta própria, cancele a chamada do motoboy');
+        const eu = await this.situacaoDoEntregador(userId);
+        if (!eu.nome) throw new ValidationError('Cadastre o seu nome na conta antes de pedir uma corrida');
+        if (!eu.cpf) throw new ValidationError('Cadastre o seu CPF na conta antes de pedir uma corrida');
+        if (!eu.pode) {
+            throw new ForbiddenError(eu.identidade === 'pendente'
+                ? 'Seu documento de identidade está em análise. Você poderá pedir corridas quando a moderação aprovar'
+                : 'Para pedir corridas, envie o seu documento de identidade e aguarde a aprovação');
+        }
         const whatsapp = whatsappBr(entrada?.whatsapp);
         if (!whatsapp) throw new ValidationError('Informe o seu WhatsApp com DDD');
-        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ConflictError('Esta corrida já foi encerrada');
-        const aceitoEm = new Date();
-        const levou = await prisma.compra.updateMany({
-            where: { id: c.id, frete_motoboy_nonce: c.frete_motoboy_nonce, frete_motoboy_aceito_em: null, status: { in: [...CompraService.AGUARDANDO_ENTREGA] } },
-            data: { frete_motoboy_nome: nome, frete_motoboy_whatsapp: whatsapp, frete_motoboy_aceito_em: aceitoEm },
+        const nome = eu.nome.slice(0, 80);
+        const pediu = await prisma.compra.updateMany({
+            where: {
+                id: c.id, frete_motoboy_nonce: c.frete_motoboy_nonce, frete_motoboy_pedido_em: null, frete_motoboy_aceito_em: null,
+                status: { in: [...CompraService.AGUARDANDO_ENTREGA] },
+            },
+            data: { frete_motoboy_nome: nome, frete_motoboy_whatsapp: whatsapp, frete_motoboy_usuario_id: userId, frete_motoboy_pedido_em: new Date() },
         });
-        if (levou.count === 0) throw new ConflictError('Esta corrida já foi aceita por outro motoboy');
-        await this.logEvento(prisma, c.id, c.status, c.status, 'motoboy_aceitou', null, nome);
-        await this.notifySellers(c.id, c.usuario_vendedor_id, null, 'motoboy_aceitou', 'Motoboy aceitou a corrida', `${nome} aceitou a entrega do pedido. O contato dele está no card do pedido, em Entregas.`, true);
-        const fresco = await prisma.compra.findUniqueOrThrow({ where: { id: c.id }, select: CompraService.MOTOBOY_SELECT });
-        return {
-            situacao: 'sua' as const,
-            chave: chaveDoAceite(c.id, c.frete_motoboy_nonce as string, fresco.frete_motoboy_aceito_em as Date),
-            resumo: await this.resumoDaCorrida(fresco),
-            detalhes: await this.detalhesDaCorrida(fresco),
-        };
+        if (pediu.count === 0) throw new ConflictError('Outro entregador já pediu esta corrida');
+        await this.logEvento(prisma, c.id, c.status, c.status, 'motoboy_pediu', userId, nome);
+        await this.notifySellers(c.id, c.usuario_vendedor_id, userId, 'motoboy_pediu', 'Entregador quer a corrida', `${nome} quer fazer a entrega do pedido. Confirme ou recuse no card do pedido, em Entregas.`, true);
+        return this.verCorrida(ref, userId);
+    }
+
+    /**
+     * Quem vende confirma o entregador que pediu: só agora os endereços e
+     * contatos abrem para ele. A escolha de quem entrega é de quem vende.
+     */
+    static async confirmarMotoboy(id: string, userId: string) {
+        await this.assertPodeEntregar(id, userId);
+        const c = await prisma.compra.findUnique({ where: { id }, select: CompraService.MOTOBOY_SELECT });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!c.frete_motoboy_pedido_em || !c.frete_motoboy_usuario_id) throw new ValidationError('Nenhum entregador pediu esta corrida');
+        if (!c.frete_motoboy_aceito_em) {
+            const confirmou = await prisma.compra.updateMany({
+                where: {
+                    id, frete_motoboy_nonce: c.frete_motoboy_nonce, frete_motoboy_usuario_id: c.frete_motoboy_usuario_id,
+                    frete_motoboy_aceito_em: null, status: { in: [...CompraService.AGUARDANDO_ENTREGA] },
+                },
+                data: { frete_motoboy_aceito_em: new Date() },
+            });
+            if (confirmou.count === 0) throw new ConflictError('O pedido mudou de estado — atualize a tela');
+            await this.logEvento(prisma, id, c.status, c.status, 'confirmar_motoboy', userId, c.frete_motoboy_nome);
+            await this.notify(c.frete_motoboy_usuario_id, userId, 'corrida_confirmada', 'Corrida confirmada', 'Quem vende confirmou você para a entrega. Abra o link da corrida para ver os endereços e os contatos.', id);
+        }
+        const fresco = await prisma.compra.findUniqueOrThrow({ where: { id }, select: CompraService.MOTOBOY_SELECT });
+        return { motoboy: this.motoboyDto(fresco) };
+    }
+
+    /**
+     * Quem vende recusa o entregador que pediu: o pedido dele é apagado e o
+     * mesmo link volta a ficar aberto para outro. (Depois de confirmado, o
+     * caminho é "Trocar de motoboy", que mata o link.)
+     */
+    static async recusarMotoboy(id: string, userId: string) {
+        await this.assertPodeEntregar(id, userId);
+        const c = await prisma.compra.findUnique({ where: { id }, select: CompraService.MOTOBOY_SELECT });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!c.frete_motoboy_pedido_em) throw new ValidationError('Nenhum entregador pediu esta corrida');
+        if (c.frete_motoboy_aceito_em) throw new ValidationError('Este entregador já foi confirmado. Para tirar a corrida dele, use "Trocar de motoboy"');
+        const recusou = await prisma.compra.updateMany({
+            where: { id, frete_motoboy_nonce: c.frete_motoboy_nonce, frete_motoboy_usuario_id: c.frete_motoboy_usuario_id, frete_motoboy_aceito_em: null },
+            data: { frete_motoboy_nome: null, frete_motoboy_whatsapp: null, frete_motoboy_usuario_id: null, frete_motoboy_pedido_em: null },
+        });
+        if (recusou.count === 0) throw new ConflictError('O pedido mudou de estado — atualize a tela');
+        await this.logEvento(prisma, id, c.status, c.status, 'recusar_motoboy', userId, c.frete_motoboy_nome);
+        await this.notify(c.frete_motoboy_usuario_id, userId, 'corrida_recusada', 'Corrida não confirmada', 'Quem vende não confirmou você para esta entrega.', id);
+        const fresco = await prisma.compra.findUniqueOrThrow({ where: { id }, select: CompraService.MOTOBOY_SELECT });
+        return { motoboy: this.motoboyDto(fresco) };
+    }
+
+    /**
+     * O entregador confirmado avisa que entregou (2026-12-11). NÃO dá a
+     * baixa: a baixa começa o prazo de arrependimento e libera o repasse, e é
+     * de quem vende. O aviso grava o instante, entra no histórico do pedido e
+     * manda uma notificação a quem vende, que confere e toca em "Registrar
+     * entrega". Avisar de novo não repete a notificação.
+     */
+    static async avisarEntregaDaCorrida(ref: unknown, userId: string) {
+        const c = await this.corridaPorRef(ref);
+        if (!CompraService.AGUARDANDO_ENTREGA.includes(c.status)) throw new ConflictError('Esta corrida já foi encerrada');
+        // Não confirmado, ou de outra pessoa: a mesma resposta de link que não existe.
+        if (!c.frete_motoboy_aceito_em || !this.corridaEhDe(c, userId)) throw new NotFoundError('Corrida');
+        const avisou = await prisma.compra.updateMany({
+            where: {
+                id: c.id, frete_motoboy_nonce: c.frete_motoboy_nonce, frete_motoboy_usuario_id: userId,
+                frete_motoboy_aceito_em: { not: null }, frete_motoboy_avisou_em: null,
+                status: { in: [...CompraService.AGUARDANDO_ENTREGA] },
+            },
+            data: { frete_motoboy_avisou_em: new Date() },
+        });
+        if (avisou.count === 1) {
+            const nome = c.frete_motoboy_nome ?? 'O entregador';
+            await this.logEvento(prisma, c.id, c.status, c.status, 'motoboy_avisou', userId, c.frete_motoboy_nome);
+            await this.notifySellers(c.id, c.usuario_vendedor_id, userId, 'motoboy_avisou', 'Motoboy avisou que entregou', `${nome} avisou que entregou o pedido. Confira e toque em "Registrar entrega", em Entregas.`, true);
+        }
+        // Lê de novo: entre o aviso e a leitura quem vende pode ter cancelado
+        // a chamada ou registrado a entrega.
+        return this.verCorrida(ref, userId);
     }
 
     private static async assertPodeEntregar(id: string, userId: string) {
@@ -4783,12 +4993,12 @@ export class CompraService {
     }
 
     static async confirmarPagamento(id: string, userId: string) {
-        await this.assertSeller(id, userId);
         const compra = await prisma.compra.findUnique({
             where: { id },
-            select: { status: true, usuario_comprador_id: true, grupo_comprador_id: true },
+            select: { id: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true },
         });
         if (!compra) throw new NotFoundError('Pedido');
+        await this.assertPodeMexerNaBaixa(compra, userId);
         // Quem comprou não dá baixa no próprio pagamento. Em venda de grupo o
         // "seller party" é qualquer integrante com produtos/gerenciar (ou quem
         // publicou o item): sem esta trava, um integrante comprava do próprio

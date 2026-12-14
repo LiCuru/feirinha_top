@@ -31,6 +31,23 @@ describe('ConviteInstalarApp — Voltar fecha o convite', () => {
         expect(modal.props('show')).toBe(false)
     })
 
+    it('no Firefox do celular (sem beforeinstallprompt) o convite não aparece, nem depois de muitos toques', async () => {
+        vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0', standalone: false })
+        window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as any
+        // O Firefox nunca dispara `beforeinstallprompt`: aqui nenhum evento é enviado.
+        const { default: Convite } = await import('../ConviteInstalarApp.vue')
+        const Host = defineComponent({ render: () => h(NMessageProvider, null, { default: () => h(Convite) }) })
+        const w = mount(Host, { global: { plugins: [naive] }, attachTo: document.body })
+        await flushPromises()
+        const modal = w.findComponent({ name: 'Modal' })
+        expect(modal.props('show')).toBe(false)
+        // A cadência de dez toques também não o traz de volta.
+        for (let i = 0; i < 25; i++) document.body.click()
+        await nextTick(); await flushPromises()
+        expect(modal.props('show')).toBe(false)
+        expect(document.body.textContent).not.toContain('Instalar a Feirinha?')
+    })
+
     // O Chrome Android manda `appinstalled` duas vezes (no aceite e quando o
     // WebAPK termina). O aviso sai uma vez só, no segundo — ou no prazo.
     async function montar() {

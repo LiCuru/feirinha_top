@@ -9,7 +9,7 @@ import { DeviceDetailService, DeviceInfo } from '../services/security/deviceDeta
 import { LoginAttemptService } from '../services/auth/loginAttemptService';
 import { AparelhoConhecidoService, APARELHO_COOKIE, APARELHO_HEADER, APARELHO_VALIDADE_DIAS } from '../services/auth/aparelhoConhecidoService';
 import { handleServiceError, ValidationError } from '../middleware/errorHandler';
-import { createEmailVerifyToken, verifyEmailVerifyToken, marcaDoCadastro, marcaDoCadastroConfere } from '../services/auth/emailVerificationService';
+import { createEmailVerifyToken, verifyEmailVerifyToken, marcaDoCadastro, marcaDoCadastroConfere, destinoDoCadastro } from '../services/auth/emailVerificationService';
 import { verifyPasswordResetToken, consumeToken, revokeAllUserPasswordResetTokens } from '../services/auth/passwordResetService';
 import { sendVerificationEmail, sendLoginAlertEmail, sendExclusaoAgendadaEmail, sendPasswordChangedEmail } from '../services/infra/emailService';
 import { prisma } from '../prismaClient';
@@ -228,7 +228,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         const senhaId = (user as any).senha_id as string | undefined;
 
         // Generate verification token (amarrado à senha deste cadastro) and send email
-        await enviarVerificacao(user.id, user.email, senhaId ?? null);
+        await enviarVerificacao(user.id, user.email, senhaId ?? null, destinoDoCadastro(req.body?.destino));
 
         // Marca o navegador que fez o cadastro: abrir o link de verificação
         // aqui mesmo não pede a senha de novo (ver UserService.confirmarEmail).
@@ -252,14 +252,18 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     }
 };
 
-/** Gera o token (24 h) e manda o e-mail de verificação. */
-async function enviarVerificacao(userId: string, email: string, senhaId: string | null): Promise<void> {
+/**
+ * Gera o token (24 h) e manda o e-mail de verificação. `destino` (já passado
+ * por destinoDoCadastro) vai no link como `redirect`: a tela de verificação o
+ * entrega ao login, que o leva pelo aceite dos termos até a página certa.
+ */
+async function enviarVerificacao(userId: string, email: string, senhaId: string | null, destino: string | null = null): Promise<void> {
     const token = createEmailVerifyToken(userId, 60 * 60 * 24, senhaId);
     // Sem padrão: um domínio "de reserva" mandaria o token de verificação
     // para um site que pode nem ser nosso.
     const frontendBase = (process.env.FRONTEND_BASE_URL || '').trim().replace(/\/+$/, '');
     if (!frontendBase) throw new Error('FRONTEND_BASE_URL não está configurado');
-    const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
+    const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}${destino ? `&redirect=${encodeURIComponent(destino)}` : ''}`;
     await sendVerificationEmail(email, verifyUrl);
 }
 
@@ -281,7 +285,7 @@ export const resendVerification = async (req: Request, res: Response): Promise<v
         const user = await UserService.findUnverifiedByEmail(email);
         if (user) {
             ultimoReenvio.set(email, agora);
-            await enviarVerificacao(user.id, user.email, await UserService.senhaAtualId(user.id));
+            await enviarVerificacao(user.id, user.email, await UserService.senhaAtualId(user.id), destinoDoCadastro(req.body?.destino));
             console.log(`[Auth] Verificação de e-mail reenviada: ${user.id}`);
         }
         res.status(200).json(resposta);

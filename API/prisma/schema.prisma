@@ -227,6 +227,7 @@ model Usuario {
   vendedor_autorizacoes_reviewed        UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
   grupo_vendedor_autorizacoes_requested GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoRequester")
   grupo_vendedor_autorizacoes_reviewed  GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoReviewer")
+  grupo_vendedor_documentos_enviados    GrupoVendedorDocumentoImagem[]     @relation("GrupoVendedorDocumentoEnviadoPor")
   convites_teste_feitos                 ConviteTeste[]                     @relation("ConviteTesteConvidadoPor")
   convites_teste_removidos              ConviteTeste[]                     @relation("ConviteTesteRemovidoPor")
   vendedor_contatos                     VendedorContato[]                  @relation("VendedorContatoUsuario")
@@ -1381,6 +1382,7 @@ model Imagem {
   registro_atividade_imagens AtividadeImagem[]
   documentos                 DocumentoImagem[]
   vendedor_documentos        VendedorDocumentoImagem[]
+  grupo_vendedor_documentos  GrupoVendedorDocumentoImagem[]
   identidades                UsuarioIdentidade[]
   compra_status_eventos      CompraStatusEvento[]
   atividade_imagens          AtividadeFinanceiraImagem[]
@@ -1687,14 +1689,20 @@ model GrupoVendedorAutorizacao {
   id               String    @id @default(uuid()) @db.Uuid
   grupo_id         String    @db.Uuid
   requested_by     String    @db.Uuid
-  // pendente | aprovada | rejeitada | revogada
+  // pendente | aguardando_documento | aprovada | rejeitada | revogada
   status           String    @default("pendente") @db.VarChar(20)
   observacao       String?   @db.Text
   submitted_at     DateTime  @default(now()) @db.Timestamp(3)
   reviewed_by      String?   @db.Uuid
   reviewed_at      DateTime? @db.Timestamp(3)
   rejection_reason String?   @db.Text
+  // D136 (2026-12-13): documento pedido pela moderação (aguardando_documento).
+  documento_pedido          String?   @db.VarChar(120)
+  documento_pedido_mensagem String?   @db.Text
+  documento_pedido_em       DateTime? @db.Timestamp(3)
+  documento_pedido_por      String?   @db.Uuid
 
+  documentos GrupoVendedorDocumentoImagem[]
   grupo     Grupo                            @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
   requester Usuario                          @relation("GrupoVendedorAutorizacaoRequester", fields: [requested_by], references: [id], onDelete: Cascade)
   reviewer  Usuario?                         @relation("GrupoVendedorAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
@@ -1707,6 +1715,23 @@ model GrupoVendedorAutorizacao {
 
 // Trilha de decisões da fila de grupo — o análogo de
 // UsuarioVendedorAutorizacaoEvento (append-only; a linha só guarda o atual).
+// Documentos que a moderação pediu ao grupo antes de aprovar a venda (D136).
+model GrupoVendedorDocumentoImagem {
+  id             String   @id @default(uuid()) @db.Uuid
+  autorizacao_id String   @db.Uuid
+  imagem_id      String   @db.Uuid
+  descricao      String?  @db.VarChar(255)
+  enviado_por    String?  @db.Uuid
+  uploaded_at    DateTime @default(now()) @db.Timestamp(3)
+
+  autorizacao GrupoVendedorAutorizacao @relation(fields: [autorizacao_id], references: [id], onDelete: Cascade)
+  imagem      Imagem                   @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
+  enviou      Usuario?                 @relation("GrupoVendedorDocumentoEnviadoPor", fields: [enviado_por], references: [id], onDelete: SetNull)
+
+  @@index([autorizacao_id], map: "idx_grupo_vendedor_documento_imagem_autorizacao")
+  @@map("grupo_vendedor_documento_imagem")
+}
+
 model GrupoVendedorAutorizacaoEvento {
   id             String   @id @default(uuid()) @db.Uuid
   autorizacao_id String   @db.Uuid
@@ -2091,6 +2116,13 @@ model Compra {
   frete_motoboy_nome              String?   @db.VarChar(80)
   frete_motoboy_whatsapp          String?   @db.VarChar(20)
   frete_motoboy_aceito_em         DateTime? @db.Timestamp(3)
+  // O motoboy avisou que entregou (2026-12-11). Não é a baixa do pedido.
+  frete_motoboy_avisou_em         DateTime? @db.Timestamp(3)
+  // A conta de quem aceitou a corrida logado (2026-12-11). FK no banco
+  // (SET NULL) sem relação Prisma, como os comprovantes.
+  frete_motoboy_usuario_id        String?   @db.Uuid
+  // D125: o entregador pediu a corrida; aceito_em = quem vende confirmou.
+  frete_motoboy_pedido_em         DateTime? @db.Timestamp(3)
   // Comprovante do REEMBOLSO (Pix devolvido por fora, modo manual / sem PSP):
   // o vendedor anexa o comprovante da transferência — bucket PRIVADO, proxy
   // autenticado (/auth/compras/:id/reembolso-comprovante/arquivo) — e o
@@ -3712,7 +3744,12 @@ model MelhorEnvioConta {
   conectado_por         String?  @db.Uuid
   created_at            DateTime @default(now()) @db.Timestamp(3)
   updated_at            DateTime @default(now()) @db.Timestamp(3)
+  // De quem é a conta do Melhor Envio (2026-12-13): mostrar e avisar.
+  me_conta_id           String?  @db.VarChar(64)
+  me_email              String?  @db.VarChar(255)
+  me_nome               String?  @db.VarChar(255)
 
+  @@index([me_conta_id], map: "idx_melhor_envio_conta_me_conta")
   @@map("melhor_envio_conta")
 }
 

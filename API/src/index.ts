@@ -25,7 +25,7 @@ import {
 // Import authentication controllers
 import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, resetPasswordEtapa, resetPasswordRequestEmailOtp, requestEmailOtpAutenticado, deleteMyAccount, cancelMyAccountDeletion, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { melhorEnvioStatus, melhorEnvioConectar, melhorEnvioRetorno, melhorEnvioDesconectar, gerarEtiquetaFrete, imprimirEtiquetaFrete, cancelarEtiquetaFrete } from './controllers/melhorEnvio.controllers';
-import { chamarMotoboy, cancelarMotoboy, verCorrida, aceitarCorrida } from './controllers/motoboy.controllers';
+import { chamarMotoboy, cancelarMotoboy, confirmarMotoboy, recusarMotoboy, verCorrida, pedirCorrida, avisarEntregaDaCorrida, situacaoDoEntregador } from './controllers/motoboy.controllers';
 import {
     getCatalogoFederado, listarFeirinhasConfiadas, adicionarFeirinhaConfiada, atualizarFeirinhaConfiada,
     cortarFeirinhaConfiada, religarFeirinhaConfiada, removerFeirinhaConfiada, buscarFeirinhaConfiadaAgora,
@@ -56,7 +56,7 @@ import {
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
     avaliarFreteBody, updateEntregaBody,
     melhorEnvioConectarBody, melhorEnvioRetornoBody,
-    chamarMotoboyBody, corridaRefParams, verCorridaBody, aceitarCorridaBody,
+    chamarMotoboyBody, corridaRefParams, pedirCorridaBody,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
     grupoPessoaParams, grupoMembroParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody, migracaoGrupoBody, produtoResponsavelBody,
@@ -112,7 +112,7 @@ import {
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao, reactivateSementesAutorizacao,
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus, getVendedorInicio,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
-    listConvitesTeste, criarConviteTeste, removerConviteTeste, registrarVendedorContato, removerVendedorContato,
+    listConvitesTeste, criarConviteTeste, removerConviteTeste, registrarVendedorContato, removerVendedorContato, historicoVendedorContatos,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
     consultarCnpjGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
@@ -141,7 +141,7 @@ import {
 import {
     getGastosResumo, getGastosResumoMinhaParte, getGastosResumoComissao, listGastosExcluidos,
     listGastoAlvos, createGastoAlvoAtividade,
-    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, updateAtividadeFinanceira, moverGastos, listHorasPeriodo, restoreAtividadeFinanceira, removeAtividadeFinanceira,
+    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, enviarComprovanteGasto, baixarComprovanteGasto, updateAtividadeFinanceira, moverGastos, listHorasPeriodo, restoreAtividadeFinanceira, removeAtividadeFinanceira,
     createAtividadeAvulsa, renameAtividadeAvulsa, removeAtividadeAvulsa, setAtividadeAvulsaResponsavel,
     addImagemAtividadeAvulsa, removeImagemAtividadeAvulsa,
     addHorasTrabalhadas, updateHorasTrabalhadas, removeHorasTrabalhadas,
@@ -265,13 +265,14 @@ import { comprovanteRecusadoService } from './services/marketplace/comprovanteRe
 import {
     enviarDocumentoIdentidade, getIdentidade, listIdentidades, aprovarIdentidade, rejeitarIdentidade,
     baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor, enviarDocumentoPedidoVendedor,
+    enviarDocumentoPedidoGrupo, pedirDocumentoGrupoVendedorAutorizacao, baixarDocumentoGrupoVendedor,
     vincularContaAnterior, getMinhaContaAnterior, getHistoricoExclusaoUsuario,
 } from './controllers/identidade.controllers';
 import { suspenderGrupo, reativarGrupo, suspenderUsuario, buscarUsuarioModeracao, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
 import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/moderacaoLinhaDoTempo.controllers';
 import { bloqueioIdParams } from './middleware/validationPerfil';
-import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, conviteTesteIdParams, conviteTesteBody, vendedorContatoIdParams, vendedorContatoBody, cpfCorrecaoBody, cpfCorrecaoIdParams, cpfCorrecaoRecusaBody, contatoPublicoBody } from './middleware/validationPerfil';
+import { comprovanteGastoParams, mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, grupoDocumentoArquivoParams, conviteTesteIdParams, conviteTesteBody, vendedorContatoIdParams, vendedorContatoBody, cpfCorrecaoBody, cpfCorrecaoIdParams, cpfCorrecaoRecusaBody, contatoPublicoBody } from './middleware/validationPerfil';
 import {
     getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
     getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
@@ -288,6 +289,7 @@ import { exigirConfiguracaoSegura } from './utils/configGuard';
 import { reservaExpiracaoService } from './services/marketplace/reservaExpiracaoService';
 import { pixBancoVarreduraService } from './services/marketplace/pixBanco/pixBancoVarreduraService';
 import { paginaPixSimulador, pagarPixSimulador } from './controllers/pixSimulador.controllers';
+import { motoboyAtivo, zarcEClimaAtivo } from './services/marketplace/recursos';
 
 // Create an Express application
 export const app = express();
@@ -885,17 +887,28 @@ taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/atividades/dele
 // ── Contexto geográfico (clima / solo / localização) ────────────────────────
 // Geographic context: a Köppen climate reference, coordinate classification,
 // observation-location records, and short-range weather forecasts.
+// Clima, previsão do tempo e as consultas do ZARC só são REGISTRADAS com
+// ZARC_E_CLIMA=true (services/marketplace/recursos.ts). Desligada, respondem
+// 404 como qualquer endereço que não existe.
+if (zarcEClimaAtivo()) {
 taskRouter.get   ('/auth/clima',                            ...A,                                          listClimas);
 taskRouter.get   ('/auth/clima/classificar',                ...A,                                          classifyClima);
 taskRouter.get   ('/auth/clima/codigo/:koppenCode',         ...A, validateParams(koppenCodeParams),        getClimaByCode);
+}
 taskRouter.post  ('/auth/localizacoes',                     ...A, validateBody(createLocalizacaoBody),     createLocalizacao);
 taskRouter.get   ('/auth/localizacoes/:localizacaoId',      ...A, validateParams(localizacaoIdParams),     getLocalizacao);
+if (zarcEClimaAtivo()) {
 taskRouter.get   ('/auth/previsao-tempo',                   ...A,                                          getPrevisaoTempo);
+}
 // ZARC planting-risk zoning (2026-11-05, D85: lê só o catálogo ZARC — a tabela
 // de espécies saiu): list every window for a coordinate's município, or ask
 // "what can I plant here now?" (o-que-plantar).
+if (zarcEClimaAtivo()) {
 taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
 taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
+}
+// A busca de municípios fica SEMPRE ligada: é a lista de cidades do Mercado
+// (cidade de quem compra, cidades de entrega), não só das telas do ZARC.
 taskRouter.get   ('/auth/zarc/municipios',                  ...A,                                          searchZarcMunicipios);
 // Coordenada do device → município: o "pin" de localização do comprador no
 // Mercado, que decide quais vendedores entregam/atendem retirada para ele.
@@ -912,8 +925,10 @@ const geoSugeridoPublicoLimiter = createIPRateLimiter(60 * 1000, 20, 'Muitas con
 taskRouter.get   ('/geo/municipios',                        geoMunicipiosPublicoLimiter, monitorThreats, searchMunicipiosPublico);
 taskRouter.get   ('/geo/municipio',                         geoCoordenadaPublicoLimiter, monitorThreats, getMunicipioPorCoordenadaPublico);
 taskRouter.get   ('/geo/municipio/sugerido',                geoSugeridoPublicoLimiter,   monitorThreats, getMunicipioSugeridoPublico);
+if (zarcEClimaAtivo()) {
 taskRouter.get   ('/auth/zarc/culturas',                    ...A,                                          searchZarcCulturas);
 taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
+}
 
 // ── Marketplace (produto_venda + compra + Pix manual + avaliações) ─
 // Public storefront — no auth, so logged-out visitors can browse on the login
@@ -1056,6 +1071,7 @@ taskRouter.post  ('/auth/moderacao/anuncios-de-fora/:anuncioId/mostrar', ...F, v
 taskRouter.get   ('/auth/moderacao/cpf-correcoes',                     ...A, requireGrant('moderacao', 'gerenciar'), listarCpfCorrecoes);
 taskRouter.post  ('/auth/moderacao/cpf-correcoes/:correcaoId/aprovar', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(cpfCorrecaoIdParams), aprovarCpfCorrecao);
 taskRouter.post  ('/auth/moderacao/cpf-correcoes/:correcaoId/recusar', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(cpfCorrecaoIdParams), validateBody(cpfCorrecaoRecusaBody), recusarCpfCorrecao);
+taskRouter.get   ('/auth/moderacao/vendedor-contatos',                 ...A, requireGrant('moderacao', 'gerenciar'), historicoVendedorContatos);
 taskRouter.post  ('/auth/moderacao/vendedor-contatos',                 ...A, requireGrant('moderacao', 'gerenciar'), validateBody(vendedorContatoBody), registrarVendedorContato);
 taskRouter.delete('/auth/moderacao/vendedor-contatos/:contatoId',      ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorContatoIdParams), removerVendedorContato);
 taskRouter.post  ('/auth/grupos/:grupoId/vendedor-autorizacao',        ...A,                                        requestGrupoVendedorAutorizacao);
@@ -1094,6 +1110,11 @@ taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/revogar',  ..
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/reativar', ...A, requireGrant('moderacao', 'gerenciar'), reactivateGrupoVendedorAutorizacao);
 // 2026-10-26: consulta pública do CNPJ do grupo (BrasilAPI) + conferências com quem pediu — só leitura.
 taskRouter.get   ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/cnpj',     ...A, requireGrant('moderacao', 'gerenciar'), consultarCnpjGrupoVendedorAutorizacao);
+// D136 (2026-12-13): a moderação pede um documento ao grupo antes de aprovar;
+// quem administra o grupo envia (bucket privado); só a moderação abre o arquivo.
+taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/pedir-documento',  ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorAutorizacaoIdParams), validateBody(pedirDocumentoVendedorBody), pedirDocumentoGrupoVendedorAutorizacao);
+taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/documento-pedido', ...A, uploadImageLimiter, validateParams(vendedorAutorizacaoIdParams), uploadComprovante.single('file'), enviarDocumentoPedidoGrupo);
+taskRouter.get   ('/auth/grupo-vendedor/autorizacao/:id/documentos/:docId/arquivo',   ...A, requireGrant('moderacao', 'gerenciar'), validateParams(grupoDocumentoArquivoParams), baixarDocumentoGrupoVendedor);
 
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get   ('/auth/denuncias',                           ...A, requireGrant('moderacao', 'gerenciar'),       listDenuncias);
@@ -1190,15 +1211,26 @@ taskRouter.delete('/auth/melhor-envio',                  ...A, melhorEnvioDescon
 taskRouter.post  ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    gerarEtiquetaFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    imprimirEtiquetaFrete);
 taskRouter.delete('/auth/compras/:compraId/frete-etiqueta', ...A, validateParams(compraIdParams),                    cancelarEtiquetaFrete);
+// As rotas do motoboy só são REGISTRADAS com MOTOBOY=true
+// (services/marketplace/recursos.ts). Desligada, respondem 404.
+if (motoboyAtivo()) {
 // Motoboy pelo WhatsApp (2026-11-30, D114): quem entrega chama (recebe o link
 // da corrida para enviar ao grupo de motoboys) e cancela a chamada.
 taskRouter.post  ('/auth/compras/:compraId/motoboy',     ...A, validateParams(compraIdParams), validateBody(chamarMotoboyBody), chamarMotoboy);
 taskRouter.delete('/auth/compras/:compraId/motoboy',     ...A, validateParams(compraIdParams),                       cancelarMotoboy);
-// PÚBLICAS: o motoboy não tem conta. Só o link assinado do pedido abre; o
-// aceite tem limite próprio por IP (é o passo que revela endereços).
-// `ver` é POST porque a chave de quem aceitou vai no corpo (nunca na URL).
-taskRouter.post  ('/corrida/:ref/ver',     leituraPublicaLimiter, validateParams(corridaRefParams), monitorThreats, validateBody(verCorridaBody), verCorrida);
-taskRouter.post  ('/corrida/:ref/aceitar', aceitarCorridaLimiter, validateParams(corridaRefParams), monitorThreats, validateBody(aceitarCorridaBody), aceitarCorrida);
+// D125 (2026-12-11): quem vende confirma ou recusa o entregador que pediu a corrida.
+taskRouter.post  ('/auth/compras/:compraId/motoboy/confirmar', ...A, validateParams(compraIdParams),                 confirmarMotoboy);
+taskRouter.post  ('/auth/compras/:compraId/motoboy/recusar',   ...A, validateParams(compraIdParams),                 recusarMotoboy);
+// Página de cadastro de entregador: o estado de quem está logado.
+taskRouter.get   ('/auth/entregador',                          ...A,                                                 situacaoDoEntregador);
+// A corrida. ABRIR o link é público, com login opcional: mostra só bairros,
+// distância e valor. PEDIR a corrida e AVISAR a entrega exigem login (D125:
+// conta com identidade aprovada; os endereços só abrem depois que quem vende
+// confirma). Limite próprio por IP nos dois passos que mudam o pedido.
+taskRouter.post  ('/corrida/:ref/ver',            leituraPublicaLimiter, optionalAuth, validateParams(corridaRefParams), monitorThreats, verCorrida);
+taskRouter.post  ('/corrida/:ref/pedir',          aceitarCorridaLimiter, ...A, validateParams(corridaRefParams), validateBody(pedirCorridaBody), pedirCorrida);
+taskRouter.post  ('/corrida/:ref/avisar-entrega', aceitarCorridaLimiter, ...A, validateParams(corridaRefParams), avisarEntregaDaCorrida);
+}
 // Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
 // (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
 // dispensado). A trava de entregue/postado está em marcarEntregue.
@@ -1349,6 +1381,11 @@ taskRouter.put   ('/auth/gastos/atividades/:atividadeId',                       
 // Photos on a lançamento — managed from the edit modal in Minhas Finanças.
 taskRouter.post  ('/auth/gastos/atividades/:atividadeId/imagens',                                    ...A, validateParams(atividadeFinanceiraParams),                                    addImagemAtividadeFinanceira);
 taskRouter.delete('/auth/gastos/atividades/:atividadeId/imagens/:imagemLinkId',                     ...A,                                                                             removeImagemAtividadeFinanceira);
+// Comprovante de gasto no cofre (2026-12-12): o arquivo sobe para o bucket
+// privado e só sai por este proxy autenticado, para quem tem acesso às
+// finanças daquele livro. Não tem URL pública.
+taskRouter.post  ('/auth/gastos/comprovante/arquivo',                                                ...A, uploadImageLimiter, uploadComprovante.single('file'),                         enviarComprovanteGasto);
+taskRouter.get   ('/auth/gastos/comprovantes/:imagemId/arquivo',                                     ...A, validateParams(comprovanteGastoParams),                                       baixarComprovanteGasto);
 taskRouter.post  ('/auth/gastos/atividades/:atividadeId/restore',                                    ...A, validateParams(atividadeFinanceiraParams),                                    restoreAtividadeFinanceira);
 taskRouter.delete('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams),                                    removeAtividadeFinanceira);
 // Horas trabalhadas num produto ("+ hr trabalhada"): só tempo; o resumo deriva R$/h.

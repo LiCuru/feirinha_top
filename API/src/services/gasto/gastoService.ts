@@ -11,6 +11,25 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { fetchUserProfiles, fetchGrupoRefs } from '../marketplace/marketplaceUtils';
 import { rotuloAtividade, isAtividadeTipo } from '../atividade/atividadeRotulo';
 import { CardHistoricoService, type CardRef } from '../historico/cardHistoricoService';
+import { ImageService } from '../content/imageService';
+
+/**
+ * Fotos de lançamento no cofre (2026-12-12). A foto de um gasto ou de um
+ * ganho é nota, recibo ou comprovante: vai para o bucket privado e só sai
+ * pelo proxy autenticado abaixo. Dado antigo (URL pública) continua sendo devolvido como
+ * está, até `moverComprovantesAntigosParaCofre` rodar.
+ */
+export const caminhoComprovanteGasto = (imagemId: string) => `/auth/gastos/comprovantes/${imagemId}/arquivo`;
+type FotoLancamento = { id: string; url: string; enviado_em?: Date; privado?: boolean; is_pdf?: boolean };
+function fotoDoLancamento(link: { id: string; created_at?: Date; imagem: { id: string; imagem_url: string | null; mime_type?: string | null } | null }): FotoLancamento | null {
+    const img = link.imagem;
+    if (!img?.imagem_url) return null;
+    if (!ImageService.isPrivada(img.imagem_url)) return { id: link.id, url: img.imagem_url, enviado_em: link.created_at };
+    return {
+        id: link.id, url: caminhoComprovanteGasto(img.id), enviado_em: link.created_at,
+        privado: true, is_pdf: (img.mime_type ?? '').toLowerCase() === 'application/pdf',
+    };
+}
 
 /**
  * The unified ledger (atividade_financeira). One table holds every hand-typed
@@ -335,8 +354,9 @@ export class GastoService {
         // Fotos pré-enviadas: só as do próprio usuário entram.
         const imagemIds = [...new Set((input.imagem_ids ?? []).filter((v): v is string => typeof v === 'string'))];
         const proprias = imagemIds.length
-            ? await prisma.imagem.findMany({ where: { id: { in: imagemIds }, uploaded_by: userId, deleted: false }, select: { id: true } })
+            ? await prisma.imagem.findMany({ where: { id: { in: imagemIds }, uploaded_by: userId, deleted: false }, select: { id: true, imagem_url: true } })
             : [];
+        for (const i of proprias) this.assertFotoDoCofre(i.imagem_url);
         const validas = new Set(proprias.map((i) => i.id));
         const chaveEnvio = input.chave_envio ?? null;
         // Lançamento e fotos numa transação só: eram gravações soltas, e uma
@@ -827,9 +847,10 @@ export class GastoService {
         await this.assertPodeGerirAtividade(userId, atividadeId);
         const imagem = await prisma.imagem.findFirst({
             where: { id: imagemId, uploaded_by: userId, deleted: false },
-            select: { id: true, imagem_url: true },
+            select: { id: true, imagem_url: true, mime_type: true },
         });
         if (!imagem) throw new NotFoundError('Imagem');
+        this.assertFotoDoCofre(imagem.imagem_url);
         const jaTem = await prisma.atividadeFinanceiraImagem.count({
             where: { atividade_financeira_id: atividadeId, deleted: false },
         });
@@ -844,7 +865,56 @@ export class GastoService {
         });
         const rh = await this.linhaHist(atividadeId);
         if (rh) await this.histLinha(userId, rh, 'comprovante_anexado', `Foto anexada a ${this.rotuloLinha(rh).replace(/^./, (c) => c.toLowerCase())}`);
-        return { id: link.id, url: imagem.imagem_url };
+        return fotoDoLancamento({ id: link.id, imagem })!;
+    }
+
+    /**
+     * Toda foto de lançamento mora no cofre (2026-12-12), seja de gasto ou de
+     * ganho: é nota, recibo ou comprovante, e só abre para quem tem acesso às
+     * finanças daquele livro. Uma foto comum teria endereço público; só entra
+     * o arquivo enviado por POST /auth/gastos/comprovante/arquivo.
+     */
+    private static assertFotoDoCofre(imagemUrl: string | null): void {
+        if (!ImageService.isPrivada(imagemUrl)) throw new ValidationError('A foto de um lançamento precisa ser enviada como arquivo privado. Atualize o aplicativo e envie de novo.');
+    }
+
+    /**
+     * Bytes do comprovante de um gasto, para o proxy autenticado
+     * (GET /auth/gastos/comprovantes/:imagemId/arquivo). Quem abre:
+     *  - no livro PESSOAL: a dona do lançamento;
+     *  - no livro de um GRUPO: quem tem `financeiro / visualizar` nele, ou a
+     *    pessoa do grupo no lançamento que ela mesma fez em seu nome (a face
+     *    "Minhas finanças");
+     *  - antes de salvar o gasto (a prévia do formulário): quem enviou o
+     *    arquivo, enquanto ele não está preso a lançamento nenhum.
+     * Quem só CONSULTA a prestação de contas não entra em nenhum dos casos.
+     * Toda recusa responde "não encontrado", para não confirmar que o arquivo
+     * existe.
+     */
+    static async comprovanteArquivo(userId: string, imagemId: string) {
+        const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { id: true, uploaded_by: true, deleted: true, imagem_url: true } });
+        if (!img || img.deleted) throw new NotFoundError('Comprovante');
+        const links = await prisma.atividadeFinanceiraImagem.findMany({
+            where: { imagem_id: imagemId },
+            select: { deleted: true, atividade: { select: { deleted: true, grupo_id: true, created_by: true, responsavel_pessoa_id: true } } },
+        });
+        let pode = false;
+        if (links.length === 0) {
+            // Só o arquivo do cofre recém-enviado e ainda solto; nunca serve de
+            // atalho para outro tipo de documento privado da mesma pessoa.
+            pode = img.uploaded_by === userId && ImageService.isPrivada(img.imagem_url) && !(await ImageService.emUsoComoProva(imagemId));
+        }
+        for (const l of links) {
+            if (pode) break;
+            // Vínculo retirado ou gasto apagado: o arquivo deixa de abrir.
+            if (l.deleted || l.atividade.deleted) continue;
+            const a = l.atividade;
+            if (!a.grupo_id) pode = a.created_by === userId;
+            else pode = (await GrupoAuthService.hasGrupoGrant(userId, a.grupo_id, 'financeiro', 'visualizar'))
+                || !!(await this.recorteProprioDe(userId, a.grupo_id, a.created_by, a.responsavel_pessoa_id));
+        }
+        if (!pode) throw new NotFoundError('Comprovante');
+        return ImageService.resolveArquivoPrivado(imagemId);
     }
 
     /** Soft-delete a lançamento's photo link (edit-modal ×). */
@@ -1477,7 +1547,7 @@ export class GastoService {
             quantidade: number | null; valor_unitario: number | null;
             /** Photos on this entry ({link id, url}) — cards aggregate the urls;
              *  the edit modal removes by link id. */
-            imagens: { id: string; url: string }[];
+            imagens: FotoLancamento[];
             created_at: Date;
             creator: PublicUserProfile | null;
             responsavel: ResponsavelEmbed | null;
@@ -1899,7 +1969,7 @@ export class GastoService {
                 imagens: {
                     where: { deleted: false },
                     orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                    select: { id: true, created_at: true, imagem: { select: { imagem_url: true } } },
+                    select: { id: true, created_at: true, imagem: { select: { id: true, imagem_url: true, mime_type: true } } },
                 },
                 atividade_id: true,
                 atividade: { select: { tipo: true, subtipo: true, data: true, responsavel: { select: responsavelEmbedSelect } } },
@@ -1943,9 +2013,7 @@ export class GastoService {
                 valor: Number(a.valor), data_atividade: a.data_atividade,
                 quantidade: a.quantidade == null ? null : Number(a.quantidade),
                 valor_unitario: a.valor_unitario == null ? null : Number(a.valor_unitario),
-                imagens: a.imagens
-                    .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '', enviado_em: i.created_at }))
-                    .filter((i) => !!i.url),
+                imagens: a.imagens.map((i) => fotoDoLancamento(i)).filter((i): i is FotoLancamento => !!i),
                 created_at: a.created_at, creator: toUserProfile(a.creator), responsavel: toResponsavelEmbed(a.responsavel),
             };
             // D67: lançamento do card do anúncio (produto_venda_id) — ou de
@@ -2238,6 +2306,9 @@ export class GastoService {
      *  - as fotos dos cards ficam (são as dos anúncios e da produção, as
      *    mesmas da vitrine — pedido da operadora em 2026-11-01); comprovantes
      *    de pagamento nunca estiveram no resumo (vivem no bucket privado);
+     *  - as fotos dos LANÇAMENTOS (gasto ou ganho) somem (pedido da operadora
+     *    em 2026-12-12): são nota, recibo ou comprovante, e comprovante só vê
+     *    quem é do grupo com acesso a finanças;
      *  - as HORAS não saem (D89, 2026-11-09): `horas` vira 0, `valor_hora`
      *    vira null e `registros_horas` vira lista vazia. Hora é anotação da
      *    própria pessoa e só existe em "Minhas finanças"; a prestação de
@@ -2268,6 +2339,11 @@ export class GastoService {
                     else if (ZEROS.has(k)) out[k] = 0;
                     else out[k] = walk(val);
                 }
+                // 2026-12-12: comprovante é de quem tem acesso às finanças do
+                // grupo. A foto de um lançamento (gasto ou ganho) é nota,
+                // recibo ou comprovante de Pix: em consulta sai vazia. As
+                // fotos dos cards (anúncio, produção) não têm `tipo` e ficam.
+                if ((out.tipo === 'gasto' || out.tipo === 'ganho') && Array.isArray(out.imagens)) out.imagens = [];
                 return out;
             }
             return v;

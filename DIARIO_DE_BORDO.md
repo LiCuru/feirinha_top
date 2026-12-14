@@ -19,6 +19,459 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-13 — o acesso à conta do Efí volta
+
+- Item 2 do checklist do teste fechado: a operadora recuperou o acesso à
+  conta dela no Efí (4 de 75 até a entrada da primeira vendedora).
+- A lista das contas com duas etapas, no plano, ganhou o Efí, o
+  gerenciador de senhas, a conta Google do "Entrar com Google" e o
+  celular que recebe os códigos. Sem mudança de código.
+- A operadora lembrou de mais serviços de fora (moderação de fotos,
+  estatísticas de uso; o de endereços entrou junto) e conferiu todas as
+  contas da lista. Fica para o dia da contratação a conta do provedor
+  do servidor.
+
+## 2026-12-13 — fim do dia: checklist do teste em 7 de 75
+
+- A operadora percorreu no celular: virar vendedora e ser aprovada (item 6),
+  comprar do grupo (item 18) e vender e entregar com etiqueta (item 22).
+  Marcados com a data de hoje.
+- Ficaram abertos, com nota no checklist: criar o grupo (item 8, ela quer
+  refazer), o grupo virar vendedor (13), anunciar pelo grupo (14) e a C2,
+  cadastrar produto no perfil de pessoa (dentro do item 85).
+- **Atenção para a próxima sessão:** quase tudo o que foi mudado hoje entrou
+  DEPOIS de ela percorrer essas jornadas ou no meio delas. A lista do que
+  ainda não foi visto no celular está em `docs/JORNADAS_A_PERCORRER.md`
+  ("Trechos novos ainda não vistos no celular"), com 20 linhas de 13/12.
+
+## 2026-12-13 — pedir documento ao grupo antes de aprovar (D136)
+
+- **Servidor (`grupoVendedorAutorizacaoService.ts`):** `pedirDocumento`,
+  `enviarDocumentoPedido` (quem administra o grupo) e `documentoArquivo`;
+  estado `aguardando_documento`, que continua "em análise" para aprovar e
+  rejeitar; a fila devolve o pedido pendente e os documentos enviados. Rotas
+  `POST …/grupo-vendedor/autorizacao/:id/pedir-documento`,
+  `POST …/:id/documento-pedido` e `GET …/:id/documentos/:docId/arquivo`.
+- **Banco:** migração aplicada nos dois bancos do ambiente de desenvolvimento;
+  `criacao_das_tabelas.sql` e `schema.prisma` atualizados
+  (`check-schema-sql.sh` confere). **No servidor de verdade há agora duas
+  migrações de 13/12 a aplicar antes de subir o código:**
+  `melhor_envio_identidade` e `grupo_documento_pedido`.
+- **App:** botão "Pedir documento" no card do grupo
+  (`PedirDocumentoVendedor.vue` ganhou `alvo="grupo"`), o pedido e os
+  documentos no card; no "Vender pelo grupo", a caixa com a mensagem e o
+  envio do arquivo; aviso nas Configurações do grupo e no painel de acesso.
+- **Dúvida sem resposta:** a operadora relatou um seletor que não escolhia
+  opção ao adicionar membro ao grupo. Não reproduzido (todos os seletores da
+  tela testados com toque real, num navegador de 390 px); aguardando ela dizer
+  qual seletor e se persiste depois de recarregar.
+- Testes: servidor, 25 nas três suítes de grupo (2 novos); app, 707 na
+  bateria inteira (5 novos). Não visto no celular.
+
+## 2026-12-13 — grupo sem a venda aprovada não entra na área de vender
+
+- **Achado da operadora:** pela lente de um grupo não convidado dava para
+  abrir a área de vender. Era de propósito ("sob a lente Venda sempre abre; a
+  superfície trancada se explica"), mas ficava diferente da pessoa sem
+  aprovação, que vê o "Quero vender" no lugar.
+- **Agora (`Mercado.vue`):** tocar em "Vender" pela lente pergunta ao servidor
+  se o grupo tem a venda aprovada. Sem aprovação, fica em Comprar e abre o
+  "Vender pelo grupo" (que, para grupo não convidado, mostra "Inscrições
+  fechadas durante o teste"). Um vigia cobre os outros caminhos que levam a
+  Vender (link de aviso, abertura do app, Voltar). Só barra com "não" explícito
+  do servidor; sem resposta, deixa entrar e o servidor barra as ações. A lente
+  de consulta não é afetada.
+- **Efeito a conhecer:** grupo com pedido em análise também fica de fora de
+  Vender até ser aprovado.
+- Testes: `Mercado.grupoSemVenda.test.ts` (4); bateria do app, 702.
+
+## 2026-12-13 — "Vender pelo grupo", identidade aproveitada do pedido de venda (D135) e busca na aba Identidades
+
+- **Formulário do grupo (`GrupoVendedorOnboarding.vue`, novo):** no desenho do
+  "Quero vender": uma coluna, ✓ no que já está feito, um botão. Mostra o que
+  falta a quem pede (CPF, identidade) e ao grupo (endereço pelo CEP, chave
+  Pix, forma de entrega com Melhor Envio, dia do repasse, cadastro fiscal),
+  grava pelos endpoints das Configurações do grupo e manda o pedido. Abre no
+  Mercado, sob a lente, ao tentar anunciar com o grupo sem autorização OU
+  autorizado e com dado faltando (antes era só um aviso). O servidor passou a
+  devolver `requisitos_grupo` no status da autorização do grupo.
+- **D135:** a pessoa aprovada como vendedora, com documento, não é mais
+  chamada a enviar a identidade de novo para agir pelo grupo. →
+  `docs/DECISION_LOG.md`.
+- **Moderação → Identidades:** campo "Buscar pelo nome ou pelo @" com botão
+  (o servidor procura em todas, não só nas 50 mais recentes); o cartão já
+  trazia o @ como link para o perfil quando a pessoa tem @, nos pendentes e
+  no histórico; quem ainda não escolheu um @ agora aparece como "ainda sem @".
+- Testes: servidor, 289 nas 24 suítes que tocam em identidade (1 teste novo,
+  com os três casos da D135 e a busca); app, 698 na bateria inteira (10 novos
+  do formulário do grupo, 2 da busca). Não visto no celular.
+
+## 2026-12-13 — código de rastreio com o link, no aviso e no card de quem vende
+
+- **Aviso "Pedido postado":** além do código, leva o endereço para acompanhar
+  (`CompraService.linkDeRastreio`: Correios para o código deles, Melhor
+  Rastreio para os outros).
+- **Card de entregas pendentes (`EtiquetaFrete.vue`):** com a etiqueta
+  comprada, mostra "Código de rastreio: … · acompanhar a entrega" assim que o
+  código existe no pedido (a fila passou a mandar `frete_rastreio`), sem
+  precisar abrir a etiqueta antes.
+- Testes: servidor, `melhorEnvio.test.ts` 26; app, 15 + 7. No sino o endereço
+  aparece como texto; virar link clicável ali seria outra mudança.
+
+## 2026-12-13 — link de rastreio para as outras transportadoras
+
+- Ao lado do código de rastreio (card da compra, card da venda e histórico de
+  entregas) só havia link quando o código era dos Correios. Para os outros
+  códigos entra "Acompanhar a entrega", que abre o Melhor Rastreio
+  (`https://www.melhorrastreio.com.br/rastreio/<código>`), o site de rastreio
+  do Melhor Envio, que aceita o código sem login.
+- No mesmo dia: "ponto de postagem" virou link para o mapa de pontos parceiros
+  do Melhor Envio; os botões da fila de entregas ficam na mesma linha, com o
+  texto quebrado; o título do item ficou centralizado de verdade.
+- **Não verificado com código real:** o site existe e o endereço abre, mas a
+  página é montada no navegador e não deu para conferir o resultado de um
+  rastreio de verdade (as etiquetas de teste são do sandbox).
+- Testes: os 685 do app passam; o link novo não tem teste próprio.
+
+## 2026-12-13 — despacho por transportadora: "postado" no lugar de "entregue"
+
+- **Pedido da operadora.** No envio por transportadora a baixa de quem vende
+  é a postagem: o pacote foi para a transportadora, não para quem comprou.
+- **Servidor:** o aviso a quem comprou passa a ser "Pedido postado", dizendo
+  que o pacote está a caminho, com o código de rastreio quando existe.
+  Entrega na cidade e retirada continuam "Pedido entregue".
+- **App (`Mercado.vue`):** botão "Registrar postagem ✓" e janela "Confirmar
+  postagem?" na fila de entregas; etapa "Postado" no card da venda; status
+  "postado" nos cards de compra e de venda; "Postado" no histórico do pedido;
+  explicação própria ao abrir o aviso; filtro "5. Entregue ou postado".
+- **O que NÃO mudou (escolha de quem implementou):** o status gravado no banco
+  continua `entregue` e o tipo do aviso continua `pedido_entregue`. Muda o
+  nome mostrado, não a máquina de estados: repasse, devolução, prazo de
+  arrependimento e "Não recebi" seguem contando a partir da baixa, como
+  antes. Um status novo de verdade ("postado", depois "entregue" quando o
+  rastreio confirmar) seria outra obra.
+- Testes: servidor, `melhorEnvio.test.ts` confere o aviso (38 nas duas suítes
+  rodadas); app, 18 nas duas suítes tocadas. Não visto no celular.
+
+## 2026-12-13 — link de dentro de uma gaveta aberta voltava para a tela anterior (corrigido)
+
+- **Sintoma (achado pela operadora no celular):** no card de entregas
+  pendentes, tocar no título do item não abria o produto.
+- **Causa:** `useBackButtonClose` (o que faz o Voltar do celular fechar
+  gavetas e janelas) empurra uma entrada no histórico quando algo abre e, ao
+  desmontar com a coisa ainda aberta, chama `history.back()` para tirá-la. Com
+  a gaveta da entrega aberta, o toque no link navegava para `/produto/<id>` e,
+  na desmontagem do Mercado, esse `back()` desfazia a navegação.
+- **Correção:** só volta se a entrada do topo do histórico ainda é a do
+  próprio helper (`history.state.popoverOpen`). Com uma rota nova por cima,
+  não mexe. Vale para todo link dentro de gaveta ou janela aberta, não só este.
+- **Como foi achado:** reproduzido num navegador de 390 px pela lente do
+  grupo, com uma conta temporária (apagada): a sequência era
+  `/mercado → /produto/… → /mercado`; depois da correção, para em `/produto/…`.
+  O teste automático da tela não pegava, porque o `back()` do histórico de
+  mentira não desfaz rota.
+- Testes: `backButtonCloseAoSair.test.ts` (3) e o do toque no título (em
+  `Mercado.entregaNaoRealizada.test.ts`). Type-check: 111, os de antes.
+
+## 2026-12-13 — card de entregas pendentes: etiqueta e itens no meio, título do item abre o anúncio
+
+- `EtiquetaFrete.vue`: área da etiqueta centralizada e botões com respiro.
+- `Mercado.vue`: "Itens da entrega" centralizados; o título de cada item em
+  azul e clicável, abrindo o anúncio do produto (mesmo padrão do card da
+  venda). O servidor passou a mandar o `post_id` de cada item na fila de
+  entregas (`compraService.ts`); item sem anúncio ligado fica em texto simples.
+- Testes: os 5 do card de entrega e os 14 do Melhor Envio continuam passando;
+  o toque no título não tem teste próprio. Não visto no celular.
+
+## 2026-12-13 — anúncios de um grupo não apareciam para uma compradora de outra cidade (ambiente de desenvolvimento)
+
+- **Causa:** o grupo não tinha nenhuma forma de entrega valendo (retirada e
+  entrega na cidade desligadas, e a chave de despacho desligada, embora a
+  conta do Melhor Envio do grupo tivesse sido conectada no mesmo dia). O
+  Mercado só mostra o anúncio a quem ele consegue chegar; sem despacho, um
+  grupo de outra cidade não aparece.
+- **Conserto:** dado, não código. A chave de despacho do grupo foi ligada
+  pela rotina do próprio app (`GrupoService.update`, que confere cadastro
+  fiscal e conta conectada). Conferido como a compradora: 5 anúncios do grupo
+  no Mercado e na página do grupo, com o selo de despacho. Os outros 2 do
+  grupo continuam fora por não estarem aprovados (um reprovado, um pendente).
+- **Fica a observação:** conectar a conta do Melhor Envio não liga o despacho
+  sozinho; são dois passos em Configurações.
+
+## 2026-12-13 — a cotação do despacho diz se tem coleta ou não
+
+- O servidor já levava `coleta` na cotação e no pedido; a tela só dizia
+  "com coleta" quando tinha. Agora diz dos dois jeitos: no card de Entregas de
+  quem vende, antes de gerar a etiqueta (`EtiquetaFrete.vue`), e na opção de
+  despacho do carrinho (`Mercado.vue`). Pedido antigo, sem a informação, não
+  diz nada. Sem mudança no servidor.
+- Testes: `MelhorEnvio.test.ts` 14. A linha do carrinho não tem teste próprio.
+  Não visto no celular.
+
+## 2026-12-13 — de quem é a conta do Melhor Envio conectada (D134)
+
+- A operadora percebeu que duas contas da Feirinha conectavam a mesma conta
+  do Melhor Envio sem aviso, e escolheu "mostrar e avisar". →
+  `docs/DECISION_LOG.md`, D134.
+- **Servidor:** `concluirConexao` lê `/api/v2/me` e guarda `me_conta_id`,
+  `me_email`, `me_nome`; `conectadaComIdentidade` devolve a conta e a lista
+  `tambem_em`; o estado de Configurações (`GET /auth/melhor-envio`) leva os
+  dois. Escopo `users-read` acrescentado ao pedido de autorização.
+- **Banco:** migração aplicada nos dois bancos do ambiente de desenvolvimento;
+  `criacao_das_tabelas.sql` e `schema.prisma` atualizados
+  (`check-schema-sql.sh` confere). Cliente do Prisma regenerado e as duas APIs
+  reiniciadas. **No servidor de verdade, aplicar a migração antes de subir
+  este código.**
+- **App:** `MelhorEnvioConta.vue` mostra a conta e o aviso.
+- **Mais cedo, no mesmo assunto:** o container da API foi recriado com o
+  endereço de retorno no túnel atual; depois disso o Melhor Envio passou a
+  responder `invalid_client`, que indica endereço de retorno diferente do
+  cadastrado no aplicativo do sandbox (a acertar no painel de lá).
+- Testes: servidor, `melhorEnvio.test.ts` 26 (4 novos); app,
+  `MelhorEnvio.test.ts` 13 (3 novos). A chamada real ao Melhor Envio não foi
+  exercida.
+
+## 2026-12-13 — sem forma de entrega não anuncia (D133); o retorno do Melhor Envio apontava para um túnel morto
+
+- **D133:** publicar anúncio exige uma forma de entrega valendo, da pessoa ou
+  do grupo; o despacho só conta com a conta do Melhor Envio conectada.
+  Servidor (`exigirFormaDeEntrega`), `tierStatus` (`liberado`,
+  `despacho_sem_conta`, `liberado_pelo_grupo`) e os textos do "Quero vender".
+  Chave `MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA` (padrão ligada; desligada no
+  ambiente de testes, com dois testes próprios que a ligam). →
+  `docs/DECISION_LOG.md`.
+- **Correção junto:** sob a lente de um grupo, o botão de anunciar olhava o
+  `liberado` pessoal, que inclui o endereço pessoal (e passaria a incluir a
+  entrega pessoal). Agora olha `liberado_pelo_grupo`.
+- **"Address not found" ao conectar o Melhor Envio (ambiente de
+  desenvolvimento):** `MELHOR_ENVIO_REDIRECT_URI` apontava para um túnel
+  `trycloudflare` que não existe mais; o Melhor Envio devolvia a pessoa para
+  um endereço morto. O arquivo de ambiente foi apontado para o túnel atual do
+  app, mas só vale depois de recriar o container da API, e o mesmo endereço
+  precisa estar cadastrado no aplicativo do sandbox do Melhor Envio. Com túnel
+  de endereço sorteado isso se repete a cada reinício dos túneis.
+- Testes: servidor, 106 nas nove suítes que tinham sido afetadas; app, 19 no
+  formulário. Bateria completa do servidor rodada no fim (ver resultado na
+  resposta do dia).
+
+## 2026-12-13 — histórico de conversas sempre à vista no card da moderação
+
+- A pedido da operadora, o botão "Ver todo o histórico de conversas" saiu: o
+  card busca o histórico completo ao abrir e mostra sempre, com a anotação
+  inteira de cada registro, quem registrou e quando; o que foi tirado aparece
+  riscado, com quem tirou. Uma lista só (antes havia a lista dos registros
+  valendo e, atrás do botão, o histórico). Se a busca falhar, ficam os
+  registros que vieram com o card. O botão "Registrar conversa ou visita"
+  ficou com a largura do texto. Vale para vendedores e grupos
+  (`ContatosVendedor.vue`).
+- Custo: uma chamada a mais por card ao abrir a aba.
+- Testes: 9 em `ContatosVendedor.test.ts`. Não visto no celular.
+
+## 2026-12-13 — abas de administração na pré-carga; anotação obrigatória no registro de conversa
+
+- **Por que as abas de administração abriam devagar.** As quatro abas
+  principais já tinham o código baixado em segundo plano logo depois da
+  primeira tela (`preCarregarAbas`, 27/11). Termos, Segurança, Moderação e
+  Mensalidades ficavam de fora: o código só era baixado no toque. A Segurança
+  é o maior arquivo de tela do app.
+- **O que mudou.** `carregadoresDeAdministracao` (em `utils/preCarregarAbas.ts`)
+  põe na mesma fila, depois das principais, só as abas de administração que a
+  conta tem no menu. Quem não administra nada não baixa nada a mais. Continua
+  valendo: não pré-carrega com economia de dados nem em rede 2G.
+- **O que não mudou.** Os dados de cada aba continuam sendo buscados ao abrir,
+  como nas outras. O ganho não foi medido com cronômetro; a conferir no
+  celular.
+- **Anotação obrigatória (pedido da operadora).** Registrar conversa, vídeo ou
+  visita sem anotação é recusado pelo servidor ("Escreva na anotação o que foi
+  conversado") e o "Salvar" fica desligado na tela. Registros antigos sem
+  anotação continuam valendo. Complementa a D132.
+- Testes: servidor 23 nas duas suítes tocadas; app 30 nas três suítes tocadas
+  (2 novos da pré-carga).
+
+## 2026-12-13 — aba Vendedores da moderação: conversa exigida para aprovar (D132) e ajustes de tela
+
+- **D132:** a pessoa só é aprovada com uma conversa, vídeo ou visita
+  registrada. Servidor (`approve`) e tela ("Aprovar" desligado, com aviso).
+  Grupo continua sem a trava. → `docs/DECISION_LOG.md`.
+- **Histórico de conversas:** `VendedorContatoService.historico` e
+  `GET /auth/moderacao/vendedor-contatos?usuario_id=…|grupo_id=…` devolvem
+  todos os registros, inclusive os tirados (com quem tirou e quando). No card,
+  "Ver todo o histórico de conversas".
+- **Tela (`Moderacao.vue`, `ContatosVendedor.vue`):** "Conversar no WhatsApp"
+  centralizado; documento enviado mostrado pelo `ComprovantesPix` (aberto,
+  centralizado, com data e hora; prop nova `rotulo-item`, para "Documento 1");
+  "Rejeitar" vermelho à esquerda e "Aprovar" à direita, espaçados; "Pedir
+  documento" na linha de baixo, no meio; data da conversa digitada em
+  dia/mês/ano, centralizada, no lugar do campo de data do navegador;
+  "Cancelar" e "Salvar" grandes e espaçados.
+- **Leitura minha de um pedido ambíguo:** "dd=mm=aaaa" foi entendido como
+  dd/mm/aaaa (com barras). Trocar por hífen é uma linha.
+- Testes: servidor, 47 nas cinco suítes tocadas (trava e histórico novos; três
+  suítes antigas passaram a registrar a conversa antes de aprovar); app, 51
+  nas seis suítes tocadas. Visto num navegador de 390 px com conta temporária
+  de moderação (apagada). Não visto no celular.
+
+## 2026-12-13 — janela de confirmação depois do "Quero vender"
+
+- A pedido da operadora, o aviso que sumia sozinho no canto deu lugar a uma
+  janela com um botão ("Entendi"): "Pedido enviado" quando o pedido foi para a
+  moderação, "Dados salvos" quando só gravou dados. Lembra de conectar o
+  Melhor Envio se o despacho foi marcado sem conta conectada. "Entendi" fecha
+  a janela e o formulário. Com erro, a janela não aparece.
+- Testes: 4 novos em `VendedorOnboardingFormulario.test.ts` (30 nas suítes do
+  modal). O caminho "Pedido enviado" não tem teste automático (depende de
+  anexar um arquivo); o de "Dados salvos" tem. Não visto no celular.
+
+## 2026-12-13 — nome obrigatório para pedir a venda; a moderação vê nome, CPF, WhatsApp e cidade
+
+- **Pedido da operadora.** Exigir o nome no "Quero vender"; mostrar na aba
+  Vendedores da moderação o nome, o CPF, o WhatsApp e a cidade de quem pede;
+  e um botão para conversar com a pessoa no WhatsApp.
+- **Servidor (`vendedorAutorizacaoService.ts`):** `request` recusa o pedido de
+  quem não tem nome ("Informe o seu nome…"); `tierStatus` devolve
+  `nome_preenchido`; a lista da moderação devolve `cadastro` (nome atual, CPF
+  inteiro, WhatsApp ativo mais recente, cidade e UF do endereço). A rota da
+  lista já era só de `moderacao / gerenciar`. Quem já vende não é afetado: o
+  nome só é exigido na hora de pedir.
+- **App:** campo Nome no topo do formulário (grava em `/auth/profile/nome`);
+  no card da moderação, o bloco com os quatro dados e o botão "Conversar no
+  WhatsApp" (`wa.me`, com o 55 na frente de número sem código do país).
+- **Para os textos legais:** a moderação passa a ver o CPF inteiro e o
+  WhatsApp de quem pede para vender também nesta tela (na aba Identidades o
+  CPF já aparecia inteiro). Conferir se a Política de Privacidade cobre.
+- Testes: servidor, `vendedorAutorizacaoService.test.ts` 16 (2 novos) e as
+  outras três suítes que enviam pedido, 39 ao todo; app, 42 nas suítes
+  tocadas (3 do nome, 3 do card). Não visto no celular.
+- A conta de teste da operadora foi apagada de novo, a pedido dela (mesmo
+  e-mail; o convite continua).
+
+## 2026-12-13 — "Quero vender na feirinha" vira um formulário só
+
+- **Pedido da operadora:** campos centralizados, um botão para confirmar tudo,
+  o CEP preenchendo o resto do endereço e a parte de entrega atualizada para
+  o Melhor Envio.
+- **`VendedorOnboarding.vue`:** a lista com um "Salvar" por requisito saiu. No
+  lugar, uma coluna centralizada (CPF, endereço, WhatsApp, chave Pix, forma de
+  entrega, cadastro fiscal, documentos, observação) e um botão no fim
+  (`confirmarTudo`): confere tudo aqui, mostra o erro embaixo de cada campo,
+  grava só o que falta, na ordem, pelos mesmos endpoints do perfil, e manda o
+  pedido de aprovação. Para no primeiro erro do servidor. O que já está
+  cumprido aparece com ✓ e sem campo.
+- **CEP:** ao completar 8 dígitos consulta `/auth/profile/enderecos/preview` e
+  mostra rua, bairro e cidade em campos só de leitura (o servidor guarda o CEP
+  e o complemento; o resto vem do CEP). Sobra "Número e complemento".
+- **Melhor Envio (D117):** terceira opção de entrega, "Vou despachar por
+  transportadora (Melhor Envio)", só quando o servidor tem a integração. Conta
+  já conectada: o despacho liga junto (`envio_correios`). Conta não conectada:
+  aviso de que se conecta depois em Configurações; nada é gravado para o
+  despacho. O texto antigo sobre Correios saiu.
+- **`CadastroFiscalForm.vue`:** prop `sem-botao` e método `salvarAgora()`, para
+  a tela que tem um botão só. Nas outras telas nada muda.
+- **Mudança de regra na tela (escolha minha):** antes dava para enviar o pedido
+  só com documento e cadastro fiscal; agora o botão exige também CPF, CEP,
+  WhatsApp, chave Pix e uma forma de entrega. O servidor não mudou.
+- Saiu o aviso "Confira seus dados de contato… Revisar meus dados" (os dados
+  agora estão no próprio formulário); o nome continua só no perfil.
+- Testes: `VendedorOnboardingFormulario.test.ts` (11), mais os de documento
+  pedido e teste fechado ajustados; 41 passando nas suítes tocadas. Visto num
+  navegador de 390 px com uma conta temporária convidada (apagada); não visto
+  no celular.
+- A pedido da operadora, uma conta de teste dela foi apagada de vez do banco
+  de desenvolvimento, com os registros de acesso que impediam a remoção. O
+  convite de teste fechado desse e-mail continua.
+
+## 2026-12-13 — as telas de administração passam a ser lidas no celular
+
+- **O que incomodava.** Medido num navegador com 390 px de largura: Moderação,
+  Mensalidades e Termos já cabiam. Na Segurança, as tabelas têm de 8 a 15
+  colunas (até 2100 px) vistas por uma janela de 340 px, com a coluna de
+  ações fixa cobrindo um terço; as gavetas de histórico têm de 900 a 1100 px
+  de largura; filtros e textos colavam na borda.
+- **O que mudou, só em tela de até 700 px e só nessas quatro telas.**
+  `frontend/src/utils/adminNoCelular.ts` põe a classe `admin-celular` no
+  `<body>` enquanto a tela está aberta e copia o título de cada coluna para
+  as células; `frontend/src/admin-celular.css` transforma cada linha de
+  `n-data-table` num cartão ("título: valor"), mantém como faixa de filtros
+  as colunas que trazem campo de filtro no cabeçalho, limita gavetas e
+  janelas à largura da tela e deixa a paginação quebrar de linha. As tabelas
+  simples rolam de lado dentro de si; a de "Trocas de dispositivo" quebra o
+  texto. No computador nada muda (larguras das colunas conferidas iguais
+  antes e depois, a 1280 px).
+- **Como foi conferido.** Chromium sem janela, 390 px, com uma conta
+  temporária de administração criada no banco de desenvolvimento e apagada
+  no fim: todas as abas das quatro telas, três gavetas, o guia dos alertas e
+  o histórico da Moderação. Nada transborda. Não foi visto num celular de
+  verdade; está na lista de trechos novos das jornadas.
+- **Fica sabendo.** No celular, a ordem dos campos do cartão é a ordem das
+  colunas. A conta temporária deixou linhas nos registros da Segurança do
+  ambiente de desenvolvimento (acessos e duas sessões revogadas por troca de
+  aparelho, de quando o tamanho da tela do navegador de teste mudou).
+- Testes: `adminNoCelular.test.ts` (5). Type-check do app: 111 erros, os
+  mesmos de antes.
+
+## 2026-12-12 — o plano vira três passos, decididos por lista de conferência
+`sem código`
+
+- **A pergunta dela:** o plano de não testar o sistema por fora antes do teste fechado era por segurança ou para não mexer na data? Resposta honesta: as duas coisas. Refeita a conta sem olhar para a data, faltavam três itens: um teste ativo no servidor de verdade, aviso de queda e de limite, e um plano de incidente escrito.
+- **O ritmo, medido aqui no diário:** 23 dias de trabalho em outubro, 23 em novembro; 12 jornadas aprovadas de 43, nenhuma dos portões desde 24/11. O que define a data é quantas sessões vão para as jornadas.
+- **Plano reescrito** (fica fora do repositório), para ler no celular, com cada item explicado para iniciante: o que é, por que existe e como saber que está pronto. Três passos: servidor no ar vazio (fevereiro de 2027), a primeira pessoa que vende (a partir de 11/04/2027, quando a lista fechar), o grupo (depois da primeira venda inteira da pessoa). A abertura de 25/03/2028 não muda.
+- **O que entrou na lista de antes da primeira cliente:** a jornada de apagar a conta (A5), o servidor montado cedo, o teste ativo entre contas feito por ela, vigia, lista do que o sistema guarda, plano de incidente e duas etapas nas contas dela.
+- **README:** a seção "Quando o sistema fica pronto" passou a mostrar os passos e o que é conferido antes de entrar gente de fora.
+- **Lista pública de conferência:** `docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`, a versão genérica do plano, para quem for instalar a própria feirinha: as duas listas (antes da primeira pessoa, antes do primeiro grupo), o plano de incidente e a rotina de depois. Sem clientes, datas ou pendências daqui. Ligada no README, no índice de `docs/` e no guia de deploy.
+- **Aviso de inscrições fechadas sem promessa de data:** a frase "As inscrições abrem para todo mundo ao fim do teste" virou "ainda estão sem data marcada", nos cinco lugares em que aparecia (pessoa e grupo, na tela e na resposta do servidor). O botão "Vender" continua aparecendo no teste: a porta fica visível e explica por que está fechada. Não visto no celular.
+- **Duas chaves no servidor (D126):** `MOTOBOY` e `ZARC_E_CLIMA`. A ideia dela era uma branch de deploy sem os endpoints que o primeiro teste não usa; ficou um código só, com chave no arquivo de ambiente, como a federação já era. Desligadas (o padrão num servidor), as 8 rotas do motoboy e as 8 consultas do ZARC, do clima e da previsão **nem são registradas** e respondem 404; o app esconde o botão "Chamar motoboy", fecha as páginas `/corrida` e `/entregador` e tira a aba "Risco ZARC" da faixa e do arrasto. A lista de cidades do Mercado fica sempre ligada. O `compose.yaml` de desenvolvimento liga as duas.
+- **Conferido no servidor de pé:** com as chaves desligadas, os dez endereços testados deram 404 e a busca de cidades continuou respondendo; com elas ligadas, voltaram a existir. Testes: 9 novos no servidor (um deles lê o `index.ts` e garante que nenhuma rota dessas áreas fica fora da chave) e 9 novos no app; as suítes vizinhas passam. **Não visto no celular.**
+- **O mapa que levou a isso:** o servidor tem 510 rotas. Venda por grupo não ganhou chave: as rotas de grupo não se cortam limpo, e o convite do teste fechado já fecha essa porta.
+- **Finanças no primeiro teste:** decisão dela. As jornadas E1 (registrar produção) e E2 (finanças pessoais) entraram no portão da primeira pessoa, que passou a ter 12 jornadas.
+- **Um tropeço do script de subida, consertado:** ao recriar os contêineres, o `scripts/subir.sh` parava numa migração de 09/12 que já estava no banco da feirinha de exemplo, mas não no registro dela. Registrei a migração e o script voltou a ir até o fim.
+- **A versão do servidor anotada no git, sem depender da memória:** `scripts/marcar-producao.sh`. O `ver` mostra o que está no ar, os commits novos e as migrações de banco que ainda faltam aplicar lá; o `marcar`, rodado depois de cada deploy conferido, cria a branch `producao` e uma etiqueta com a data. Não envia nada sem perguntar. Ensaiado numa cópia do repositório (primeiro deploy, atualização com 92 commits e 4 migrações, dois deploys no mesmo dia, volta atrás, pasta com mudança não commitada). O passo entrou no guia de deploy, seções 6 e 10. A etiqueta em si só nasce no primeiro deploy.
+- **Guia das etiquetas:** `docs/ETIQUETAS_E_VERSAO_DO_SERVIDOR.md`, para ela ter ao lado nos primeiros deploys: o que é uma etiqueta (não faz parte do commit), os quatro nomes do projeto (`main`, `producao`, `producao-DATA`, `IMAGE_TAG`), a rotina do primeiro deploy e de cada atualização, voltar atrás, e como consertar os enganos comuns.
+- **Discutido e não feito, anotado em "Depois do teste" do plano:** o GitHub rodar os testes e publicar as imagens a partir de uma etiqueta `candidata-DATA` (ela ainda não disse se quer), e um script de deploy com um comando só, rodado por ela e sem chave do servidor no GitHub, para depois de três deploys à mão.
+- **Pix conferido pelo banco no primeiro teste (D127):** decisão dela, contra a minha sugestão de testar em paralelo. Entrou no plano como um bloco próprio da lista da primeira vendedora: primeiro uma conta dela mesma, com pedidos pagos de verdade no servidor vazio; depois a conta de quem vende. A estimativa da lista passou para 28 a 40 sessões. Nenhuma conta real foi aberta ainda.
+- **Checklist na ordem de percorrer** (fora do repositório): o plano virado em 86 itens numerados, em dez fases, com um gráfico de texto no topo que abre em qualquer leitor de markdown no celular (barra geral, barra por fase, próximo item e ritmo mês a mês). Ela avisa o item que terminou; o agente marca a data e refaz o gráfico com um script.
+- **Jornadas de quem compra, mais uma vez:** ela reparou que chegar, entrar, comprar e acompanhar o pedido (A1, A2, B1, B2) não estavam entre as doze do portão, por já estarem aprovadas desde 24/11. Pedido dela: percorrer de novo, inteiras. Os itens 12 e 13 do checklist deixaram de ser "só os trechos novos" e viraram a jornada completa; a numeração não mudou.
+- **Congelamento adiado por ela:** o item 1 do checklist ganhou a marca `adiado`; continua aberto, mas o gráfico passa a apontar o item 2 como o próximo. Sugestão minha, ainda sem resposta: trocar o sim ou não por uma pergunta-filtro ("sem isso, a artesã fica travada numa das doze jornadas?") e deixar o congelamento rígido só no item 44.
+- **Prestação de contas só para quem vende (D128):** ideia dela. A consulta às contas do grupo da plataforma, que era aberta a qualquer conta, passou a valer só para a vendedora aprovada e para quem é de um grupo autorizado a vender; entra no primeiro teste. Para quem só compra a entrada some do seletor e o servidor recusa. Rascunhos dos Termos (10.8) e da Política (3.8, 4.3) ajustados, não publicados. Pedido seguinte dela, no mesmo dia: comprovante só para quem é do grupo com acesso a finanças; em consulta a foto do lançamento não sai do servidor e a tela não mostra a linha do comprovante. Testes: 10 novos no servidor. **Testado por fora, a pedido dela:** com duas contas temporárias (uma vendedora aprovada, uma compradora) e sem login, 16 endereços de leitura de finanças, fotos e histórico, com e sem a lente do grupo; nenhuma resposta trouxe o endereço, o id da foto ou o id do vínculo do comprovante que já existe no grupo. As tentativas de anexar, tirar, editar e apagar ficaram nos testes automáticos, no banco de teste, para não arriscar o dado real. Contas temporárias apagadas. **Não visto no celular.**
+- **Comprovante de gasto no cofre (D129):** pedido dela. A foto de um gasto deixou de ser foto comum com endereço público: sobe para o bucket privado e só sai por uma rota com login, para quem tem acesso às finanças daquele livro (ou é a dona do lançamento). Primeiro só o gasto; ela perguntou por que o ganho não ia junto, e passou a ir: toda foto de lançamento vai para o cofre, e a foto do ganho sai do carrossel do card e aparece no próprio lançamento. Uma rotina move os comprovantes antigos (copia, confere, só então apaga o público); os dois que existiam no computador de desenvolvimento (um gasto, um ganho) foram movidos. Testes: 17 novos no servidor. Testado por fora com contas temporárias: vendedora em consulta, compradora e sem login não abrem o arquivo. O envio pela tela **não foi visto no celular**.
+- **O primeiro teste vira um grupo de duas (D130):** decisão dela. A artesã não vende como pessoa: entra num grupo com ela, tudo anunciado como "Do grupo", sem repasse, com o Pix caindo na conta da artesã. Ela cadastra os produtos; a artesã aprova, recebe o aviso e despacha. O checklist foi refeito (88 itens, 75 até a artesã entrar): as jornadas de grupo e a ALT-5 vieram para antes da entrada, as finanças do grupo (E3) entraram e as pessoais (E2) ficaram, a pedido dela, e o repasse ficou na etapa das agricultoras. O plano ganhou um quadro com a mudança; os blocos antigos apontam para o checklist. Sem código.
+- **Congelamento confirmado por ela:** a lista do que fica ligado desde a artesã (15 itens, já com o grupo de duas) foi anotada no fim do checklist e ela fechou o item 1. Daqui até a artesã entrar, código novo é só conserto do que as jornadas revelarem dentro da lista; ideia nova vai para "Depois do teste" no plano.
+- **A conversa com a artesã foi para a fase 6 do checklist:** ela está na temporada de praia; as jornadas não dependem dela.
+- **Ela mesma gera as etiquetas do Melhor Envio para a artesã:** pela conta dela ligada ao grupo, adiantando o frete, com remetente e CEP de origem da artesã. Não precisa de código. Cobrar por esse serviço ficou anotado em "Depois do teste", no plano.
+- **Aplicativo de produção do Melhor Envio adiado por ela:** já tem a conta de verdade, mas por enquanto usa só o sandbox. O item foi para a fase 3 do checklist, logo antes de ligar o Melhor Envio no servidor.
+- **Checklist:** ela fechou o item das duas etapas nas contas. A conta dela no Efí já existe, mas a senha foi esquecida e a recuperação não funcionou hoje; tenta de novo.
+- **ALT-5 decidida e feita (D131):** ela pediu que o agente decidisse. Numa venda de grupo, confirmar o Pix, marcar "comprovante não confere" e desfazer a baixa passaram a exigir `financeiro / gerenciar`; quem comprou continua sem confirmar o próprio pagamento; integrante pode comprar do próprio grupo. Quem cuida do financeiro passou a conseguir abrir o pedido. Testes: 1 novo e 1 ajustado; as 7 suítes que tocam na baixa passam (204 testes). **Não visto no celular.**
+- **Ficou por confirmar:** o prazo de aviso à ANPD, com a advogada.
+
+## 2026-12-11 — entregador identificado, confirmado por quem vende, e o aviso de entrega (D125)
+`sem commit ainda`
+
+- **O que ela viu:** uma entrega aceita por motoboy não aparecia no Histórico de entregas. O histórico estava certo: ele só lista pedido com a entrega registrada. A falha era outra: o motoboy não tinha como avisar que entregou. Daí veio a pergunta dela: "não é uma brecha qualquer deslogado aceitar corrida?". Era: o primeiro que digitasse um nome via o endereço de quem comprou.
+- **Só pede a corrida quem tem conta com documento de identidade aprovado** pela moderação. O nome é o da conta; o WhatsApp vem preenchido e dá para corrigir. Quem comprou e quem vende o pedido não pedem a corrida dele.
+- **Quem vende confirma ou recusa.** Pedir não mostra endereço nenhum. O card do pedido mostra quem pediu, com "Confirmar" e "Recusar". Só o confirmado vê endereços e contatos, em qualquer aparelho em que estiver na conta dele. Recusar reabre o mesmo link.
+- **Link de cadastro de entregador** (`/entregador`): quem vende envia aos motoboys dela, pelo atalho do card, antes da primeira corrida. A página explica, leva a criar conta e recebe o documento.
+- **Do e-mail direto para o cadastro:** quem cria a conta a partir de `/entregador` (ou de um link de corrida) volta para lá depois de confirmar o e-mail, entrar e aceitar os termos. O destino viaja no link do e-mail de verificação; o servidor só aceita esses dois caminhos do próprio site.
+- **Nome na mesma tela:** a tela do entregador tem o campo do nome, com botão Salvar, junto do envio do documento. O texto de abertura da página saiu, a pedido dela.
+- **Aviso de entrega:** o entregador confirmado toca em "Avisar que entreguei". Não dá a baixa; manda o aviso a quem vende, que registra a entrega. Depois da baixa o pedido aparece no Histórico de entregas com "levado pelo motoboy …".
+- **Avisos no sino:** quem vende recebe "Entregador quer a corrida" e "Motoboy avisou que entregou"; o entregador recebe "Corrida confirmada", "Corrida não confirmada" e "Corrida cancelada".
+- **O que a plataforma continua não fazendo, de propósito:** distribuir corridas, pagar, avaliar ou manter lista de entregadores. Quem escolhe e paga é quem vende.
+- **Banco:** três colunas novas em `compra` (`frete_motoboy_avisou_em`, `frete_motoboy_usuario_id`, `frete_motoboy_pedido_em`), três migrações do dia, arquivo de criação das tabelas conferido, aplicadas nas duas feirinhas de desenvolvimento.
+- **Textos:** Termos 7.3-B e Política de Privacidade reescritos no rascunho; falta publicar e falta a revisão jurídica.
+- **Testes:** as suítes tocadas passam (40 no servidor, contando motoboy, e-mail de aviso, destino dos avisos e identidade; 47 no site). Conferido no servidor de pé: sem login não se pede corrida, e a rota antiga de aceitar não existe mais. **Não visto no celular.**
+- **CPF do entregador:** a tela do entregador pede também o CPF, com Salvar; sem ele não se pede corrida. Só a moderação o vê, no cartão da identidade, para conferir com o documento.
+- **"Dados enviados":** quando a pessoa completa nome, CPF e documento, abre um modal que confirma o envio, convida a ligar as notificações do aparelho e, ao fechar, leva à tela inicial.
+- **Aprovação por e-mail:** o resultado da conferência do documento (aprovado ou recusado) passou a ir também por push e por e-mail, numa categoria de aviso própria, com descadastro. O toque abre a página do entregador.
+- **Documento de identidade com confirmação:** ao escolher a foto ou o PDF do documento, a pessoa vê o arquivo e confirma antes de enviar, na mesma janela que o aplicativo usa para comprovantes ("Escolher outro" não envia nada). Vale na tela do entregador e no portão da lente de grupo.
+- **Confirmação do e-mail:** depois de confirmar (com ou sem senha), a pessoa vai direto para a tela de entrar, com o aviso de que deu certo.
+- **Convite de instalar o app no Firefox:** removido, a pedido dela. O Firefox não tem instalação por botão, e o convite só ensinava o caminho pelo menu e voltava a cada dez toques. No Chrome do celular e no iPhone nada mudou.
+- **Senha das contas de exemplo:** o banco ainda guardava a senha sorteada na subida de 09/12 (com túnel), de antes da decisão de 10/12 de usar sempre a fixa. Regravada nas duas feirinhas.
+
+## 2026-12-11 — o plano das duas datas é reescrito
+`sem código`
+
+- **Datas conferidas com calma:** teste fechado, só com convidadas, em 11/04/2027 (D100), e abertura ao público em 25/03/2028 (D98, confirmada hoje).
+- **Plano reescrito** (fica fora do repositório): a lista das jornadas que precisam estar percorridas antes do teste fechado, separadas em dois portões (pessoa que vende; grupo com repasse), a rodada leve de segurança de março de 2027 e os marcos até 2028. São 20 jornadas abertas para abril; as outras ficam para depois, até a abertura.
+- **Ficou por confirmar:** se código novo até abril é só correção, e se os cursos são condição para 2028.
+
 ## 2026-12-11 — o telefone sai do README
 
 - **README:** o aviso que trazia um número de WhatsApp agora manda abrir uma issue no GitHub.

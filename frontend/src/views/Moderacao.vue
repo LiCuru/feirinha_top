@@ -82,6 +82,27 @@
               <n-tag :type="statusTagType(a.status)">{{ a.status === 'aguardando_documento' ? 'aguardando documento' : a.status }}</n-tag>
             </div>
 
+            <!-- Dados de quem pede (2026-12-13): com eles a moderação confere o
+                 documento e decide; o botão abre a conversa no WhatsApp. -->
+            <div v-if="a.cadastro" class="cadastro-pedido" data-test="vend-cadastro">
+              <div class="cadastro-linha"><span class="cadastro-rotulo">Nome</span><span data-test="vend-cadastro-nome">{{ a.cadastro.nome || 'não informado' }}</span></div>
+              <div class="cadastro-linha"><span class="cadastro-rotulo">CPF</span><span data-test="vend-cadastro-cpf">{{ a.cadastro.cpf ? formatarCpf(a.cadastro.cpf) : 'não informado' }}</span></div>
+              <div class="cadastro-linha"><span class="cadastro-rotulo">WhatsApp</span><span data-test="vend-cadastro-whatsapp">{{ a.cadastro.whatsapp ? formatarTelefone(a.cadastro.whatsapp) : 'não informado' }}</span></div>
+              <div class="cadastro-linha"><span class="cadastro-rotulo">Cidade</span><span data-test="vend-cadastro-cidade">{{ cidadeDoCadastro(a.cadastro) }}</span></div>
+              <n-button
+                v-if="a.cadastro.whatsapp"
+                tag="a"
+                :href="linkWhatsapp(a.cadastro.whatsapp)"
+                target="_blank"
+                rel="noopener noreferrer"
+                type="info"
+                ghost
+                size="small"
+                class="cadastro-conversar"
+                data-test="vend-conversar-whatsapp"
+              >Conversar no WhatsApp</n-button>
+            </div>
+
             <p v-if="a.observacao" class="item-observacao">
               <strong>Observação:</strong> {{ a.observacao }}
             </p>
@@ -93,21 +114,21 @@
               <div v-if="a.documento_pedido_mensagem">Mensagem enviada: {{ a.documento_pedido_mensagem }}</div>
             </div>
 
-            <div v-if="a.documentos.length > 0" class="documentos">
-              <div class="documentos-label">Documentos enviados:</div>
-              <div class="documentos-grid">
-                <div
-                  v-for="d in a.documentos"
-                  :key="d.id"
-                  class="documento-thumb"
-                  :title="d.descricao ?? ''"
-                  @click="abrirImagem(d.imagem_url && d.imagem_url.startsWith('/auth') ? (privadasPdf[d.imagem_url] ? d.imagem_url : srcDoc(d.imagem_url)) : d.imagem_url, d.descricao)"
-                >
-                  <img v-if="srcDoc(d.imagem_url)" :src="srcDoc(d.imagem_url)!" :alt="d.descricao ?? 'documento'" />
-                  <span v-else>📄</span>
-                  <div v-if="d.descricao" class="documento-legenda">{{ d.descricao }}</div>
-                </div>
-              </div>
+            <!-- Documento enviado, do mesmo jeito que o comprovante aparece
+                 no card da venda (2026-12-13): a foto aberta, no meio, com a
+                 data do envio. O arquivo vem pelo caminho privado da moderação. -->
+            <div v-if="a.documentos.length > 0" class="documentos" data-test="vend-documentos">
+              <ComprovantesPix
+                :comprovantes="documentosComoComprovantes(a.documentos)"
+                :pago="false"
+                rotulo="Documento"
+                rotulo-item="Documento"
+                titulo="Documentos enviados"
+                sem-dropdown
+                sem-estado
+                centralizado
+                com-hora
+              />
             </div>
 
             <!-- D102: conversa / vídeo / visita com a pessoa, antes de aprovar. -->
@@ -123,13 +144,19 @@
                   <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
                 </div>
               </div>
-              <div class="acoes">
-                <n-button type="primary" :loading="busy === a.id" data-test="vend-aprovar" @click="confirmarAprovacaoVendedor(a)">
-                  Aprovar
-                </n-button>
-                <n-button :loading="busy === a.id" @click="abrirRejeicaoVendedor(a)">
+              <!-- D132: sem conversa registrada não aprova (o servidor também recusa). -->
+              <p v-if="!temConversa(a)" class="aviso-sem-conversa" data-test="vend-sem-conversa">
+                Registre uma conversa, um vídeo ou uma visita acima para liberar o "Aprovar".
+              </p>
+              <div class="acoes-decisao">
+                <n-button type="error" :loading="busy === a.id" data-test="vend-rejeitar" @click="abrirRejeicaoVendedor(a)">
                   Rejeitar
                 </n-button>
+                <n-button type="primary" :loading="busy === a.id" :disabled="!temConversa(a)" data-test="vend-aprovar" @click="confirmarAprovacaoVendedor(a)">
+                  Aprovar
+                </n-button>
+              </div>
+              <div class="acoes-pedir-doc">
                 <PedirDocumentoVendedor :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadVendedores()" />
               </div>
             </template>
@@ -174,10 +201,25 @@
           (qualquer permissão). Sem aprovação aqui, a lente do grupo fica
           fechada para a pessoa. O arquivo mora em área privada.
         </n-alert>
+        <!-- Busca pelo nome ou pelo @ (2026-12-13): vale para os pendentes e
+             para o histórico, e olha todas as identidades, não só as mais
+             recentes. Campo digitado com botão (regra da casa). -->
+        <div class="ident-busca" data-test="ident-busca">
+          <n-input
+            v-model:value="identBusca"
+            placeholder="Buscar pelo nome ou pelo @"
+            clearable
+            :input-props="{ autocomplete: 'off', autocapitalize: 'none' }"
+            data-test="ident-busca-campo"
+            @keyup.enter="loadIdentidades()"
+            @clear="() => { identBusca = ''; loadIdentidades() }"
+          />
+          <n-button type="primary" :loading="loadingIdent" data-test="ident-busca-botao" @click="loadIdentidades()">Buscar</n-button>
+        </div>
         <n-spin v-if="loadingIdent" />
         <n-empty
           v-else-if="identidadesFiltradas.length === 0"
-          :description="modo === 'pendente' ? 'Nenhum documento aguardando revisão' : 'Nenhum histórico ainda'"
+          :description="identBuscaAplicada ? `Ninguém encontrado com “${identBuscaAplicada}”` : modo === 'pendente' ? 'Nenhum documento aguardando revisão' : 'Nenhum histórico ainda'"
         />
         <div v-else class="lista">
           <n-card v-for="i in identidadesFiltradas" :key="i.id" class="item-card" size="small" :bordered="true">
@@ -187,7 +229,11 @@
                   {{ i.usuario?.nome ?? i.usuario?.username_slug ?? 'Usuário' }}
                   <router-link class="item-handle" v-if="i.usuario?.username_slug" :to="{ name: 'user-profile', params: { slug: i.usuario.username_slug } }" target="_blank" :title="'Abrir o perfil público de @' + i.usuario.username_slug">@{{ i.usuario.username_slug }}</router-link>
                 </div>
+                <!-- Quem ainda não escolheu um @ não tem perfil público para abrir. -->
+                <div v-if="!i.usuario?.username_slug" class="item-sub" data-test="ident-sem-arroba">ainda sem @ (sem perfil público para abrir)</div>
                 <div class="item-sub">Enviado em {{ formatDate(i.enviado_em) }}</div>
+                <!-- D125: o CPF que a pessoa cadastrou, para conferir com o do documento. -->
+                <div class="item-sub" data-test="ident-cpf">{{ i.cpf ? `CPF cadastrado: ${formatarCpf(i.cpf)}` : 'Sem CPF cadastrado na conta' }}</div>
               </div>
               <n-tag :type="i.status === 'pendente' ? 'warning' : i.status === 'aprovada' ? 'success' : 'error'">{{ i.status }}</n-tag>
             </div>
@@ -345,10 +391,31 @@
               </div>
             </div>
 
+            <!-- D136 (2026-12-13): o documento que a moderação pediu ao grupo
+                 e está esperando, e os que o grupo já enviou. -->
+            <div v-if="a.status === 'aguardando_documento'" class="rejection" data-test="grupo-doc-pedido">
+              <strong>Aguardando o grupo enviar:</strong> {{ a.documento_pedido }}
+              <template v-if="a.documento_pedido_em"> (pedido em {{ formatDate(a.documento_pedido_em) }})</template>
+              <div v-if="a.documento_pedido_mensagem">Mensagem enviada: {{ a.documento_pedido_mensagem }}</div>
+            </div>
+            <div v-if="a.documentos?.length" class="documentos" data-test="grupo-documentos">
+              <ComprovantesPix
+                :comprovantes="documentosComoComprovantes(a.documentos)"
+                :pago="false"
+                rotulo="Documento"
+                rotulo-item="Documento"
+                titulo="Documentos enviados pelo grupo"
+                sem-dropdown
+                sem-estado
+                centralizado
+                com-hora
+              />
+            </div>
+
 <!-- D102: conversa / vídeo / visita com o grupo, antes de aprovar. -->
             <ContatosVendedor v-if="a.grupo?.id" alvo-tipo="grupo" :alvo-id="a.grupo.id" :contatos="a.contatos ?? []" @mudou="loadGrupos(true)" />
 
-                        <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
+                        <div v-if="modo === 'pendente' && emAnaliseGrupo(a)" class="acoes">
               <n-button type="primary" :loading="busy === a.id" :disabled="!podeAprovarGrupo(a)" data-test="grupo-aprovar" @click="confirmarAprovacaoGrupo(a)">
                 Aprovar
               </n-button>
@@ -358,6 +425,8 @@
               <span v-if="!podeAprovarGrupo(a)" class="item-sub" data-test="grupo-aprovar-trava">
                 Só se aprova grupo pedido por pessoa com CPF e identidade aprovada — resolva na aba Identidades.
               </span>
+              <!-- D136: falta um documento do grupo? Pede em vez de rejeitar. -->
+              <PedirDocumentoVendedor alvo="grupo" :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadGrupos()" />
             </div>
             <template v-else>
               <div v-if="a.reviewer" class="item-revisor">
@@ -927,10 +996,12 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useAdminNoCelular } from '../utils/adminNoCelular'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '../utils/api'
-import { PERFIL_FISCAL_LABEL } from '../utils/documentosFiscais'
+import { PERFIL_FISCAL_LABEL, formatarCpf } from '../utils/documentosFiscais'
+import { formatarTelefone, linkWhatsapp } from '../utils/contatoFormat'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import LinhaDoTempoModeracao from '../components/LinhaDoTempoModeracao.vue'
 import PedirDocumentoVendedor from '../components/PedirDocumentoVendedor.vue'
@@ -958,8 +1029,25 @@ interface Autorizacao {
 /** Uma decisão da moderação sobre uma autorização (append-only) — mesmo shape nas três filas. */
 interface HistoricoItem { id: string; acao: 'aprovada' | 'rejeitada' | 'revogada' | 'reativada' | 'documento_pedido' | 'documento_enviado'; motivo: string | null; por: UserRef | null; em: string }
 // Vendedor (Tier 0) — mesmo shape da Autorizacao de sementes, sem categoria.
+/** Nome, CPF, WhatsApp e cidade de quem pede para vender (só a moderação recebe). */
+interface CadastroPedido { nome: string | null; cpf: string | null; whatsapp: string | null; cidade: string | null; uf: string | null }
+/** D132: há conversa, vídeo ou visita registrada com quem pede? */
+function temConversa(a: { contatos?: ContatoVendedor[] }): boolean {
+  return (a.contatos?.length ?? 0) > 0
+}
+/** Documentos do pedido no formato que o ComprovantesPix lê (mais novo primeiro). */
+function documentosComoComprovantes(docs: DocumentoRef[]) {
+  return [...docs]
+    .sort((x, y) => String(y.uploaded_at ?? '').localeCompare(String(x.uploaded_at ?? '')))
+    .map((d) => ({ imagem_url: d.imagem_url, enviado_em: d.uploaded_at ?? null, nota: d.descricao ?? null }))
+}
+function cidadeDoCadastro(c: CadastroPedido): string {
+  if (c.cidade && c.uf) return `${c.cidade} / ${c.uf}`
+  return c.cidade || c.uf || 'não informada'
+}
 interface VendedorAutorizacao {
   id: string
+  cadastro?: CadastroPedido | null
   /** D102: conversas/visitas registradas pela moderação. */
   contatos?: ContatoVendedor[]
   usuario: UserRef | null
@@ -998,7 +1086,13 @@ interface GrupoAutorizacao {
   grupo_fiscal?: GrupoFiscal | null
   solicitante: UserRef | null
   solicitante_dados?: SolicitanteDados | null
-  status: 'pendente' | 'aprovada' | 'rejeitada' | 'revogada'
+  // D136: aguardando_documento = a moderação pediu um documento e espera o grupo.
+  status: 'pendente' | 'aguardando_documento' | 'aprovada' | 'rejeitada' | 'revogada'
+  documento_pedido?: string | null
+  documento_pedido_mensagem?: string | null
+  documento_pedido_em?: string | null
+  /** Documentos que o grupo enviou a pedido da moderação (arquivo privado). */
+  documentos?: DocumentoRef[]
   observacao: string | null
   submitted_at: string
   reviewed_at: string | null
@@ -1135,10 +1229,12 @@ const vendedoresFiltrados = computed(() =>
 function acaoRotulo(acao: string): string {
   return acao === 'documento_pedido' ? 'documento pedido' : acao === 'documento_enviado' ? 'documento enviado' : acao
 }
+const emAnaliseGrupo = (a: GrupoAutorizacao) => a.status === 'pendente' || a.status === 'aguardando_documento'
 const gruposFiltrados = computed(() =>
   modo.value === 'pendente'
-    ? gruposAut.value.filter((a) => a.status === 'pendente')
-    : gruposAut.value.filter((a) => a.status !== 'pendente'),
+    // D136: aguardando documento continua em análise (fica depois dos pendentes).
+    ? gruposAut.value.filter(emAnaliseGrupo).sort((a, b) => (a.status === 'pendente' ? 0 : 1) - (b.status === 'pendente' ? 0 : 1))
+    : gruposAut.value.filter((a) => !emAnaliseGrupo(a)),
 )
 
 // Tab labels — pending counts in Aprovar mode; total history counts when
@@ -1165,8 +1261,8 @@ const vendedoresTabLabel = computed(() => {
 })
 const gruposTabLabel = computed(() => {
   const n = modo.value === 'pendente'
-    ? gruposAut.value.filter((a) => a.status === 'pendente').length
-    : gruposAut.value.filter((a) => a.status !== 'pendente').length
+    ? gruposAut.value.filter(emAnaliseGrupo).length
+    : gruposAut.value.filter((a) => !emAnaliseGrupo(a)).length
   return `Grupos (${n})`
 })
 
@@ -1191,6 +1287,8 @@ interface Identidade {
   enviado_em: string
   reviewed_at: string | null
   rejection_reason: string | null
+  /** CPF cadastrado na conta (só dígitos), para conferir com o documento. */
+  cpf?: string | null
   arquivo_url: string
   conta_anterior_candidata?: { usuario_id: string; apagada_em: string | null; documento: 'cpf' | 'cnpj' } | null
   conta_anterior_vinculada_em?: string | null
@@ -1200,19 +1298,25 @@ const loadingIdent = ref(false)
 const identidadesFiltradas = computed(() => identidades.value)
 const identidadesTabLabel = computed(() => `Identidades (${modo.value === 'pendente' ? identidades.value.filter((i) => i.status === 'pendente').length : identidades.value.filter((i) => i.status !== 'pendente').length})`)
 
+/** Busca da aba Identidades: o que está digitado e o que valeu na última carga. */
+const identBusca = ref('')
+const identBuscaAplicada = ref('')
 async function loadIdentidades() {
   loadingIdent.value = true
+  const termo = identBusca.value.trim()
+  const q = termo ? `&q=${encodeURIComponent(termo)}` : ''
   try {
     if (modo.value === 'pendente') {
-      const r = await api.get('/auth/moderacao/identidades?status=pendente')
+      const r = await api.get(`/auth/moderacao/identidades?status=pendente${q}`)
       identidades.value = r.ok ? await r.json() : []
     } else {
       const [a, j] = await Promise.all([
-        api.get('/auth/moderacao/identidades?status=aprovada'),
-        api.get('/auth/moderacao/identidades?status=rejeitada'),
+        api.get(`/auth/moderacao/identidades?status=aprovada${q}`),
+        api.get(`/auth/moderacao/identidades?status=rejeitada${q}`),
       ])
       identidades.value = [...(a.ok ? await a.json() : []), ...(j.ok ? await j.json() : [])]
     }
+    identBuscaAplicada.value = termo
     void resolverPrivadas(identidades.value.map((i) => i.arquivo_url))
   } catch { message.error('Erro de conexão') }
   finally { loadingIdent.value = false }
@@ -1957,6 +2061,9 @@ watch(aba, () => { /* tab swap is local-only — no refetch */ })
 
 watch(modo, () => { void loadIdentidades() })
 
+// Leitura confortável no celular (ver utils/adminNoCelular.ts).
+useAdminNoCelular()
+
 onMounted(() => {
   loadVendedores()
   loadIdentidades()
@@ -2122,6 +2229,54 @@ $tablet: 640px
   align-items: center
   gap: 6px
   flex-wrap: wrap
+
+.ident-busca
+  display: flex
+  gap: 8px
+  margin-bottom: 10px
+
+.cadastro-pedido
+  margin: 8px 0 12px
+  padding: 8px 10px
+  border: 1px solid rgba(128, 128, 128, 0.3)
+  border-radius: 6px
+  font-size: 0.88rem
+
+.cadastro-linha
+  display: flex
+  gap: 10px
+  padding: 2px 0
+  overflow-wrap: anywhere
+
+.cadastro-rotulo
+  flex: 0 0 76px
+  color: rgba(255, 255, 255, 0.55)
+  font-size: 0.78rem
+  padding-top: 2px
+
+.cadastro-conversar
+  display: flex
+  width: fit-content
+  margin: 8px auto 0
+
+.aviso-sem-conversa
+  margin: 10px 0 0
+  font-size: 0.82rem
+  text-align: center
+  color: #f2c97d
+
+// Rejeitar à esquerda, Aprovar à direita; pedir documento na linha de baixo.
+.acoes-decisao
+  display: flex
+  justify-content: space-around
+  gap: 8px
+  margin-top: 12px
+
+.acoes-pedir-doc
+  display: flex
+  flex-direction: column
+  align-items: center
+  margin-top: 10px
 
 .item-observacao
   font-size: 0.85rem

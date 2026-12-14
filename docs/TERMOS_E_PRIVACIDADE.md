@@ -1,5 +1,7 @@
 # Termos de Uso e Política de Privacidade — onde estão e como publicar
 
+> **Revisado em 2026-12-12 — prestação de contas só para quem vende (D128), na mesma versão de 29/11/2026, ainda não publicada.** Termos 10.8 e Política 3.8 e 4.3 trocam "qualquer pessoa com conta" por "quem vende na Feirinha Top (a pessoa com o pedido de venda aprovado e quem participa de um grupo autorizado a vender)"; a Política 3.8 diz que quem só compra não vê.
+
 > **Revisado em 2026-12-05 — despacho só pelo Melhor Envio (D117), na mesma versão de 29/11/2026, ainda não publicada.** Nos Termos: 7.1 (o despacho existe só com a conta do Melhor Envio de quem vende conectada), 7.2 (o frete do despacho é o calculado nessa conta; sem resposta do Melhor Envio não há despacho naquela compra; sai a frase da estimativa), 7.3 (despacho só com etiqueta; pedidos antigos ainda aceitam rastreio, valor e recibo), 7.3-A (deixa de ser "opcional"; desconectar desliga o despacho) e 12.1 (sai "não gera etiqueta dos Correios"). Na Política: sai a linha dos Correios do item 4.2, porque a consulta de frete a eles não existe mais.
 
 > **Revisado em 2026-12-06 — a produção vinculada viaja na federação, na mesma versão de 29/11/2026, ainda não publicada.** Termos 5.8 e Política 4.5 passam a dizer que, além das fotos do anúncio, vai no catálogo a foto de capa de cada produção vinculada a ele. A página da produção não é copiada: o toque leva à feirinha de origem.

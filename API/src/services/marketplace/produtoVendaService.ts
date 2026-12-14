@@ -10,7 +10,7 @@ import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { ImageService } from '../content/imageService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, resolveUnidadeId, decToNum, areaCobreDestino, municipioResolvivel, origemDoDono, LocalRef } from './marketplaceUtils';
+import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, exigirFormaDeEntrega, resolveUnidadeId, decToNum, areaCobreDestino, municipioResolvivel, origemDoDono, LocalRef } from './marketplaceUtils';
 import { horaAtualBrasil, diaAtualBrasil, dentroDaJanela } from '../../utils/horarioComercial';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
@@ -558,6 +558,10 @@ export class ProdutoVendaService {
                     : 'Cadastre seu endereço (com cidade e UF) no perfil antes de anunciar — é ele que define a região que você atende.',
             );
         }
+        // 2026-12-13: sem forma de entrega valendo (retirada, entrega na
+        // cidade ou despacho com a conta do Melhor Envio conectada) o anúncio
+        // não teria como chegar a quem compra. Vale para pessoa e para grupo.
+        await exigirFormaDeEntrega(grupoId ? null : userId, grupoId);
 
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');

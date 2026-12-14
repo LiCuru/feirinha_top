@@ -1,8 +1,10 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles, fetchGrupoRefs, isValidCpf } from './marketplaceUtils';
+import { fetchUserProfiles, fetchGrupoRefs, isValidCpf, origemDoDono, municipioResolvivel, estadoDaEntrega } from './marketplaceUtils';
+import { GrupoRepasseService } from './grupoRepasseService';
 import { NotificacaoService } from './notificacaoService';
-import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
+import { VendedorAutorizacaoService, moderadores } from './vendedorAutorizacaoService';
+import { ImageService } from '../content/imageService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { IdentidadeService, type IdentidadeStatus } from '../user/identidadeService';
@@ -36,10 +38,18 @@ import { TesteFechadoService } from './testeFechadoService';
 const OBSERVACAO_MAX = 2000;
 const REJECTION_MAX = 2000;
 
-const ALL_STATUS = ['pendente', 'aprovada', 'rejeitada', 'revogada'] as const;
+const DOCUMENTO_PEDIDO_MAX = 120;
+const MENSAGEM_PEDIDO_MAX = 1000;
+// D136 (2026-12-13): `aguardando_documento` = a moderação pediu um documento
+// ao grupo e espera o envio. Continua "em análise": pode ser aprovada
+// (dispensando o documento) ou rejeitada.
+const ALL_STATUS = ['pendente', 'aguardando_documento', 'aprovada', 'rejeitada', 'revogada'] as const;
+const EM_ANALISE: string[] = ['pendente', 'aguardando_documento'];
+/** Decidir ou receber o documento limpa o pedido pendente. */
+const SEM_PENDENCIA = { documento_pedido: null, documento_pedido_mensagem: null, documento_pedido_em: null, documento_pedido_por: null };
 type Status = (typeof ALL_STATUS)[number];
 /** O que a moderação fez — cada decisão vira uma linha em *_evento. */
-type Acao = 'aprovada' | 'rejeitada' | 'revogada' | 'reativada';
+type Acao = 'aprovada' | 'rejeitada' | 'revogada' | 'reativada' | 'documento_pedido' | 'documento_enviado';
 function isStatus(s: string): s is Status {
     return (ALL_STATUS as readonly string[]).includes(s);
 }
@@ -54,6 +64,13 @@ const fullSelect = {
     reviewed_by: true,
     reviewed_at: true,
     rejection_reason: true,
+    documento_pedido: true,
+    documento_pedido_mensagem: true,
+    documento_pedido_em: true,
+    documentos: {
+        orderBy: { uploaded_at: 'desc' },
+        select: { id: true, descricao: true, uploaded_at: true, enviado_por: true },
+    },
     eventos: {
         orderBy: { created_at: 'asc' },
         select: { id: true, acao: true, motivo: true, por: true, created_at: true },
@@ -79,7 +96,34 @@ export interface SolicitanteDados {
     vendedor_aprovado: boolean;
 }
 
+/**
+ * O que o GRUPO precisa ter para vender: endereço com cidade (é a origem da
+ * venda), uma forma de entrega valendo (D133), chave Pix (o dinheiro da venda
+ * do grupo entra nela), cadastro fiscal respondido e o dia do repasse (D53).
+ * Só o cadastro fiscal trava o PEDIDO de autorização; os outros travam o
+ * anúncio. O formulário pede todos de uma vez.
+ */
+async function requisitosDoGrupo(grupoId: string) {
+    const [g, origem, entrega] = await Promise.all([
+        prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true, perfil_fiscal_em: true } }),
+        origemDoDono(null, grupoId),
+        estadoDaEntrega(null, grupoId),
+    ]);
+    let repasseDefinido = true;
+    try { await GrupoRepasseService.exigirCicloDefinido(grupoId); } catch { repasseDefinido = false; }
+    return {
+        endereco_definido: municipioResolvivel(origem),
+        entrega_configurada: entrega.configurada,
+        despacho_sem_conta: entrega.despacho_sem_conta,
+        pix_configurado: Boolean(g?.pix_key),
+        cadastro_fiscal_respondido: g?.perfil_fiscal_em != null,
+        repasse_definido: repasseDefinido,
+    };
+}
+
 async function dadosDoSolicitante(userId: string): Promise<SolicitanteDados> {
+    // Vendedora aprovada com documento: ele vale como identidade (2026-12-13).
+    await IdentidadeService.aproveitarDocumentoDeVendedor(userId);
     const [u, ident, vendedorAprovado] = await Promise.all([
         prisma.usuario.findUnique({ where: { id: userId }, select: { cpf: true } }),
         prisma.usuarioIdentidade.findUnique({ where: { usuario_id: userId }, select: { id: true, status: true, enviado_em: true, reviewed_at: true } }),
@@ -132,6 +176,18 @@ async function hydrate(rows: any[]) {
         reviewed_at: r.reviewed_at,
         reviewer: r.reviewed_by ? (profiles.get(r.reviewed_by) ?? null) : null,
         rejection_reason: r.rejection_reason,
+        // D136: o documento que a moderação pediu e está esperando (só em aguardando_documento).
+        documento_pedido: r.documento_pedido ?? null,
+        documento_pedido_mensagem: r.documento_pedido_mensagem ?? null,
+        documento_pedido_em: r.documento_pedido_em ?? null,
+        // Documentos já enviados pelo grupo. O arquivo mora no bucket privado
+        // e só abre pelo proxy da moderação (a rota exige moderacao/gerenciar).
+        documentos: (r.documentos ?? []).map((d: any) => ({
+            id: d.id,
+            descricao: d.descricao,
+            uploaded_at: d.uploaded_at,
+            imagem_url: `/auth/grupo-vendedor/autorizacao/${r.id}/documentos/${d.id}/arquivo`,
+        })),
         // Trilha completa de decisões (mais antiga primeiro).
         historico: (r.eventos ?? []).map((e: any) => ({
             id: e.id,
@@ -205,6 +261,9 @@ export class GrupoVendedorAutorizacaoService {
         const meus = podeSolicitar ? await dadosDoSolicitante(viewerId) : null;
         return {
             grupo_id: grupoId,
+            // O que falta AO GRUPO para vender (2026-12-13): o formulário
+            // "Vender pelo grupo" mostra e resolve cada item no mesmo lugar.
+            requisitos_grupo: await requisitosDoGrupo(grupoId),
             // 2026-10-22: quem administra o grupo pede, não só quem o criou.
             pode_solicitar: podeSolicitar,
             requisitos_solicitante: meus ? {
@@ -244,10 +303,13 @@ export class GrupoVendedorAutorizacaoService {
         // Quem pede responde pelo grupo: CPF + identidade aprovada (2026-10-26).
         await this.exigirSolicitanteIdentificado(userId, 'solicitar');
         const atual = await prisma.grupoVendedorAutorizacao.findFirst({
-            where: { grupo_id: grupoId, status: { in: ['pendente', 'aprovada'] } },
+            where: { grupo_id: grupoId, status: { in: [...EM_ANALISE, 'aprovada'] } },
             orderBy: { submitted_at: 'desc' },
             select: { status: true },
         });
+        if (atual?.status === 'aguardando_documento') {
+            throw new ValidationError('A moderação pediu um documento ao grupo: envie o documento em "Vender pelo grupo" em vez de fazer outro pedido');
+        }
         if (atual?.status === 'pendente') {
             throw new ValidationError('O grupo já tem uma solicitação aguardando revisão');
         }
@@ -286,14 +348,16 @@ export class GrupoVendedorAutorizacaoService {
     /** Admin aprova; o dono do grupo é notificado. */
     static async approve(id: string, moderatorId: string) {
         const existing = await this.getRaw(id);
-        if (existing.status !== 'pendente') {
+        // Aguardando documento também pode ser decidida: a moderação pode
+        // dispensar o documento (aprovar) ou desistir de esperar (rejeitar).
+        if (!EM_ANALISE.includes(existing.status)) {
             throw new ValidationError(`Solicitação já está ${existing.status}`);
         }
         // Só se aprova grupo pedido por pessoa identificada (2026-10-26).
         await this.exigirSolicitanteIdentificado(existing.requested_by, 'aprovar');
         await prisma.grupoVendedorAutorizacao.update({
             where: { id },
-            data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },
+            data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date(), ...SEM_PENDENCIA },
         });
         await registrarEvento(id, 'aprovada', moderatorId, null);
         // An authorized grupo IS a seller: keep the self-declared profile flag
@@ -319,12 +383,12 @@ export class GrupoVendedorAutorizacaoService {
             throw new ValidationError(`Motivo muito longo (máximo ${REJECTION_MAX} caracteres)`);
         }
         const existing = await this.getRaw(id);
-        if (existing.status !== 'pendente') {
+        if (!EM_ANALISE.includes(existing.status)) {
             throw new ValidationError(`Solicitação já está ${existing.status}`);
         }
         await prisma.grupoVendedorAutorizacao.update({
             where: { id },
-            data: { status: 'rejeitada', reviewed_by: moderatorId, reviewed_at: new Date(), rejection_reason: trimmed },
+            data: { status: 'rejeitada', reviewed_by: moderatorId, reviewed_at: new Date(), rejection_reason: trimmed, ...SEM_PENDENCIA },
         });
         await registrarEvento(id, 'rejeitada', moderatorId, trimmed);
         await NotificacaoService.emit({
@@ -338,6 +402,103 @@ export class GrupoVendedorAutorizacaoService {
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
+    }
+
+    /**
+     * D136 (2026-12-13): falta um documento do grupo (contrato social, cartão
+     * do CNPJ, ata…). A moderação diz QUAL e escreve a mensagem; o pedido sai
+     * da fila (`aguardando_documento`) e quem pediu é avisado. Pode ser pedido
+     * de novo enquanto o grupo não enviar (corrige o pedido anterior).
+     */
+    static async pedirDocumento(id: string, moderatorId: string, documento: string, mensagem: string) {
+        const doc = (documento ?? '').trim();
+        const msg = (mensagem ?? '').trim();
+        if (!doc) throw new ValidationError('Diga qual documento está faltando');
+        if (doc.length > DOCUMENTO_PEDIDO_MAX) throw new ValidationError(`Nome do documento muito longo (máximo ${DOCUMENTO_PEDIDO_MAX} caracteres)`);
+        if (!msg) throw new ValidationError('Escreva a mensagem que o grupo vai ler');
+        if (msg.length > MENSAGEM_PEDIDO_MAX) throw new ValidationError(`Mensagem muito longa (máximo ${MENSAGEM_PEDIDO_MAX} caracteres)`);
+        const existing = await this.getRaw(id);
+        if (!EM_ANALISE.includes(existing.status)) {
+            throw new ValidationError(`Solicitação já está ${existing.status}`);
+        }
+        await prisma.grupoVendedorAutorizacao.update({
+            where: { id },
+            data: {
+                status: 'aguardando_documento',
+                documento_pedido: doc, documento_pedido_mensagem: msg,
+                documento_pedido_em: new Date(), documento_pedido_por: moderatorId,
+            },
+        });
+        await registrarEvento(id, 'documento_pedido', moderatorId, `${doc}: ${msg}`);
+        await NotificacaoService.emit({
+            usuarioId: existing.requested_by,
+            tipo: 'grupo_vendedor_autorizado',
+            titulo: `A moderação pediu um documento do grupo: ${doc}`,
+            corpo: `${msg} Envie a foto do documento em "Vender pelo grupo".`,
+            refTipo: 'grupo_vendedor_autorizacao',
+            refId: id,
+            grupoId: existing.grupo_id,
+            createdBy: moderatorId,
+        });
+        return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
+    }
+
+    /**
+     * Quem ADMINISTRA o grupo responde ao pedido de documento (não só quem
+     * fez o pedido de venda: a pessoa pode estar fora). O anexo entra no
+     * pedido e ele volta para a fila; a moderação é avisada.
+     */
+    static async enviarDocumentoPedido(id: string, userId: string, imagemId: string) {
+        const existing = await prisma.grupoVendedorAutorizacao.findUnique({
+            where: { id },
+            select: { id: true, grupo_id: true, status: true, documento_pedido: true },
+        });
+        if (!existing || !(await GrupoAuthService.canManage(userId, existing.grupo_id))) throw new NotFoundError('Solicitação');
+        if (existing.status !== 'aguardando_documento') {
+            throw new ValidationError('Esta solicitação não está esperando documento');
+        }
+        const img = await prisma.imagem.findFirst({ where: { id: imagemId, uploaded_by: userId, deleted: false }, select: { id: true } });
+        if (!img) throw new ValidationError('Você só pode anexar imagens que você mesmo enviou');
+        const pedido = existing.documento_pedido ?? 'Documento pedido pela moderação';
+        // O `where` com o status segura dois envios ao mesmo tempo: só um volta a fila.
+        const voltou = await prisma.$transaction(async (tx) => {
+            const u = await tx.grupoVendedorAutorizacao.updateMany({
+                where: { id, status: 'aguardando_documento' },
+                data: { status: 'pendente', ...SEM_PENDENCIA },
+            });
+            if (u.count === 0) return false;
+            await tx.grupoVendedorDocumentoImagem.create({ data: { autorizacao_id: id, imagem_id: imagemId, descricao: pedido.slice(0, 255), enviado_por: userId } });
+            await tx.grupoVendedorAutorizacaoEvento.create({ data: { autorizacao_id: id, acao: 'documento_enviado', por: userId, motivo: pedido } });
+            return true;
+        });
+        if (!voltou) throw new ValidationError('Esta solicitação não está esperando documento');
+        const grupo = (await fetchGrupoRefs([existing.grupo_id])).get(existing.grupo_id);
+        for (const modId of await moderadores()) {
+            await NotificacaoService.emit({
+                usuarioId: modId,
+                tipo: 'vendedor_documento_enviado',
+                titulo: 'Documento pedido ao grupo chegou para conferência',
+                corpo: `O grupo ${grupo?.nome ?? 'sem nome'} enviou "${pedido}". O pedido de venda do grupo voltou para a fila.`,
+                refTipo: 'grupo_vendedor_autorizacao',
+                refId: id,
+                createdBy: userId,
+            });
+        }
+        return { id, status: 'pendente' as const };
+    }
+
+    /**
+     * Arquivo de um documento do grupo (bucket privado). A AUTORIZAÇÃO é da
+     * rota (requireGrant moderacao/gerenciar); aqui só se confere o vínculo
+     * documento → pedido, para o proxy nunca servir imagem de fora dele.
+     */
+    static async documentoArquivo(autorizacaoId: string, docId: string) {
+        const doc = await prisma.grupoVendedorDocumentoImagem.findFirst({
+            where: { id: docId, autorizacao_id: autorizacaoId },
+            select: { imagem_id: true },
+        });
+        if (!doc) throw new NotFoundError('Documento');
+        return ImageService.resolveArquivoPrivado(doc.imagem_id);
     }
 
     /** Revoga uma aprovação anterior (violação encontrada depois). */

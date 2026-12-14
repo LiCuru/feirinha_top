@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import MinhasPlantas from '../MinhasPlantas.vue'
 import GastosResumo from '../../components/GastosResumo.vue'
 import { setGrupoContexto } from '../../stores/GrupoContexto'
+import { zarcEClima } from '../../utils/recursos'
 
 // Sub-abas de MinhasPlantas sob a lente de grupo: Finanças do grupo (/gastos)
 // e Minhas finanças (/minhas-financas) são rotas; clicar na aba é um push.
@@ -52,8 +53,11 @@ beforeEach(() => {
         if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
         if (url.startsWith('/auth/gastos/')) return ok([])
         if (url === '/auth/grupos') return ok([{ id: 'g1', nome: 'Associação Teste' }])
+        // A faixa destes testes é a de um servidor com o risco ZARC ligado.
+        if (url === '/recursos') return ok({ zarc_e_clima: true })
         return ok([])
     })
+    zarcEClima.value = true
     for (const id of ['topmenu-actions-slot', 'app-bottom-slot']) {
         document.getElementById(id)?.remove()
         const el = document.createElement('div'); el.id = id; document.body.appendChild(el)

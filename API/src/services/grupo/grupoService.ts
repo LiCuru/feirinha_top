@@ -371,11 +371,14 @@ export class GrupoService {
      * O grupo da plataforma como entrada de CONSULTA no seletor de lente (D79,
      * 2026-11-01): id, @, nome e logo, mais se a pessoa já é membro (aí ele já
      * está em listMine e o seletor não o repete). `null` sem
-     * GRUPO_PLATAFORMA_ID ou se o grupo não existe.
+     * GRUPO_PLATAFORMA_ID, se o grupo não existe ou, desde a D128
+     * (2026-12-12), se a pessoa não vende: para ela a entrada "Prestação de
+     * contas" nem aparece no seletor.
      */
     static async consultaPublica(viewerId: string) {
         const id = grupoPlataformaId();
         if (!id) return null;
+        if (!(await GrupoAuthService.podeConsultar(viewerId, id))) return null;
         const g = await prisma.grupo.findUnique({
             where: { id },
             select: {
@@ -523,11 +526,12 @@ export class GrupoService {
      * are a member of.
      */
     static async getOwnPermissions(grupoId: string, viewerId: string) {
-        // D79 (2026-11-01): quem não é do grupo da PLATAFORMA ainda consulta
-        // as finanças dele — um nível próprio, "consultar", implícito (sem
-        // linha de acesso, sem convite; a página de configurações do grupo não
-        // lista ninguém a mais). O front esconde o resto da lente.
-        if (!(await GrupoAuthService.canView(viewerId, grupoId)) && GrupoAuthService.ehConsultaPublica(grupoId)) {
+        // D79 (2026-11-01), D128 (2026-12-12): QUEM VENDE e não é do grupo da
+        // PLATAFORMA ainda consulta as finanças dele — um nível próprio,
+        // "consultar", implícito (sem linha de acesso, sem convite; a página
+        // de configurações do grupo não lista ninguém a mais). O front
+        // esconde o resto da lente. Quem não vende cai no assertCanView.
+        if (!(await GrupoAuthService.canView(viewerId, grupoId)) && (await GrupoAuthService.podeConsultar(viewerId, grupoId))) {
             return {
                 can_manage: false,
                 is_creator: false,
@@ -557,8 +561,8 @@ export class GrupoService {
             acesso: r.acesso.acesso,
         }));
         // D79: membro do grupo da plataforma SEM acesso a finanças consulta como
-        // qualquer pessoa — o nível implícito entra na lista, sem linha no banco.
-        if (GrupoAuthService.ehConsultaPublica(grupoId)
+        // quem vende — o nível implícito entra na lista, sem linha no banco.
+        if ((await GrupoAuthService.podeConsultar(viewerId, grupoId))
             && !(await GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'))) {
             permissoes.push({ funcionalidade: 'financeiro', acesso: 'consultar' });
         }

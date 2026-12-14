@@ -604,6 +604,67 @@ describe('estados do pedido não pulam nem voltam (ALT-4)', () => {
     });
 });
 
+describe('ALT-5: a baixa do Pix de uma venda de grupo é de quem cuida do financeiro', () => {
+    it('quem só cadastra produto não confirma, não recusa e não desfaz; quem tem financeiro/gerenciar faz os três', async () => {
+        const { GrupoService } = await import('../../src/services/grupo/grupoService');
+        const { GrupoMemberService } = await import('../../src/services/grupo/grupoMemberService');
+        const novo = (l: string) => createUserWithPassword({ email: `${l}-${randomUUID()}@example.com`, senha: 'Senha123!', email_validado: true });
+        const [deProdutos, deFinanceiro, produtora] = await Promise.all([novo('produtos'), novo('financeiro'), novo('produtora')]);
+        const grupo = await GrupoService.create(vendedor.id, { nome: `Grupo Caixa ${randomUUID().slice(0, 6)}` });
+        const dar = async (alvo: string, funcionalidade: string, acesso: string) => {
+            const [f, a] = await Promise.all([
+                prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } }),
+                prisma.acesso.findFirst({ where: { acesso }, select: { id: true } }),
+            ]);
+            const g = await GrupoMemberService.grantAccess({ granterId: vendedor.id, grupoId: grupo.id, targetUserId: alvo, funcionalidadeId: f!.id, acessoId: a!.id });
+            if ((g as any).pending) await GrupoMemberService.acceptInvite(alvo, grupo.id);
+        };
+        try {
+            await dar(deProdutos.id, 'produtos', 'gerenciar');
+            await dar(deFinanceiro.id, 'financeiro', 'gerenciar');
+            await dar(produtora.id, 'financeiro', 'visualizar');   // ver o caixa não é mexer nele
+            // Venda do grupo, comprada por alguém de fora, aguardando o Pix manual.
+            const compra = await prisma.compra.create({
+                data: { usuario_comprador_id: comprador.id, grupo_vendedor_id: grupo.id, usuario_vendedor_id: produtora.id, status: 'pending', total_amount: 10 },
+                select: { id: true },
+            });
+            const pag = await prisma.pagamentoPix.create({
+                data: { compra_id: compra.id, txid: randomUUID().replace(/-/g, ''), pix_amount: 10, pix_status: 'pending', split_mode: 'manual' },
+                select: { id: true },
+            });
+            const img = await prisma.imagem.create({ data: { imagem_url: `comprovantes/alt5-${randomUUID()}.jpg`, uploaded_by: comprador.id }, select: { id: true } });
+            const comp = await prisma.pagamentoPixComprovante.create({ data: { pagamento_pix_id: pag.id, imagem_id: img.id }, select: { id: true } });
+            const status = async () => (await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } }))?.status;
+
+            // Quem cadastra produto, quem só vê o caixa (e é a produtora do pedido), quem comprou e quem é de fora: todos recusados.
+            for (const semCaixa of [deProdutos.id, produtora.id]) {
+                await expect(CompraService.confirmarPagamento(compra.id, semCaixa)).rejects.toThrow(/financeiro/i);
+                await expect(CompraService.recusarComprovantePix(compra.id, comp.id, semCaixa, 'ilegivel')).rejects.toThrow(/financeiro/i);
+            }
+            await expect(CompraService.confirmarPagamento(compra.id, comprador.id)).rejects.toThrow(/financeiro/i);
+            expect(await status()).toBe('pending');
+
+            // Quem cuida do financeiro confirma; quem só cadastra produto não desfaz; o financeiro desfaz.
+            await CompraService.confirmarPagamento(compra.id, deFinanceiro.id);
+            expect(await status()).toBe('pago');
+            await expect(CompraService.reverterStatus(compra.id, deProdutos.id)).rejects.toThrow(/financeiro/i);
+            expect(await status()).toBe('pago');
+            await CompraService.reverterStatus(compra.id, deFinanceiro.id);
+            expect(await status()).toBe('pending');
+            // A criadora do grupo passa, como em todo grant.
+            await CompraService.confirmarPagamento(compra.id, vendedor.id);
+            expect(await status()).toBe('pago');
+        } finally {
+            await prisma.compra.deleteMany({ where: { grupo_vendedor_id: grupo.id } });
+            await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupo.id } });
+            const us = [deProdutos.id, deFinanceiro.id, produtora.id];
+            await prisma.notificacao.deleteMany({ where: { usuario_id: { in: us } } });
+            await prisma.grupo.deleteMany({ where: { id: grupo.id } });
+            await prisma.usuario.deleteMany({ where: { id: { in: us } } });
+        }
+    });
+});
+
 describe('quem comprou não dá baixa no próprio pagamento, nem em venda de grupo (ALT-5)', () => {
     it('integrante com produtos/gerenciar compra do grupo: a baixa dele é recusada', async () => {
         const { GrupoService } = await import('../../src/services/grupo/grupoService');
@@ -627,7 +688,16 @@ describe('quem comprou não dá baixa no próprio pagamento, nem em venda de gru
                 data: { compra_id: compra.id, txid: randomUUID().replace(/-/g, ''), pix_amount: 10, pix_status: 'pending', split_mode: 'manual' },
             });
 
-            // Ele É seller party (tem o grant) — e mesmo assim não confirma o que comprou.
+            // Desde 2026-12-12 (ALT-5 decidida) produtos/gerenciar nem chega
+            // na baixa: ela é de quem cuida do financeiro do grupo.
+            await expect(CompraService.confirmarPagamento(compra.id, membro.id)).rejects.toThrow(/financeiro/i);
+            // Com o financeiro na mão, quem comprou continua sem confirmar o que comprou.
+            const [ff, aa] = await Promise.all([
+                prisma.funcionalidade.findFirst({ where: { funcionalidade: 'financeiro' }, select: { id: true } }),
+                prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+            ]);
+            const g2 = await GrupoMemberService.grantAccess({ granterId: vendedor.id, grupoId: grupo.id, targetUserId: membro.id, funcionalidadeId: ff!.id, acessoId: aa!.id });
+            if ((g2 as any).pending) await GrupoMemberService.acceptInvite(membro.id, grupo.id);
             await expect(CompraService.confirmarPagamento(compra.id, membro.id)).rejects.toThrow(/próprio pagamento/i);
             const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } });
             expect(row?.status).toBe('pending');

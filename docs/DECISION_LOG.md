@@ -2113,6 +2113,7 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   conta, então deve ser neutro. Sem mudança de banco. Entrou durante o
   congelamento, a pedido da operadora.
 
+- *(Mudada pela D132 em 2026-12-13: para a pessoa, a conversa passou a ser exigida.)*
 - **D102 — Conhecer quem vende antes de aprovar: a moderação registra a
   conversa e a visita (2026-11-25).** Ideia da operadora, vinda da
   mesma conversa da D101: o pior caso é a conta de vendedora criada com
@@ -2892,3 +2893,326 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   banco e a ANPD em incidente (3.19);
   modelo do combinado escrito; revisão jurídica da seção de LGPD.
   → `docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`.
+
+- **D125 — Entregador identificado e confirmado por quem vende
+  (2026-12-11).**
+  - **O que havia (D114):** o primeiro que abrisse o link da corrida e
+    digitasse um nome e um WhatsApp via na hora o endereço e o contato de
+    quem comprou. O nome não era conferido. Se a mensagem do grupo fosse
+    repassada, um estranho chegava ao endereço de uma compradora.
+  - **Decisão da operadora:** entregador se identifica, como em qualquer
+    plataforma de entrega. Três peças:
+    1. **Só pede a corrida quem tem conta com nome, CPF e documento de
+       identidade aprovado** pela moderação (o mesmo documento e a mesma
+       fila que já existiam para agir pelo grupo). O CPF, pedido por ela
+       no mesmo dia, é visto só pela moderação, que o confere com o
+       documento.
+    2. **Quem vende confirma ou recusa** o entregador que pediu. Só o
+       confirmado vê endereços e contatos.
+    3. **Link de cadastro de entregador** (`/entregador`), que quem vende
+       envia aos motoboys dela antes da primeira corrida.
+    No mesmo dia entrou o **aviso de entrega**: o entregador confirmado
+    avisa que entregou; a baixa continua de quem vende.
+  - **O que a plataforma continua NÃO fazendo, de propósito:** não distribui
+    corridas, não mantém lista de entregadores, não paga, não define preço,
+    não avalia. Quem escolhe o entregador de cada corrida, combina e paga é
+    quem vende. A conferência de identidade existe para proteger o dado de
+    quem compra. A razão: a operadora responde como pessoa física e não tem
+    como sustentar uma discussão de vínculo com entregadores.
+  - **Escolhas do agente, a confirmar:** o nome mostrado é o da conta (não
+    se digita mais); quem comprou e quem vende o pedido não pedem a corrida
+    dele; recusar reabre o mesmo link, sem limite de tentativas além do
+    limite por IP; o entregador é avisado no sino quando é confirmado,
+    recusado ou quando a chamada é cancelada.
+  - **Falta:** ver no celular; publicar Termos 7.3-B e Política; revisão
+    jurídica (a conferência de identidade muda o risco de vínculo ou de
+    responsabilidade pela entrega?); a conferência do documento é visual,
+    sem validação automática.
+    → `docs/FRETE_E_POSTAGEM.md` §8.
+
+- **D126 — Motoboy e risco ZARC com chave no arquivo de ambiente; produção
+  e finanças pessoais entram no primeiro teste** (2026-12-12)
+  - **De onde veio:** a operadora propôs uma branch de deploy sem os
+    endpoints que o primeiro teste não usa, para diminuir a superfície de
+    ataque, mantendo outra branch com tudo para quem quer conhecer o
+    sistema.
+  - **Decisão:** o objetivo fica, o meio muda. Em vez de duas branches com
+    código diferente (que se afastam, e fariam testar um código e publicar
+    outro), o código é um só e cada instalação liga o que usa, como já era
+    com a federação e a compra pelo grupo. Duas chaves novas, desligadas
+    por padrão:
+    - `MOTOBOY=true`: as 8 rotas do motoboy (chamar, cancelar, confirmar,
+      recusar, a corrida e o cadastro de entregador).
+    - `ZARC_E_CLIMA=true`: as 8 consultas do risco ZARC, do clima e da
+      previsão do tempo. A busca de municípios fica sempre ligada, porque
+      o Mercado usa essa lista.
+    Desligada, a rota **não é registrada** no servidor e responde 404, como
+    qualquer endereço que não existe; o app pergunta em `GET /recursos` e
+    esconde o botão, as páginas e a aba. O `compose.yaml` de
+    desenvolvimento liga as duas.
+  - **O que a operadora decidiu sobre o resto:** produção e finanças
+    pessoais ficam ligadas no primeiro teste e entram na lista de jornadas
+    a percorrer antes dele (E1 e E2). Por isso não ganharam chave.
+  - **O que ficou de fora, por escolha do agente:** uma chave para a venda
+    por grupo. As rotas de grupo não se cortam limpo (o grupo da plataforma
+    depende delas), e o convite do teste fechado já impede um grupo não
+    convidado de vender.
+  - **Limite:** as chaves diminuem o que há para testar e proteger, mas as
+    áreas que mais interessam a um atacante (login, compras, perfil,
+    documentos, moderação) continuam ligadas. Não substituem o teste entre
+    contas.
+  - **Falta:** ver desligado no celular.
+    → `API/src/services/marketplace/recursos.ts`,
+    `docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md` §3.
+
+- **D127 — O Pix conferido pelo banco entra no primeiro teste** (2026-12-12)
+  - **Decisão da operadora:** o pagamento online, confirmado sozinho, tem
+    de funcionar desde a primeira pessoa que vende. A razão dela: enviar e
+    conferir comprovante é o passo em que quem tem pouca prática mais se
+    perde.
+  - **O que o agente propôs e ela recusou:** testar a integração em
+    paralelo, com uma conta da própria operadora, e deixar a primeira
+    vendedora entrar pelo Pix com comprovante. Ela quer como condição da
+    entrada.
+  - **Como entra:** primeiro uma conta da operadora, no servidor ainda
+    vazio, com pedidos pagos de verdade; só depois a conta de quem vende.
+    A credencial continua só no arquivo de ambiente e na pasta de segredos
+    (D123), com as duas permissões de cobrança. O Pix com comprovante
+    continua existindo como reserva.
+  - **O que isto muda:** a integração nunca falou com um banco de verdade
+    (D123, D124); a primeira ligação real confere e corrige o guia. A
+    entrada da primeira vendedora passa a depender do prazo de um banco e
+    de ela aceitar abrir a conta e a tarifa.
+  - **Falta:** tudo. Nenhuma conta real foi aberta.
+    → `docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`.
+- **D128 — A prestação de contas da plataforma é só para quem vende, e
+  entra no primeiro teste** (2026-12-12)
+  - **Decisão da operadora:** a prestação de contas (D107) faz parte do
+    primeiro teste, mas deixa de ser aberta a qualquer conta. Vê quem
+    vende.
+  - **Por quê:** presta-se contas a quem paga a mensalidade; a operadora é
+    pessoa física e a receita mostrada é parte da renda dela, então a
+    consulta fica com quem passou pela aprovação; e abrir depois é mais
+    simples do que fechar depois de publicado.
+  - **Quem conta como "quem vende"** (definição proposta pelo agente e
+    aceita): a pessoa cuja última solicitação de vendedora está aprovada,
+    e a criadora ou integrante (acesso aceito) de um grupo cuja última
+    solicitação de venda está aprovada. Pedido em análise, recusado ou
+    revogado não conta. Quem é do próprio grupo da plataforma continua
+    consultando.
+  - **O que muda no código:** `GrupoAuthService.podeConsultar` no lugar de
+    `ehConsultaPublica`, nas três portas: o resumo de Finanças, as
+    permissões e o card do seletor. Para quem só compra a entrada
+    "Prestação de contas" não aparece, e o servidor recusa mesmo com o id
+    do grupo mandado à mão. O que a consulta mostra não mudou.
+  - **Comprovantes fora da consulta** (pedido dela, no mesmo dia): a foto
+    de um lançamento (nota, recibo, comprovante) só aparece para quem é do
+    grupo com acesso a finanças. Em consulta o servidor manda a lista de
+    fotos do lançamento vazia e a tela não mostra a linha do comprovante
+    nem a contagem "gastos sem comprovante". As fotos dos cards (anúncio e
+    produção) continuam. Desfaz, na consulta, o que entrou em 2026-12-04.
+  - **O que se perde:** quem compra não vê para onde vai o dinheiro; quem
+    vende vê valores e datas, sem a prova de cada gasto.
+  - **Limites que continuam** (D107): com poucas pagantes dá para deduzir
+    de quem é um lançamento; os gastos são lançados à mão; no teste não há
+    mensalidade (D104), então aparecem só os gastos que a operadora lançar.
+  - **Falta:** ver no celular (vendedora vê, compradora não vê); os
+    textos (Termos 10.8, Política 3.8 e 4.3) ajustados no rascunho, ainda
+    não publicados. Entrou durante o congelamento, a pedido da operadora.
+    → `docs/PERMISSOES_DE_GRUPO.md`.
+- **D129 — A foto de um lançamento (gasto ou ganho) mora no cofre** (2026-12-12)
+  - **Pedido da operadora,** depois de ver que a consulta escondia o
+    comprovante mas o arquivo continuava num endereço público: quem tivesse
+    o endereço abria a imagem sem login.
+  - **Como ficou:** a foto de um lançamento sobe para o bucket privado, pela
+    mesma esteira do comprovante de Pix (`ImageService.createComprovante`):
+    `POST /auth/gastos/comprovante/arquivo`. Ela não tem endereço: o resumo
+    de Finanças devolve o caminho de um proxy autenticado,
+    `GET /auth/gastos/comprovantes/:imagemId/arquivo`.
+  - **Quem abre** (`GastoService.comprovanteArquivo`): no livro pessoal, a
+    dona do lançamento; no livro de um grupo, quem tem `financeiro /
+    visualizar` ou a integrante no gasto que ela mesma fez em seu nome; e,
+    antes de salvar, quem enviou o arquivo (a prévia). Quem só consulta a
+    prestação de contas, quem só compra e quem é do grupo sem acesso a
+    finanças recebem "não encontrado", a mesma resposta de um arquivo que
+    não existe. Comprovante retirado ou gasto apagado deixa de abrir.
+  - **Vale para gasto e para ganho.** A primeira versão, do mesmo dia,
+    guardava só a foto do gasto no cofre e deixava a do ganho pública (ela
+    ia para o carrossel do card), com uma regra de tirar as fotos antes de
+    trocar um lançamento de lado. A operadora perguntou por que o ganho não
+    ia para o cofre também; passou a ir. Ficou uma regra só: lançamento só
+    aceita arquivo do cofre. A foto do ganho deixa de aparecer no carrossel
+    do card e aparece no próprio lançamento, como o comprovante do gasto. A
+    regra da troca de lado saiu. O arquivo preso a um lançamento conta como
+    prova e não é apagado pela rota de imagens.
+  - **O que já existia:** `moverComprovantesAntigosParaCofre` copia para o
+    bucket privado, confere e só então apaga o arquivo público e a
+    miniatura. No computador de desenvolvimento havia dois (um de gasto,
+    um de ganho); foram movidos e o endereço antigo do primeiro, conferido,
+    passou a responder 404. O servidor ainda não tem dados.
+  - **Limite:** quem guardou um arquivo enquanto ele era público continua
+    com a cópia; o que se fecha é o endereço.
+  - **Falta:** ver no celular (anexar, ver e tirar um comprovante). Entrou
+    durante o congelamento, a pedido da operadora.
+    → `docs/DEPLOY_VPS.md` (seção 10), `docs/PERMISSOES_DE_GRUPO.md`.
+- **D130 — O primeiro teste é um grupo de duas, sem repasse** (2026-12-12)
+  - **Decisão da operadora:** a primeira pessoa de fora não vende como
+    pessoa. Entra num grupo com a operadora; a operadora cadastra os
+    produtos e a outra integrante produz, aprova e despacha.
+  - **Sem repasse:** todo anúncio é "Do grupo" (`do_grupo`), então a venda
+    não gera parte de ninguém. A chave Pix do grupo e a conta do Pix pelo
+    banco são da integrante que produz: o dinheiro cai direto na conta
+    dela (escolha da operadora, entre as duas contas possíveis).
+  - **O que o código já exige e passa a pesar:** quem anuncia pelo grupo
+    precisa da aprovação pessoal de vendedora além da do grupo; quem
+    cadastra não aprova o próprio anúncio; o grupo só anuncia com dia de
+    repasse escolhido.
+  - **O que isto muda no plano:** as jornadas de grupo (D1 a D6, F2, F10)
+    e a decisão ALT-5 passam para antes da primeira venda; as finanças do
+    grupo (E3) entram e as pessoais (E2) continuam; a revisão de código e o teste
+    ativo de grupo entram na rodada de segurança de antes da entrada. O
+    repasse (D8 a D10) continua na etapa do segundo grupo. A lista de
+    antes da entrada ficou maior.
+  - **Nada mudou no código.**
+- **D131 — A baixa do Pix de uma venda de grupo é de quem cuida do
+  financeiro (ALT-5 decidida)** (2026-12-12)
+  - **Pendência antiga da revisão de segurança de outubro.** Numa venda de
+    grupo com Pix e comprovante, bastava `produtos / gerenciar` (quem
+    cadastra anúncio) para confirmar que o dinheiro chegou. A operadora
+    pediu ao agente que decidisse; a decisão abaixo é do agente.
+  - **A regra:** numa venda de grupo, confirmar o Pix, marcar "comprovante
+    não confere" e desfazer uma baixa exigem `financeiro / gerenciar` no
+    grupo. Ser a produtora de um item ou ter `financeiro / visualizar` não
+    basta. A criadora do grupo e `perfil / gerenciar` passam, como em todo
+    grant. Em venda pessoal nada muda: quem vende dá a baixa.
+  - **Por quê:** quem confirma o dinheiro tem de ser quem vê o extrato da
+    conta do grupo, e não quem cadastra produto: duas funções, que podem
+    ser de duas pessoas.
+  - **Autocompra:** integrante pode comprar do próprio grupo (num grupo
+    pequeno é uma compra de verdade), mas quem comprou nunca confirma o
+    próprio pagamento, com ou sem o grant. Isso já existia e foi mantido.
+    Não se proibiu a compra em si.
+  - **O que veio junto:** quem tem `financeiro / gerenciar` passa a poder
+    abrir o pedido de venda do grupo, senão daria a baixa sem conseguir
+    vê-lo. Para enxergar a lista de vendas ainda é preciso `produtos /
+    visualizar`. Na tela, quem não tem o financeiro vê um aviso no lugar
+    dos botões.
+  - **O que não se resolve:** uma segunda conta da mesma pessoa; e a
+    criadora do grupo, que passa em tudo, pode dar baixa sem ver o extrato
+    quando a conta bancária é de outra integrante.
+  - **Não se aplica ao Pix conferido pelo banco,** em que ninguém dá baixa.
+  - **Falta:** ver no celular. → `docs/PERMISSOES_DE_GRUPO.md`.
+
+- **D132 — Ninguém é aprovado para vender sem uma conversa registrada
+  (2026-12-13).** Pedido da operadora. Muda a D102, que dizia "registro, não
+  portão".
+  - **Regra:** a aprovação de uma PESSOA como vendedora exige ao menos um
+    registro valendo em "Conhecer quem vende" (conversa por WhatsApp, chamada
+    de vídeo ou visita). Registro tirado não conta. O servidor recusa
+    (`VendedorAutorizacaoService.approve`); na tela o botão "Aprovar" fica
+    desligado, com o aviso do que falta.
+  - **Fica igual:** rejeitar e pedir documento não dependem de conversa;
+    reativar uma autorização revogada também não. A aprovação de GRUPO
+    continua sem a trava (não foi pedida).
+  - **Escolha de quem implementou:** vale qualquer um dos três tipos, não só
+    "conversa".
+  - **Anotação obrigatória (mesmo dia, pedido da operadora):** o registro
+    só é aceito com a anotação preenchida. Registros anteriores sem
+    anotação continuam valendo.
+  - **Junto, no mesmo dia:** o pedido de venda passou a exigir o nome; a
+    moderação vê nome, CPF, WhatsApp e cidade de quem pede, com o botão
+    "Conversar no WhatsApp"; o documento enviado aparece aberto no card; e há
+    o histórico completo de conversas, com os registros tirados
+    (`GET /auth/moderacao/vendedor-contatos`).
+  - **Falta:** ver no celular; conferir se a Política de Privacidade cobre a
+    moderação ver CPF e WhatsApp nesta tela.
+
+- **D133 — Sem forma de entrega não se anuncia; despacho só vale com o Melhor
+  Envio conectado (2026-12-13).** Pedido da operadora.
+  - **Regra:** a publicação de um anúncio é recusada quando o dono da venda
+    (a pessoa, ou o grupo num anúncio do grupo) não tem nenhuma forma de
+    entrega valendo: retirada, entrega na cidade ou despacho por
+    transportadora. O despacho só conta com a conta do Melhor Envio conectada
+    naquele momento; chave ligada sem conta não vale, e a mensagem diz isso.
+  - **Onde:** `exigirFormaDeEntrega` (em `marketplaceUtils.ts`), chamada em
+    `ProdutoVendaService.create`. No "Quero vender", `anunciar.liberado`
+    passou a incluir a forma de entrega, e `despacho_sem_conta` avisa do
+    despacho ligado sem conta.
+  - **Quem vende só pelo grupo:** `anunciar.liberado_pelo_grupo` pede só a
+    aprovação da pessoa. O endereço e a entrega conferidos são os do grupo.
+    Antes a tela exigia o endereço pessoal até para anunciar pelo grupo.
+  - **Chave:** `MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA`, ligada por padrão;
+    `false` só em desenvolvimento e nos testes antigos, como as outras travas.
+  - **Não muda:** anúncios já publicados continuam no ar. Quem ficar sem
+    forma de entrega depois de publicar não é despublicado; só não publica
+    anúncio novo.
+  - **Falta:** ver no celular.
+
+- **D134 — O site diz de quem é a conta do Melhor Envio conectada e avisa
+  quando a mesma conta está em outro lugar (2026-12-13).** Decisão da
+  operadora entre três caminhos (só mostrar, mostrar e avisar, proibir).
+  - **Por quê:** o site guardava só a autorização, sem saber de qual conta do
+    Melhor Envio. Num navegador já logado lá, outra conta da Feirinha que
+    clicasse em "Conectar" ficava ligada à carteira errada sem ninguém ver.
+  - **O que faz:** na conexão, lê `GET /api/v2/me` (escopo `users-read`) e
+    guarda o identificador, o nome e o e-mail da conta. Configurações mostra
+    "Conta do Melhor Envio: nome (e-mail)" e, se a mesma conta estiver
+    conectada em outra pessoa ou grupo, um aviso com os nomes.
+  - **Não proíbe.** A mesma conta em mais de um lugar é o caso do grupo de
+    duas (D130), em que a operadora gera as etiquetas.
+  - **Conexões antigas** ficam "não identificadas" até reconectar. Se o Melhor
+    Envio não informar a conta, a conexão vale do mesmo jeito.
+  - **Quem vê o quê:** só quem está conectado àquela conta vê o e-mail dela e
+    os nomes dos outros; no grupo, só quem gerencia.
+  - **Banco:** `migracao_2026-12-13_melhor_envio_identidade.sql` (três colunas
+    em `melhor_envio_conta`). Rascunho da Política de Privacidade (3.x)
+    atualizado; publicar junto com os outros textos.
+  - **Falta:** conectar de verdade no sandbox e ver a linha na tela (a
+    resposta do Melhor Envio foi lida da documentação, não de uma chamada
+    real).
+
+- **D135 — O documento do pedido de venda aprovado vale como identidade
+  (2026-12-13).** Achado da operadora no teste: a cliente enviou o documento
+  para vender e o site pediu de novo quando ela criou um grupo.
+  - **Por que acontecia:** eram dois cadastros separados. O pedido de venda
+    guarda os documentos dele; a lente de grupo exige a "identidade"
+    (`usuario_identidade`), que ninguém preenchia a partir do primeiro.
+  - **Regra:** quando a autorização de venda mais recente da pessoa está
+    aprovada e tem documento, a identidade consta como aprovada, apontando
+    para o mesmo arquivo e para quem aprovou a venda. Acontece na aprovação
+    da venda e, para quem foi aprovada antes, na primeira consulta à
+    identidade (`IdentidadeService.aproveitarDocumentoDeVendedor`).
+  - **Não vale ao contrário,** e não desfaz decisão: identidade REJEITADA pela
+    moderação continua rejeitada (a pessoa reenvia); identidade em análise
+    passa a aprovada se a venda foi aprovada com documento.
+  - **Quem ainda envia a identidade:** quem entra num grupo sem ter passado
+    pelo pedido de venda (entregadora, conferente) e o entregador (D125).
+  - **Ponto de atenção:** o pedido de venda aceita "documento com foto e CPF";
+    se a moderação aprovar uma venda só com o cartão do CPF, é esse arquivo
+    que fica como identidade. A conferência é de quem aprova.
+  - **Junto, no mesmo dia:** formulário "Vender pelo grupo"
+    (`GrupoVendedorOnboarding.vue`), aberto no lugar do aviso quando o grupo
+    não tem a venda aprovada ou não completou os dados; e busca por nome ou
+    @ na aba Identidades da moderação.
+
+- **D136 — A moderação pode pedir um documento ao grupo antes de aprovar a
+  venda (2026-12-13).** Pedido da operadora. É a D95 (pedir documento à
+  pessoa) estendida ao grupo.
+  - **Antes:** o pedido de venda do grupo não levava documento, e a fila só
+    tinha aprovar ou rejeitar.
+  - **Agora:** no card do grupo, "Pedir documento": a moderação diz qual
+    documento falta e escreve a mensagem. O pedido passa a
+    `aguardando_documento`, continua na fila (depois dos pendentes) e quem
+    pediu é avisado. Quem ADMINISTRA o grupo abre "Vender pelo grupo", lê a
+    mensagem e envia a foto ou o PDF; o pedido volta a `pendente` e a
+    moderação é avisada. O documento aparece no card, aberto.
+  - **Não é obrigatório:** a moderação pede quando achar que falta. Aprovar
+    sem pedir continua possível; pedido esperando documento também pode ser
+    aprovado (dispensando) ou rejeitado.
+  - **Quem vê o arquivo:** só a moderação. Fica no bucket privado, servido
+    pela rota que exige `moderacao / gerenciar` e confere o vínculo do
+    documento com aquele pedido.
+  - **Banco:** `migracao_2026-12-13_grupo_documento_pedido.sql` (quatro
+    colunas, dois CHECK e a tabela `grupo_vendedor_documento_imagem`).
+  - **Falta:** ver no celular; incluir nos textos de privacidade que o grupo
+    pode ter documentos guardados no pedido de venda.

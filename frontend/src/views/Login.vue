@@ -930,7 +930,7 @@ async function reenviarLink() {
   const email = authStore.emailNaoVerificado || formData.value.email;
   if (!email) return;
   reenviando.value = true;
-  try { reenvioMsg.value = await authStore.reenviarVerificacao(email); } finally { reenviando.value = false; }
+  try { reenvioMsg.value = await authStore.reenviarVerificacao(email, redirectSeguro(route.query.redirect)); } finally { reenviando.value = false; }
 }
 
 const forceChangeRules: FormRules = {
@@ -1328,9 +1328,12 @@ const handleRegister = async () => {
       message.error('As senhas não coincidem');
       return;
     }
+    // Quem chegou do cadastro de entregador (ou de um link de corrida) volta
+    // para lá depois de confirmar o e-mail, entrar e aceitar os termos.
     const result = await authStore.register(
       registerData.value.email,
-      registerData.value.senha
+      registerData.value.senha,
+      redirectSeguro(route.query.redirect),
     );
 
     if (result.success) {

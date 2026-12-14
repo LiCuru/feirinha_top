@@ -32,6 +32,9 @@
       <n-tag v-else-if="vendaStatus?.ultima?.status === 'pendente'" type="warning" size="small">
         {{ nomeGrupo }} pediu para vender — em análise
       </n-tag>
+      <n-tag v-else-if="vendaStatus?.ultima?.status === 'aguardando_documento'" type="warning" size="small">
+        {{ nomeGrupo }} pediu para vender — a moderação pediu um documento
+      </n-tag>
       <n-tag v-else type="default" size="small">
         {{ nomeGrupo }} ainda não pode vender
       </n-tag>

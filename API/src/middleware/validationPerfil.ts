@@ -1025,6 +1025,9 @@ export const produtoResponsavelBody = Joi.object({
 }).or('responsavel_pessoa_id', 'do_grupo');
 
 // ── Mensalidade (D93, 2026-11-18) ────────────────────────────────────────────
+export const comprovanteGastoParams = Joi.object({
+    imagemId: Joi.string().uuid().required(),
+});
 export const mensalidadeComprovanteIdParams = Joi.object({
     id: Joi.string().uuid().required(),
 });
@@ -1053,6 +1056,12 @@ export const mensalidadeRecusaBody = Joi.object({
 export const vendedorAutorizacaoIdParams = Joi.object({
     autorizacaoId: Joi.string().uuid().required(),
 });
+/** Arquivo de um documento do pedido de venda do grupo (D136). */
+export const grupoDocumentoArquivoParams = Joi.object({
+    id: Joi.string().uuid().required(),
+    docId: Joi.string().uuid().required(),
+});
+
 export const pedirDocumentoVendedorBody = Joi.object({
     documento: Joi.string().trim().min(1).max(120).required(),
     mensagem: Joi.string().trim().min(1).max(1000).required(),
@@ -1133,10 +1142,7 @@ export const chamarMotoboyBody = Joi.object({
 export const corridaRefParams = Joi.object({
     ref: Joi.string().pattern(/^[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{43}$/).required(),
 });
-export const verCorridaBody = Joi.object({
-    chave: Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/).optional().allow(null),
-});
-export const aceitarCorridaBody = Joi.object({
-    nome: Joi.string().trim().min(2).max(80).required(),
+// D125: o nome vem da conta; o entregador só confirma o WhatsApp.
+export const pedirCorridaBody = Joi.object({
     whatsapp: Joi.string().trim().min(10).max(20).required(),
 });

@@ -1,5 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
+import { zarcEClima } from '../recursos'
 import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO, SUBABAS_PERFIL, SUBABAS_PLANTAS_CONSULTA, pousoDaAba, tipoDaLente } from '../subabas'
+
+// Estes testes descrevem a faixa COM o risco ZARC ligado no servidor (como no
+// ambiente de desenvolvimento). Desligado, a sub-aba some: ver
+// recursosDesligados.test.ts.
+beforeEach(() => { zarcEClima.value = true })
 
 // 2026-10-17: vindo de "Aprovar anúncios" (Mercado) e arrastando para voltar
 // à aba Produção, o gesto caía em Risco ZARC. A regra: entrar pela esquerda

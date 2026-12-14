@@ -580,6 +580,10 @@ export const registerSchema = Joi.object({
             'string.max': 'Senha deve ter no máximo 128 caracteres',
             'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
         }),
+    // Para onde a pessoa ia quando criou a conta (cadastro de entregador ou
+    // link de corrida). O controller só aproveita os dois caminhos que
+    // conhece (destinoDoCadastro); aqui só se limita o tamanho.
+    destino: Joi.string().max(100).optional().allow(null, '')
 });
 
 // Validation middleware factory

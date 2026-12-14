@@ -77,3 +77,17 @@ export function marcaDoCadastro(senhaId: string): string {
 export function marcaDoCadastroConfere(cookie: unknown, senhaId: string): boolean {
   return typeof cookie === 'string' && cookie.length < 128 && assinaturasIguais(cookie, marcaDoCadastro(senhaId));
 }
+
+/**
+ * Para onde a pessoa vai depois de confirmar o e-mail, entrar e aceitar os
+ * termos (2026-12-11, D125). Hoje só o cadastro de entregador usa: quem chega
+ * por `/entregador` ou por um link de corrida e cria a conta volta para lá.
+ * O destino viaja no link do e-mail, então só entra o que casa EXATAMENTE
+ * com um destes dois caminhos do próprio site; qualquer outra coisa é
+ * ignorada (o link fica como sempre foi).
+ */
+const DESTINOS_DO_CADASTRO = [/^\/entregador$/, /^\/corrida\/[0-9a-fA-F-]{36}\.[A-Za-z0-9_-]{43}$/];
+export function destinoDoCadastro(v: unknown): string | null {
+    return typeof v === 'string' && v.length <= 100 && DESTINOS_DO_CADASTRO.some((r) => r.test(v)) ? v : null;
+}
+

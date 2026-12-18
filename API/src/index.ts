@@ -37,7 +37,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, upda
 import { previewCep, listEnderecos, addEndereco, removeEndereco, setEnderecoPublico } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile, setSocialProfilePublico } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp, setWhatsappPublico } from './controllers/userWhatsapp.controllers';
-import { getMeuCadastroFiscal, putMeuCadastroFiscal, consultarCnpjParaCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas, resumoFiscalVendas } from './controllers/fiscal.controllers';
+import { getMeuCadastroFiscal, putMeuCadastroFiscal, consultarCnpjParaCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas, resumoFiscalVendas, previaDimp, baixarDimp } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupoConsulta, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
@@ -117,7 +117,7 @@ import {
     consultarCnpjGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
     confirmarGrupoRepasse, contestarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
-    listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao, pedirDocumentoVendedorAutorizacao,
+    listVendedorAutorizacoes, dadosVendedorAutorizacao, dadosGrupoVendedorAutorizacao, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao, pedirDocumentoVendedorAutorizacao,
     avaliarFrete,
     getPagamentoModo,
     solicitarDevolucao, aceitarDevolucao,
@@ -168,7 +168,7 @@ import {
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
 
 // Import image controllers
-import { createImagem, createVideoImagem, deleteImagem, upload, uploadComprovante, getImagensByUserId } from './controllers/imagens.controllers';
+import { createImagem, createVideoImagem, deleteImagem, upload, uploadComprovante, uploadDocumentoPedido, MAX_FOTOS_DOCUMENTO, getImagensByUserId } from './controllers/imagens.controllers';
 
 // Import security dashboard controllers
 import {
@@ -176,7 +176,7 @@ import {
   getDeviceDetail, getDeviceSwaps, getUserDetail, findUsersBySlug, getGrupoSlugHistorico, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
   getActivityLogs, getActivityLogUserSuggestions, getActivityLogTableSuggestions,
-  getSuspiciousActivityLogs, getSuspiciousActivityReasonSuggestions, reviewSuspiciousActivity,
+  getSuspiciousActivityLogs, getSuspiciousActivityReasonSuggestions, reviewSuspiciousActivity, getConsultasDeDados, getPessoaDasConsultas,
   getAutoActionLogs, getAutoActionTypeSuggestions, reviewAutoAction,
 } from './controllers/securityDashboard.controllers';
 
@@ -263,12 +263,12 @@ import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAuto
 import { reembolsoEncerramentoService } from './services/marketplace/reembolsoEncerramentoService';
 import { comprovanteRecusadoService } from './services/marketplace/comprovanteRecusadoService';
 import {
-    enviarDocumentoIdentidade, getIdentidade, listIdentidades, aprovarIdentidade, rejeitarIdentidade,
+    enviarDocumentoIdentidade, getIdentidade, listIdentidades, dadosIdentidade, aprovarIdentidade, rejeitarIdentidade,
     baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor, enviarDocumentoPedidoVendedor,
     enviarDocumentoPedidoGrupo, pedirDocumentoGrupoVendedorAutorizacao, baixarDocumentoGrupoVendedor,
     vincularContaAnterior, getMinhaContaAnterior, getHistoricoExclusaoUsuario,
 } from './controllers/identidade.controllers';
-import { suspenderGrupo, reativarGrupo, suspenderUsuario, buscarUsuarioModeracao, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
+import { suspenderGrupo, reativarGrupo, suspenderUsuario, buscarUsuarioModeracao, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, listVendasSemNota, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
 import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/moderacaoLinhaDoTempo.controllers';
 import { bloqueioIdParams } from './middleware/validationPerfil';
@@ -1011,13 +1011,15 @@ taskRouter.get   ('/auth/vendedor/autorizacao/minhas',         ...A,            
 taskRouter.get   ('/auth/vendedor/tier',                       ...A,                                              getVendedorTierStatus);
 // Em que tela o app abre: vitrine, ou Minhas/Nossas vendas para quem tem anúncio ou venda pendente.
 taskRouter.get   ('/auth/vendedor/inicio',                     ...A,                                              getVendedorInicio);
+// D140: a fila traz só nome e @; os dados de cada pessoa vêm daqui, e a consulta fica registrada.
+taskRouter.get   ('/auth/vendedor/autorizacao/:autorizacaoId/dados', ...A, requireGrant('moderacao', 'gerenciar'), dadosVendedorAutorizacao);
 taskRouter.get   ('/auth/vendedor/autorizacao',                ...A, requireGrant('moderacao', 'gerenciar'),       listVendedorAutorizacoes);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveVendedorAutorizacao);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectVendedorAutorizacao);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/revogar',  ...A, requireGrant('moderacao', 'gerenciar'), revokeVendedorAutorizacao);
 // D95: faltou um documento — a moderação pede (com mensagem) e a pessoa responde com a foto.
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/pedir-documento',  ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorAutorizacaoIdParams), validateBody(pedirDocumentoVendedorBody), pedirDocumentoVendedorAutorizacao);
-taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/documento-pedido', ...A, uploadImageLimiter, validateParams(vendedorAutorizacaoIdParams), uploadComprovante.single('file'), enviarDocumentoPedidoVendedor);
+taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/documento-pedido', ...A, uploadImageLimiter, validateParams(vendedorAutorizacaoIdParams), uploadDocumentoPedido.array('file', MAX_FOTOS_DOCUMENTO), enviarDocumentoPedidoVendedor);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/reativar', ...A, requireGrant('moderacao', 'gerenciar'), reactivateVendedorAutorizacao);
 // Documentos da solicitação são RETIDOS após a decisão (registro de quem
 // vende — ver vendedorAutorizacaoService); só saem pelo proxy autenticado.
@@ -1032,6 +1034,7 @@ taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/reativar', ...A, re
 // SOLICITAÇÃO de vendedor também vive aqui (mesmo pipeline privado).
 taskRouter.post  ('/auth/identidade/documento',                ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarDocumentoIdentidade);
 taskRouter.get   ('/auth/identidade',                          ...A,                                                       getIdentidade);
+taskRouter.get   ('/auth/moderacao/identidades/:id/dados',     ...A, requireGrant('moderacao', 'gerenciar'),               dadosIdentidade);
 taskRouter.get   ('/auth/moderacao/identidades',               ...A, requireGrant('moderacao', 'gerenciar'),               listIdentidades);
 taskRouter.post  ('/auth/moderacao/identidades/:id/aprovar',   ...A, requireGrant('moderacao', 'gerenciar'),               aprovarIdentidade);
 taskRouter.post  ('/auth/moderacao/identidades/:id/rejeitar',  ...A, requireGrant('moderacao', 'gerenciar'),               rejeitarIdentidade);
@@ -1103,6 +1106,7 @@ taskRouter.get   ('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', 
 // QR do lote arquivado no ato do pagamento (auditoria) — produtor favorecido
 // ou financeiro/visualizar no grupo.
 taskRouter.get   ('/auth/repasses-lote/:loteId/qrcode/arquivo',               ...A,                    baixarQrCodeRepasse);
+taskRouter.get   ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/dados', ...A, requireGrant('moderacao', 'gerenciar'), dadosGrupoVendedorAutorizacao);
 taskRouter.get   ('/auth/grupo-vendedor/autorizacao',                  ...A, requireGrant('moderacao', 'gerenciar'), listGrupoVendedorAutorizacoes);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveGrupoVendedorAutorizacao);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectGrupoVendedorAutorizacao);
@@ -1113,7 +1117,7 @@ taskRouter.get   ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/cnpj',     ..
 // D136 (2026-12-13): a moderação pede um documento ao grupo antes de aprovar;
 // quem administra o grupo envia (bucket privado); só a moderação abre o arquivo.
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/pedir-documento',  ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorAutorizacaoIdParams), validateBody(pedirDocumentoVendedorBody), pedirDocumentoGrupoVendedorAutorizacao);
-taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/documento-pedido', ...A, uploadImageLimiter, validateParams(vendedorAutorizacaoIdParams), uploadComprovante.single('file'), enviarDocumentoPedidoGrupo);
+taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/documento-pedido', ...A, uploadImageLimiter, validateParams(vendedorAutorizacaoIdParams), uploadDocumentoPedido.array('file', MAX_FOTOS_DOCUMENTO), enviarDocumentoPedidoGrupo);
 taskRouter.get   ('/auth/grupo-vendedor/autorizacao/:id/documentos/:docId/arquivo',   ...A, requireGrant('moderacao', 'gerenciar'), validateParams(grupoDocumentoArquivoParams), baixarDocumentoGrupoVendedor);
 
 // Denúncias — moderation queue + review action (same grant gate).
@@ -1168,6 +1172,9 @@ taskRouter.get   ('/auth/mensalidade/comprovantes/:id/arquivo',     ...A, valida
 // como as outras abas de administração — pessoal, recusada sob lente de grupo.
 const OPERADORA_MENSALIDADES = requireGrant('mensalidades', 'gerenciar');
 taskRouter.get   ('/auth/plataforma/mensalidades',                  ...A, OPERADORA_MENSALIDADES,                                             getPainelMensalidades);
+// DIMP (2026-12-18): fica com a operadora das mensalidades; o arquivo traz CPF/CNPJ e cada download é registrado.
+taskRouter.get   ('/auth/plataforma/dimp/previa',                   ...A, OPERADORA_MENSALIDADES,                                             previaDimp);
+taskRouter.get   ('/auth/plataforma/dimp/arquivo',                  ...A, OPERADORA_MENSALIDADES,                                             baixarDimp);
 taskRouter.get   ('/auth/plataforma/mensalidades/historico',        ...A, OPERADORA_MENSALIDADES,                                             getHistoricoMensalidade);
 taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes',     ...A, OPERADORA_MENSALIDADES,                                             listarComprovantesMensalidade);
 taskRouter.put   ('/auth/plataforma/mensalidades/precos',           ...A, OPERADORA_MENSALIDADES, validateBody(mensalidadePrecosBody),        definirPrecosMensalidade);
@@ -1289,6 +1296,7 @@ taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/quarentena/liberar', ...A
 // D56: compradores bloqueados pelo vendedor/grupo (o bloqueio nasce na recusa de comprovante).
 taskRouter.get   ('/auth/vendedor/bloqueios',                      ...A,                                                 listBloqueiosComprador);
 taskRouter.delete('/auth/vendedor/bloqueios/:bloqueioId',          ...A, validateParams(bloqueioIdParams),               desbloquearComprador);
+taskRouter.get   ('/auth/moderacao/vendas-sem-nota',               ...A, requireGrant('moderacao', 'gerenciar'),                                                 listVendasSemNota);
 taskRouter.get   ('/auth/moderacao/usuarios/suspensos',            ...A, requireGrant('moderacao', 'gerenciar'),                                                 listUsuariosSuspensos);
 // F9 (2026-11-25): achar uma conta pelo endereço do perfil para suspender direto.
 taskRouter.get   ('/auth/moderacao/usuarios/buscar',               ...A, requireGrant('moderacao', 'gerenciar'),                                                 buscarUsuarioModeracao);
@@ -1637,6 +1645,9 @@ taskRouter.get('/previa/imagem/:tipo/:chave',                 previaImagemLimite
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
 // (FE-09: a aba de visão geral saiu; overview/risk-users/timelines/revoked-sessions
 //  e afins foram removidos junto — sem consumidor, sem rota.)
+// D139: registro de consultas a dados pessoais e documentos pela moderação.
+taskRouter.get('/admin/security/consultas-de-dados', authenticateSession, requireSecurityRead, monitorThreats, getConsultasDeDados);
+taskRouter.get('/admin/security/consultas-de-dados/pessoa/:id', authenticateSession, requireSecurityRead, monitorThreats, getPessoaDasConsultas);
 taskRouter.get('/admin/security/lockouts',            authenticateSession, requireSecurityRead, monitorThreats, getActiveLockouts);
 taskRouter.get('/admin/security/reembolsos-contestados', authenticateSession, requireSecurityRead, monitorThreats, getReembolsosContestados);
 taskRouter.get('/admin/security/comprovantes-recusados', authenticateSession, requireSecurityRead, monitorThreats, getComprovantesRecusados);
@@ -1885,8 +1896,8 @@ app.use((error: any, req: any, res: any, next: any) => {
         if (error.code === 'LIMIT_FILE_COUNT') {
             return res.status(400).json({
                 code: 400,
-                message: 'Muitos arquivos! Máximo permitido: 1 arquivo por vez',
-                error: 'Muitos arquivos! Máximo: 1 arquivo por vez'
+                message: 'Muitos arquivos de uma vez. Envie menos e tente de novo',
+                error: 'Muitos arquivos de uma vez. Envie menos e tente de novo'
             });
         }
         return res.status(400).json({

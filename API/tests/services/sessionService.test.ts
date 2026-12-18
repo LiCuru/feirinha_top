@@ -161,13 +161,29 @@ describe('SecureSessionService', () => {
       expect(session!.revoked).toBe(true);
     });
 
-    it('should reject and revoke when screenResolution changes (different hardware)', async () => {
+    // 2026-12-18: no computador a tela é a do monitor onde a janela está. Ligar
+    // ou desligar um monitor externo não pode derrubar a sessão.
+    it('should NOT reject when screenResolution changes on a desktop (external monitor)', async () => {
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;
 
       const validationResult = await SecureSessionService.validateSession(
         testSessionToken,
-        { ...desktopDevice, screenResolution: '1280x720' }
+        { ...desktopDevice, screenResolution: '2560x1080' }
+      );
+
+      expect(validationResult.valid).toBe(true);
+      const session = await prisma.sessao.findUnique({ where: { id: createResult.sessionId } });
+      expect(session!.revoked).toBe(false);
+    });
+
+    it('should reject and revoke when screenResolution changes on a phone (different hardware)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, mobileDevice);
+      testSessionToken = createResult.sessionToken;
+
+      const validationResult = await SecureSessionService.validateSession(
+        testSessionToken,
+        { ...mobileDevice, screenResolution: '412x915' }
       );
 
       expect(validationResult.valid).toBe(false);

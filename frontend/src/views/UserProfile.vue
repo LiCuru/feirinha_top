@@ -600,13 +600,11 @@ $tablet: 640px
   display: grid
   // Match Mercado's grid exactly: two products per line, one per line on mobile.
   grid-template-columns: repeat(2, 1fr)
-  gap: 12px
+  gap: 20px
   @media (max-width: $tablet)
     grid-template-columns: 1fr
 
 .produto-card
-  background-color: rgba(255, 255, 255, 0.04)
-  border-radius: 8px
   overflow: hidden
 
 // These `:deep` rules reach into the ProdutoCard children rendered below, so

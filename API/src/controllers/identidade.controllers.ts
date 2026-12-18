@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { ConsultaDadosService } from '../services/security/consultaDadosService';
 import { getClientIP } from '../utils/getClientIP';
 import { ContaAnteriorService } from '../services/user/contaAnteriorService';
 import { ContaExclusaoHistoricoService } from '../services/user/contaExclusaoHistoricoService';
@@ -21,7 +22,8 @@ function servirArquivo(res: Response, arquivo: Awaited<ReturnType<typeof ImageSe
     res.setHeader('Content-Type', arquivo.contentType);
     if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
     res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="${nome}${arquivo.isPdf ? '.pdf' : ''}"`);
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    // Sem cópia guardada no navegador: cada consulta passa pelo servidor e fica registrada (D138).
+    res.setHeader('Cache-Control', 'private, no-store');
     if (arquivo.buffer) { res.end(arquivo.buffer); return; }
     arquivo.body!.on('error', (err: Error) => {
         console.error('[identidade] stream error:', err.message);
@@ -48,7 +50,9 @@ export const enviarDocumentoIdentidade = async (req: Request, res: Response): Pr
 export const getIdentidade = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;
-        res.json(await IdentidadeService.status(userId));
+        // `grupo_id` (opcional): a lente pergunta se AQUELE grupo exige a identidade (D137).
+        const g = typeof req.query.grupo_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.query.grupo_id) ? req.query.grupo_id : null;
+        res.json(await IdentidadeService.status(userId, g));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -59,7 +63,20 @@ export const listIdentidades = async (req: Request, res: Response): Promise<void
         const status = typeof req.query.status === 'string' && ['pendente', 'aprovada', 'rejeitada'].includes(req.query.status)
             ? (req.query.status as 'pendente' | 'aprovada' | 'rejeitada') : 'pendente';
         const busca = typeof req.query.q === 'string' ? req.query.q : null;
-        res.json(await IdentidadeService.listar(status, 50, busca));
+        // D140: a fila só leva nome e @. O CPF e o arquivo vêm de /dados, cartão por cartão.
+        const fila = await IdentidadeService.listar(status, 50, busca);
+        res.json(fila.map((i) => ({ id: i.id, resumo: true, usuario: i.usuario, status: i.status, enviado_em: i.enviado_em, reviewed_at: i.reviewed_at })));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/moderacao/identidades/:id/dados — o cartão aberto; a consulta fica registrada (D140). */
+export const dadosIdentidade = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id ?? '')) { res.status(404).json({ error: 'Identidade não encontrada' }); return; }
+        const d = await IdentidadeService.detalhe(req.params.id);
+        await ConsultaDadosService.registrarPessoa(userId, d.usuario.id, 'Identidade: CPF e situação do documento');
+        res.json(d);
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -126,6 +143,24 @@ export const enviarDocumentoVendedor = async (req: Request, res: Response): Prom
 };
 
 /**
+ * Guarda as fotos do documento pedido (D146: uma ou mais) e faz o vínculo. Ou
+ * entram todas, ou nenhuma: se uma foto ou o vínculo falhar, as já gravadas são
+ * descartadas. Sem arquivo, responde 400 e devolve null.
+ */
+async function guardarEVincular<T>(req: Request, res: Response, userId: string, vincular: (imagemIds: string[]) => Promise<T>): Promise<T | null> {
+    const arquivos = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (arquivos.length === 0) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return null; }
+    const ids: string[] = [];
+    try {
+        for (const file of arquivos) ids.push(String((await ImageService.createDocumento({ file, userId })).id));
+        return await vincular(ids);
+    } catch (e) {
+        for (const id of ids) await ImageService.descartarUploadPrivado(id);
+        throw e;
+    }
+}
+
+/**
  * D95 — POST /auth/vendedor/autorizacao/:autorizacaoId/documento-pedido (multipart: file).
  * A pessoa responde ao pedido da moderação: a foto vai para o bucket privado,
  * entra na solicitação e ela volta para a fila. Se o vínculo falhar, o arquivo é descartado.
@@ -133,10 +168,9 @@ export const enviarDocumentoVendedor = async (req: Request, res: Response): Prom
 export const enviarDocumentoPedidoVendedor = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;
-        if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
-        const imagem = await ImageService.createDocumento({ file: req.file, userId });
-        const out = await ImageService.descartarSeFalhar(imagem.id, () =>
-            VendedorAutorizacaoService.enviarDocumentoPedido(req.params.autorizacaoId, userId, imagem.id));
+        const out = await guardarEVincular(req, res, userId, (ids) =>
+            VendedorAutorizacaoService.enviarDocumentoPedido(req.params.autorizacaoId, userId, ids));
+        if (!out) return;
         res.status(201).json({ id: out.id, status: out.status });
     } catch (e) { handleServiceError(e, res); }
 };
@@ -146,10 +180,9 @@ export const enviarDocumentoPedidoVendedor = async (req: Request, res: Response)
 export const enviarDocumentoPedidoGrupo = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;
-        if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
-        const imagem = await ImageService.createDocumento({ file: req.file, userId });
-        const out = await ImageService.descartarSeFalhar(imagem.id, () =>
-            GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.params.autorizacaoId, userId, imagem.id));
+        const out = await guardarEVincular(req, res, userId, (ids) =>
+            GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.params.autorizacaoId, userId, ids));
+        if (!out) return;
         res.status(201).json(out);
     } catch (e) { handleServiceError(e, res); }
 };
@@ -164,13 +197,13 @@ export const pedirDocumentoGrupoVendedorAutorizacao = async (req: Request, res: 
 export const baixarDocumentoGrupoVendedor = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;
-        servirArquivo(res, await GrupoVendedorAutorizacaoService.documentoArquivo(req.params.id, req.params.docId), 'documento-grupo');
+        servirArquivo(res, await GrupoVendedorAutorizacaoService.documentoArquivo(req.params.id, req.params.docId, userId), 'documento-grupo');
     } catch (e) { handleServiceError(e, res); }
 };
 
 export const baixarDocumentoVendedor = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;
-        servirArquivo(res, await VendedorAutorizacaoService.documentoArquivo(req.params.id, req.params.docId), 'documento-vendedor');
+        servirArquivo(res, await VendedorAutorizacaoService.documentoArquivo(req.params.id, req.params.docId, userId), 'documento-vendedor');
     } catch (e) { handleServiceError(e, res); }
 };

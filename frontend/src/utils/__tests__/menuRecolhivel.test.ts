@@ -42,6 +42,20 @@ describe('decidirMenu', () => {
     expect(acao({ ...base, max: 0, top: 0, recolhido: true })).toBe('mostrar')
   })
 
+  it('recuo do scrollTop com o conteúdo mudando de altura não mostra o menu', () => {
+    // Um cartão acima da tela encolheu 40px e o navegador recuou o scrollTop.
+    expect(decidirMenu({ ...base, top: 460, recolhido: true, conteudoMudou: true })).toEqual({ acao: null, referencia: 460 })
+    // O gesto seguinte, para baixo, parte da referência nova.
+    expect(decidirMenu({ ...base, ultimoTop: 460, top: 465, recolhido: true })).toEqual({ acao: null, referencia: 460 })
+    // Sem mudança de altura, subir continua mostrando.
+    expect(acao({ ...base, top: 460, recolhido: true, conteudoMudou: false })).toBe('mostrar')
+  })
+
+  it('conteúdo mudando de altura não impede recolher nem o topo de mostrar', () => {
+    expect(acao({ ...base, top: 540, conteudoMudou: true })).toBe('recolher')
+    expect(acao({ ...base, top: 0, recolhido: true, conteudoMudou: true })).toBe('mostrar')
+  })
+
   it('ignora overscroll elástico sem mexer na referência', () => {
     expect(decidirMenu({ ...base, top: -20, recolhido: true })).toEqual({ acao: null, referencia: 500 })
     expect(decidirMenu({ ...base, top: 2050 })).toEqual({ acao: null, referencia: 500 })

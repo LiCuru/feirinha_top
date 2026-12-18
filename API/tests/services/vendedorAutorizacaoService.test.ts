@@ -139,8 +139,22 @@ describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
 
             await prisma.usuarioNome.create({ data: { usuario_id: semNome.id, nome: '  Maria das Dores ' } });
             expect((await VendedorAutorizacaoService.tierStatus(semNome.id)).anunciar.requisitos.nome_preenchido).toBe(true);
-            const req = await VendedorAutorizacaoService.request(semNome.id, { documentos: [{ imagem_id: doc }] });
-            expect(req.status).toBe('pendente');
+            // D143: quem modera é avisada do pedido novo, com o nome de quem pediu.
+            const moderadora = await createUserWithPassword({ email: `mod-aviso-${randomUUID()}@example.com`, senha: 'Senha123!' });
+            const [f, a] = await Promise.all([
+                prisma.funcionalidade.findFirst({ where: { funcionalidade: 'moderacao' }, select: { id: true } }),
+                prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+            ]);
+            await prisma.usuarioFuncionalidadeAcesso.create({ data: { usuario_id: moderadora.id, funcionalidade_id: f!.id, acesso_id: a!.id, granted_by: moderadora.id } });
+            try {
+                const req = await VendedorAutorizacaoService.request(semNome.id, { documentos: [{ imagem_id: doc }] });
+                expect(req.status).toBe('pendente');
+                const [aviso] = await prisma.notificacao.findMany({ where: { usuario_id: moderadora.id, tipo: 'moderacao_vendedor_pedido' } });
+                expect(aviso.corpo).toContain('Maria das Dores pediu para vender');
+                expect(aviso.ref_id).toBe(req.id);
+            } finally {
+                await prisma.usuario.delete({ where: { id: moderadora.id } });
+            }
         } finally {
             await prisma.imagem.deleteMany({ where: { uploaded_by: semNome.id } });
             await prisma.usuario.delete({ where: { id: semNome.id } });

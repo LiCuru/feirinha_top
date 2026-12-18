@@ -94,6 +94,6 @@ describe('GoogleAuthService — entrar com Google', () => {
         const banido = await createUserWithPassword({ email: EMAIL('banida'), senha: 'Senha123!', email_validado: true, banned: true });
         ids.push(banido.id);
         await expect(GoogleAuthService.encontrarOuCriarUsuario({ sub: 'g-5', email: banido.email, email_verified: true, nome: null }))
-            .rejects.toThrow(/bloqueada/);
+            .rejects.toThrow(/Conta suspensa pela moderação/);
     });
 });

@@ -7,6 +7,7 @@ import { NotificacaoService } from '../marketplace/notificacaoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { CompraQuarentenaService } from '../marketplace/compraQuarentenaService';
+import { avisarModeracao } from '../security/avisoModeracaoService';
 
 /**
  * Generic moderation reports. Replaces DenunciaProdutoService + the old
@@ -114,6 +115,19 @@ export class DenunciaService {
                     detalhe,
                 } as any,
                 select: { id: true, status: true },
+            });
+            // D143: a moderação fica sabendo na hora. O aviso não diz quem
+            // denunciou, quem foi denunciado nem o motivo: ele também vira
+            // push, e isso só se lê dentro da fila.
+            await avisarModeracao({
+                tipo: tipo === 'usuario' ? 'moderacao_denuncia_usuario' : 'moderacao_denuncia',
+                titulo: tipo === 'usuario' ? 'Nova denúncia de uma conta' : 'Nova denúncia',
+                corpo: tipo === 'usuario'
+                    ? 'Chegou uma denúncia de uma conta. Ela está na fila de Usuários.'
+                    : 'Chegou uma denúncia. Ela está na fila de Denúncias.',
+                refTipo: 'denuncia',
+                refId: row.id,
+                createdBy: denuncianteId,
             });
             return row;
         } catch (e: any) {

@@ -3216,3 +3216,269 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
     colunas, dois CHECK e a tabela `grupo_vendedor_documento_imagem`).
   - **Falta:** ver no celular; incluir nos textos de privacidade que o grupo
     pode ter documentos guardados no pedido de venda.
+
+- **D137 — Identidade só para grupo que vende (2026-12-14).** Pedido da
+  operadora. Muda a regra da lente de grupo (2026-10) e a nota da D135.
+  - **Antes:** qualquer ação pela lente de qualquer grupo exigia o documento
+    de identidade aprovado. Quem criava um grupo era barrada na hora, mesmo
+    sem intenção de vender.
+  - **Agora:** criar um grupo e usar o que não é venda (produção, finanças,
+    perfil, membros) não pede documento. A lente passa a exigir a identidade
+    aprovada de CADA membro quando a moderação aprova a venda do grupo
+    (`IdentidadeService.grupoVende`: a última solicitação de venda do grupo
+    está `aprovada`). Pedido na fila ou só o interruptor "Vendedor" ligado
+    não fecham a lente.
+  - **Quem pede a venda** continua precisando de CPF e identidade aprovada
+    (regra de 2026-10-26), e agora envia o documento no próprio formulário
+    "Vender pelo grupo".
+  - **Consequência a saber:** no dia em que a venda do grupo é aprovada, os
+    membros sem identidade aprovada perdem a lente até enviarem o documento
+    e a moderação aprovar. O aviso da lente explica e recolhe o arquivo.
+  - **No servidor:** `exigirAprovada(usuarioId, grupoId)` em todos os pontos
+    de entrada por grupo (lente, repasses, horas, migração para o grupo);
+    `GET /auth/identidade?grupo_id=` devolve `exigida`.
+  - **Textos:** saiu das telas a frase de que o documento fica em área
+    privada e só a moderação vê (é o esperado). A Política de Privacidade
+    continua dizendo, porque ali é obrigação.
+  - **Falta:** ver no celular; revisão dos textos legais (rascunho do item
+    9.2 dos Termos e do item 3.5 da Política já ajustado).
+
+- **D138 — A moderação só abre documento identificada, e cada abertura fica
+  registrada (2026-12-14).** Pedido da operadora.
+  - **Antes:** quem tinha `moderacao / gerenciar` abria qualquer documento;
+    não ficava registro de quem abriu, e o navegador guardava cópia por
+    cinco minutos.
+  - **Agora:** para abrir documento de OUTRA pessoa (identidade, documentos
+    do pedido de venda da pessoa, documentos do grupo), quem modera precisa
+    ter a própria identidade aprovada. Cada abertura grava uma linha na
+    trilha da moderação (`moderacao_evento`, ação `documento_consultado`,
+    com quem abriu, de quem era e quando) ANTES de o arquivo sair; sem o
+    registro, o arquivo não é entregue. O navegador não guarda cópia
+    (`no-store`), então reabrir registra de novo. A própria pessoa vê o que
+    é dela sem registro.
+  - **Escolha minha, a confirmar:** "identificar-se" foi lido como "ter a
+    própria identidade aprovada", e não como digitar a senha de novo a cada
+    consulta.
+  - **Limite conhecido:** nada impede que uma moderadora aprove a própria
+    identidade. Com uma moderadora só, alguém tem de ser a primeira; a
+    aprovação fica registrada com o nome dela. O processo de autorizar
+    moderadoras (convite, dados pessoais, identidade conferida por outra
+    pessoa) NÃO foi construído: fica como pergunta aberta.
+  - **Sem mudança no banco.**
+  - **Falta:** tela para LER o registro de consultas por pessoa que moderou
+    (hoje aparece na linha do tempo da conta consultada); ver no celular.
+
+- **D139 — Registro de consultas a dados pessoais pela moderação, com tela
+  para ler (2026-12-14).** Pedido da operadora, como complemento da D138:
+  o registro tem de existir mesmo que o acesso de moderação seja concedido à
+  mão, sem processo.
+  - **O que fica registrado:** além de cada documento aberto (D138), cada
+    carregamento das filas que trazem dados pessoais escritos: pedidos de
+    venda (nome, CPF, WhatsApp, cidade), identidades (nome, CPF), pedidos de
+    venda de grupos e o histórico de conversas e visitas. Ação
+    `dados_consultados` em `moderacao_evento`, com quem consultou, a fila, o
+    filtro ou a busca usados, o dia e a hora.
+  - **Escolha minha, a confirmar:** a tela recarrega as filas sozinha, então
+    a mesma pessoa na mesma fila conta uma vez a cada 5 minutos. Documento
+    aberto conta sempre.
+  - **Onde ler:** Segurança → "Consultas a dados"
+    (`GET /admin/security/consultas-de-dados`, mesmo acesso de leitura da
+    aba Segurança). Lista quem consultou, o quê, de quem e quando, com
+    filtro por pessoa e por período. Só leitura.
+  - **O que o registro NÃO cobre:** o que a pessoa faz depois de ver (foto
+    da tela); a fila diz que os dados foram mostrados, não quais linhas a
+    pessoa leu; quem tem acesso direto ao banco ou ao servidor não passa por
+    aqui. As linhas não têm prazo de apagamento definido.
+  - **Sem mudança no banco.**
+  - **Falta:** ver no celular; dizer na Política de Privacidade por quanto
+    tempo este registro é guardado.
+
+- **D140 — A moderação só recebe os dados de quem ela abre (2026-12-14).**
+  Pedido da operadora, no mesmo dia da D139, que ela corrige: registrar "a
+  fila foi carregada" não dizia o que a pessoa viu.
+  - **Antes:** as filas de Vendedores, Identidades e Grupos chegavam ao
+    navegador com os dados de todo mundo (CPF, WhatsApp, cidade, documentos,
+    anotações de conversa), e o registro era por fila.
+  - **Agora:** as três filas trazem só o nome e o @ de cada pessoa (e o nome
+    do grupo), a data e a situação do pedido. Cada cartão tem o botão "Ver
+    dados", que busca o resto no servidor:
+    `GET /auth/vendedor/autorizacao/:id/dados`,
+    `GET /auth/moderacao/identidades/:id/dados` e
+    `GET /auth/grupo-vendedor/autorizacao/:id/dados`. É essa rota que grava
+    a consulta (`dados_consultados`), com quem abriu e DE QUEM eram os
+    dados. Os botões de aprovar, rejeitar e pedir documento ficam dentro do
+    cartão aberto: ninguém decide sem ter visto.
+  - **O registro por fila da D139 saiu.** O histórico de conversas passou a
+    registrar a pessoa consultada.
+  - **Fotos:** abrir o cartão carrega as miniaturas dos documentos, e cada
+    uma conta como "Documento aberto" (D138).
+  - **Mantido da D139:** a mesma consulta (mesma moderadora, mesma pessoa,
+    mesmos dados) conta uma vez a cada 5 minutos, porque a tela atualiza o
+    cartão aberto depois de cada ação. Escolha minha, a confirmar.
+  - **Efeito a saber:** a consulta passa a aparecer também na linha do tempo
+    da conta consultada ("Dados pessoais consultados pela moderação").
+  - **Sem mudança no banco.**
+  - **Falta:** ver no celular.
+
+- **D141 — No registro de consultas, os nomes abrem os dados da conta
+  (2026-12-14).** Pedido da operadora.
+  - Em Segurança → "Consultas a dados", o nome de quem consultou e o de quem
+    foi consultada são links. O toque busca no servidor
+    (`GET /admin/security/consultas-de-dados/pessoa/:id`, acesso de leitura
+    da aba Segurança) e abre uma janela com nome, @ (com link para o perfil
+    público), e-mail, CPF, WhatsApp, cidade, data de criação da conta,
+    situação da identidade e os acessos de administração que a conta tem.
+  - **Essa leitura também é uma consulta** e fica registrada no nome de quem
+    abriu, com a mesma regra de uma vez a cada 5 minutos.
+  - **Escolha minha, a confirmar:** quais dados aparecem na janela. O e-mail
+    e os acessos de administração entraram porque é o que permite saber
+    quem é a conta que consultou e o que ela pode fazer.
+  - **Sem mudança no banco. Falta:** ver no celular.
+
+- **D142 — Vendas sem a nota exigida: a moderação vê a contagem, pode
+  suspender, e a pessoa suspensa lê o motivo (2026-12-14).** Pedido da
+  operadora. Não desfaz a D51: a nota continua AVISANDO, sem travar a
+  entrega.
+  - **Contagem.** Moderação → Usuários mostra, por vendedor (pessoa ou
+    grupo), quantas vendas foram entregues sem a nota exigida: pedido
+    entregue, com o evento `entregue_sem_nota` gravado na baixa e ainda sem
+    chave nem arquivo de nota (`VendasSemNotaService`,
+    `GET /auth/moderacao/vendas-sem-nota`). Só nome, @ e número.
+  - **Suspender por isso** é decisão de quem modera, pela função de
+    suspensão que já existia. O motivo deve ser o FATO que a plataforma
+    prova (quantas vendas, de quando, avisos dados), nunca "sonegação": se
+    o imposto foi pago ou não, só o Fisco sabe.
+  - **O motivo chega à pessoa.** Antes, quem era suspensa só lia "fale com o
+    suporte"; o motivo ficava num aviso dentro da conta, onde ela não entra.
+    Agora, ao tentar entrar com a senha certa (ou pelo Google), ela vê a
+    data, o motivo e como responder. Com a senha errada nada muda, para a
+    suspensão não revelar que a conta existe. A tela de suspender avisa a
+    moderação de que o motivo será lido pela pessoa.
+  - **Termos (rascunho):** item 5.6 passa a dizer que entregar vendas
+    repetidamente sem a nota exigida, depois dos avisos, pode levar à
+    suspensão; item 4.4, que a pessoa suspensa vê a data e o motivo.
+  - **Para a advogada:** suspender por falta de nota é seguro para a
+    operadora, ou aproxima a plataforma de "controlar a operação" (LC
+    214/2025)? Basta avisar e registrar?
+  - **Sem mudança no banco. Falta:** ver no celular; o contato do item 17
+    dos Termos ainda é um espaço em branco, e é para lá que a mensagem de
+    suspensão manda a pessoa.
+
+- **D143 — "Vender pelo grupo" pede tudo no próprio formulário; a moderação
+  é avisada do que chega e a tela dela se atualiza sozinha (2026-12-15).**
+  Pedido da operadora, em três partes.
+  - **Nome, CPF e documento de quem pede, no formulário.** Antes, sem CPF o
+    formulário mandava a pessoa às Configurações do perfil, e o nome nem era
+    conferido. Agora o bloco "Quem pede (você)" tem o campo do nome, o do
+    CPF e o envio do documento de identidade. Nome e CPF são gravados no
+    botão do fim, junto com os dados do grupo; a foto do documento sobe na
+    hora em que é confirmada.
+  - **O pedido sai com o documento ainda em análise (escolha minha, a
+    confirmar).** Antes era preciso esperar a moderação aprovar a identidade
+    para só então mandar o pedido do grupo, o que obrigava a voltar ao
+    formulário outro dia. Agora, para PEDIR, basta o documento enviado; para
+    a moderação APROVAR a venda do grupo, a identidade de quem pediu continua
+    tendo de estar aprovada (nada mudou ali). O nome passou a ser exigido de
+    quem pede pelo grupo, como já era de quem pede como pessoa. Se o
+    documento for recusado com o pedido na fila, o formulário mostra o
+    motivo e o envio de outro.
+  - **Aviso à moderação.** Só o documento pedido (D95/D136) e a correção de
+    CPF (D106) avisavam quem modera. Passam a avisar também: pedido de venda
+    da pessoa, pedido de venda do grupo, documento de identidade enviado,
+    pedido de sementes e denúncia (de anúncio, publicação ou conta). O aviso
+    vai ao sino e ao celular (push) de toda conta com `moderacao/gerenciar`
+    e abre a aba da fila certa (`avisoModeracaoService.ts`). O texto do
+    aviso de denúncia não diz quem denunciou, quem foi denunciado nem o
+    motivo, porque o push aparece na tela bloqueada. Incluir sementes e
+    denúncias, e mandar push, foram escolhas minhas.
+  - **Tela da Moderação aberta.** O aviso chega pelo mesmo canal em tempo
+    real do sino, e a tela recarrega só a fila daquele tipo, sem trocar a
+    lista pelo indicador de carregamento, sem fechar cartão aberto e sem
+    apagar o que está sendo digitado. Ao voltar para a tela (o celular corta
+    o canal quando o navegador vai para segundo plano), as filas são
+    recarregadas. Tocar num aviso com a Moderação já aberta troca de aba.
+  - **Correção junto:** aviso da moderação cuja referência era um grupo
+    abria na lente daquele grupo, onde a aba Moderação não existe; agora
+    abre sempre na lente pessoal.
+  - **Sem mudança no banco. Falta:** ver no celular; confirmar as escolhas
+    marcadas acima.
+- **D144 — O pedido de venda do grupo exige o WhatsApp do grupo (2026-12-16,
+  pedido da operadora).** O campo entra no "Vender pelo grupo" e o servidor
+  recusa o pedido sem ele. É por esse número que a moderação conversa com o
+  grupo antes de aprovar, e ele aparece no cartão da Moderação. Escolhas
+  minhas, a confirmar: é o número do grupo (não o de quem pede), fica público
+  na página dele, como já é o da pessoa no "Quero vender", e grupo já
+  autorizado não é cobrado. Sem mudança no banco. Falta ver no celular.
+- **D145 — "Vender pelo grupo" mostra só o que falta e conecta o Melhor Envio
+  sem perder o preenchido (2026-12-16, pedido da operadora).** A autorização
+  só acontece na página do Melhor Envio, então a pessoa sai e volta. Antes de
+  sair, o formulário guarda os campos no `sessionStorage` (só aquela aba,
+  apagado ao sair da conta, vale uma hora e é apagado ao ser lido, porque
+  leva CPF e chave Pix); na volta, autorizando ou não, ele reabre preenchido.
+  Guardar no aparelho, e não no servidor, foi escolha minha. Falta fazer a
+  ida e volta real e ver no celular.
+- **D146 — O documento pedido pela moderação aceita até 5 fotos (2026-12-16,
+  pedido da operadora).** Vale para o grupo e para a pessoa. Vão num envio só:
+  entram todas ou nenhuma, e cada uma vira um documento do pedido, com o mesmo
+  nome e na ordem em que foi escolhida. O limite de 5 foi escolha minha. O
+  documento de identidade continua com um arquivo. Sem mudança no banco.
+- **D147 — "Sem repasse" vale para qualquer cadastro fiscal (2026-12-16,
+  pedido da operadora).** Antes, só grupo MEI. Serve ao primeiro teste (D130):
+  tudo é "Do grupo" e ninguém tem parte a receber. Continua no máximo uma
+  pessoa marcada como produtora. **Trava (escolha minha):** fora do MEI, o
+  grupo não muda para "sem repasse" com parte de alguém em aberto em venda já
+  paga, porque a pendência e o bloqueio por atraso deixariam de existir.
+  **Limite conhecido:** depois de escolhida a opção, anúncio vinculado à
+  produtora marcada não gera cobrança de repasse; o acerto fica entre as
+  pessoas. Sem mudança na estrutura do banco.
+- **D148 — Arquivo da DIMP gerado na aba Mensalidades; sai o botão "CSV
+  fiscal" da Moderação (2026-12-18, pedido da operadora).** Gera o arquivo de
+  texto da DIMP (Convênio ICMS 134/16), leiaute versão 10, um por estado e por
+  mês, no papel de intermediador (registro 1120). Fica com a permissão
+  `mensalidades / gerenciar`; cada download é registrado (`dimp_export`). Os
+  dados de quem declara ficam no `.env` (`DIMP_*`), não no banco.
+  **Não provado:** o arquivo nunca passou pelo validador oficial (TED-TEF), e
+  não está confirmado se a plataforma é obrigada a entregar. O leiaute exige
+  CNPJ de quem declara. **Escolhas de preenchimento, tiradas do manual (minhas,
+  a conferir):** o dinheiro não passa pela plataforma, então meio de captura
+  tipo 7 e natureza 5, sem CNPJ do liquidante; pessoa física só entra com
+  R$ 3.375,00 ou mais e 30 vendas ou mais no mês; a venda vai ao estado de quem
+  vende e ao de destino; sem endereço de quem comprou, o destino é presumido
+  como o de quem vendeu; cancelamentos de meses anteriores não são gerados.
+  **Fora do congelamento de 12/12**, por decisão dela. A rota do CSV
+  (`/auth/admin/fiscal/operacoes.csv`) continua no servidor, sem botão.
+  Código: `API/src/services/fiscal/dimpLeiaute.ts`, `dimpService.ts`;
+  `frontend/src/components/DimpPlataforma.vue`. Sem mudança no banco.
+- **D149 — A sessão no computador não cai mais por troca de monitor
+  (2026-12-18, pedido da operadora).** A conferência que mantém a sessão viva
+  (`generateBindingFingerprint`) deixou de olhar o tamanho da tela quando o
+  aparelho é computador. Motivo: ligar ou desligar um monitor externo num
+  notebook (1920x1080 ↔ 2560x1080) derrubava a sessão e gerava alerta
+  `fingerprint_mismatch`; quatro alertas de novembro eram só isso. Continuam
+  amarrados navegador, sistema, tipo de aparelho e cor; em celular e tablet a
+  tela continua valendo. **Escolha minha:** o identificador do aparelho
+  (`device_detail.fingerprint_hash`) NÃO mudou e continua usando a tela no
+  computador; sem ela todos os computadores com o mesmo navegador e sistema
+  virariam um aparelho só, e a proibição de aparelho perderia o sentido. Por
+  isso o mesmo notebook segue aparecendo como dois aparelhos na lista.
+  **O que se perde:** pouco; a tela é informada pelo navegador e quem copia uma
+  sessão copia o valor junto. Ninguém é deslogado pela mudança. Sem mudança no
+  banco. Explicação em `docs/COMO_OS_APARELHOS_SAO_GUARDADOS.md` (5.3).
+- **D150 — Alerta de segurança novo avisa quem cuida da segurança; cores em
+  Alertas, Trocas e Reembolsos (2026-12-18, pedido da operadora; fora do
+  congelamento por decisão dela).** Antes o alerta só era visto ao abrir a aba.
+  Agora, quando nasce um alerta `critical` ou `warning` (episódio novo em
+  `security_alert_historico`), toda conta com `seguranca / gerenciar` recebe
+  uma notificação (sino, tempo real e push) que abre `/seguranca`.
+  **Regras (escolhas minhas, a confirmar):** só alerta novo, nunca o mesmo
+  alerta que continua aberto; informativos não avisam; vários no mesmo cálculo
+  viram um aviso com a contagem; no máximo um aviso a cada 30 minutos por
+  pessoa enquanto o anterior não foi lido; o texto traz só a contagem, sem
+  nome, e-mail, IP nem o que houve, porque aparece na tela bloqueada.
+  **Atraso conhecido:** os alertas são recalculados a cada 15 minutos
+  (`SECURITY_ALERT_HISTORY_INTERVAL_MIN`), então o aviso pode levar até isso.
+  **Cores:** "Alertas" em âmbar com alerta crítico ou aviso aberto; "Trocas" e
+  "Reembolsos" em âmbar quando há item novo desde a última vez que a pessoa
+  abriu aquela aba (marca guardada no aparelho, não no servidor). Sem mudança
+  no banco. Código: `API/src/services/security/avisoSegurancaService.ts`,
+  `frontend/src/utils/vistoNaSeguranca.ts`, `views/SecurityDashboard.vue`.

@@ -1,4 +1,5 @@
 import { OAuth2Client } from 'google-auth-library';
+import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { UnauthorizedError, ValidationError } from '../../middleware/errorHandler';
 
@@ -72,7 +73,7 @@ export class GoogleAuthService {
         });
         if (existente) {
             if (existente.deleted_at) throw new UnauthorizedError('Conta desativada ou deletada.');
-            if (existente.banned) throw new UnauthorizedError('Conta bloqueada.');
+            if (existente.banned) throw new UnauthorizedError(await UsuarioSuspensaoService.mensagemParaQuemTentaEntrar(existente.id));
             if (!existente.email_validado) {
                 // Cadastro por senha que nunca confirmou o e-mail: o Google
                 // acabou de provar a posse — vale como verificação. Mas a

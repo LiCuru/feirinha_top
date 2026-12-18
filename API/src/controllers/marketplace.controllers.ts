@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { ConsultaDadosService } from '../services/security/consultaDadosService';
 import { ProdutoVendaService } from '../services/marketplace/produtoVendaService';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { CompraService } from '../services/marketplace/compraService';
@@ -25,6 +26,8 @@ import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { resolveGrupoContexto, resolveGrupoContextoEntregas } from '../middleware/grupoContexto';
 import '../middleware/sessionAuth';
+
+const UUID_DADOS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const requireAuth = (req: Request, res: Response): string | null => {
   if (!req.user) {
@@ -1275,7 +1278,34 @@ export const listVendedorAutorizacoes = async (req: Request, res: Response): Pro
     const userId = requireAuth(req, res); if (!userId) return;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
     // D102: a fila da moderação traz as conversas/visitas já registradas.
-    res.json(await VendedorContatoService.anexarAFila(await VendedorAutorizacaoService.list({ status }), 'usuario_id', (a: any) => a.usuario?.id));
+    // D140: a fila só leva nome e @. O resto vem de /dados, cartão por cartão.
+    const fila = await VendedorAutorizacaoService.list({ status });
+    res.json(fila.map((a: any) => ({ id: a.id, resumo: true, usuario: a.usuario, status: a.status, submitted_at: a.submitted_at, reviewed_at: a.reviewed_at })));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/vendedor/autorizacao/:autorizacaoId/dados — o cartão aberto; a consulta fica registrada (D140). */
+export const dadosVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    if (!UUID_DADOS.test(req.params.autorizacaoId ?? '')) { res.status(404).json({ error: 'Solicitação não encontrada' }); return; }
+    const a: any = await VendedorAutorizacaoService.porId(req.params.autorizacaoId);
+    const [completa] = await VendedorContatoService.anexarAFila([a], 'usuario_id', (x: any) => x.usuario?.id);
+    await ConsultaDadosService.registrarPessoa(userId, a.usuario?.id ?? null, 'Pedido de venda: nome, CPF, WhatsApp, cidade, dados fiscais e conversas');
+    res.json(completa);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/grupo-vendedor/autorizacao/:autorizacaoId/dados — idem, para o pedido de um grupo. */
+export const dadosGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    if (!UUID_DADOS.test(req.params.autorizacaoId ?? '')) { res.status(404).json({ error: 'Solicitação não encontrada' }); return; }
+    const a: any = await GrupoVendedorAutorizacaoService.porId(req.params.autorizacaoId);
+    const comConversas = await VendedorContatoService.anexarAFila([a], 'grupo_id', (x: any) => x.grupo?.id);
+    const [completa] = await GrupoSuspensaoService.anexarAFila(comConversas, (x: any) => x.grupo?.id);
+    await ConsultaDadosService.registrarPessoa(userId, a.solicitante?.id ?? null, `Pedido de venda do grupo ${a.grupo?.nome ?? 'sem nome'}: dados do grupo, de quem pediu e conversas`);
+    res.json(completa);
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1368,7 +1398,9 @@ export const historicoVendedorContatos = async (req: Request, res: Response): Pr
     const q = req.query ?? {};
     // Só aceita identificador no formato certo: o que não for vira "não informado".
     const uuid = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null);
-    res.json(await VendedorContatoService.historico({ usuario_id: uuid(q.usuario_id), grupo_id: uuid(q.grupo_id) }));
+    const historico = await VendedorContatoService.historico({ usuario_id: uuid(q.usuario_id), grupo_id: uuid(q.grupo_id) });
+    await ConsultaDadosService.registrarPessoa(userId, uuid(q.usuario_id), uuid(q.usuario_id) ? 'Histórico de conversas e visitas' : 'Histórico de conversas e visitas de um grupo');
+    res.json(historico);
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1399,9 +1431,9 @@ export const listGrupoVendedorAutorizacoes = async (req: Request, res: Response)
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
-    const fila = await VendedorContatoService.anexarAFila(await GrupoVendedorAutorizacaoService.list({ status }), 'grupo_id', (a: any) => a.grupo?.id);
-    // D103: cada linha leva o estado da suspensão do grupo (e a trilha).
-    res.json(await GrupoSuspensaoService.anexarAFila(fila, (a: any) => a.grupo?.id));
+    // D140: a fila só leva o nome do grupo e o nome e @ de quem pediu. O resto vem de /dados.
+    const fila = await GrupoVendedorAutorizacaoService.list({ status });
+    res.json(fila.map((a: any) => ({ id: a.id, resumo: true, grupo: a.grupo, solicitante: a.solicitante, status: a.status, submitted_at: a.submitted_at, reviewed_at: a.reviewed_at })));
   } catch (e) { handleServiceError(e, res); }
 };
 

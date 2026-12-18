@@ -885,8 +885,18 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     } catch (e: any) { error.value = e.message }
   }
 
-  async function fetchAllSecurityData() {
-    loading.value = true
+  // 2026-12-18: `silencioso` recarrega sem o "carregando" por cima do que já
+  // está na tela (a aba abre com o que a pré-carga ou a visita anterior deixou).
+  const carregouUmaVez = ref(false)
+  /** Pré-carga em segundo plano (router.ts): a primeira abertura da aba já encontra os dados. */
+  async function preCarregar(): Promise<void> {
+    if (carregouUmaVez.value) return
+    await Promise.all([fetchAllSecurityData(true), fetchAccessData(true), fetchSecurityAlerts(true)])
+    carregouUmaVez.value = true
+  }
+
+  async function fetchAllSecurityData(silencioso = false) {
+    if (!silencioso) loading.value = true
     error.value = null
     // FE-09: a aba de visão geral saiu; as rotas e fetchers dela foram
     // removidos junto (overview/risk-users/timelines/revoked-sessions).
@@ -901,8 +911,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   // ─── Access management fetches ─────────────────────────────────────────────
 
-  async function fetchAccessData() {
-    loading.value = true
+  async function fetchAccessData(silencioso = false) {
+    if (!silencioso) loading.value = true
     error.value = null
     try {
       const [fRes, acRes, uRes, gRes, sRes, dRes, adRes, tfRes] = await Promise.all([
@@ -1268,8 +1278,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const alertsLoading = ref(false)
   const alertsError = ref<string | null>(null)
 
-  async function fetchSecurityAlerts(): Promise<void> {
-    alertsLoading.value = true
+  async function fetchSecurityAlerts(silencioso = false): Promise<void> {
+    if (!silencioso) alertsLoading.value = true
     alertsError.value = null
     try {
       const res = await api.get('/admin/security/alerts')
@@ -1384,7 +1394,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     revokedSessionsHistory, blacklistedDevicesHistory, globallyBlacklistedDevices, revokedGrants,
     historyLoading,
     loading, error,
-    fetchAllSecurityData, fetchAccessData,
+    fetchAllSecurityData, fetchAccessData, carregouUmaVez, preCarregar,
     fetchTwoFactorAttempts, fetchSuspiciousActivities,
     fetchRevokedSessionsHistory, fetchBlacklistedDevicesHistory,
     fetchGloballyBlacklistedDevices, fetchRevokedGrants,

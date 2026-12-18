@@ -376,7 +376,7 @@ $tablet: 640px
 .grupo-produtos
   display: flex
   flex-direction: column
-  gap: 16px
+  gap: 20px
 
 .grupo-vazio
   padding: 40px 16px

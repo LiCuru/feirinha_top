@@ -11,14 +11,19 @@
     Finanças do grupo da plataforma — isso é feito no servidor.
   -->
   <div class="mensalidades-page">
+    <TituloDaAba titulo="Mensalidades" />
     <div class="mensalidades-conteudo">
       <MensalidadesPlataforma />
+      <!-- DIMP (2026-12-18): declaração das vendas à Fazenda; veio no lugar do "CSV fiscal" da Moderação. -->
+      <DimpPlataforma />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import TituloDaAba from '../components/TituloDaAba.vue'
 import MensalidadesPlataforma from '../components/MensalidadesPlataforma.vue'
+import DimpPlataforma from '../components/DimpPlataforma.vue'
 import { useAdminNoCelular } from '../utils/adminNoCelular'
 
 // Leitura confortável no celular (ver utils/adminNoCelular.ts).

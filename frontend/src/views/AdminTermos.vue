@@ -1,5 +1,6 @@
 <template>
   <div class="dashboard">
+    <TituloDaAba titulo="Textos legais" />
     <n-tabs v-model:value="activeTab" type="card" size="large" animated>
       <n-tab-pane name="termos" tab="📄 Termos de Uso">
         <DocSection
@@ -26,6 +27,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import TituloDaAba from '../components/TituloDaAba.vue'
 import DocSection from '../components/AdminTermos/DocSection.vue'
 import { TEXTO_TERMOS_DE_USO, TEXTO_POLITICA_DE_PRIVACIDADE, DATA_REDACAO } from '../legal'
 import { useAdminNoCelular } from '../utils/adminNoCelular'

@@ -76,6 +76,7 @@
 import { ref, onMounted, watch } from 'vue'
 import { NAlert, NButton, NModal, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { esquecerVolta } from '../utils/rascunhoVendaGrupo'
 
 const props = withDefaults(defineProps<{
   /** Conta do GRUPO (quem gerencia o grupo conecta); sem isto, a da própria pessoa. */
@@ -117,6 +118,7 @@ async function conectar() {
     const r = await api.post('/auth/melhor-envio/conectar', props.grupoId ? { grupo_id: props.grupoId } : {})
     const body = await r.json().catch(() => ({}))
     if (r.ok && typeof body?.url === 'string') {
+      esquecerVolta()
       // Sai do site: a autorização acontece na página do Melhor Envio, que
       // devolve a pessoa para /melhor-envio/retorno.
       window.location.assign(body.url)

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import { SecureSessionService, computeDeviceFingerprint } from '../../src/services/auth/sessionServiceSecure';
+import { SecureSessionService, computeDeviceFingerprint, generateBindingFingerprint } from '../../src/services/auth/sessionServiceSecure';
 import { DeviceDetailService } from '../../src/services/security/deviceDetailService';
 import { DeviceSecurityService } from '../../src/services/security/deviceSecurityService';
 import { DeviceUnificacaoService, COLUNAS_DE_APARELHO } from '../../src/services/security/deviceUnificacaoService';
@@ -51,6 +51,27 @@ afterAll(async () => {
 });
 
 describe('Identificador do aparelho — o que entra e o que fica de fora', () => {
+    // 2026-12-18: notebook com monitor externo — a tela muda (1920x1080 ↔ 2560x1080)
+    // e a sessão caía com alerta de "outro aparelho". Na amarra da sessão, no computador,
+    // a tela saiu da conta; o identificador do aparelho continua olhando a tela.
+    it('no computador, ligar ou desligar o monitor externo não muda a amarra da sessão', () => {
+        const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
+        const pc = (tela: string | null, tipo: string | undefined = 'desktop') => ({ userAgent: LINUX, deviceType: tipo, screenResolution: tela, screenColorDepth: 24 });
+        const noNotebook = generateBindingFingerprint(pc('1920x1080'));
+        expect(generateBindingFingerprint(pc('2560x1080'))).toBe(noNotebook);
+        expect(computeDeviceFingerprint(pc('2560x1080'))).not.toBe(computeDeviceFingerprint(pc('1920x1080')));
+        // O resto continua amarrado: outro navegador, outro sistema ou um celular não passam.
+        expect(generateBindingFingerprint({ ...pc('1920x1080'), userAgent: LINUX.replace('Chrome/155.0.0.0 Safari/537.36', 'Firefox/131.0') })).not.toBe(noNotebook);
+        expect(generateBindingFingerprint({ ...pc('1920x1080'), userAgent: LINUX.replace('X11; Linux x86_64', 'Windows NT 10.0; Win64; x64') })).not.toBe(noNotebook);
+        expect(generateBindingFingerprint(cel(CHROME(155)))).not.toBe(noNotebook);
+        expect(generateBindingFingerprint({ ...pc('1920x1080'), screenColorDepth: 30 })).not.toBe(noNotebook);
+    });
+    it('no celular e no tablet a tela continua valendo', () => {
+        expect(generateBindingFingerprint(cel(CHROME(130), '360x800'))).not.toBe(generateBindingFingerprint(cel(CHROME(130), '412x915')));
+        const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+        const tab = (tela: string) => ({ userAgent: IPAD, deviceType: 'tablet', screenResolution: tela, screenColorDepth: 24 });
+        expect(generateBindingFingerprint(tab('768x1024'))).not.toBe(generateBindingFingerprint(tab('834x1194')));
+    });
     it('atualizar o navegador ou virar o celular dá o mesmo identificador', () => {
         const base = computeDeviceFingerprint(cel(CHROME(130)));
         expect(base).toBeTruthy();

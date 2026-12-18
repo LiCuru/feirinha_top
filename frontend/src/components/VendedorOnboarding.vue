@@ -182,10 +182,9 @@
           <div><strong>{{ solicitacao.documento_pedido }}</strong></div>
           <p v-if="solicitacao.documento_pedido_mensagem" class="doc-pedido-mensagem" data-test="doc-pedido-mensagem">{{ solicitacao.documento_pedido_mensagem }}</p>
           <p class="modal-sub" style="margin: 6px 0;">
-            Tire uma foto nítida do documento e envie. Ela fica em área privada, só a moderação vê,
-            e a sua solicitação volta para a análise.
+            Tire uma foto nítida do documento e envie. Se precisar de mais de uma (frente e verso, por exemplo), dá para juntar até 5. A sua solicitação volta para a análise.
           </p>
-          <input ref="inputDocPedido" type="file" accept="image/*" hidden data-test="doc-pedido-arquivo" @change="onPickDocumentoPedido" />
+          <input ref="inputDocPedido" type="file" accept="image/*" multiple hidden data-test="doc-pedido-arquivo" @change="onPickDocumentoPedido" />
           <n-button type="primary" :loading="enviandoDocPedido" :disabled="enviandoDocPedido" data-test="doc-pedido-enviar" @click="inputDocPedido?.click()">
             Enviar foto do documento
           </n-button>
@@ -215,7 +214,7 @@
             <p class="modal-sub">
               Anexe um <strong>documento de identificação com foto</strong> (RG ou
               CNH) e o seu <strong>CPF</strong> (se não constar no documento, anexe
-              os dois). Ficam em área privada: só a moderação vê.
+              os dois).
             </p>
             <div class="docs-upload">
               <div
@@ -315,7 +314,7 @@ import { persistRef, clearPersisted } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { prepararArquivoParaEnvio } from '../utils/imageCompression'
-import { confirmarArquivo } from '../utils/confirmarArquivo'
+import { enviarDocumentoPedido } from '../utils/enviarDocumentoPedido'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
@@ -405,24 +404,19 @@ const inputDocPedido = ref<HTMLInputElement | null>(null)
 const enviandoDocPedido = ref(false)
 async function onPickDocumentoPedido(e: Event) {
   const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
+  const files = Array.from(input.files ?? [])
   input.value = ''
-  const s = solicitacao.value
-  if (!file || !s || enviandoDocPedido.value) return
-  if (file.size > 5 * 1024 * 1024) { message.error('Documento muito grande (máximo 5MB)'); return }
-  if (!(await confirmarArquivo(file, { titulo: `Enviar esta foto como "${s.documento_pedido ?? 'documento'}"?`, confirmar: 'Enviar para a moderação' }))) return
-  enviandoDocPedido.value = true
+  const u = solicitacao.value
+  if (files.length === 0 || !u || enviandoDocPedido.value) return
   try {
-    const form = new FormData()
-    const arquivo = await prepararArquivoParaEnvio(file)
-    form.append('file', arquivo, arquivo.name)
-    const res = await api.postForm(`/auth/vendedor/autorizacao/${s.id}/documento-pedido`, form)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? 'Falha ao enviar o documento'); return }
+    const r = await enviarDocumentoPedido({
+      files, rota: `/auth/vendedor/autorizacao/${u.id}/documento-pedido`, documento: u.documento_pedido,
+      accept: 'image/*', aoComecar: () => { enviandoDocPedido.value = true },
+    })
+    if (!r.ok) { if (r.erro) message.error(r.erro); return }
     message.success('Documento enviado. Sua solicitação voltou para a análise da moderação.')
     await carregar()
-  } catch { message.error('Erro ao enviar o documento') }
-  finally { enviandoDocPedido.value = false }
+  } finally { enviandoDocPedido.value = false }
 }
 
 const docs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([])

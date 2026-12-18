@@ -10227,7 +10227,9 @@ $tablet: 640px
   // read the title/price/seller-row comfortably — two columns gives every card
   // the breathing room the carousel and details need.
   grid-template-columns: repeat(2, 1fr)
-  gap: 12px
+  // 20px: com os 20px de baixo do card e a linha fina, é o que separa um
+  // anúncio do outro agora que o card não tem cor (ver ProdutoCard.vue).
+  gap: 20px
   // On mobile, stack one product per line so the carousel and details get
   // the full viewport width instead of squeezing into a 2-column layout.
   @media (max-width: $tablet)
@@ -10235,8 +10237,6 @@ $tablet: 640px
 
 .produto-card
   position: relative
-  background-color: rgba(255, 255, 255, 0.04)
-  border-radius: 8px
   overflow: hidden
 
 // Seller header row on top of the card. `is-link` is only present when the
@@ -10974,11 +10974,11 @@ $tablet: 640px
   box-sizing: border-box
   padding-right: 122px
 
-// Mobile: breathing room below each anúncio card so the bottom action bar
-// doesn't crowd the last card.
+// Mobile: breathing room below the last anúncio card so the bottom action bar
+// doesn't crowd it. Entre os cards, o espaço já vem da grade e do próprio card.
 .anuncios-grid
   @media (max-width: $tablet)
-    :deep(.produto-card)
+    :deep(.produto-card:last-child)
       margin-bottom: 35px
 
 // Select + "Ver" preview button on one line in the Vincular modal.

@@ -13,8 +13,7 @@ import { validarCiclo, descreverCiclo, semRepasse, cicloDefinido } from '../../s
 // A política do repasse passa pelo portão da lente (identidade aprovada); aqui o assunto é outro.
 process.env.IDENTIDADE_EXIGIR = 'false';
 
-// 2026-10-26: "sem repasse" para grupo MEI (tudo cai na conta do único
-// produtor) + pessoa autorizada como produtora de anúncio.
+// 2026-10-26: "sem repasse" (D147: qualquer cadastro fiscal, antes só MEI) + pessoa autorizada como produtora de anúncio.
 
 /** CNPJ válido a partir de 8 dígitos aleatórios + 0001 (dígitos verificadores calculados). */
 function cnpjValido(): string {
@@ -89,10 +88,8 @@ describe('Produtora autorizada (anúncio)', () => {
     });
 });
 
-describe('"Sem repasse" (MEI)', () => {
-    it('só com cadastro fiscal MEI; e só com um único produtor marcado', async () => {
-        await expect(GrupoService.update(grupoId, dona.id, { repasse_ciclo: 'nenhum', repasse_dia: null } as any)).rejects.toThrow(/MEI/);
-        await FiscalService.atualizarCadastro({ grupoId }, { cnpj: cnpjValido(), razaoSocial: 'Maria da Silva', mei: true }, dona.id);
+describe('"Sem repasse"', () => {
+    it('vale sem ser MEI, mas só com um único produtor marcado', async () => {
         // Cida já está marcada; marcar a dona também = 2 produtoras → "sem repasse" recusa.
         await GrupoPessoaService.atualizar(grupoId, dona.id, pessoaDona, { produtora_autorizada: true });
         await expect(GrupoService.update(grupoId, dona.id, { repasse_ciclo: 'nenhum', repasse_dia: null } as any)).rejects.toThrow(/único produtor/);
@@ -140,8 +137,10 @@ describe('"Sem repasse" (MEI)', () => {
         expect(devolvido).toMatchObject({ do_grupo: true, responsavel: null });
     });
 
-    it('se o cadastro fiscal deixa de ser MEI, "sem repasse" não vale mais para anunciar', async () => {
-        await FiscalService.atualizarCadastro({ grupoId }, {}, dona.id);
-        await expect(GrupoRepasseService.exigirCicloDefinido(grupoId)).rejects.toThrow(/não é mais MEI/);
+    it('D147: trocar o cadastro fiscal (MEI, CNPJ, nenhum) não derruba o "sem repasse"', async () => {
+        for (const doc of [{ cnpj: cnpjValido(), razaoSocial: 'Maria da Silva', mei: true }, { cnpj: cnpjValido(), razaoSocial: 'Cooperativa', mei: false }, {}]) {
+            await FiscalService.atualizarCadastro({ grupoId }, doc, dona.id);
+            await expect(GrupoRepasseService.exigirCicloDefinido(grupoId)).resolves.toBeUndefined();
+        }
     });
 });

@@ -48,6 +48,12 @@ const PUSH_TIPOS = new Set([
     // D125: quem enviou o documento (entregador, ou quem age por um grupo)
     // fica sabendo do resultado no celular.
     'identidade_aprovada', 'identidade_rejeitada',
+    // D143: chegou algo para a moderação conferir (pedido de venda, documento
+    // de identidade, pedido de sementes, denúncia).
+    'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
+    'moderacao_sementes_pedido', 'moderacao_denuncia', 'moderacao_denuncia_usuario',
+    // 2026-12-18: nasceu um alerta de segurança crítico ou de aviso (avisoSegurancaService.ts).
+    'seguranca_alerta',
 ]);
 
 /**
@@ -117,6 +123,15 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     // D106: correção de CPF — quem modera cai na fila de vendedores (o bloco
     // "Correções de CPF" fica no topo); quem pediu, nas Configurações do perfil.
     cpf_correcao_pedida: () => '/moderacao?aba=vendedores',
+    // D143: cada aviso de "chegou algo para conferir" abre a aba da fila dele.
+    moderacao_vendedor_pedido: () => '/moderacao?aba=vendedores',
+    moderacao_grupo_pedido: () => '/moderacao?aba=grupos',
+    moderacao_identidade_enviada: () => '/moderacao?aba=identidades',
+    moderacao_sementes_pedido: () => '/moderacao?aba=autorizacoes',
+    moderacao_denuncia: () => '/moderacao?aba=denuncias',
+    moderacao_denuncia_usuario: () => '/moderacao?aba=usuarios',
+    // Alerta de segurança → a aba Segurança (abre em Alertas).
+    seguranca_alerta: () => '/seguranca',
     cpf_correcao_aprovada: () => '/perfil',
     cpf_correcao_recusada: () => '/perfil',
     // D125: a página do entregador mostra o estado do documento de qualquer
@@ -130,10 +145,18 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
  *   • o convite é para a pessoa (ela ainda não está no grupo);
  *   • os da operadora das mensalidades abrem uma aba de administração, que
  *     não existe sob lente de grupo — os emitidos antes de 2026-11-23 ainda
- *     trazem o grupo da plataforma carimbado.
+ *     trazem o grupo da plataforma carimbado;
+ *   • os da moderação (D143) abrem a aba Moderação, que também não existe
+ *     sob lente de grupo — sem isto, o aviso do pedido de um grupo jogava a
+ *     moderadora para a lente daquele grupo.
  */
 const TIPOS_SEMPRE_PESSOAIS: ReadonlySet<string> = new Set([
     'grupo_convite', 'mensalidade_comprovante_recebido', 'mensalidade_vence_operadora',
+    'vendedor_documento_enviado', 'cpf_correcao_pedida',
+    'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
+    'moderacao_sementes_pedido', 'moderacao_denuncia', 'moderacao_denuncia_usuario',
+    // A aba Segurança também não existe sob lente de grupo.
+    'seguranca_alerta',
 ]);
 
 type Lado = 'comprador' | 'vendedor' | null;

@@ -1,5 +1,6 @@
 <template>
   <div class="dashboard">
+    <TituloDaAba titulo="Segurança" />
     <!-- FE-06: surface fetch errors that were previously swallowed into store.error
          and rendered in only one modal, so a failed load no longer looks like "no results". -->
     <n-alert
@@ -12,12 +13,36 @@
     >
       {{ store.error }}
     </n-alert>
-    <n-tabs v-model:value="activeTab" type="card" size="large" animated @update:value="onTabChange">
+    <!--
+      Celular (2026-12-18, pedido dela): as doze abas passavam muito da largura
+      da tela. No celular a faixa de abas dá lugar a esta grade de três colunas,
+      com nomes curtos. A escolha entre faixa e grade é só do CSS (largura da
+      tela); as duas mexem no mesmo `activeTab`. No computador nada muda.
+      Âmbar em três abas: "Alertas" (alerta crítico ou aviso aberto) e
+      "Reembolsos" e "Trocas" (item novo desde a última vez que a pessoa abriu
+      aquela aba; ver utils/vistoNaSeguranca.ts). Na faixa do computador, as
+      mesmas três ganham uma bolinha laranja com o número.
+    -->
+    <div class="seguranca-abas-grade" role="tablist" data-test="seg-abas-grade">
+      <button
+        v-for="a in abasDaGrade"
+        :key="a.nome"
+        type="button"
+        role="tab"
+        class="seg-aba-botao"
+        :class="{ ativa: activeTab === a.nome, pendente: a.pendentes > 0 }"
+        :title="a.titulo"
+        :aria-selected="activeTab === a.nome"
+        :data-test="'seg-aba-' + a.nome"
+        @click="irParaAba(a.nome)"
+      >{{ a.rotulo }}</button>
+    </div>
+    <n-tabs v-model:value="activeTab" type="card" size="large" animated class="seguranca-abas" @update:value="onTabChange">
 
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB 1 — ALERTAS DE SEGURANÇA
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="alerts" tab="🚨 Alertas de Segurança">
+      <n-tab-pane name="alerts" :tab="rotuloDaFaixa('🚨 Alertas de Segurança', alertasAbertos)">
        <!-- Sub-abas: o que exige atenção agora × o que já foi alertado (auditoria). -->
        <n-tabs v-model:value="alertasSubAba" type="segment" size="small" class="alertas-subabas" animated>
        <n-tab-pane name="atuais" tab="Alertas atuais">
@@ -246,6 +271,11 @@
         </n-card>
        </n-tab-pane>
        </n-tabs>
+      </n-tab-pane>
+
+      <!-- Consultas a dados pessoais e documentos pela moderação (D139). -->
+      <n-tab-pane name="consultas" tab="🔎 Consultas a dados">
+        <ConsultasDeDados />
       </n-tab-pane>
 
       <!-- ══════════════════════════════════════════════════════════════════════
@@ -1114,7 +1144,7 @@
            não arbitra; o operador olha PADRÕES (contagem por lado no período).
            Ver docs/REEMBOLSO_CONTESTACAO.md.
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="reembolsos" tab="💸 Reembolsos contestados">
+      <n-tab-pane name="reembolsos" :tab="rotuloDaFaixa('💸 Reembolsos contestados', novosReembolsos)">
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
             v-model:value="store.reembolsosContestadosDays"
@@ -1635,7 +1665,7 @@
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB — TROCAS DE DISPOSITIVO (fingerprint mismatch: legítimo vs suspeito)
       ═══════════════════════════════════════════════════════════════════════ -->
-      <n-tab-pane name="device-swaps" tab="🔀 Trocas de dispositivo">
+      <n-tab-pane name="device-swaps" :tab="rotuloDaFaixa('🔀 Trocas de dispositivo', novasTrocas)">
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
             v-model:value="store.deviceSwapsDays"
@@ -2681,11 +2711,16 @@
 </template>
 
 <script setup lang="ts">
+import TituloDaAba from '../components/TituloDaAba.vue'
+import ConsultasDeDados from '../components/ConsultasDeDados.vue'
 import { agruparActivityLogs, type ActivityLogRow } from '../utils/activityLogGrupos'
 import { linhasDoMotivo, temDetalheDoMotivo } from '../utils/motivoBloqueio'
-import { ref, computed, onMounted, watch, h } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { on as onRealtime } from '../utils/realtime'
+import { lerVisto, marcarVisto, novosDesde } from '../utils/vistoNaSeguranca'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useDialogoComVoltar } from '../utils/dialogoComVoltar'
 import { useAdminNoCelular } from '../utils/adminNoCelular'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
@@ -2704,9 +2739,11 @@ import guiaAlertasMd from '../docs/GUIA_ALERTAS_SEGURANCA.md?raw'
 
 const store  = useSecurityDashboardStore()
 const authStore = useAuthStore()
-const { dialog, message } = createDiscreteApi(['dialog', 'message'], {
+const { dialog: dialogoCru, message } = createDiscreteApi(['dialog', 'message'], {
   configProviderProps: { theme: darkTheme },
 })
+// As caixas de confirmação (dialog.warning/info/create) também fecham no Voltar do celular.
+const dialog = useDialogoComVoltar(dialogoCru)
 
 const activeTab = ref('alerts')
 const activeDeviceViewTable = ref('sessions')
@@ -2837,10 +2874,24 @@ useAdminNoCelular()
 
 onMounted(() => {
   if (!authStore.isAdmin) return
-  store.fetchAllSecurityData()
-  store.fetchAccessData()
-  store.fetchSecurityAlerts()
+  // 2026-12-18: com os dados já na memória (pré-carga ou visita anterior), a
+  // aba abre preenchida e confere com o servidor sem o "carregando" por cima.
+  const silencioso = store.carregouUmaVez
+  void Promise.all([
+    store.fetchAllSecurityData(silencioso),
+    store.fetchAccessData(silencioso),
+    store.fetchSecurityAlerts(silencioso),
+  ]).then(() => { store.carregouUmaVez = true })
+  // Trocas e Reembolsos são buscadas já na abertura, para o botão da aba saber
+  // se chegou algo novo (antes só carregavam ao abrir cada uma).
+  if (!store.deviceSwaps.length) void store.fetchDeviceSwaps()
+  if (!store.reembolsosContestados.length) void store.fetchReembolsosContestados()
+  // O aviso de alerta novo (avisoSegurancaService.ts) chega pelo mesmo canal do
+  // sino: com a aba aberta, os alertas se atualizam sozinhos, sem "carregando".
+  pararDeOuvir = onRealtime('notificacao', (n: any) => { if (n?.tipo === 'seguranca_alerta') void store.fetchSecurityAlerts(true) })
 })
+let pararDeOuvir: (() => void) | null = null
+onBeforeUnmount(() => { pararDeOuvir?.() })
 
 // ─── Security Alerts Functions ───────────────────────────────────────────────
 
@@ -3272,6 +3323,47 @@ async function carregarPwaUso() {
 // FE-03: lazy-load a tab's data when it becomes active. Bound to <n-tabs>
 // @update:value (fires on tab change) — the previous @click on <n-tab-pane>
 // landed on the pane body, not the header, so switching tabs never loaded.
+/** Grade do celular: troca de aba e dispara a mesma carga que a faixa dispara. */
+function irParaAba(nome: string) {
+  if (activeTab.value === nome) return
+  activeTab.value = nome
+  onTabChange(nome)
+}
+/** As doze abas, na ordem da faixa, com o nome curto da grade (o `titulo` é o nome inteiro). */
+/** Alertas críticos e avisos abertos agora (os informativos não contam). */
+const alertasAbertos = computed(() => store.alertSummary.critical + store.alertSummary.warning)
+// "Novo desde a última vez que você abriu" para Trocas e Reembolsos: as duas
+// listas são histórico de 90 dias, sem "resolvido" (utils/vistoNaSeguranca.ts).
+const contaDaMarca = String(authStore.user?.id ?? 'sem-conta')
+const vistoTrocas = ref(lerVisto(contaDaMarca, 'trocas'))
+const vistoReembolsos = ref(lerVisto(contaDaMarca, 'reembolsos'))
+const novasTrocas = computed(() => novosDesde(store.deviceSwaps.map((t) => t.revokedAt), vistoTrocas.value))
+const novosReembolsos = computed(() => novosDesde(store.reembolsosContestados.map((r) => r.contestadoEm), vistoReembolsos.value))
+// Com a aba aberta e a lista na tela, o que está ali foi visto: o âmbar apaga.
+watch([activeTab, () => store.deviceSwaps, () => store.reembolsosContestados], () => {
+  if (activeTab.value === 'device-swaps' && !store.deviceSwapsLoading) vistoTrocas.value = marcarVisto(contaDaMarca, 'trocas')
+  if (activeTab.value === 'reembolsos' && !store.reembolsosContestadosLoading) vistoReembolsos.value = marcarVisto(contaDaMarca, 'reembolsos')
+})
+/** Faixa do computador: o nome da aba e, havendo pendência, uma bolinha laranja com o número. */
+const rotuloDaFaixa = (nome: string, pendentes: number) => (pendentes > 0 ? `${nome} 🟠 ${pendentes}` : nome)
+const comNumero = (nome: string, n: number) => (n > 0 ? `${nome} (${n})` : nome)
+const abasDaGrade = computed(() => {
+  const abertos = alertasAbertos.value
+  return [
+    { nome: 'alerts', rotulo: abertos > 0 ? `Alertas (${abertos})` : 'Alertas', titulo: 'Alertas de Segurança', pendentes: abertos },
+    { nome: 'consultas', rotulo: 'Consultas', titulo: 'Consultas a dados', pendentes: 0 },
+    { nome: 'acessos', rotulo: 'Acessos', titulo: 'Gerenciar Acessos', pendentes: 0 },
+    { nome: 'activity', rotulo: 'Atividade', titulo: 'Logs de Atividade', pendentes: 0 },
+    { nome: 'suspicious-logs', rotulo: 'Suspeitas', titulo: 'Logs de Atividades Suspeitas', pendentes: 0 },
+    { nome: 'auto-action-logs', rotulo: 'Ação automática', titulo: 'Log de ação automática', pendentes: 0 },
+    { nome: 'ip-blocks', rotulo: 'IPs', titulo: 'Bloqueio de IPs', pendentes: 0 },
+    { nome: 'reembolsos', rotulo: comNumero('Reembolsos', novosReembolsos.value), titulo: 'Reembolsos contestados', pendentes: novosReembolsos.value },
+    { nome: 'comprovantes', rotulo: 'Comprovantes', titulo: 'Comprovantes recusados', pendentes: 0 },
+    { nome: 'slugs', rotulo: 'Busca de @', titulo: 'Busca de @', pendentes: 0 },
+    { nome: 'deviceview', rotulo: 'Dispositivo', titulo: 'Visualização de Dispositivo', pendentes: 0 },
+    { nome: 'device-swaps', rotulo: comNumero('Trocas', novasTrocas.value), titulo: 'Trocas de dispositivo', pendentes: novasTrocas.value },
+  ]
+})
 function onTabChange(name: string) {
   switch (name) {
     case 'activity':
@@ -3978,12 +4070,16 @@ const funcOptions = computed(() =>
   store.funcionalidades.map(f => ({ label: f.funcionalidade, value: f.id }))
 )
 // Níveis válidos para a funcionalidade escolhida (matriz da plataforma); sem
-// escolha, todos. Trocar a funcionalidade limpa um nível que não vale mais.
+// escolha, só os níveis que existem na plataforma. Trocar a funcionalidade limpa um nível que não vale mais.
 const acessoOptions = computed(() => {
   const f = store.funcionalidades.find((x) => x.id === grantForm.value.funcionalidadeId)
-  const permitidos = f?.acessos
+  // 2026-12-18: sem funcionalidade escolhida a lista mostrava TODOS os níveis do
+  // catálogo, inclusive "aprovar" e "entregar", que são só de grupo e o servidor
+  // recusa aqui. Agora mostra só os níveis que a plataforma usa (hoje
+  // "visualizar" e "gerenciar"), tirados da própria matriz que o servidor manda.
+  const permitidos = f?.acessos ?? [...new Set(store.funcionalidades.flatMap((x) => x.acessos ?? []))]
   return store.acessos
-    .filter((a) => !permitidos || permitidos.includes(a.acesso))
+    .filter((a) => permitidos.includes(a.acesso))
     .map(a => ({ label: a.acesso, value: a.id }))
 })
 watch(() => grantForm.value.funcionalidadeId, () => {
@@ -7041,6 +7137,8 @@ useBackButtonClose(mobileEnabledHistoryOpen)
 useBackButtonClose(mobileRequiredHistoryOpen)
 useBackButtonClose(fdHistoryDrawerOpen)
 useBackButtonClose(ipBlockHistoryDrawerOpen)
+useBackButtonClose(ocorrenciasModalOpen)
+useBackButtonClose(guiaAlertasAberto)
 </script>
 
 <style scoped lang="sass">
@@ -7051,6 +7149,48 @@ useBackButtonClose(ipBlockHistoryDrawerOpen)
 @media (max-width: 700px)
   .dashboard
     padding: 1rem 8px
+
+// Grade das abas no celular (três colunas, nomes curtos). Mesmo desenho e
+// mesmas cores da grade de subabas da Moderação: âmbar = pendência, fundo
+// azul = aba aberta. Escondida no computador, onde a faixa continua.
+.seguranca-abas-grade
+  display: none
+
+.seg-aba-botao
+  appearance: none
+  background: transparent
+  color: rgba(255, 255, 255, 0.82)
+  border: 1px solid rgba(255, 255, 255, 0.24)
+  border-radius: 6px
+  padding: 4px
+  min-height: 34px
+  font: inherit
+  font-size: 0.8rem
+  line-height: 1.15
+  text-align: center
+  overflow-wrap: anywhere
+  cursor: pointer
+  &.pendente
+    color: #f2c97d
+    border-color: #f2c97d
+    font-weight: 600
+  &.ativa
+    border-color: #70c0e8
+    background: rgba(112, 192, 232, 0.2)
+    font-weight: 600
+  &.ativa:not(.pendente)
+    color: #70c0e8
+
+@media (max-width: 700px)
+  .seguranca-abas-grade
+    display: grid
+    grid-template-columns: repeat(3, minmax(0, 1fr))
+    gap: 6px
+    margin-bottom: 12px
+  // Só a faixa de abas de cima; as faixas internas (ex.: "Alertas atuais" /
+  // "Histórico de alertas") continuam aparecendo.
+  .seguranca-abas > :deep(.n-tabs-nav)
+    display: none
 
 .toolbar
   display: flex

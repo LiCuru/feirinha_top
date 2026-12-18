@@ -51,7 +51,7 @@ export class MigracaoGrupoService {
     /** O que iria para o grupo, sem mexer em nada. */
     static async planejar(userId: string, grupoId: string, alvo: AlvoMigracao): Promise<PlanoMigracao> {
         await this.exigirGrupo(grupoId);
-        await IdentidadeService.exigirAprovada(userId);
+        await IdentidadeService.exigirAprovada(userId, grupoId);
         const c = await this.fechar(userId, alvo);
         const bloqueios = await this.bloqueiosDe(userId, grupoId, c);
         return this.descrever(grupoId, c, bloqueios);

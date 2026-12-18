@@ -106,6 +106,18 @@ Dois navegadores no mesmo celular são dois aparelhos. O aplicativo
 instalado pode contar separado do navegador. No computador, ligar um
 monitor externo muda o tamanho da tela e cria outro.
 
+**Mas a sessão não cai mais por causa do monitor (desde 18/12/2026).** Antes,
+ligar ou desligar o monitor externo de um notebook (1920x1080 num momento,
+2560x1080 no outro) derrubava a sessão e mandava à Segurança um alerta de
+"outro aparelho" a cada troca. Agora, **no computador, a conferência que
+mantém a sessão viva não olha o tamanho da tela**; continua olhando
+navegador, sistema, tipo de aparelho e cor. Em celular e tablet, onde a tela
+é fixa, a tela continua valendo. O que se perde é pouco: o tamanho da tela é
+informado pelo próprio navegador, e quem copiasse uma sessão copiaria esse
+valor junto. O identificador do aparelho (a lista de aparelhos, a proibição)
+não mudou: ali a tela continua contando, senão todos os computadores com o
+mesmo navegador e sistema virariam um aparelho só.
+
 **5.4. Quem quer escapar, escapa do identificador.**
 Trocar de navegador já muda o código. A proibição de aparelho segura quem
 não sabe disso; contra quem sabe, valem as outras camadas (seção 6).

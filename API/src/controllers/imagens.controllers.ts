@@ -76,11 +76,11 @@ export const upload = multer({
  * `upload` acima, mais PDF — comprovante de banco costuma sair em PDF. O SVG
  * continua bloqueado (scripts embutidos); as demais checagens são idênticas.
  */
-export const uploadComprovante = multer({
+const uploadComPdf = (maxArquivos: number) => multer({
   storage: storage,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5MB — PDFs de banco são maiores que fotos
-    files: 1,
+    files: maxArquivos,
     fieldNameSize: 50,
     fieldSize: 1024 * 1024,
     fields: 10,
@@ -107,6 +107,12 @@ export const uploadComprovante = multer({
     cb(null, true);
   },
 });
+
+export const uploadComprovante = uploadComPdf(1);
+
+/** D146 (2026-12-16): documento pedido pela moderação pode ter várias fotos (frente, verso, páginas). */
+export const MAX_FOTOS_DOCUMENTO = 5;
+export const uploadDocumentoPedido = uploadComPdf(MAX_FOTOS_DOCUMENTO);
 
 /**
  * Upload/create a new image

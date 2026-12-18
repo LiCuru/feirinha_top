@@ -8,7 +8,12 @@
  *    o menu libera — senão o scroll "acabaria" com o menu escondido e sem jeito
  *    de rolar para cima para trazê-lo de volta;
  *  • deltas menores que LIMIAR_PX não contam (jitter de toque/trackpad), mas
- *    acumulam: quem rola devagar também recolhe.
+ *    acumulam: quem rola devagar também recolhe;
+ *  • o menu só volta por gesto de quem rola. Quando o conteúdo muda de altura
+ *    acima da tela (um cartão do feed que o navegador redesenha, uma foto que
+ *    chega), o navegador corrige o scrollTop sozinho para a tela não pular.
+ *    Essa correção para trás não é "rolar para cima" (2026-12-18: no Firefox,
+ *    descendo o feed, ela trazia o menu de volta a toda hora).
  */
 
 /** Movimento mínimo acumulado, em px, para mudar o estado do menu. */
@@ -31,6 +36,11 @@ export interface EstadoScroll {
   recolhido: boolean
   /** Altura do menu em px — o espaço que recolher libera. */
   alturaMenu: number
+  /**
+   * O scrollHeight mudou desde o último evento de scroll? Então um recuo do
+   * scrollTop pode ser a correção do navegador, e não conta para mostrar.
+   */
+  conteudoMudou?: boolean
 }
 
 export type AcaoMenu = 'recolher' | 'mostrar' | null
@@ -53,6 +63,9 @@ export function decidirMenu(e: EstadoScroll): DecisaoMenu {
   if (e.top < 0 || e.top > e.max) return { acao: null, referencia: e.ultimoTop }
   if (e.top <= ZONA_TOPO_PX || e.max <= 0) return { acao: e.recolhido ? 'mostrar' : null, referencia: e.top }
   const delta = e.top - e.ultimoTop
+  // Recuo junto com mudança de altura do conteúdo: correção do navegador.
+  // A referência acompanha, para o recuo não somar ao próximo gesto.
+  if (e.conteudoMudou && delta < 0) return { acao: null, referencia: e.top }
   if (Math.abs(delta) < LIMIAR_PX) return { acao: null, referencia: e.ultimoTop }
   if (delta > 0) {
     // Só vale recolher se o que falta rolar preenche o espaço do menu.

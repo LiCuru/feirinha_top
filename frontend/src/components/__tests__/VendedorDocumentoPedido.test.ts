@@ -14,7 +14,7 @@ const { apiMock, confirmarMock } = vi.hoisted(() => ({
 }))
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 vi.mock('../../utils/imageCompression', () => ({ prepararArquivoParaEnvio: async (f: File) => f }))
-vi.mock('../../utils/confirmarArquivo', () => ({ confirmarArquivo: confirmarMock }))
+vi.mock('../../utils/confirmarArquivo', () => ({ confirmarArquivo: confirmarMock, confirmarArquivos: async (fs: File[], o: unknown) => ((await confirmarMock(fs[0], o)) ? fs : null) }))
 vi.mock('../../utils/backButtonClose', () => ({ useBackButtonClose: () => undefined }))
 vi.mock('../../utils/persistState', () => ({ persistRef: () => undefined, clearPersisted: () => undefined }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ query: {} }) }))
@@ -96,7 +96,7 @@ describe('VendedorOnboarding — a pessoa responde ao pedido', () => {
         confirmarMock.mockResolvedValueOnce(false)
         input.dispatchEvent(new Event('change'))
         await flushPromises()
-        expect(confirmarMock).toHaveBeenCalledWith(foto, expect.objectContaining({ titulo: 'Enviar esta foto como "Foto do CPF"?' }))
+        expect(confirmarMock).toHaveBeenCalledWith(foto, expect.objectContaining({ titulo: 'Enviar como "Foto do CPF"?' }))
         expect(apiMock.postForm).not.toHaveBeenCalled()
 
         confirmarMock.mockResolvedValueOnce(true)

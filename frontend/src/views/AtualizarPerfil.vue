@@ -69,34 +69,33 @@
             <div class="container meu-perfil-topo">
                 <TituloSticky v-if="!slugDaVitrine || !perfilPublico" texto="Meu perfil" icone="perfil" />
                 <!-- Nada preenchido (sem foto, nome nem descrição): avisa e leva às Configurações. -->
-                <n-alert v-if="perfilVazio" type="warning" :show-icon="false" class="meu-perfil-vazio" data-test="meu-perfil-vazio">
-                    <strong>Seu perfil está vazio.</strong>
-                    Atualize o seu perfil com foto, nome e descrição para as outras pessoas saberem quem você é.
-                    <div style="margin-top: 50px; display: flex; justify-content: center;">
+                <div v-if="perfilVazio" class="meu-perfil-vazio" data-test="meu-perfil-vazio">
+                    <strong style="display: block; text-align: center;">Seu perfil está vazio</strong>
+                    <div style="margin-top: 24px; display: flex; justify-content: center;">
                         <n-button type="info" ghost size="small" class="meu-perfil-cta" @click="router.push({ name: 'perfil' })">Atualizar meu perfil</n-button>
                     </div>
-                </n-alert>
+                </div>
                 <!-- Com @ mas privado: o perfil só aparece aqui depois de ligado o
                      "Público" — é o que as outras pessoas veriam. -->
-                <n-card v-if="slugDaVitrine && !profileLoading && !perfilPublico" class="perfil-card" size="small" data-test="meu-perfil-privado">
+                <n-card v-if="!perfilVazio && slugDaVitrine && !profileLoading && !perfilPublico" class="perfil-card" size="small" data-test="meu-perfil-privado">
                     <p class="campo-explicacao" style="margin: 0;">
                         Seu perfil está privado: as outras pessoas não o veem. Ligue
                         <strong>Público</strong> aqui embaixo e ele aparece nesta tela como elas o veem.
                     </p>
                 </n-card>
-                <n-card v-if="!slugDaVitrine" class="perfil-card" size="small" data-test="meu-perfil-sem-slug">
+                <n-card v-if="!perfilVazio && !slugDaVitrine" class="perfil-card" size="small" data-test="meu-perfil-sem-slug">
                     <p class="campo-explicacao" style="margin-top: 0;">
                         Você ainda não tem um perfil porque ainda não definiu o seu <strong>@</strong>.
                         Não precisa vender para ter um: defina o <strong>@</strong> em Configurações,
                         ponha foto, nome e descrição, e o seu perfil aparece aqui como as outras
                         pessoas o veem, caso ele esteja público.
                     </p>
-                    <n-button v-if="!perfilVazio" type="info" ghost size="small" style="display: flex; width: max-content; margin: 50px auto 0;" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
+                    <n-button type="info" ghost size="small" style="display: flex; width: max-content; margin: 50px auto 0;" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
                 </n-card>
                 <!-- Público/privado também aqui (2026-11-26): é nesta aba que a
                      pessoa vê o perfil como os outros veem, então é aqui que ela
                      decide se os outros veem. Mesmo interruptor das Configurações. -->
-                <div v-if="!profileLoading" class="meu-perfil-privacidade" data-test="meu-perfil-privacidade">
+                <div v-if="!profileLoading && !perfilVazio" class="meu-perfil-privacidade" data-test="meu-perfil-privacidade">
                     <n-switch
                         :value="!!perfilPublico"
                         :loading="togglingPublico"
@@ -112,7 +111,7 @@
                 </div>
             </div>
             <!-- Aparece (e some) na hora em que o interruptor muda — sem recarregar a tela. -->
-            <UserProfile v-if="slugDaVitrine && perfilPublico" :slug="slugDaVitrine" />
+            <UserProfile v-if="!perfilVazio && slugDaVitrine && perfilPublico" :slug="slugDaVitrine" />
         </template>
         <template v-else>
         <div class='container'>
@@ -1780,6 +1779,7 @@ async function handleSaveAvatar() {
       return
     }
     avatarUrl.value = uploadData.imagem.imagem_url
+    authStore.atualizarFoto(avatarUrl.value)
     cancelAvatarSelection()
     message.success('Foto de perfil atualizada')
   } catch {

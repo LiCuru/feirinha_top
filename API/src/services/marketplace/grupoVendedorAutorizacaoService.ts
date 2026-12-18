@@ -3,7 +3,8 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware
 import { fetchUserProfiles, fetchGrupoRefs, isValidCpf, origemDoDono, municipioResolvivel, estadoDaEntrega } from './marketplaceUtils';
 import { GrupoRepasseService } from './grupoRepasseService';
 import { NotificacaoService } from './notificacaoService';
-import { VendedorAutorizacaoService, moderadores } from './vendedorAutorizacaoService';
+import { VendedorAutorizacaoService, moderadores, nomeAtual } from './vendedorAutorizacaoService';
+import { avisarModeracao } from '../security/avisoModeracaoService';
 import { ImageService } from '../content/imageService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { FiscalService } from '../fiscal/fiscalService';
@@ -92,6 +93,8 @@ async function registrarEvento(autorizacaoId: string, acao: Acao, por: string, m
 export interface SolicitanteDados {
     cpf_mascarado: string | null;
     cpf_valido: boolean;
+    /** D143: quem pede tem nome na conta? (a moderação confere o documento pelo nome) */
+    nome_preenchido: boolean;
     identidade: { id: string | null; status: IdentidadeStatus; enviado_em: Date | null; reviewed_at: Date | null; arquivo_url: string | null };
     vendedor_aprovado: boolean;
 }
@@ -100,14 +103,15 @@ export interface SolicitanteDados {
  * O que o GRUPO precisa ter para vender: endereço com cidade (é a origem da
  * venda), uma forma de entrega valendo (D133), chave Pix (o dinheiro da venda
  * do grupo entra nela), cadastro fiscal respondido e o dia do repasse (D53).
- * Só o cadastro fiscal trava o PEDIDO de autorização; os outros travam o
- * anúncio. O formulário pede todos de uma vez.
+ * O cadastro fiscal e o WhatsApp (D144) travam o PEDIDO de autorização; os
+ * outros travam o anúncio. O formulário pede todos de uma vez.
  */
 async function requisitosDoGrupo(grupoId: string) {
-    const [g, origem, entrega] = await Promise.all([
+    const [g, origem, entrega, whatsapp] = await Promise.all([
         prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true, perfil_fiscal_em: true } }),
         origemDoDono(null, grupoId),
         estadoDaEntrega(null, grupoId),
+        whatsappDoGrupo(grupoId),
     ]);
     let repasseDefinido = true;
     try { await GrupoRepasseService.exigirCicloDefinido(grupoId); } catch { repasseDefinido = false; }
@@ -115,23 +119,36 @@ async function requisitosDoGrupo(grupoId: string) {
         endereco_definido: municipioResolvivel(origem),
         entrega_configurada: entrega.configurada,
         despacho_sem_conta: entrega.despacho_sem_conta,
+        whatsapp_cadastrado: whatsapp != null,
         pix_configurado: Boolean(g?.pix_key),
         cadastro_fiscal_respondido: g?.perfil_fiscal_em != null,
         repasse_definido: repasseDefinido,
     };
 }
 
+/** O WhatsApp do GRUPO (o primeiro cadastrado): a moderação conversa por ele antes de aprovar. */
+async function whatsappDoGrupo(grupoId: string): Promise<string | null> {
+    const w = await prisma.grupoWhatsapp.findFirst({
+        where: { grupo_id: grupoId, deleted_at: null },
+        orderBy: { added_at: 'asc' },
+        select: { whatsapp_number: true },
+    });
+    return w?.whatsapp_number ?? null;
+}
+
 async function dadosDoSolicitante(userId: string): Promise<SolicitanteDados> {
     // Vendedora aprovada com documento: ele vale como identidade (2026-12-13).
     await IdentidadeService.aproveitarDocumentoDeVendedor(userId);
-    const [u, ident, vendedorAprovado] = await Promise.all([
+    const [u, nome, ident, vendedorAprovado] = await Promise.all([
         prisma.usuario.findUnique({ where: { id: userId }, select: { cpf: true } }),
+        nomeAtual(userId),
         prisma.usuarioIdentidade.findUnique({ where: { usuario_id: userId }, select: { id: true, status: true, enviado_em: true, reviewed_at: true } }),
         VendedorAutorizacaoService.isApproved(userId),
     ]);
     return {
         cpf_mascarado: mascararCpf(u?.cpf),
         cpf_valido: isValidCpf(u?.cpf),
+        nome_preenchido: Boolean(nome),
         identidade: {
             id: ident?.id ?? null,
             status: (ident?.status as IdentidadeStatus | undefined) ?? 'nenhum',
@@ -162,12 +179,15 @@ async function hydrate(rows: any[]) {
     for (const id of grupoIds) {
         try { fiscais.set(id, await FiscalService.getCadastro({ grupoId: id })); } catch { fiscais.set(id, null); }
     }
+    const whatsapps = new Map<string, string | null>();
+    for (const id of grupoIds) whatsapps.set(id, await whatsappDoGrupo(id));
     const solicitantes = new Map<string, SolicitanteDados>();
     for (const id of new Set(rows.map((r) => r.requested_by as string))) solicitantes.set(id, await dadosDoSolicitante(id));
     return rows.map((r) => ({
         id: r.id,
         grupo: grupos.get(r.grupo_id) ?? { id: r.grupo_id, nome: null },
         grupo_fiscal: fiscais.get(r.grupo_id) ?? null,
+        grupo_whatsapp: whatsapps.get(r.grupo_id) ?? null,
         solicitante: profiles.get(r.requested_by) ?? null,
         solicitante_dados: solicitantes.get(r.requested_by) ?? null,
         status: r.status,
@@ -206,10 +226,16 @@ export class GrupoVendedorAutorizacaoService {
     }
 
     /**
-     * Quem pede pelo grupo precisa estar identificado: CPF válido no perfil e
-     * documento de identidade aprovado pela moderação (gate desligável só
-     * junto com o da lente, IDENTIDADE_EXIGIR=false). Vale ao solicitar e ao
-     * aprovar — a identidade pode ter sido rejeitada no meio do caminho.
+     * Quem pede pelo grupo precisa estar identificado: nome e CPF válido na
+     * conta e documento de identidade (gate desligável só junto com o da
+     * lente, IDENTIDADE_EXIGIR=false).
+     *
+     * D143 (2026-12-15): ao SOLICITAR basta o documento ter sido ENVIADO
+     * (identidade pendente). Antes era preciso esperar a aprovação da
+     * identidade para só então mandar o pedido do grupo, o que obrigava a
+     * pessoa a voltar ao formulário outro dia. Agora ela preenche tudo de uma
+     * vez e os dois vão juntos para a moderação. Ao APROVAR nada mudou: a
+     * venda do grupo só é aprovada com a identidade de quem pediu aprovada.
      */
     static async exigirSolicitanteIdentificado(userId: string, momento: 'solicitar' | 'aprovar'): Promise<void> {
         const d = await dadosDoSolicitante(userId);
@@ -218,11 +244,20 @@ export class GrupoVendedorAutorizacaoService {
             throw new ValidationError(
                 momento === 'aprovar'
                     ? 'Quem solicitou ainda não tem CPF válido no perfil — não dá para aprovar a venda pelo grupo'
-                    : 'Informe seu CPF nas Configurações do perfil antes de solicitar a venda pelo grupo',
+                    : 'Informe o seu CPF antes de solicitar a venda pelo grupo',
             );
+        }
+        if (momento === 'solicitar' && !d.nome_preenchido) {
+            throw new ValidationError('Informe o seu nome antes de solicitar a venda pelo grupo');
         }
         if (!IdentidadeService.exigida()) return;
         if (d.identidade.status === 'aprovada') return;
+        if (momento === 'solicitar' && d.identidade.status === 'pendente') return;
+        if (momento === 'solicitar') {
+            throw new ValidationError(d.identidade.status === 'rejeitada'
+                ? 'O seu documento de identidade não foi aceito: envie outro antes de solicitar a venda pelo grupo'
+                : 'Envie o seu documento de identidade antes de solicitar a venda pelo grupo');
+        }
         throw new ValidationError(
             d.identidade.status === 'pendente'
                 ? `${quem} ainda tem o documento de identidade em análise pela moderação — aprove a identidade primeiro`
@@ -267,6 +302,7 @@ export class GrupoVendedorAutorizacaoService {
             // 2026-10-22: quem administra o grupo pede, não só quem o criou.
             pode_solicitar: podeSolicitar,
             requisitos_solicitante: meus ? {
+                nome_preenchido: meus.nome_preenchido,
                 cpf_valido: meus.cpf_valido,
                 identidade: meus.identidade.status,
                 identidade_exigida: IdentidadeService.exigida(),
@@ -302,6 +338,10 @@ export class GrupoVendedorAutorizacaoService {
         await FiscalService.exigirCadastro({ grupoId });
         // Quem pede responde pelo grupo: CPF + identidade aprovada (2026-10-26).
         await this.exigirSolicitanteIdentificado(userId, 'solicitar');
+        // D144 (2026-12-16): é pelo WhatsApp do grupo que a moderação conversa antes de aprovar.
+        if (!(await whatsappDoGrupo(grupoId))) {
+            throw new ValidationError('Informe o WhatsApp do grupo antes de solicitar a venda pelo grupo');
+        }
         const atual = await prisma.grupoVendedorAutorizacao.findFirst({
             where: { grupo_id: grupoId, status: { in: [...EM_ANALISE, 'aprovada'] } },
             orderBy: { submitted_at: 'desc' },
@@ -320,6 +360,23 @@ export class GrupoVendedorAutorizacaoService {
             data: { grupo_id: grupoId, requested_by: userId, observacao: observacao ?? null },
             select: fullSelect,
         });
+        // D143: a moderação fica sabendo na hora que há um pedido na fila.
+        const grupoRef = (await fetchGrupoRefs([grupoId])).get(grupoId);
+        await avisarModeracao({
+            tipo: 'moderacao_grupo_pedido',
+            titulo: 'Novo pedido de venda por grupo',
+            corpo: `O grupo ${grupoRef?.nome ?? 'sem nome'} pediu para vender na feirinha. O pedido está na fila de Grupos.`,
+            refTipo: 'grupo_vendedor_autorizacao',
+            refId: row.id,
+            createdBy: userId,
+        });
+        return (await hydrate([row]))[0];
+    }
+
+    /** Uma solicitação de grupo, com tudo o que a moderação vê ao abrir o cartão (D140). */
+    static async porId(id: string) {
+        const row = await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect });
+        if (!row) throw new NotFoundError('Solicitação');
         return (await hydrate([row]))[0];
     }
 
@@ -448,7 +505,10 @@ export class GrupoVendedorAutorizacaoService {
      * fez o pedido de venda: a pessoa pode estar fora). O anexo entra no
      * pedido e ele volta para a fila; a moderação é avisada.
      */
-    static async enviarDocumentoPedido(id: string, userId: string, imagemId: string) {
+    static async enviarDocumentoPedido(id: string, userId: string, imagens: string | string[]) {
+        // D146: um documento pode ter mais de uma foto.
+        const imagemIds = [...new Set(Array.isArray(imagens) ? imagens : [imagens])];
+        if (imagemIds.length === 0) throw new ValidationError('Envie ao menos uma foto do documento');
         const existing = await prisma.grupoVendedorAutorizacao.findUnique({
             where: { id },
             select: { id: true, grupo_id: true, status: true, documento_pedido: true },
@@ -457,8 +517,8 @@ export class GrupoVendedorAutorizacaoService {
         if (existing.status !== 'aguardando_documento') {
             throw new ValidationError('Esta solicitação não está esperando documento');
         }
-        const img = await prisma.imagem.findFirst({ where: { id: imagemId, uploaded_by: userId, deleted: false }, select: { id: true } });
-        if (!img) throw new ValidationError('Você só pode anexar imagens que você mesmo enviou');
+        const minhas = await prisma.imagem.count({ where: { id: { in: imagemIds }, uploaded_by: userId, deleted: false } });
+        if (minhas !== imagemIds.length) throw new ValidationError('Você só pode anexar imagens que você mesmo enviou');
         const pedido = existing.documento_pedido ?? 'Documento pedido pela moderação';
         // O `where` com o status segura dois envios ao mesmo tempo: só um volta a fila.
         const voltou = await prisma.$transaction(async (tx) => {
@@ -467,8 +527,10 @@ export class GrupoVendedorAutorizacaoService {
                 data: { status: 'pendente', ...SEM_PENDENCIA },
             });
             if (u.count === 0) return false;
-            await tx.grupoVendedorDocumentoImagem.create({ data: { autorizacao_id: id, imagem_id: imagemId, descricao: pedido.slice(0, 255), enviado_por: userId } });
-            await tx.grupoVendedorAutorizacaoEvento.create({ data: { autorizacao_id: id, acao: 'documento_enviado', por: userId, motivo: pedido } });
+            // Um milissegundo entre uma e outra guarda a ordem em que foram escolhidas.
+            const agora = Date.now();
+            await tx.grupoVendedorDocumentoImagem.createMany({ data: imagemIds.map((imagem_id, i) => ({ autorizacao_id: id, imagem_id, descricao: pedido.slice(0, 255), uploaded_at: new Date(agora + i), enviado_por: userId })) });
+            await tx.grupoVendedorAutorizacaoEvento.create({ data: { autorizacao_id: id, acao: 'documento_enviado', por: userId, motivo: imagemIds.length > 1 ? `${pedido} (${imagemIds.length} fotos)` : pedido } });
             return true;
         });
         if (!voltou) throw new ValidationError('Esta solicitação não está esperando documento');
@@ -492,12 +554,16 @@ export class GrupoVendedorAutorizacaoService {
      * rota (requireGrant moderacao/gerenciar); aqui só se confere o vínculo
      * documento → pedido, para o proxy nunca servir imagem de fora dele.
      */
-    static async documentoArquivo(autorizacaoId: string, docId: string) {
+    static async documentoArquivo(autorizacaoId: string, docId: string, moderadorId: string) {
         const doc = await prisma.grupoVendedorDocumentoImagem.findFirst({
             where: { id: docId, autorizacao_id: autorizacaoId },
-            select: { imagem_id: true },
+            select: { imagem_id: true, autorizacao: { select: { requested_by: true } } },
         });
         if (!doc) throw new NotFoundError('Documento');
+        // D138: quem consulta precisa estar identificada, e a consulta fica registrada.
+        await IdentidadeService.registrarConsultaDeDocumento(moderadorId, {
+            alvoTipo: 'grupo_documento', alvoId: autorizacaoId, usuarioId: doc.autorizacao.requested_by, oQue: 'Documento do pedido de venda do grupo',
+        });
         return ImageService.resolveArquivoPrivado(doc.imagem_id);
     }
 

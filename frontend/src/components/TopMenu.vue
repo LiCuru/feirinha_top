@@ -323,6 +323,15 @@ const contextoAvatarUrl = computed(() => {
   return authStore.user?.avatar_url ?? null
 })
 
+// Logo ou nome trocados na tela do grupo chegam pelo contexto; a lista do
+// seletor só é buscada uma vez, então a linha desse grupo acompanha aqui.
+watch(grupoContexto, (ctx) => {
+  const g = ctx && meusGrupos.value.find((m) => m.id === ctx.id)
+  if (!ctx || !g) return
+  g.nome = ctx.nome
+  g.logo_url = ctx.logo_url ?? null
+})
+
 function inicialDe(nome?: string | null): string {
   const n = (nome ?? '').trim()
   return n ? n[0]!.toLocaleUpperCase('pt-BR') : '?'

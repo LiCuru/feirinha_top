@@ -35,7 +35,7 @@ export async function resolveGrupoContexto(
     // Identidade primeiro: agir em nome do grupo exige documento aprovado
     // (moderação) — o modal da lente no frontend explica e coleta; aqui é a
     // trava de verdade. Vale para QUALQUER grant, criador incluso.
-    await IdentidadeService.exigirAprovada(usuarioId);
+    await IdentidadeService.exigirAprovada(usuarioId, grupoId);
     if (!(await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, funcionalidade, acesso))) {
         throw new ForbiddenError(
             acesso === 'gerenciar'
@@ -83,7 +83,7 @@ export async function resolveGrupoContextoConsulta(req: Request, usuarioId: stri
     const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
     if (!grupo) throw new NotFoundError('Grupo');
     if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'financeiro', 'visualizar')) {
-        await IdentidadeService.exigirAprovada(usuarioId);
+        await IdentidadeService.exigirAprovada(usuarioId, grupoId);
         return { grupoId, consulta: false };
     }
     if (await GrupoAuthService.podeConsultar(usuarioId, grupoId)) return { grupoId, consulta: true };
@@ -117,7 +117,7 @@ export async function resolveGrupoContextoEntregas(
     const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
     if (!grupo) throw new NotFoundError('Grupo');
     // Mesmo gate de identidade da variante principal — a lente é uma só.
-    await IdentidadeService.exigirAprovada(usuarioId);
+    await IdentidadeService.exigirAprovada(usuarioId, grupoId);
     if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'produtos', 'gerenciar')) return grupoId;
     for (const f of ENTREGA_FUNCIONALIDADES) {
         if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, f, acesso)) return grupoId;
@@ -170,7 +170,7 @@ export async function resolveGrupoContextoFinanceiro(
     const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
     if (!grupo) throw new NotFoundError('Grupo');
     if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'financeiro', acesso)) {
-        await IdentidadeService.exigirAprovada(usuarioId);
+        await IdentidadeService.exigirAprovada(usuarioId, grupoId);
         return { grupoId, proprio: false, pessoaIds: [] };
     }
     if (!(await GrupoAuthService.canView(usuarioId, grupoId))) {
@@ -180,7 +180,7 @@ export async function resolveGrupoContextoFinanceiro(
                 : 'Você não tem acesso a esses dados do grupo',
         );
     }
-    if (acesso === 'gerenciar') await IdentidadeService.exigirAprovada(usuarioId);
+    if (acesso === 'gerenciar') await IdentidadeService.exigirAprovada(usuarioId, grupoId);
     const pessoaIds = await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, usuarioId);
     return { grupoId, proprio: true, pessoaIds };
 }

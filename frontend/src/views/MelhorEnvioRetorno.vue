@@ -15,7 +15,7 @@
       <h2>Não foi possível conectar</h2>
       <p>{{ erro }}</p>
     </template>
-    <n-button v-if="fase !== 'enviando'" type="info" ghost class="me-retorno-voltar" data-test="melhor-envio-voltar" @click="voltar">Voltar às Configurações</n-button>
+    <n-button v-if="fase !== 'enviando'" type="info" ghost class="me-retorno-voltar" data-test="melhor-envio-voltar" @click="voltar">{{ veioDoFormulario ? 'Voltar ao formulário do grupo' : 'Voltar às Configurações' }}</n-button>
   </div>
 </template>
 
@@ -24,6 +24,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NSpin } from 'naive-ui'
 import { api } from '../utils/api'
+import { grupoEsperandoVolta, pedirFormularioAberto } from '../utils/rascunhoVendaGrupo'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,7 +32,16 @@ const fase = ref<'enviando' | 'ok' | 'erro'>('enviando')
 const erro = ref('')
 const grupoId = ref<string | null>(null)
 
+// D145: a saída partiu do "Vender pelo grupo". A volta reabre o formulário com
+// o que estava preenchido, tendo conectado ou não.
+const veioDoFormulario = grupoEsperandoVolta()
+
 function voltar() {
+  if (veioDoFormulario && (!grupoId.value || grupoId.value === veioDoFormulario)) {
+    pedirFormularioAberto(veioDoFormulario)
+    void router.replace(`/grupos/${veioDoFormulario}`)
+    return
+  }
   void router.replace(grupoId.value ? `/grupos/${grupoId.value}` : '/perfil')
 }
 
@@ -53,6 +63,7 @@ onMounted(async () => {
     if (r.ok) {
       grupoId.value = typeof body?.grupo_id === 'string' ? body.grupo_id : null
       fase.value = 'ok'
+      if (veioDoFormulario && veioDoFormulario === grupoId.value) voltar()
     } else {
       erro.value = body?.error ?? 'O servidor não aceitou a autorização.'
       fase.value = 'erro'

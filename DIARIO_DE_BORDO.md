@@ -19,6 +19,325 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-18 — subabas da Moderação em grade de três colunas no celular
+
+Ideia dela (empilhar as abas); a forma de grade 3×3 foi sugestão minha, aprovada por ela. No celular (até 700px de largura) a faixa de nove subabas, que passava muito da tela, dá lugar a nove botões em três colunas, cada um com o nome da fila e o número; o selecionado fica azul. No computador a faixa continua igual. A grade fica no topo e rola com a página (`views/Moderacao.vue`). Teste novo na `Moderacao.test.ts` (28 passam). Ainda não visto no celular — conferir se "Sementes crioulas (n)" quebra bem em duas linhas.
+
+## 2026-12-18 — o @ do grupo em Repasses abre dentro do app
+
+Pedido dela. Na subaba Repasses da Moderação, o link do @ do grupo abria em "nova aba", que no app instalado vira uma janela de navegador por cima. Agora abre dentro do app. Para o Voltar trazer de volta à mesma fila (e não a "Vendedores"), a subaba aberta passou a ficar escrita no endereço (`?aba=`), trocando a entrada atual do histórico. Em seguida, a pedido dela, os outros sete links de @ da Moderação (Vendedores, Identidades, Grupos, quem pediu pelo grupo, Sementes, vendas sem nota) também passaram a abrir dentro do app. Preço avisado a ela: ao voltar, a fila é a mesma, mas o cartão que estava aberto fecha e o que estava sendo digitado se perde. Os botões de WhatsApp continuam saindo do app. `views/Moderacao.vue`; teste novo (29 passam). Não visto no celular.
+
+## 2026-12-18 — alerta de segurança vira notificação; cores em Alertas, Trocas e Reembolsos (D150)
+
+Ela perguntou se devia; respondi que sim com ajustes, e ela mandou fazer as duas agora (fora do congelamento, decisão dela).
+
+- **Notificação:** alerta crítico ou de aviso que NASCE avisa quem tem `seguranca / gerenciar`, pelo sino e pelo celular, e o toque abre a aba Segurança. Um aviso por leva de alertas, com a contagem ("Novos alertas: 1 crítico e 2 avisos"); nada de nome, IP ou detalhe no texto. No máximo um a cada 30 minutos enquanto o anterior não foi lido. Pode atrasar até 15 minutos, que é o intervalo em que o servidor recalcula os alertas.
+- **Com a aba aberta**, os alertas se atualizam sozinhos quando o aviso chega.
+- **Cores:** na grade do celular, "Alertas" acende com alerta crítico/aviso aberto; "Trocas" e "Reembolsos" acendem quando há item novo desde a última vez que ela abriu aquela aba (abriu, apagou; a marca fica no aparelho). No computador, as mesmas três abas ganham uma bolinha laranja com o número.
+- **Testes:** `avisoSeguranca.test.ts` (6) no servidor; `vistoNaSeguranca.test.ts` (3) na tela; 78 testes de alertas e notificações do servidor e os 752 do frontend passam. A tela de Segurança em si continua sem suíte própria. Não visto no celular nem recebido um aviso de verdade.
+
+## 2026-12-18 — 30px abaixo das subabas da Moderação
+
+Pedido dela: 30px de respiro abaixo do bloco das subabas (faixa no computador, grade no celular), em `views/Moderacao.vue`. Só espaçamento. Não visto no celular.
+
+## 2026-12-18 — "Conceder permissão" na Segurança só oferece visualizar e gerenciar
+
+Ela achou as permissões granulares demais. Na plataforma elas já eram só visualizar/gerenciar (Segurança tem os dois; Moderação, Compliance e Mensalidades só gerenciar). O que enganava: antes de escolher a funcionalidade, a caixa "Acesso" listava os quatro níveis do catálogo, inclusive "aprovar" e "entregar", que são só de grupo e o servidor recusa ali. Agora lista só os níveis que a plataforma usa (`views/SecurityDashboard.vue`). Sem teste automático (a tela não tem suíte); não visto no celular. As permissões de GRUPO continuam com "entregar" e "aprovar" — expliquei por quê e ela não pediu mudança.
+
+## 2026-12-18 — sessão no computador não cai mais por troca de monitor (D149)
+
+Ela desconfiou, pelas telas da Segurança, que os alertas de "outro aparelho" eram do monitor externo do notebook. Era: em quatro alertas de novembro o único campo diferente era a resolução (1920x1080 ↔ 2560x1080). Um quinto, de 23/10, é outra coisa (sessão de celular usada num computador) e ficou para ela lembrar se foi teste.
+
+- **Mudança:** no computador, a conferência da sessão não olha mais o tamanho da tela. Em celular e tablet continua olhando.
+- **Mudei de ideia no meio:** primeiro tirei a tela também do identificador do aparelho; um teste antigo mostrou que aí todos os computadores com o mesmo navegador e sistema viravam um aparelho só. Voltei atrás nessa parte. Consequência: o notebook dela continua aparecendo como dois aparelhos na lista (eu tinha dito que isso melhoraria; não melhora).
+- Ninguém é deslogado pela mudança; não precisa rodar nada no banco.
+- **Testes:** dois novos na `identificadorAparelho.test.ts`; na `sessionService.test.ts` o teste que afirmava "trocar a tela derruba" virou dois (computador não derruba, celular derruba). 331 testes de sessão, aparelho e login passam.
+
+## 2026-12-18 — abas da Segurança em grade de três colunas no celular
+
+Sugestão minha aprovada por ela, no mesmo desenho da grade da Moderação. No celular (até 700px) a faixa das doze abas da Segurança dá lugar a doze botões em três colunas, com nomes curtos: Alertas, Consultas, Acessos, Atividade, Suspeitas, Ação automática, IPs, Reembolsos, Comprovantes, Busca de @, Dispositivo, Trocas. Fundo azul na aba aberta; âmbar só em "Alertas", quando há alerta crítico ou aviso aberto (com o número). As faixas internas (ex.: "Alertas atuais" / "Histórico de alertas") continuam. No computador nada muda. `views/SecurityDashboard.vue`. **Sem teste automático** (a tela não tem suíte própria) e ainda não visto no celular.
+
+## 2026-12-18 — arquivo da DIMP na aba Mensalidades; sai o "CSV fiscal" (D148)
+
+Pedido dela, fora do congelamento por decisão dela. A conversa começou com "para que serve o CSV fiscal?".
+
+- **O que é:** a DIMP é a declaração mensal das vendas intermediadas, entregue à Fazenda de cada estado. Li o manual oficial (versão 10) inteiro e o artigo 22 da LC 214/2025.
+- **O que foi feito:** na aba Mensalidades, "Conferir o mês" mostra quantas vendas entram, o que ficou de fora, o que falta e os estados com venda; "Baixar arquivo" gera o arquivo de um estado. Estado sem venda sai "zerado". O botão "CSV fiscal" saiu da Moderação (a rota continua no servidor).
+- **O que NÃO está provado, e está escrito na tela:** o arquivo nunca passou pelo programa da Fazenda (TED-TEF); não se sabe se ela é obrigada a entregar; o leiaute exige CNPJ de quem declara e ela é pessoa física.
+- **Achados do manual que mudam a conversa com a advogada:** a definição de intermediador vale "mesmo que o pagamento tenha sido feito por outra estrutura"; pessoa física que vende só é declarada com R$ 3.375,00 ou mais E 30 vendas ou mais no mês; o manual pede arquivo para todos os estados, todo mês.
+- **Escolhas minhas de preenchimento:** listadas em D148.
+- **Testes:** `dimpLeiaute.test.ts` (12) e `dimpService.test.ts` (5) no servidor; `DimpPlataforma.test.ts` (3) na tela; os 747 do frontend passam. Rodei também contra o banco de desenvolvimento: novembro e dezembro geram arquivo. Ainda não visto no celular.
+- **Ficou devendo:** perguntas novas para a advogada no item 68 do checklist (ofereci, ela não respondeu).
+- **Pequeno manual no "?" (pedido dela, mesmo dia):** ao lado do título da DIMP, um "?" abre o manual com: o que é, quem entra e quem não entra (piso do CPF), para qual estado vai cada venda, o passo a passo da entrega (variáveis `DIMP_*`, TED-TEF, prazo) e a dúvida "E-commerce ou outra estrutura", que derruba o piso. Fecha no Voltar do celular. O texto repete as regras do gerador: mudou uma, muda a outra. Teste novo (4 na `DimpPlataforma.test.ts`).
+
+## 2026-12-18 — código de cores na grade de subabas da Moderação
+
+Pedido dela. Na grade do celular, o botão da fila que tem coisa esperando a moderação fica **âmbar**; fila sem pendência fica cinza; a fila aberta ganha fundo azul (e mantém a letra âmbar se tiver pendência). Escolhas minhas: as cores; a pendência é contada igual nos dois modos ("Aprovar" e "Ver histórico"), então o âmbar não some ao olhar o histórico; "Convites" e "Feirinhas" nunca acendem; só a grade do celular ganhou cor, a faixa do computador não. `views/Moderacao.vue`; teste da grade ampliado (28 passam). Ainda não visto no celular.
+
+## 2026-12-18 — Voltar do celular fecha tudo o que abre na Segurança
+
+Pedido dela. Na aba Segurança as gavetas e a maioria das janelas já fechavam no Voltar. Faltavam:
+
+- as janelas "Ocorrências" e o guia dos alertas (ligadas agora ao `useBackButtonClose`);
+- as cerca de 20 caixas de confirmação e de detalhe abertas por `dialog.warning/info/create` (revisar alerta, bloquear IP, revogar sessão…). Elas não têm um "aberto/fechado" para vigiar; peça nova `frontend/src/utils/dialogoComVoltar.ts` embrulha o diálogo e o Voltar fecha a caixa de cima, uma por vez, sem executar a ação (igual a fechar no X).
+- Testes: `utils/__tests__/dialogoComVoltar.test.ts` (3 novos, com diálogo simulado). Ainda não visto no celular com as caixas de verdade.
+
+## 2026-12-18 — abas de administração abrem já com os dados, e título na faixa de cima
+
+Pedido dela. Moderação, Segurança, Textos legais e Mensalidades demoravam no "carregando" a cada abertura.
+
+- **Pré-carga dos dados**: depois de o app abrir, além do código de cada aba (já era assim desde 13/12), o app busca em segundo plano as listas que a aba mostra ao abrir. Só para a conta que tem a aba no menu, e fora da lente de grupo.
+- **Abre com o que está guardado**: a tela é preenchida na hora com a última leitura e confere com o servidor em silêncio; o que mudou aparece sozinho. Peça nova: `frontend/src/utils/leituraGuardada.ts` (memória do app aberto, nada em disco; apagada ao sair da conta). Na Segurança os dados já ficavam na store; agora ela recarrega sem o "carregando" por cima.
+- Na Moderação a pré-carga pega só as filas resumidas (nome e @). O CPF e o documento continuam vindo de "Ver dados", cartão por cartão, com a consulta registrada (D140) — a pré-carga não gera registro de consulta.
+- **Título**: Segurança, Textos legais e Mensalidades mostram o nome da aba na faixa de cima, no mesmo lugar e letra do "Moderação" (`components/TituloDaAba.vue`). O "Mensalidades" que ficava dentro da tela saiu, para não repetir.
+- Escolhas minhas: a pré-carga não roda com economia de dados/2G (regra que já existia) nem sob a lente; se a aba for aberta antes de a pré-carga terminar, carrega do jeito antigo.
+- Testes: `utils/__tests__/leituraGuardada.test.ts` (4 novos); os 740 do frontend passam. Ainda não visto no celular.
+
+## 2026-12-18 — Voltar do celular fecha todos os modais da Moderação
+
+- Três janelas da Moderação ainda não fechavam com o Voltar do celular (o Voltar saía da tela): "Linha do tempo", "Exclusão e recuperação" e "Cortar esta feirinha" (aba Feirinhas confiadas). Agora fecham, como as outras quatro (ajuda, documento, motivo, confirmação).
+- Arquivos: `frontend/src/views/Moderacao.vue`, `frontend/src/components/FeirinhasConfiadas.vue`.
+- Falta conferir no celular.
+
+## 2026-12-18 — cores trocadas no modal de rejeitar documento
+
+Pedido dela. Ao rejeitar um documento de identidade na Moderação, "Confirmar" fica azul e "Cancelar" vermelho (antes era o contrário). Vale só para essa rejeição: nas outras ações do mesmo modal (suspender, revogar, rejeitar venda, denúncia) as cores continuam como estavam (`views/Moderacao.vue`). Ainda não visto no celular.
+
+## 2026-12-18 — botões da aba Identidades como os do cartão de grupo
+
+Pedido dela. Na subaba Identidades da Moderação, "Rejeitar" fica à esquerda
+e "Aprovar" à direita, na mesma linha e com o mesmo respiro do cartão de
+grupo (`views/Moderacao.vue`). Escolha minha: os outros botões do cartão
+("Vincular histórico da conta anterior", "Histórico de exclusão e
+recuperação", "Linha do tempo da conta") ficam centralizados embaixo, como o
+"Pedir documento". Só posição; nenhum botão mudou de função. Os 35 testes da
+Moderação passam. Ainda não visto no celular.
+
+Também a pedido dela: a foto do documento de identidade aparece aberta, no
+meio do cartão, com data e hora do envio, como no cartão de grupo (antes era
+uma miniatura). PDF e foto que não carregou continuam na miniatura. Sem
+teste novo para isso.
+
+## 2026-12-18 — o cabeçalho não volta sozinho ao descer o feed
+
+Relatado por ela, no Firefox: descendo o feed pela lente do grupo, o menu do
+topo e a tarja "Atuando como" voltavam a ocupar a tela a toda hora. Causa
+provável (não reproduzida aqui, deduzida do código): quando um cartão acima
+da tela muda de altura, o navegador recua o scrollTop sozinho para a tela não
+pular, e a regra lia esse recuo como "rolou para cima". Agora um recuo que
+vem junto com mudança de altura do conteúdo não mostra o menu
+(`utils/menuRecolhivel.ts`, `App.vue`, `utils/useMenuRecolhivel.ts`). Rolar
+para cima de verdade continua trazendo o menu. Dois testes novos; os 10 do
+arquivo passam. Ainda não visto por ela no Firefox nem no celular.
+
+## 2026-12-16 — a foto nova aparece no "Quem está usando?" na hora
+
+Pedido dela. Trocar a foto do perfil atualiza o avatar do topo e o da
+gaveta "Quem está usando?" sem recarregar a página (`atualizarFoto` em
+`stores/AuthStore.ts`, chamado em `views/AtualizarPerfil.vue`). A foto do
+grupo também passa a acompanhar na linha dele dentro da gaveta
+(`components/TopMenu.vue`). Teste novo: `AuthStore.foto.test.ts` (só a foto
+da pessoa; a linha do grupo não tem teste). Ainda não visto no celular.
+
+## 2026-12-16 — cartão do grupo na Moderação e WhatsApp do grupo exigido (D144)
+
+Pedidos dela. No cartão de aprovar grupo, a foto do documento de identidade
+de quem pediu aparece aberta, no meio, como o comprovante no card da venda;
+"Rejeitar" e "Aprovar" ficam na mesma linha, com "Aprovar" à direita; "Pedir
+documento" fica centralizado embaixo (`views/Moderacao.vue`). O "Vender pelo
+grupo" exige o WhatsApp do grupo, e o servidor também recusa o pedido sem
+ele (`GrupoVendedorOnboarding.vue`, `grupoVendedorAutorizacaoService.ts`).
+Escolhas minhas: o número é o do grupo (não o de quem pede) e fica público
+na página do grupo; o cartão da moderação mostra o número, com "Conversar no
+WhatsApp"; grupo já aprovado não é cobrado. Testes: servidor, 4 arquivos e
+31 testes; telas, 2 arquivos e 46 testes; passando. Sem mudança no banco.
+Ainda não visto no celular.
+
+## 2026-12-16 — botões da Moderação num estilo só
+
+Pedido dela. Todas as subabas da Moderação usam o botão de contorno do
+"Registrar conversa ou visita": azul nos comuns, vermelho nos negativos
+(rejeitar, recusar, revogar, suspender, remover, quarentena, cortar, tirar).
+Vale também para as janelas de motivo e de confirmação. Escolhas minhas:
+"Improcedente" e "Avisar" ficam azuis, e "Salvar"/"Cancelar" do registro de
+conversa continuam grandes. Ainda não visto no celular.
+
+## 2026-12-16 — "Vender pelo grupo": só o que falta, e Melhor Envio conectado dali (D145)
+
+Pedidos dela. O formulário mostra só o que falta (o que já foi enviado não
+volta à tela) e a frase de abertura mudou. Quem marca "Despacho por
+transportadora" conecta a conta do Melhor Envio ali mesmo: o que foi
+digitado fica guardado nesta aba, a pessoa autoriza na página do Melhor
+Envio e o formulário reabre preenchido (`utils/rascunhoVendaGrupo.ts`,
+`GrupoVendedorOnboarding.vue`, `CadastroFiscalForm.vue`,
+`views/MelhorEnvioRetorno.vue`). Testes novos para guardar, reabrir e
+voltar. A ida e volta real pelo Melhor Envio ainda não foi feita, nem vista
+no celular. Sem mudança no banco nem no servidor. O "Quero vender" da
+pessoa continua como era. Também: 35px de respiro em volta do "Conhecer
+quem vende" e acima dos botões do cartão na Moderação.
+
+## 2026-12-16 — documento pedido pela moderação com mais de uma foto (D146)
+
+Pedido dela. Quem responde ao documento pedido (grupo ou pessoa) junta até 5
+fotos no mesmo envio: dá para escolher várias de uma vez ou tocar em
+"Adicionar outra foto", e tirar uma antes de mandar. Entram todas ou nenhuma,
+e a moderação vê cada uma no cartão (`components/ConfirmarArquivo.vue`,
+`PreviaArquivo.vue`, `utils/enviarDocumentoPedido.ts`; no servidor,
+`guardarEVincular` em `identidade.controllers.ts`). Botões da janela de
+enviar centralizados. O limite de 5 foi escolha minha. O documento de
+identidade continua com uma foto só. Sem mudança no banco. Ainda não visto
+no celular.
+
+Conserto, relatado por ela: depois de enviar o documento solicitado, o
+"Vender pelo grupo" fechava mesmo com dados do grupo por preencher. Agora
+continua aberto enquanto faltar dado ou documento, com o que já foi digitado.
+O WhatsApp do grupo passa a ser pedido também com o pedido já em análise.
+
+No banco de desenvolvimento, a pedido dela: conta de teste apagada de novo,
+com o grupo "Área Gourmet" (só ela de membro, sem anúncio nem venda). O
+convite de pessoa foi mantido; o do grupo saiu junto com ele.
+
+## 2026-12-16 — "sem repasse" para qualquer cadastro fiscal (D147)
+
+Pedido dela. A opção deixa de ser só do MEI, no "Vender pelo grupo" e nas
+Configurações do grupo; textos refeitos. Trava nova, escolha minha: grupo que
+não é MEI não passa a "sem repasse" enquanto deve a parte de alguém por venda
+já paga, porque a dívida sumiria da tela. Continua no máximo uma pessoa
+marcada como produtora. Sem mudança na estrutura do banco. Ainda não visto no
+celular.
+
+## 2026-12-16 — máscara no WhatsApp do "Vender pelo grupo"
+
+Pedido dela. O número vai se montando como (43) 99999-9999 enquanto se
+digita (`components/InputTelefone.vue`, com a mesma técnica do campo de CPF,
+agora em `utils/useInputMascara.ts`). Ainda não visto no celular.
+
+## 2026-12-16 — "Criar grupo" sem o interruptor de vendedor
+
+Pedido dela. O modal pede só o nome e o @ (`views/MeusGrupos.vue`). Quem
+quer vender pede depois, em "Vender" pela lente do grupo ou no interruptor
+"Vendedor" das Configurações do grupo. Ainda não visto no celular.
+
+## 2026-12-15 — conta de teste apagada para recomeçar
+
+**Onde ela parou (para retomar):** estava percorrendo, com usuário novo e
+grupo novo, o formulário "Vender pelo grupo" (jornadas D1, D4 e D5; itens
+8, 11 e 13 da lista do teste) e, do outro lado, a Moderação. A conta de
+teste foi apagada hoje e ainda não foi recriada; a D143 (abaixo) ainda não
+foi vista no celular. Ela vai descansar dois dias (16 e 17/12).
+
+No banco de desenvolvimento, a pedido dela: apagada a conta de teste criada
+em 14/12 à noite, junto com o grupo "Área Gourmet" que ela tinha criado
+(só ela de membro, sem anúncio nem venda). O convite de teste de 13/12
+para esse e-mail foi mantido, para a conta poder ser criada de novo sem
+novo convite.
+
+"Vender pelo grupo" pede tudo no próprio formulário, a moderação é avisada
+do que chega e a tela dela se atualiza sozinha (D143, pedido dela): ver o
+`docs/DECISION_LOG.md`. Servidor: `services/security/avisoModeracaoService.ts`
+(novo), chamado no pedido de venda da pessoa e do grupo, no envio da
+identidade, no pedido de sementes e na denúncia; tipos e destinos novos em
+`notificacaoService.ts`; `grupoVendedorAutorizacaoService.ts` aceita o pedido
+com o documento enviado e exige o nome. Telas:
+`components/GrupoVendedorOnboarding.vue` (nome, CPF e documento no bloco
+"Quem pede"), `views/Moderacao.vue` e `components/CpfCorrecoesModeracao.vue`
+(escutam o canal do sino e recarregam a fila em silêncio). Testes novos:
+`avisoModeracao.test.ts` (servidor), e casos novos em
+`grupoVendedorAutorizacaoService.test.ts`, `vendedorAutorizacaoService.test.ts`,
+`GrupoVendedorOnboarding.test.ts` e `Moderacao.test.ts`; rodados e passando
+(servidor: 9 arquivos, 71 testes; telas: 4 arquivos, 51 testes). Sem mudança
+no banco. Deixar o pedido sair com o documento em análise, incluir sementes
+e denúncias e mandar push foram escolhas minhas. Ainda não visto no celular.
+
+## 2026-12-14 — "Meu perfil" vazio diz só "Seu perfil está vazio"
+
+Pedido dela. Com o perfil sem foto, nome nem descrição, a aba "Meu perfil"
+mostra apenas a frase "Seu perfil está vazio" e o botão "Atualizar meu
+perfil"; a explicação longa, a caixa do @ e o interruptor Público/Privado
+só aparecem quando já existe algo preenchido (`views/AtualizarPerfil.vue`).
+Manter o botão e esconder o interruptor foram escolhas minhas. Ainda não
+visto no celular.
+
+Depois, a pedido: a caixa marrom saiu (ficam só a frase e o botão); e em
+"Meus grupos" saíram "Você ainda não faz parte de nenhum grupo" e "Criar
+novo grupo", ficando só o botão "Criar grupo" no mesmo estilo do botão
+"Atualizar meu perfil" (`views/MeusGrupos.vue`). Ainda não visto no celular.
+
+Janela de confirmação ("Documento enviado" + "Entendi") depois de enviar
+o documento de identidade pedido ao entrar no grupo
+(`components/IdentidadeGate.vue`) e depois de enviar o documento que a
+moderação pediu ao grupo (`components/GrupoVendedorOnboarding.vue`), no
+lugar do aviso que sumia sozinho. Sem teste automático novo; ainda não
+visto no celular.
+
+Grupo recém-criado pedia os dados da pessoa: nas Configurações do grupo o
+interruptor "Vendedor" abria o "Quero vender na feirinha" (da pessoa) e uma
+marca guardada na aba reabria esse formulário a cada visita. Agora abre o
+"Vender pelo grupo" (`views/AtualizarGrupo.vue`), a marca antiga é limpa, e
+criar o grupo já com "Vendedor" ligado abre esse formulário na chegada
+(`views/MeusGrupos.vue`). Causa deduzida pelo código, não reproduzida; sem
+teste novo; ainda não visto no celular.
+
+Modal "Criar grupo": saiu a explicação do @; o campo corrige enquanto a
+pessoa digita (minúsculas, sem acento, espaço vira hífen) e um erro que
+ainda sobrar (curto demais, já em uso, reservado) abre uma janela com a
+explicação (`views/MeusGrupos.vue`). Sem teste novo; não visto no celular.
+
+Identidade só para grupo que vende (D137) e consulta de documento pela
+moderação só identificada e sempre registrada (D138): ver o
+`docs/DECISION_LOG.md`. Servidor: `identidadeService.ts`,
+`grupoContexto.ts`, os dois serviços de autorização de venda e o
+controlador dos arquivos. Telas: `IdentidadeGate.vue` (só abre em grupo que
+vende), aviso na Moderação para quem modera sem identidade, envio da
+identidade dentro do "Vender pelo grupo", textos de "área privada"
+retirados. Sem mudança no banco. Testes novos em
+`identidadeService.test.ts`. Ainda não visto no celular.
+
+Registro de consultas a dados pessoais pela moderação e tela para ler
+(D139): `services/security/consultaDadosService.ts`, rota
+`/admin/security/consultas-de-dados`, `components/ConsultasDeDados.vue` na
+aba Segurança. Testes novos: `consultaDados.test.ts` (servidor) e
+`ConsultasDeDados.test.ts` (tela). Ainda não visto no celular. O processo
+de autorizar moderadoras ficou para quando ela for delegar (decisão dela).
+
+"Ver dados" na moderação (D140): as filas de Vendedores, Identidades e
+Grupos trazem só nome e @; o resto vem de rotas `/dados` por pessoa, que
+registram a consulta com o nome de quem foi aberto. O registro por fila da
+D139 saiu. `Moderacao.vue` (`abrirDados`, `podeVer`), controladores de
+marketplace e identidade, `consultaDadosService.ts`. Testes ajustados e um
+novo em `Moderacao.test.ts`. Ainda não visto no celular.
+
+No registro de consultas, os nomes abrem os dados da conta (D141):
+`ConsultaDadosService.pessoa`, rota
+`/admin/security/consultas-de-dados/pessoa/:id`, janela em
+`ConsultasDeDados.vue`. A leitura também é registrada. Testes novos nos
+dois lados. Ainda não visto no celular.
+
+Vendas sem a nota exigida e motivo da suspensão (D142):
+`services/fiscal/vendasSemNotaService.ts` e cartão em Moderação → Usuários;
+`UsuarioSuspensaoService.mensagemParaQuemTentaEntrar` usada no login por
+senha e pelo Google, com a tela de entrada mostrando título e corpo;
+`OQueASuspensaoFaz.vue` avisa que o motivo é lido pela pessoa; rascunho dos
+itens 4.4 e 5.6 dos Termos. Testes novos: `vendasSemNota.test.ts` e um em
+`Moderacao.test.ts`. Ainda não visto no celular. Conversa do dia sobre o
+CSV fiscal (botão na Moderação) ficou sem decisão: ela perguntou a
+utilidade, eu sugeri desligar até a advogada responder.
+
+Card de anúncio na cor do fundo do feed (ideia dela): saiu o cinza claro
+e o canto arredondado do card; quem separa um anúncio do outro agora é um
+espaço de 20px, uma linha fina e mais 20px (no celular, 45px de cada
+lado, aumentado duas vezes a pedido dela) (`components/ProdutoCard.vue`;
+grades em `views/Mercado.vue`, `views/UserProfile.vue`,
+`views/GrupoPublico.vue` e `components/GrupoPerfil.vue`). A linha, as
+medidas e o canto reto foram escolhas minhas. O cartão roxo de outra
+feirinha e o card de planta em "Minhas plantas" ficaram como estavam. Só
+compilado (`vite build`); sem teste novo; ainda não visto no celular.
+Fora da lista do congelamento: entrou por pedido dela.
+
+No banco de desenvolvimento: conta de teste apagada de novo, desta vez com
+o grupo que ela tinha criado e 3 compras (confirmado por ela antes); 3
+unidades devolvidas ao estoque do anúncio comprado.
+
 ## 2026-12-13 — o acesso à conta do Efí volta
 
 - Item 2 do checklist do teste fechado: a operadora recuperou o acesso à

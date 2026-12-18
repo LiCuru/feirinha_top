@@ -179,6 +179,13 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         expect((await GrupoRepasseService.gruposEmAtraso([grupoId, null, randomUUID()])).has(grupoId)).toBe(true);
     });
 
+    it('D147: com repasse em aberto o grupo não passa a "sem repasse" (a dívida sumiria da tela)', async () => {
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId, id: { not: joanaPessoaId } }, data: { produtora_autorizada: false } });
+        await expect(GrupoService.update(grupoId, gestoraId, { repasse_ciclo: 'nenhum', repasse_dia: null } as any)).rejects.toThrow(/ainda tem repasse a pagar/);
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId }, data: { produtora_autorizada: true } });
+        expect((await GrupoRepasseService.atrasoDoGrupo(grupoId)).atrasado).toBe(true);
+    });
+
     it('alerta: moderação recebe o aviso, a gestora a cobrança; segundo tick no mesmo período não repete', async () => {
         const n = await GrupoRepasseService.alertarRepassesAtrasados();
         expect(n).toBeGreaterThanOrEqual(1);

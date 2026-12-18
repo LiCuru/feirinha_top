@@ -11,15 +11,13 @@
     comprovantes para conferir e os clientes, com o botão da cortesia.
   -->
   <section v-if="!painel" class="mp" data-test="mensalidades-aguarde">
-    <h2 class="mp-titulo">Mensalidades</h2>
     <div v-if="falhou" class="mp-sub" data-test="mp-falhou">
       Não foi possível carregar as mensalidades.
-      <n-button size="small" ghost type="info" data-test="mp-tentar" @click="carregar">Tentar de novo</n-button>
+      <n-button size="small" ghost type="info" data-test="mp-tentar" @click="carregar()">Tentar de novo</n-button>
     </div>
     <div v-else class="mp-sub">Carregando…</div>
   </section>
   <section v-else class="mp" data-test="mensalidades-plataforma">
-    <h2 class="mp-titulo">Mensalidades</h2>
 
     <!-- Fase de teste (2026-11-27): com o teste fechado ligado ninguém é cobrado. -->
     <n-alert v-if="painel.cobranca_desligada" type="info" :show-icon="false" data-test="mp-cobranca-desligada">
@@ -219,6 +217,7 @@ import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCollapse, NCollapseItem, NInput, NPagination, NSelect, NTag, useMessage } from 'naive-ui'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import { api } from '../utils/api'
+import { abrirComGuardado, buscarEGuardar, LEITURAS_DE_ABERTURA, urlComprovantesMensalidade, type Buscar } from '../utils/leituraGuardada'
 import ComprovantesPix from './ComprovantesPix.vue'
 import { comprovantesDoPeriodo as doPeriodo, comprovantesSemPeriodo as semPeriodo, periodoNaoPago } from '../utils/mensalidade'
 
@@ -255,7 +254,6 @@ interface Painel {
 interface Pagina { itens: ComprovanteFila[]; total: number; pagina: number; paginas: number }
 const VAZIA: Pagina = { itens: [], total: 0, pagina: 1, paginas: 1 }
 /** Quantos comprovantes por página, nas duas listas. */
-const POR_PAGINA = 5
 
 const message = useMessage()
 
@@ -265,36 +263,37 @@ const precoGrupo = ref<number | null>(null)
 
 /** A primeira carga não veio (sem rede, servidor fora): a tela oferece tentar de novo. */
 const falhou = ref(false)
-async function carregar() {
+async function carregar(_silencioso = false, buscar: Buscar = buscarEGuardar) {
   falhou.value = false
-  try { await recarregar() } catch { /* cai no aviso abaixo */ }
+  try { await recarregar(buscar) } catch { /* cai no aviso abaixo */ }
   if (!painel.value) falhou.value = true
 }
-async function recarregar() {
-  const r = await api.get('/auth/plataforma/mensalidades')
+async function recarregar(buscar: Buscar = buscarEGuardar) {
+  const r = await buscar('/auth/plataforma/mensalidades')
   if (!r.ok) return
   const p: Painel = await r.json()
   painel.value = p
   // Depois de uma ação a fila volta ao começo; os conferidos ficam na página em que estavam.
-  await Promise.all([carregarFila(1), carregarConferidos(conferidos.value.pagina)])
+  await Promise.all([carregarFila(1, buscar), carregarConferidos(conferidos.value.pagina, buscar)])
   historicoDe.value = null
   precoPessoa.value = p.precos.usuario_centavos == null ? null : p.precos.usuario_centavos / 100
   precoGrupo.value = p.precos.grupo_centavos == null ? null : p.precos.grupo_centavos / 100
 }
-onMounted(carregar)
+// 2026-12-18: abre com o que está guardado e confere em silêncio (leituraGuardada.ts).
+onMounted(() => abrirComGuardado([...LEITURAS_DE_ABERTURA.mensalidades], carregar))
 
 // A fila e os já conferidos chegam do servidor em páginas (POR_PAGINA de
 // cada vez): a aba não carrega todos os comprovantes de todos os clientes.
 const fila = ref<Pagina>({ ...VAZIA })
 const conferidos = ref<Pagina>({ ...VAZIA })
-async function carregarPagina(status: 'pendente' | 'conferidos', pagina: number): Promise<Pagina | null> {
+async function carregarPagina(status: 'pendente' | 'conferidos', pagina: number, buscar: Buscar = buscarEGuardar): Promise<Pagina | null> {
   try {
-    const r = await api.get(`/auth/plataforma/mensalidades/comprovantes?status=${status}&pagina=${pagina}&por_pagina=${POR_PAGINA}`)
+    const r = await buscar(urlComprovantesMensalidade(status, pagina))
     return r.ok ? await r.json() : null
   } catch { return null }
 }
-async function carregarFila(pagina = 1) { fila.value = (await carregarPagina('pendente', pagina)) ?? { ...VAZIA } }
-async function carregarConferidos(pagina = 1) { conferidos.value = (await carregarPagina('conferidos', pagina)) ?? { ...VAZIA } }
+async function carregarFila(pagina = 1, buscar: Buscar = buscarEGuardar) { fila.value = (await carregarPagina('pendente', pagina, buscar)) ?? { ...VAZIA } }
+async function carregarConferidos(pagina = 1, buscar: Buscar = buscarEGuardar) { conferidos.value = (await carregarPagina('conferidos', pagina, buscar)) ?? { ...VAZIA } }
 
 const ROTULO: Record<Situacao, string> = {
   sem_uso: 'sem uso', teste: 'mês de teste', ativa: 'em dia', cortesia: 'cortesia', vencida: 'vencida', suspensa: 'suspensa',
@@ -420,11 +419,6 @@ async function conceder(c: Cliente) {
   display: flex
   flex-direction: column
   gap: 10px
-
-.mp-titulo
-  margin: 0
-  font-size: 1.05rem
-  font-weight: 700
 
 .mp-subtitulo
   font-weight: 600

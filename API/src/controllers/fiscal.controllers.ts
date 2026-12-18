@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { FiscalService } from '../services/fiscal/fiscalService';
 import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
 import { CompraService } from '../services/marketplace/compraService';
+import { DimpService, mesDaQuery } from '../services/fiscal/dimpService';
 import { ImageService } from '../services/content/imageService';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
 import { ActivityLogService } from '../services/security/activityLogService';
@@ -194,6 +195,39 @@ export const baixarCsvFiscal = async (req: Request, res: Response): Promise<void
             metadata: { linhas: linhas.length }, ipAddress: getClientIP(req) ?? null,
         });
         responderCsv(res, linhas, `fiscal-operacoes-${deRaw}-${ateRaw}.csv`);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * GET /auth/plataforma/dimp/previa?mes=AAAA-MM — o que entraria na DIMP do mês
+ * (totais, estados com venda, o que falta). Não devolve CPF nem CNPJ de ninguém.
+ */
+export const previaDimp = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const { ano, mes } = mesDaQuery(req.query.mes);
+        res.json(await DimpService.previa(ano, mes));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * GET /auth/plataforma/dimp/arquivo?mes=AAAA-MM&uf=PR — o arquivo da DIMP de um
+ * estado (texto no leiaute versão 10, Latin-1). Traz CPF/CNPJ de quem vendeu e
+ * de quem comprou: cada download grava admin_action_log, como o CSV fiscal.
+ */
+export const baixarDimp = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const { ano, mes } = mesDaQuery(req.query.mes);
+        const uf = String(req.query.uf ?? '').toUpperCase();
+        const arq = await DimpService.arquivo(uf, ano, mes);
+        await AdminActionLogService.record({
+            adminId: userId, action: 'dimp_export', targetType: 'periodo', targetId: `${ano}-${String(mes).padStart(2, '0')}/${uf}`,
+            metadata: { vendas: arq.vendas, finalidade: arq.finalidade }, ipAddress: getClientIP(req) ?? null,
+        });
+        res.setHeader('Content-Type', 'text/plain; charset=iso-8859-1');
+        res.setHeader('Content-Disposition', `attachment; filename="${arq.nome}"`);
+        res.send(arq.conteudo);
     } catch (e) { handleServiceError(e, res); }
 };
 

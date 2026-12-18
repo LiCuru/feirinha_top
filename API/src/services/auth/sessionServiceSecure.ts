@@ -112,6 +112,9 @@ export function normalizeScreenResolution(res: string | null | undefined): strin
  *           orientação, profundidade de cor;
  *   fica de fora: versão do navegador e do sistema, orientação da tela, zoom.
  *
+ * Desde 2026-12-18 a amarra da sessão deixou de olhar a tela no computador
+ * (monitor externo), mas ESTE identificador continua olhando.
+ *
  * Antes entrava o User-Agent inteiro, com a versão: o mesmo celular virava
  * um aparelho novo a cada atualização do navegador (uma conta chegou a 20
  * "aparelhos" em três meses), e quem era proibida escapava só atualizando.
@@ -134,7 +137,7 @@ function generateDeviceFingerprint(fields: DeviceInfo): string | null {
         deviceType: fields.deviceType || detectDeviceType(fields.userAgent),
         screenResolution: fields.screenResolution,
         screenColorDepth: fields.screenColorDepth,
-    });
+    }, { telaNoComputador: true });
 }
 
 /**
@@ -161,7 +164,8 @@ export function fingerprintDoPedido(info: any): string | null {
 /**
  * Session BINDING hash — the tolerant one validateSession compares. What is
  * bound: browser family + OS family, device class, the physical screen
- * (orientation-free), colour depth. What is NOT bound, on purpose: browser/OS
+ * (orientation-free; phones and tablets only — on a desktop it follows the
+ * monitor the window is on, so it is left out since 2026-12-18), colour depth. What is NOT bound, on purpose: browser/OS
  * versions (auto-updates), orientation, zoom, window size, IP (IP has its own
  * adaptive rules). A rural user's phone must be able to update itself and be
  * turned sideways without logging them out — while a token replayed from a
@@ -172,12 +176,24 @@ export function generateBindingFingerprint(fields: {
     deviceType?: string | null;
     screenResolution?: string | null;
     screenColorDepth?: number | null;
-}): string | null {
+}, opcoes: { telaNoComputador?: boolean } = {}): string | null {
     if (!fields.userAgent) return null;
+    // 2026-12-18: na AMARRA DA SESSÃO, no computador, o tamanho da tela fica de
+    // fora. Ele é o do monitor onde a janela está: ligar ou desligar um monitor
+    // externo num notebook (1920x1080 ↔ 2560x1080) derrubava a sessão e gerava
+    // alerta de "outro aparelho" — falso positivo repetido. Em celular e tablet
+    // a tela é fixa e continua valendo. O valor é informado pelo próprio
+    // navegador (quem rouba a sessão copia junto), então pouco se perde;
+    // navegador, sistema e tipo de aparelho seguem amarrados.
+    // O IDENTIFICADOR DO APARELHO (generateDeviceFingerprint) continua usando a
+    // tela também no computador (`telaNoComputador`): sem ela, todo computador
+    // com o mesmo navegador e sistema viraria um aparelho só, o que estraga a
+    // proibição de aparelho e o histórico.
+    const noComputador = !opcoes.telaNoComputador && (fields.deviceType || detectDeviceType(fields.userAgent)) === 'desktop';
     const characteristics = [
         normalizeUserAgent(fields.userAgent),
         fields.deviceType ?? '',
-        normalizeScreenResolution(fields.screenResolution),
+        noComputador ? '' : normalizeScreenResolution(fields.screenResolution),
         fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
     ];
     return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');

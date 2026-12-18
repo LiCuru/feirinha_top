@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { ConsultaDadosService } from '../services/security/consultaDadosService';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { SecurityDashboardService } from '../services/security/securityDashboardService';
 
@@ -324,5 +325,30 @@ export const reviewAutoAction = async (req: AuthenticatedRequest, res: Response)
     }
     console.error('[securityDashboard] reviewAutoAction:', e);
     res.status(500).json({ error: 'Erro ao salvar revisão' });
+  }
+};
+
+/** GET /admin/security/consultas-de-dados — quem consultou dados pessoais e documentos (D139). */
+export const getConsultasDeDados = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const por = typeof req.query.por === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.query.por) ? req.query.por : null;
+    res.json(await ConsultaDadosService.listar({ por, dias: parseDays(req.query.days, 30), limite: parseLimit(req.query.limit, 200) }));
+  } catch (e) {
+    console.error('[securityDashboard] getConsultasDeDados:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+/** GET /admin/security/consultas-de-dados/pessoa/:id — dados de uma conta do registro; a leitura também é registrada (D141). */
+export const getPessoaDasConsultas = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const leitorId = (req as any).user?.id as string | undefined;
+    if (!leitorId) { res.status(401).json({ error: 'Não autenticado' }); return; }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id ?? '')) { res.status(404).json({ error: 'Conta não encontrada' }); return; }
+    res.json(await ConsultaDadosService.pessoa(leitorId, req.params.id));
+  } catch (e: any) {
+    if (e?.statusCode === 404) { res.status(404).json({ error: 'Conta não encontrada' }); return; }
+    console.error('[securityDashboard] getPessoaDasConsultas:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
   }
 };

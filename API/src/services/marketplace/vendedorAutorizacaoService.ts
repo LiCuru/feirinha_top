@@ -9,6 +9,7 @@ import { FiscalService } from '../fiscal/fiscalService';
 import { TesteFechadoService } from './testeFechadoService';
 import { VendedorContatoService } from './vendedorContatoService';
 import { IdentidadeService } from '../user/identidadeService';
+import { moderadores, avisarModeracao } from '../security/avisoModeracaoService';
 
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
@@ -68,7 +69,7 @@ export interface CadastroParaModeracao {
     uf: string | null;
 }
 
-async function nomeAtual(usuarioId: string): Promise<string | null> {
+export async function nomeAtual(usuarioId: string): Promise<string | null> {
     const n = await prisma.usuarioNome.findFirst({
         where: { usuario_id: usuarioId },
         orderBy: { timestamp: 'desc' },
@@ -77,7 +78,7 @@ async function nomeAtual(usuarioId: string): Promise<string | null> {
     return n?.nome?.trim() || null;
 }
 
-async function cadastroParaModeracao(usuarioIds: string[]): Promise<Map<string, CadastroParaModeracao>> {
+export async function cadastroParaModeracao(usuarioIds: string[]): Promise<Map<string, CadastroParaModeracao>> {
     const mapa = new Map<string, CadastroParaModeracao>();
     if (!usuarioIds.length) return mapa;
     const [usuarios, whatsapps, origens] = await Promise.all([
@@ -181,19 +182,8 @@ const fullSelect = {
     },
 } as const;
 
-/** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
-export async function moderadores(): Promise<string[]> {
-    const [f, a] = await Promise.all([
-        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' }, select: { id: true } }),
-        prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
-    ]);
-    if (!f || !a) return [];
-    const rows = await prisma.usuarioFuncionalidadeAcesso.findMany({
-        where: { funcionalidade_id: f.id, acesso_id: a.id, deleted_at: null },
-        select: { usuario_id: true },
-    });
-    return [...new Set(rows.map((r) => r.usuario_id))];
-}
+// A lista de moderadoras mora em avisoModeracaoService (D143); reexportada aqui para quem já importava deste arquivo.
+export { moderadores };
 
 /** Limpa a pendência de documento da linha (decidiu, ou a pessoa enviou). */
 const SEM_PENDENCIA = { documento_pedido: null, documento_pedido_mensagem: null, documento_pedido_em: null, documento_pedido_por: null } as const;
@@ -293,6 +283,15 @@ export class VendedorAutorizacaoService {
             return row.id;
         });
 
+        // D143: a moderação fica sabendo na hora que há um pedido na fila.
+        await avisarModeracao({
+            tipo: 'moderacao_vendedor_pedido',
+            titulo: 'Novo pedido para vender',
+            corpo: `${(await nomeAtual(userId)) ?? 'Uma pessoa'} pediu para vender na feirinha. O pedido está na fila de Vendedores.`,
+            refTipo: 'usuario_vendedor_autorizacao',
+            refId: created,
+            createdBy: userId,
+        });
         return this.getById(created, userId, { allowOwner: true });
     }
 
@@ -307,6 +306,13 @@ export class VendedorAutorizacaoService {
         }
         const [hydrated] = await hydrate([row]);
         return hydrated;
+    }
+
+    /** Uma solicitação, com tudo o que a moderação vê ao abrir o cartão (D140). */
+    static async porId(id: string) {
+        const row = await prisma.usuarioVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect });
+        if (!row) throw new NotFoundError('Solicitação');
+        return (await hydrate([row]))[0];
     }
 
     static async list(opts: { status?: string | null; usuarioId?: string | null; limit?: number }) {
@@ -328,12 +334,16 @@ export class VendedorAutorizacaoService {
      * rota (requireGrant moderacao/gerenciar) — aqui só se resolve o vínculo
      * doc → imagem, para o proxy nunca servir imagem fora da solicitação.
      */
-    static async documentoArquivo(autorizacaoId: string, docId: string) {
+    static async documentoArquivo(autorizacaoId: string, docId: string, moderadorId: string) {
         const doc = await prisma.vendedorDocumentoImagem.findFirst({
             where: { id: docId, autorizacao_id: autorizacaoId },
-            select: { imagem_id: true },
+            select: { imagem_id: true, autorizacao: { select: { usuario_id: true } } },
         });
         if (!doc) throw new NotFoundError('Documento');
+        // D138: quem consulta precisa estar identificada, e a consulta fica registrada.
+        await IdentidadeService.registrarConsultaDeDocumento(moderadorId, {
+            alvoTipo: 'usuario', alvoId: doc.autorizacao.usuario_id, usuarioId: doc.autorizacao.usuario_id, oQue: 'Documento do pedido de venda',
+        });
         return ImageService.resolveArquivoPrivado(doc.imagem_id);
     }
 
@@ -459,7 +469,10 @@ export class VendedorAutorizacaoService {
      * mais um documento (com o nome do que foi pedido), a solicitação volta
      * para a fila da moderação e quem modera é avisado.
      */
-    static async enviarDocumentoPedido(id: string, userId: string, imagemId: string) {
+    static async enviarDocumentoPedido(id: string, userId: string, imagens: string | string[]) {
+        // D146: um documento pode ter mais de uma foto.
+        const imagemIds = [...new Set(Array.isArray(imagens) ? imagens : [imagens])];
+        if (imagemIds.length === 0) throw new ValidationError('Envie ao menos uma foto do documento');
         const existing = await prisma.usuarioVendedorAutorizacao.findUnique({
             where: { id },
             select: { id: true, usuario_id: true, status: true, documento_pedido: true },
@@ -468,8 +481,8 @@ export class VendedorAutorizacaoService {
         if (existing.status !== 'aguardando_documento') {
             throw new ValidationError('Esta solicitação não está esperando documento');
         }
-        const img = await prisma.imagem.findFirst({ where: { id: imagemId, uploaded_by: userId, deleted: false }, select: { id: true } });
-        if (!img) throw new ValidationError('Você só pode anexar imagens que você mesmo enviou');
+        const minhas = await prisma.imagem.count({ where: { id: { in: imagemIds }, uploaded_by: userId, deleted: false } });
+        if (minhas !== imagemIds.length) throw new ValidationError('Você só pode anexar imagens que você mesmo enviou');
         const pedido = existing.documento_pedido ?? 'Documento pedido pela moderação';
         // O `where` com o status segura dois envios ao mesmo tempo: só um volta a fila.
         const voltou = await prisma.$transaction(async (tx) => {
@@ -478,8 +491,10 @@ export class VendedorAutorizacaoService {
                 data: { status: 'pendente', ...SEM_PENDENCIA },
             });
             if (u.count === 0) return false;
-            await tx.vendedorDocumentoImagem.create({ data: { autorizacao_id: id, imagem_id: imagemId, descricao: pedido.slice(0, 255) } });
-            await tx.usuarioVendedorAutorizacaoEvento.create({ data: { autorizacao_id: id, acao: 'documento_enviado', por: userId, motivo: pedido } });
+            // Um milissegundo entre uma e outra guarda a ordem em que foram escolhidas.
+            const agora = Date.now();
+            await tx.vendedorDocumentoImagem.createMany({ data: imagemIds.map((imagem_id, i) => ({ autorizacao_id: id, imagem_id, descricao: pedido.slice(0, 255), uploaded_at: new Date(agora + i) })) });
+            await tx.usuarioVendedorAutorizacaoEvento.create({ data: { autorizacao_id: id, acao: 'documento_enviado', por: userId, motivo: imagemIds.length > 1 ? `${pedido} (${imagemIds.length} fotos)` : pedido } });
             return true;
         });
         if (!voltou) throw new ValidationError('Esta solicitação não está esperando documento');

@@ -9,7 +9,7 @@
     D136 (2026-12-13): o mesmo para o pedido de venda de um GRUPO (`alvo="grupo"`).
   -->
   <div class="pedir-doc">
-    <n-button :disabled="disabled" data-test="pedir-doc-abrir" @click="aberto = !aberto">
+    <n-button type="info" ghost size="small" :disabled="disabled" data-test="pedir-doc-abrir" @click="aberto = !aberto">
       {{ jaPedido ? 'Pedir outro documento' : 'Pedir documento' }}
     </n-button>
     <div v-if="aberto" class="pedir-doc-form" data-test="pedir-doc-form">
@@ -21,7 +21,7 @@
         <span>{{ alvo === 'grupo' ? 'Mensagem para o grupo (quem administra vai ler)' : 'Mensagem para a pessoa (ela vai ler)' }}</span>
         <n-input v-model:value="mensagem" type="textarea" size="small" :rows="3" maxlength="1000" show-count placeholder="Ex.: o RG enviado não mostra o CPF. Mande uma foto do cartão do CPF ou da CNH." data-test="pedir-doc-mensagem" />
       </label>
-      <n-button type="primary" size="small" :loading="enviando" :disabled="enviando || !documento.trim() || !mensagem.trim()" data-test="pedir-doc-enviar" @click="enviar">
+      <n-button type="info" ghost size="small" :loading="enviando" :disabled="enviando || !documento.trim() || !mensagem.trim()" data-test="pedir-doc-enviar" @click="enviar">
         Enviar pedido
       </n-button>
     </div>

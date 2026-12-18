@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { GrupoService } from '../../src/services/grupo/grupoService';
+import { GrupoWhatsappService } from '../../src/services/grupo/grupoWhatsappService';
 import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
 
@@ -45,6 +46,7 @@ beforeAll(async () => {
     await identificar(dono.id, admin.id);
     const g = await GrupoService.create(dono.id, { nome: 'Grupo Reativar' });
     grupoId = g.id;
+    await GrupoWhatsappService.add(dono.id, grupoId, '13999990000', true);
 });
 
 afterAll(async () => {
@@ -66,14 +68,40 @@ describe('GrupoVendedorAutorizacaoService — solicitante identificado (2026-10-
         await prisma.usuario.deleteMany({ where: { id: outro.id } });
     });
 
-    it('sem CPF não solicita; com CPF mas sem identidade aprovada também não', async () => {
+    // D143 (2026-12-15): para PEDIR basta o documento enviado; a aprovação
+    // da venda do grupo é que exige a identidade aprovada.
+    let pedidoId: string;
+    it('sem CPF, sem nome ou sem documento não solicita; com o documento enviado (ainda em análise) o pedido sai', async () => {
         await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/CPF/);
         await prisma.usuario.update({ where: { id: outro.id }, data: { cpf: cpfValido() } });
-        await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/identidade/i);
+        const nomes = await prisma.usuarioNome.findMany({ where: { usuario_id: outro.id } });
+        await prisma.usuarioNome.deleteMany({ where: { usuario_id: outro.id } });
+        await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/nome/i);
+        expect((await GrupoVendedorAutorizacaoService.statusDoGrupo(grupo2, outro.id)).requisitos_solicitante).toMatchObject({ nome_preenchido: false });
+        await prisma.usuarioNome.createMany({ data: nomes });
+        await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/Envie o seu documento de identidade/);
         await IdentidadeService.enviar(outro.id, await novaImagem(outro.id));
-        await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/em análise/i);
         const st = await GrupoVendedorAutorizacaoService.statusDoGrupo(grupo2, outro.id);
-        expect(st.requisitos_solicitante).toMatchObject({ cpf_valido: true, identidade: 'pendente' });
+        expect(st.requisitos_solicitante).toMatchObject({ nome_preenchido: true, cpf_valido: true, identidade: 'pendente' });
+        // D144: sem o WhatsApp do grupo o pedido não sai.
+        expect(st.requisitos_grupo.whatsapp_cadastrado).toBe(false);
+        await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/WhatsApp do grupo/);
+        await GrupoWhatsappService.add(outro.id, grupo2, '13999990000', true);
+        expect((await GrupoVendedorAutorizacaoService.statusDoGrupo(grupo2, outro.id)).requisitos_grupo.whatsapp_cadastrado).toBe(true);
+        const req = await GrupoVendedorAutorizacaoService.request(grupo2, outro.id);
+        expect(req.grupo_whatsapp).toBe('13999990000');
+        expect(req.status).toBe('pendente');
+        pedidoId = req.id;
+        // Com o documento ainda em análise a moderação não aprova a venda do grupo.
+        await expect(GrupoVendedorAutorizacaoService.approve(req.id, admin.id)).rejects.toThrow(/aprove a identidade primeiro/);
+    });
+
+    it('documento recusado não deixa pedir de novo até enviar outro', async () => {
+        const ident = await prisma.usuarioIdentidade.findUniqueOrThrow({ where: { usuario_id: outro.id }, select: { id: true } });
+        await GrupoVendedorAutorizacaoService.reject(pedidoId, admin.id, 'refazer o pedido');
+        await prisma.usuarioIdentidade.update({ where: { id: ident.id }, data: { status: 'rejeitada' } });
+        await expect(GrupoVendedorAutorizacaoService.request(grupo2, outro.id)).rejects.toThrow(/não foi aceito/);
+        await prisma.usuarioIdentidade.update({ where: { id: ident.id }, data: { status: 'pendente' } });
     });
 
     it('identificado: solicita; a fila traz dados fiscais do grupo e de quem pediu; aprovar re-checa a identidade', async () => {
@@ -133,6 +161,7 @@ describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', 
     let estranho: { id: string };
     beforeAll(async () => {
         grupo3 = (await GrupoService.create(dono.id, { nome: 'Grupo Documento' })).id;
+        await GrupoWhatsappService.add(dono.id, grupo3, '13999990000', true);
         estranho = await createUserWithPassword({ email: `gva-estranho-${randomUUID()}@example.com`, senha: 'Senha123!' });
     });
     afterAll(async () => {
@@ -173,7 +202,7 @@ describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', 
         expect(naFila.documentos[0]).toMatchObject({ descricao: 'Contrato social', imagem_url: `/auth/grupo-vendedor/autorizacao/${req.id}/documentos/${naFila.documentos[0].id}/arquivo` });
         expect(naFila.historico.map((h: any) => h.acao)).toEqual(['documento_pedido', 'documento_enviado']);
         // O arquivo só sai pelo vínculo documento → pedido.
-        await expect(GrupoVendedorAutorizacaoService.documentoArquivo(randomUUID(), naFila.documentos[0].id)).rejects.toThrow(/Documento/);
+        await expect(GrupoVendedorAutorizacaoService.documentoArquivo(randomUUID(), naFila.documentos[0].id, admin.id)).rejects.toThrow(/Documento/);
 
         const aprovada = await GrupoVendedorAutorizacaoService.approve(req.id, admin.id);
         expect(aprovada.status).toBe('aprovada');
@@ -181,8 +210,24 @@ describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', 
         await expect(GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'Outro', 'x')).rejects.toThrow(/já está aprovada/i);
     });
 
+    it('D146: várias fotos do mesmo documento entram juntas, na ordem; com uma foto alheia no meio não entra nenhuma', async () => {
+        const g = (await GrupoService.create(dono.id, { nome: 'Grupo Varias Fotos' })).id;
+        await GrupoWhatsappService.add(dono.id, g, '13999990000', true);
+        const req = await GrupoVendedorAutorizacaoService.request(g, dono.id);
+        await GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'RG', 'Frente e verso.');
+        const fotos = [await novaImagem(dono.id), await novaImagem(dono.id), await novaImagem(dono.id)];
+        await expect(GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.id, dono.id, [fotos[0], await novaImagem(admin.id)])).rejects.toThrow(/você mesmo enviou/i);
+        expect(await prisma.grupoVendedorDocumentoImagem.count({ where: { autorizacao_id: req.id } })).toBe(0);
+        await GrupoVendedorAutorizacaoService.enviarDocumentoPedido(req.id, dono.id, fotos);
+        const salvas = await prisma.grupoVendedorDocumentoImagem.findMany({ where: { autorizacao_id: req.id }, orderBy: { uploaded_at: 'asc' } });
+        expect(salvas.map((d) => d.imagem_id)).toEqual(fotos);
+        const ev = await prisma.grupoVendedorAutorizacaoEvento.findFirst({ where: { autorizacao_id: req.id, acao: 'documento_enviado' } });
+        expect(ev!.motivo).toBe('RG (3 fotos)');
+    });
+
     it('aguardando documento também pode ser rejeitado (a moderação desiste de esperar)', async () => {
         const g = (await GrupoService.create(dono.id, { nome: 'Grupo Documento 2' })).id;
+        await GrupoWhatsappService.add(dono.id, g, '13999990000', true);
         const req = await GrupoVendedorAutorizacaoService.request(g, dono.id);
         await GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'Ata', 'Envie a ata.');
         const rej = await GrupoVendedorAutorizacaoService.reject(req.id, admin.id, 'Sem resposta');

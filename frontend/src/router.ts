@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
+import { anteciparLeituras, LEITURAS_DE_ABERTURA } from './utils/leituraGuardada'
 import { grupoContexto, setGrupoContexto } from './stores/GrupoContexto'
 import { aplicarLente, destinoNaConsulta } from './utils/lente'
 import { preCarregarAbas, carregadoresDeAdministracao } from './utils/preCarregarAbas'
@@ -258,6 +259,16 @@ router.beforeEach(async (to) => {
 // rotas acima, então reaproveitam o mesmo pedaço (nada é baixado duas vezes).
 // 2026-12-13: as abas de administração entram na fila, depois das principais,
 // só para a conta que as tem no menu. Antes ficavam de fora e abriam devagar.
+/**
+ * Dados de abertura de uma aba de administração, em segundo plano. Só com a
+ * conta logada e fora da lente de grupo (sob a lente essas abas nem abrem).
+ * Falha é ignorada: a aba busca normalmente quando for aberta.
+ */
+async function preCarregarDados(buscar: () => Promise<unknown>): Promise<void> {
+  if (!useAuthStore().isAuthenticated || grupoContexto.value) return
+  try { await buscar() } catch { /* a aba carrega quando for aberta */ }
+}
+
 router.afterEach((to) => {
   const authStore = useAuthStore()
   if (!to.meta.requiresAuth || !authStore.isAuthenticated) return
@@ -269,10 +280,15 @@ router.afterEach((to) => {
     ...carregadoresDeAdministracao(
       { termos: authStore.hasLegalAccess, seguranca: authStore.isAdmin, moderacao: authStore.hasModerationAccess, mensalidades: authStore.hasMensalidadesAccess },
       {
-        termos: () => import('./views/AdminTermos.vue'),
-        seguranca: () => import('./views/SecurityDashboard.vue'),
-        moderacao: () => import('./views/Moderacao.vue'),
-        mensalidades: () => import('./views/Mensalidades.vue'),
+        // 2026-12-18: além do código, cada aba de administração já busca os
+        // dados de abertura (utils/leituraGuardada.ts), para abrir preenchida.
+        termos: () => import('./views/AdminTermos.vue').then(() => preCarregarDados(() => anteciparLeituras([...LEITURAS_DE_ABERTURA.termos]))),
+        seguranca: () => import('./views/SecurityDashboard.vue').then(() => preCarregarDados(async () => {
+          const { useSecurityDashboardStore } = await import('./stores/SecurityDashboardStore')
+          await useSecurityDashboardStore().preCarregar()
+        })),
+        moderacao: () => import('./views/Moderacao.vue').then(() => preCarregarDados(() => anteciparLeituras(Object.values(LEITURAS_DE_ABERTURA.moderacao).flat()))),
+        mensalidades: () => import('./views/Mensalidades.vue').then(() => preCarregarDados(() => anteciparLeituras([...LEITURAS_DE_ABERTURA.mensalidades]))),
       },
     ),
   ])

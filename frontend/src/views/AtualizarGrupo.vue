@@ -247,7 +247,7 @@
 
                                     <!-- 2026-10-26: só pessoa marcada aqui pode ser vinculada como
                                          produtora de um anúncio (o servidor recusa as outras). Com
-                                         "sem repasse" (MEI) só uma pode estar marcada. -->
+                                         "sem repasse" só uma pode estar marcada. -->
                                     <div v-if="m.pessoa_id && !m.pending" class="produtora-linha" data-test="produtora-linha">
                                         <n-checkbox
                                             :checked="!!m.produtora_autorizada"
@@ -690,9 +690,8 @@
                         </n-alert>
                         <div class="grupo-campo-titulo sem-topo">Quando o grupo paga o quinhão a quem produziu</div>
                         <div class="repasse-campos">
-                            <!-- "Sem repasse" (2026-10-26) só aparece para grupo MEI: todo o
-                                 dinheiro já cai na conta do único produtor cadastrado. Escolher
-                                 grava na hora (não tem dia). -->
+                            <!-- "Sem repasse" (2026-10-26; D147: qualquer cadastro fiscal).
+                                 Escolher grava na hora (não tem dia). -->
                             <n-select
                                 v-model:value="repasseForm.ciclo"
                                 :options="cicloOptions"
@@ -727,10 +726,9 @@
                             />
                         </div>
                         <p v-if="repasseForm.ciclo === 'nenhum'" class="split-explicacao" style="margin: 0;" data-test="repasse-sem-repasse">
-                            <strong>Sem repasse:</strong> o grupo é um MEI e todo o dinheiro das vendas já cai
-                            automaticamente na conta do único produtor cadastrado — a conta do MEI, que é a chave Pix
-                            do grupo. Não há quinhão a pagar, vencimento nem bloqueio. Só <strong>uma</strong> pessoa
-                            pode estar marcada como produtora (abaixo, em Pessoas).
+                            <strong>Sem repasse:</strong> todo o dinheiro das vendas fica na chave Pix do grupo. O site
+                            não calcula parte a pagar a ninguém, nem vencimento, nem bloqueio. No máximo <strong>uma</strong>
+                            pessoa pode estar marcada como produtora (abaixo, em Pessoas).
                         </p>
                         <p v-else class="split-explicacao" style="margin: 0;">
                             Cada venda do grupo vence no primeiro dia de repasse depois de liberada (7 dias após a entrega).
@@ -918,7 +916,6 @@
                                             </div>
                                             <n-button v-else-if="vendaGrupoStatus.requisitos_solicitante.identidade === 'pendente'" size="small" tertiary @click="carregarVendaGrupoStatus">Já fui aprovado — atualizar</n-button>
                                         </div>
-                                        <p class="split-explicacao">O documento fica em área privada; só a moderação o vê.</p>
                                     </div>
                                     <div class="salvar-centro" style="margin-top: 8px;">
                                         <n-button strong type="primary" :loading="solicitandoVendaGrupo" :disabled="!solicitanteIdentificado" data-test="venda-grupo-solicitar" @click="solicitarVendaGrupo">
@@ -974,7 +971,6 @@
           moderação fala. Por isso o toggle abre o mesmo onboarding pessoal que
           o Mercado usa, em vez de uma fila separada de grupo.
         -->
-        <VendedorOnboarding v-model:show="showVendedorAutorizacao" />
         <GrupoVendedorOnboarding v-model:show="showGrupoVendedorOnboarding" :grupo-id="grupoId" :grupo-nome="grupo?.nome ?? null" @mudou="carregarVendaGrupoStatus" />
     </n-dialog-provider>
 </template>
@@ -994,7 +990,7 @@ import { api, getDeviceInfo } from '../utils/api'
 import { federacao, carregarRecursos } from '../utils/recursos'
 void carregarRecursos()
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
-import { persistRef } from '../utils/persistState'
+import { clearPersisted } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto, sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
@@ -1013,7 +1009,6 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
-import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import GrupoVendedorOnboarding from '../components/GrupoVendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
@@ -1181,13 +1176,13 @@ const DIAS_MES = Array.from({ length: 28 }, (_, i) => ({ label: `Dia ${i + 1}`, 
 const repasseForm = ref<{ ciclo: 'semanal' | 'mensal' | 'nenhum' | null; dia: number | null }>({ ciclo: null, dia: null })
 const repasseOriginal = ref({ ...repasseForm.value })
 const repasseSaving = ref(false)
-// "nenhum" (sem repasse, MEI) também libera o anúncio: não é um dia, é a ausência de repasse.
+// "nenhum" (sem repasse) também libera o anúncio: não é um dia, é a ausência de repasse.
 const repasseDefinido = computed(() => repasseOriginal.value.ciclo === 'nenhum' || (repasseOriginal.value.ciclo !== null && repasseOriginal.value.dia !== null))
 const cicloOptions = computed(() => [
   { label: 'Toda semana', value: 'semanal' },
   { label: 'Todo mês', value: 'mensal' },
-  // Só grupo com cadastro fiscal MEI pode declarar "sem repasse" (o servidor confere também).
-  ...(perfilFiscalGrupo.value === 'mei_dispensado_pf' || repasseForm.value.ciclo === 'nenhum' ? [{ label: 'Sem repasse (MEI)', value: 'nenhum' }] : []),
+  // D147: vale para qualquer cadastro fiscal. O servidor recusa se houver repasse em aberto.
+  { label: 'Sem repasse', value: 'nenhum' },
 ])
 function onCicloRepasse(v: 'semanal' | 'mensal' | 'nenhum' | null) {
   repasseForm.value.dia = null
@@ -1283,7 +1278,7 @@ async function handleSaveRepasse() {
     if (grupo.value) Object.assign(grupo.value, data.grupo)
     repasseForm.value = { ciclo: data.grupo.repasse_ciclo ?? null, dia: data.grupo.repasse_dia ?? null }
     repasseOriginal.value = { ...repasseForm.value }
-    message.success(repasseForm.value.ciclo === 'nenhum' ? 'Sem repasse: tudo cai na conta do único produtor' : repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
+    message.success(repasseForm.value.ciclo === 'nenhum' ? 'Sem repasse: todo o dinheiro fica na conta do grupo' : repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
   } catch { message.error('Erro de conexão') }
   finally { repasseSaving.value = false }
 }
@@ -1299,18 +1294,18 @@ function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
   perfilFiscalGrupo.value = dto.perfil_fiscal
 }
 
-// ── "Vendedor" → autorização ────────────────────────────────────────────────
+// ── "Vendedor" → pedido de venda do GRUPO ───────────────────────────────────
 // O toggle sozinho não libera venda nenhuma: anunciar depende da aprovação da
-// moderação (Tier 0), que é da PESSOA que administra o grupo. Ligar o toggle
-// marca a intenção no formulário e abre o pedido de autorização na mesma hora
-// — desligar não abre nada.
-const showVendedorAutorizacao = ref(false)
+// moderação. Ligar o toggle abre o formulário "Vender pelo grupo", que pede
+// os dados DO GRUPO (endereço, Pix, entrega, repasse). Até 2026-12-14 abria o
+// "Quero vender na feirinha", que é da pessoa: quem criava um grupo acabava
+// preenchendo os próprios dados em vez dos do grupo.
 const showGrupoVendedorOnboarding = ref(false)
-// Reload (F5 / pull-to-refresh) não fecha o onboarding de vendedor.
-persistRef('grupo:vendedorOnboarding:show', showVendedorAutorizacao)
+// Limpa a marca antiga, que reabria o formulário da pessoa a cada visita.
+clearPersisted('grupo:vendedorOnboarding:show')
 function onToggleVendedor(v: boolean) {
   basicForm.value.is_vendedor = v
-  if (v) showVendedorAutorizacao.value = true
+  if (v) showGrupoVendedorOnboarding.value = true
 }
 
 // ── Autorização de venda do GRUPO (dono solicita → admin da plataforma) ─────
@@ -2055,6 +2050,14 @@ onMounted(async () => {
     return
   }
   await loadGrupo()
+  // Volta do Melhor Envio (D145, rascunhoVendaGrupo.ts deixa a marca): reabre
+  // o "Vender pelo grupo" na chegada.
+  try {
+    if (grupo.value && sessionStorage.getItem('grupo:abrirVenda') === grupoId.value) {
+      sessionStorage.removeItem('grupo:abrirVenda')
+      showGrupoVendedorOnboarding.value = true
+    }
+  } catch { /* sem sessionStorage: a pessoa abre pelo interruptor */ }
   if (grupo.value) {
     await Promise.all([
       loadLogo(),

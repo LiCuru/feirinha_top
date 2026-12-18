@@ -216,11 +216,15 @@ const lensBannerEl = ref<HTMLElement | null>(null)
 const acessoSlotEl = ref<HTMLElement | null>(null)
 let ultimoTop = 0
 let travadoAte = 0
+// Altura do conteúdo no último evento de scroll (ver `conteudoMudou`).
+let ultimaAltura = 0
 
 function onScrollConteudo() {
   const el = scrollEl.value
   if (!el || !showShell.value) return
   const top = el.scrollTop
+  const conteudoMudou = el.scrollHeight !== ultimaAltura
+  ultimaAltura = el.scrollHeight
   // Logo após recolher/mostrar, o navegador reajusta o scrollTop porque a área
   // mudou de altura; isso não é gesto — só realinha a referência.
   if (performance.now() < travadoAte) { ultimoTop = top; return }
@@ -229,6 +233,7 @@ function onScrollConteudo() {
     max: el.scrollHeight - el.clientHeight,
     ultimoTop,
     recolhido: menuRecolhido.value,
+    conteudoMudou,
     // O espaço que recolher libera: o menu mais o banner da lente, a etiqueta
     // de acesso e o filtro de período, quando há.
     alturaMenu: (menuWrapEl.value?.offsetHeight ?? 0) + (filtroSlotEl.value?.scrollHeight ?? 0)
@@ -251,6 +256,7 @@ function onMenuTransicao() {
 watch(() => route.fullPath, () => {
   menuRecolhido.value = false
   ultimoTop = scrollEl.value?.scrollTop ?? 0
+  ultimaAltura = scrollEl.value?.scrollHeight ?? 0
 })
 
 // Pin the app-shell height to the visually-visible viewport. visualViewport

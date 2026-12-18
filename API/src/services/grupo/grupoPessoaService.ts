@@ -226,7 +226,7 @@ export class GrupoPessoaService {
         if (input.pix_key !== undefined) data.pix_key = this.parsePix(input.pix_key);
         if (input.produtora_autorizada !== undefined) {
             if (typeof input.produtora_autorizada !== 'boolean') throw new ValidationError('produtora_autorizada inválido');
-            // Grupo "sem repasse" (MEI, 2026-10-26): só UMA produtora — é na conta dela que tudo cai.
+            // Grupo "sem repasse" (2026-10-26): no máximo UMA produtora.
             if (input.produtora_autorizada && !atual.produtora_autorizada) {
                 const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { repasse_ciclo: true } });
                 if (g?.repasse_ciclo === 'nenhum') {

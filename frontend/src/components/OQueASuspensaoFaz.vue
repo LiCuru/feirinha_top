@@ -30,6 +30,7 @@ interface Linha { oQue: string; acontece: string; naoMuda?: boolean }
 
 const USUARIO: Linha[] = [
   { oQue: 'Entrar na conta', acontece: 'A pessoa cai na hora, em todos os aparelhos, e não entra mais.' },
+  { oQue: 'O motivo que você escrever', acontece: 'A pessoa lê o motivo, com a data, quando tenta entrar. Escreva o fato (o que aconteceu e quando), sem acusar de crime e sem citar quem denunciou.' },
   { oQue: 'Perfil', acontece: 'Sai do ar: o endereço do perfil passa a dizer "não encontrado".' },
   { oQue: 'Anúncios', acontece: 'Saem da vitrine e o link direto para de abrir. Vale também para os que ela publicou por um grupo.' },
   { oQue: 'Pedido novo', acontece: 'Ninguém consegue comprar dela.' },

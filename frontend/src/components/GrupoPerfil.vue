@@ -231,6 +231,6 @@ $desktop: 900px
   margin: 0 auto
   display: flex
   flex-direction: column
-  gap: 16px
+  gap: 20px
 
 </style>

@@ -1,5 +1,6 @@
 import { IpLocalidadeService } from './ipLocalidadeService';
 import { prisma } from '../../prismaClient';
+import { avisarSeguranca } from './avisoSegurancaService';
 import { SessionThreatDetector } from './threatDetection/detectors/SessionThreatDetector';
 
 /** Razão gravada pelo SessionThreatDetector para sessões simultâneas de redes distintas. */
@@ -143,6 +144,8 @@ export class SecurityAlertService {
     for (const a of alerts) if (!atuais.has(a.chave)) atuais.set(a.chave, a);
 
     let novos = 0, atualizados = 0;
+    /** Os alertas que abriram episódio neste cálculo: são eles que geram o aviso. */
+    const nascidos: SecurityAlert[] = [];
     await prisma.$transaction(async tx => {
       for (const [chave, a] of atuais) {
         const dados = {
@@ -162,6 +165,7 @@ export class SecurityAlertService {
         } else {
           await tx.securityAlertHistorico.create({ data: { chave, ...dados, primeira_vez_em: agora } });
           novos++;
+          nascidos.push(a);
         }
       }
       const sumiram = abertos.filter(a => !atuais.has(a.chave)).map(a => a.id);
@@ -174,6 +178,9 @@ export class SecurityAlertService {
       return sumiram.length;
     });
     const encerrados = abertos.filter(a => !atuais.has(a.chave)).length;
+    // 2026-12-18: alerta crítico ou de aviso que acabou de nascer avisa quem
+    // cuida da segurança (sino e celular). Só depois de gravado; nunca lança.
+    if (nascidos.length) await avisarSeguranca(nascidos);
     return { abertos: novos, atualizados, encerrados };
   }
 

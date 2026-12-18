@@ -21,11 +21,14 @@ export function useMenuRecolhivel(alvo: Ref<HTMLElement | null>, ativo: () => bo
   const route = useRoute()
   let ultimoTop = 0
   let travadoAte = 0
+  let ultimaAltura = 0
   let scrollEl: HTMLElement | null = null
 
   function onScroll() {
     if (!scrollEl || !ativo()) return
     const top = scrollEl.scrollTop
+    const conteudoMudou = scrollEl.scrollHeight !== ultimaAltura
+    ultimaAltura = scrollEl.scrollHeight
     // Logo após recolher/mostrar o navegador reajusta o scrollTop (a área
     // mudou de altura); isso não é gesto — só realinha a referência.
     if (performance.now() < travadoAte) { ultimoTop = top; return }
@@ -34,6 +37,7 @@ export function useMenuRecolhivel(alvo: Ref<HTMLElement | null>, ativo: () => bo
       max: scrollEl.scrollHeight - scrollEl.clientHeight,
       ultimoTop,
       recolhido: recolhido.value,
+      conteudoMudou,
       alturaMenu: alvo.value?.offsetHeight ?? 0,
     })
     ultimoTop = referencia

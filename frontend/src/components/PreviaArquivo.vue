@@ -1,0 +1,80 @@
+<!-- Prévia de UM arquivo escolhido (foto ou PDF), antes de subir. Usada pelo ConfirmarArquivo. -->
+<template>
+  <div class="ca-preview">
+    <!-- Toque na foto abre em tela cheia (FotoLightbox, via data-lightbox)
+         para conferir se ela ficou boa antes de enviar. -->
+    <template v-if="ehImagem && previewUrl">
+      <img :src="previewUrl" alt="Arquivo escolhido" data-lightbox class="ca-img" title="Toque para ver em tela cheia" />
+      <span class="ca-dica">toque na foto para ver em tela cheia</span>
+    </template>
+    <template v-else-if="ehPdf">
+      <canvas v-show="pdfPreviewOk" ref="pdfCanvas" class="ca-canvas" />
+      <div v-if="!pdfPreviewOk" class="ca-cartao">📄 {{ arquivo.name }}</div>
+      <a v-if="previewUrl" class="ca-abrir" :href="previewUrl" target="_blank" rel="noopener">abrir o PDF</a>
+    </template>
+    <div v-else class="ca-cartao">📄 {{ arquivo.name }}</div>
+    <p class="ca-nome">{{ arquivo.name }} · {{ tamanho }}</p>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+
+const props = defineProps<{ arquivo: File }>()
+const previewUrl = ref<string | null>(null)
+const pdfCanvas = ref<HTMLCanvasElement | null>(null)
+const pdfPreviewOk = ref(false)
+
+const ehImagem = computed(() => props.arquivo.type.startsWith('image/'))
+const ehPdf = computed(() => props.arquivo.type === 'application/pdf')
+const tamanho = computed(() => {
+  const b = props.arquivo.size
+  return b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`
+})
+
+/** Primeira página do PDF num canvas — mesma técnica (e mesmo motivo: o Chrome
+ *  do Android não renderiza PDF em frame) da tela de comprovante compartilhado. */
+async function renderizarPdf(file: File) {
+  try {
+    const pdfjs = await import('pdfjs-dist')
+    const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
+    const page = await pdf.getPage(1)
+    const base = page.getViewport({ scale: 1 })
+    const vp = page.getViewport({ scale: Math.min(2, 440 / base.width) })
+    await nextTick()
+    const canvas = pdfCanvas.value
+    // Trocaram o arquivo enquanto o pdf.js carregava: este render já não vale.
+    if (!canvas || props.arquivo !== file) return
+    canvas.width = vp.width
+    canvas.height = vp.height
+    await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport: vp }).promise
+    pdfPreviewOk.value = true
+  } catch {
+    pdfPreviewOk.value = false
+  }
+}
+
+function soltar() {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = null
+}
+watch(() => props.arquivo, (file) => {
+  soltar()
+  pdfPreviewOk.value = false
+  if (ehImagem.value || ehPdf.value) previewUrl.value = URL.createObjectURL(file)
+  if (ehPdf.value) void renderizarPdf(file)
+}, { immediate: true })
+onBeforeUnmount(soltar)
+</script>
+
+<style scoped>
+.ca-preview { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ca-preview img, .ca-canvas { max-width: 100%; max-height: 60vh; object-fit: contain; border-radius: 6px; }
+.ca-cartao { padding: 24px 12px; border: 1px dashed rgba(255, 255, 255, 0.25); border-radius: 8px; width: 100%; text-align: center; word-break: break-all; }
+.ca-abrir { font-size: 0.85rem; }
+.ca-img { cursor: zoom-in; }
+.ca-dica { font-size: 12px; opacity: 0.6; }
+.ca-nome { margin: 0; font-size: 12px; opacity: 0.75; word-break: break-all; text-align: center; }
+</style>

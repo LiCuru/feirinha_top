@@ -18,7 +18,7 @@ import type { PublicUserProfile } from '../user/userProfileSelect';
  *    lista só, da mais recente para a mais antiga — junta esta tabela com
  *    produto_evento, denuncia, os eventos de autorização e a suspensão.
  */
-export type AlvoTipo = 'produto' | 'usuario' | 'identidade' | 'denuncia';
+export type AlvoTipo = 'produto' | 'usuario' | 'identidade' | 'denuncia' | 'grupo_documento';
 
 export interface RegistroEvento {
     alvoTipo: AlvoTipo;
@@ -55,6 +55,8 @@ const ROTULOS: Record<string, string> = {
     identidade_enviada: 'Documento de identidade enviado',
     identidade_aprovada: 'Identidade aprovada',
     identidade_rejeitada: 'Identidade rejeitada',
+    documento_consultado: 'Documento consultado pela moderação',
+    dados_consultados: 'Dados pessoais consultados pela moderação',
     // produto_evento
     aprovado: 'Anúncio aprovado pelo grupo',
     reprovado: 'Anúncio reprovado pelo grupo',

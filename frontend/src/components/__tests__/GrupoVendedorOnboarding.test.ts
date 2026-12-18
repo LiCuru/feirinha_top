@@ -9,7 +9,7 @@ import GrupoVendedorOnboarding from '../GrupoVendedorOnboarding.vue'
 
 const { apiMock, confirmarMock } = vi.hoisted(() => ({ apiMock: { get: vi.fn(), post: vi.fn(), put: vi.fn(), postForm: vi.fn() }, confirmarMock: vi.fn() }))
 vi.mock('../../utils/imageCompression', () => ({ prepararArquivoParaEnvio: async (f: File) => f }))
-vi.mock('../../utils/confirmarArquivo', () => ({ confirmarArquivo: confirmarMock }))
+vi.mock('../../utils/confirmarArquivo', () => ({ confirmarArquivo: confirmarMock, confirmarArquivos: async (fs: File[], o: unknown) => ((await confirmarMock(fs[0], o)) ? fs : null) }))
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 vi.mock('../../utils/backButtonClose', () => ({ useBackButtonClose: () => undefined }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -84,14 +84,94 @@ describe('Vender pelo grupo — formulário', () => {
         expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', { observacao: null })
     })
 
-    it('quem pede sem identidade aprovada: grava os dados, não manda o pedido e explica', async () => {
-        servidor(status({ requisitos_solicitante: { cpf_valido: true, identidade: 'pendente', identidade_exigida: true, identidade_motivo: null } }))
+    // D144 (2026-12-16): o WhatsApp do grupo é exigido para o pedido sair.
+    it('sem WhatsApp do grupo: o pedido não sai; com o número, grava no grupo e depois pede', async () => {
+        servidor(status({ requisitos_grupo: { ...TUDO, whatsapp_cadastrado: false } }))
         montar(); await flushPromises()
-        expect(q('[data-test="grupo-falta-identidade"]')!.textContent).toContain('em análise')
         await tocar('[data-test="grupo-confirmar"]')
+        expect(q('[data-test="grupo-erro-whatsapp"]')!.textContent).toContain('com DDD')
+        expect(apiMock.post).not.toHaveBeenCalled()
+        await digitar('[data-test="grupo-whatsapp"]', '13999990000')
+        expect((q('[data-test="grupo-whatsapp"] input') as HTMLInputElement).value).toBe('(13) 99999-0000')
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(apiMock.post.mock.calls.map((c) => c[0])).toEqual(['/auth/grupos/g1/whatsapp', '/auth/grupos/g1/vendedor-autorizacao'])
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/whatsapp', { whatsapp_number: '(13) 99999-0000', publico: true })
+    })
+
+    // D143 (2026-12-15): nome, CPF e documento de quem pede são preenchidos no próprio formulário.
+    it('documento de identidade já enviado (em análise): o pedido do grupo sai assim mesmo', async () => {
+        servidor(status({ requisitos_solicitante: { nome_preenchido: true, cpf_valido: true, identidade: 'pendente', identidade_exigida: true, identidade_motivo: null } }))
+        montar(); await flushPromises()
+        expect(q('[data-test="grupo-nome"]')).toBeNull()
+        expect(q('[data-test="grupo-cpf"]')).toBeNull()
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', { observacao: null })
+        expect(q('[data-test="grupo-confirmado"]')!.textContent).toContain('junto com o seu documento de identidade')
+    })
+
+    it('quem pede sem nome, CPF nem documento: os três aparecem no formulário e nada é gravado enquanto faltarem', async () => {
+        servidor(status({ requisitos_solicitante: { nome_preenchido: false, cpf_valido: false, identidade: 'nenhum', identidade_exigida: true, identidade_motivo: null } }))
+        montar(); await flushPromises()
+        expect(q('[data-test="grupo-nome"]')).not.toBeNull()
+        expect(q('[data-test="grupo-cpf"]')).not.toBeNull()
+        expect(q('[data-test="ei-enviar"]')).not.toBeNull()
+        expect(document.body.textContent).not.toContain('Configurações do seu perfil')
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(q('[data-test="grupo-erro-nome"]')!.textContent).toBe('Informe o seu nome')
+        expect(q('[data-test="grupo-erro-cpf"]')!.textContent).toBe('Informe o seu CPF')
+        expect(q('[data-test="grupo-erro-identidade"]')!.textContent).toContain('Envie o seu documento de identidade')
+        expect(apiMock.put).not.toHaveBeenCalled()
         expect(apiMock.post).not.toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', expect.anything())
-        expect(q('[data-test="grupo-erro-envio"]')!.textContent).toContain('Quem pede')
+
+        await digitar('[data-test="grupo-cpf"]', '111.111.111-11')
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(q('[data-test="grupo-erro-cpf"]')!.textContent).toContain('CPF inválido')
+    })
+
+    it('preenche nome e CPF, envia a foto do documento e confirma: grava os dois, e o pedido vai junto', async () => {
+        servidor(status({ requisitos_solicitante: { nome_preenchido: false, cpf_valido: false, identidade: 'nenhum', identidade_exigida: true, identidade_motivo: null } }))
+        confirmarMock.mockResolvedValue(true)
+        apiMock.postForm.mockResolvedValue(ok({ status: 'pendente', enviado_em: '2026-12-15T12:00:00Z', motivo: null, exigida: true }))
+        montar(); await flushPromises()
+        await digitar('[data-test="grupo-nome"]', 'Maria das Dores')
+        await digitar('[data-test="grupo-cpf"]', '390.533.447-05')
+
+        // A foto do documento sobe na hora em que é confirmada, sem apagar o que já foi digitado.
+        const arquivo = q('[data-test="grupo-enviar-identidade"] input[type="file"]') as HTMLInputElement
+        Object.defineProperty(arquivo, 'files', { value: [new File(['x'], 'rg.jpg', { type: 'image/jpeg' })], configurable: true })
+        arquivo.dispatchEvent(new Event('change')); await flushPromises()
+        expect(apiMock.postForm).toHaveBeenCalledWith('/auth/identidade/documento', expect.any(FormData))
+        expect(q('[data-test="grupo-identidade-enviada"]')!.textContent).toContain('Documento de identidade enviado')
+        expect((q('[data-test="grupo-nome"] input') as HTMLInputElement).value).toBe('Maria das Dores')
+
+        // O servidor passa a devolver a conta completa depois de gravar.
+        servidor(status({ requisitos_solicitante: { nome_preenchido: true, cpf_valido: true, identidade: 'pendente', identidade_exigida: true, identidade_motivo: null }, ultima: { id: 'a1', status: 'pendente', rejection_reason: null } }))
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/profile/nome', { nome: 'Maria das Dores' })
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/profile/recebimento', { cpf: '390.533.447-05' })
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', { observacao: null })
+        expect(q('[data-test="grupo-confirmado"]')!.textContent).toContain('Pedido enviado')
+    })
+
+    it('CPF recusado pelo servidor (já usado em outra conta): mostra o motivo no campo e o pedido não sai', async () => {
+        servidor(status({ requisitos_solicitante: { nome_preenchido: true, cpf_valido: false, identidade: 'pendente', identidade_exigida: true, identidade_motivo: null } }))
+        apiMock.put.mockResolvedValue(recusa('Este CPF já está em outra conta'))
+        montar(); await flushPromises()
+        await digitar('[data-test="grupo-cpf"]', '390.533.447-05')
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(q('[data-test="grupo-erro-cpf"]')!.textContent).toBe('Este CPF já está em outra conta')
+        expect(apiMock.post).not.toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', expect.anything())
         expect(q('[data-test="grupo-confirmado"]')).toBeNull()
+    })
+
+    it('pedido na fila e documento recusado depois: dá para enviar outro documento ali mesmo', async () => {
+        servidor(status({
+            requisitos_solicitante: { nome_preenchido: true, cpf_valido: true, identidade: 'rejeitada', identidade_exigida: true, identidade_motivo: 'foto cortada' },
+            ultima: { id: 'a1', status: 'pendente', rejection_reason: null },
+        }))
+        montar(); await flushPromises()
+        expect(q('[data-test="grupo-identidade-recusada"]')!.textContent).toContain('foto cortada')
+        expect(q('[data-test="grupo-identidade-recusada"] [data-test="ei-enviar"]')).not.toBeNull()
     })
 
     it('recusa do servidor ao pedir: mostra a mensagem dele e não abre a confirmação', async () => {
@@ -101,6 +181,60 @@ describe('Vender pelo grupo — formulário', () => {
         await tocar('[data-test="grupo-confirmar"]')
         expect(q('[data-test="grupo-erro-envio"]')!.textContent).toBe('O grupo já tem uma solicitação aguardando revisão')
         expect(q('[data-test="grupo-confirmado"]')).toBeNull()
+    })
+})
+
+// D145 (2026-12-16): só o que falta aparece, e conectar o Melhor Envio não perde o que foi digitado.
+describe('Vender pelo grupo — só o que falta e o Melhor Envio dentro do formulário', () => {
+    beforeEach(() => sessionStorage.clear())
+
+    it('mostra só o campo que falta, com a frase pedida', async () => {
+        servidor(status({ requisitos_grupo: { ...TUDO, pix_configurado: false } }))
+        montar(); await flushPromises()
+        expect(q('[data-test="grupo-intro"]')!.textContent).toContain('Faltou esses dados para aprovar seu grupo como vendedor, por favor preencha abaixo:')
+        const titulos = [...document.body.querySelectorAll('[data-test="grupo-onboarding-form"] .campo-titulo')].map((t) => t.textContent)
+        expect(titulos).toEqual(['Chave Pix do grupo'])
+    })
+
+    it('conectar guarda o que foi digitado, sai para o Melhor Envio e reabre preenchido', async () => {
+        const falta = status({ requisitos_grupo: { ...TUDO, whatsapp_cadastrado: false, pix_configurado: false, entrega_configurada: false, repasse_definido: false } })
+        servidor(falta, { disponivel: true, conectada: false })
+        const sair = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+        apiMock.post.mockResolvedValue(ok({ url: 'https://melhorenvio.test/oauth' }))
+        const w = montar(); await flushPromises()
+        await digitar('[data-test="grupo-whatsapp"]', '13999990000')
+        await digitar('[data-test="grupo-pix"]', 'chave-do-grupo')
+        await tocar('[data-test="grupo-retirada"]')
+        const form = w.findComponent(GrupoVendedorOnboarding).vm as any
+        form.$.setupState.repasseCicloForm = 'mensal'; await flushPromises()
+        form.$.setupState.repasseDiaForm = 10
+        await tocar('[data-test="grupo-despacho"]')
+        await tocar('[data-test="grupo-conectar-melhor-envio"]')
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/melhor-envio/conectar', { grupo_id: 'g1' })
+        expect(sair).toHaveBeenCalledWith('https://melhorenvio.test/oauth')
+        w.unmount(); document.body.innerHTML = ''
+
+        servidor(falta, { disponivel: true, conectada: true })
+        const w2 = montar(); await flushPromises()
+        expect((q('[data-test="grupo-whatsapp"] input') as HTMLInputElement).value).toBe('(13) 99999-0000')
+        expect((q('[data-test="grupo-pix"] input') as HTMLInputElement).value).toBe('chave-do-grupo')
+        const s2 = (w2.findComponent(GrupoVendedorOnboarding).vm as any).$.setupState
+        expect([s2.retiradaForm, s2.despachoForm, s2.repasseCicloForm, s2.repasseDiaForm]).toEqual([true, true, 'mensal', 10])
+        expect(q('[data-test="grupo-despacho-aviso"]')!.textContent).toContain('já está conectada')
+        // Leva CPF e Pix: lido uma vez, apagado.
+        expect(sessionStorage.length).toBe(0)
+        sair.mockRestore()
+    })
+
+    it('se o Melhor Envio não abrir, a pessoa fica no formulário com tudo no lugar', async () => {
+        servidor(status({ requisitos_grupo: { ...TUDO, pix_configurado: false, entrega_configurada: false } }), { disponivel: true, conectada: false })
+        apiMock.post.mockResolvedValue(recusa('indisponível'))
+        montar(); await flushPromises()
+        await digitar('[data-test="grupo-pix"]', 'chave-do-grupo')
+        await tocar('[data-test="grupo-despacho"]')
+        await tocar('[data-test="grupo-conectar-melhor-envio"]')
+        expect((q('[data-test="grupo-pix"] input') as HTMLInputElement).value).toBe('chave-do-grupo')
+        expect(sessionStorage.length).toBe(0)
     })
 })
 
@@ -177,6 +311,48 @@ describe('Vender pelo grupo — documento pedido pela moderação', () => {
         expect(apiMock.postForm).toHaveBeenCalledTimes(1)
         expect(apiMock.postForm.mock.calls[0]![0]).toBe('/auth/grupo-vendedor/autorizacao/aut-1/documento-pedido')
         expect(apiMock.get.mock.calls.length).toBeGreaterThan(cargasAntes)
+    })
+
+    it('documento enviado com dados do grupo ainda faltando: o formulário continua aberto, com o que foi digitado', async () => {
+        const falta = { ...TUDO, pix_configurado: false, whatsapp_cadastrado: false }
+        servidor(status({ ultima: AGUARDANDO, requisitos_grupo: falta }))
+        confirmarMock.mockResolvedValue(true)
+        apiMock.postForm.mockResolvedValue(ok({ id: 'aut-1', status: 'pendente' }, 201))
+        const w = montar(); await flushPromises()
+        await digitar('[data-test="grupo-pix"]', 'chave-do-grupo')
+        servidor(status({ ultima: { id: 'aut-1', status: 'pendente', rejection_reason: null }, requisitos_grupo: falta }))
+        await escolher()
+        expect(q('[data-test="grupo-confirmado-falta"]')).not.toBeNull()
+        await tocar('[data-test="grupo-confirmado-ok"]')
+        expect(w.findComponent(GrupoVendedorOnboarding).emitted('update:show')).toBeUndefined()
+        expect((q('[data-test="grupo-pix"] input') as HTMLInputElement).value).toBe('chave-do-grupo')
+        expect(q('[data-test="grupo-whatsapp"]')).not.toBeNull()
+        expect(q('[data-test="grupo-confirmar"]')).not.toBeNull()
+    })
+
+    it('documento enviado e nada faltando: "Entendi" fecha', async () => {
+        servidor(status({ ultima: AGUARDANDO }))
+        confirmarMock.mockResolvedValue(true)
+        apiMock.postForm.mockResolvedValue(ok({ id: 'aut-1', status: 'pendente' }, 201))
+        const w = montar(); await flushPromises()
+        servidor(status({ ultima: { id: 'aut-1', status: 'pendente', rejection_reason: null } }))
+        await escolher()
+        await tocar('[data-test="grupo-confirmado-ok"]')
+        expect(w.findComponent(GrupoVendedorOnboarding).emitted('update:show')).toEqual([[false]])
+    })
+
+    it('D146: frente e verso vão no mesmo envio', async () => {
+        servidor(status({ ultima: AGUARDANDO }))
+        confirmarMock.mockResolvedValue(true)
+        apiMock.postForm.mockResolvedValue(ok({ id: 'aut-1', status: 'pendente' }, 201))
+        montar(); await flushPromises()
+        const input = q('[data-test="grupo-doc-pedido-arquivo"]') as HTMLInputElement
+        expect(input.multiple).toBe(true)
+        Object.defineProperty(input, 'files', { value: ['frente.jpg', 'verso.jpg'].map((n) => new File(['x'], n, { type: 'image/jpeg' })), configurable: true })
+        input.dispatchEvent(new Event('change')); await flushPromises()
+        expect(apiMock.postForm).toHaveBeenCalledTimes(1)
+        const form = apiMock.postForm.mock.calls[0]![1] as FormData
+        expect(form.getAll('file').map((f) => (f as File).name)).toEqual(['frente.jpg', 'verso.jpg'])
     })
 
     it('desistir na prévia não envia nada', async () => {

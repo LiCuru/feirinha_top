@@ -336,6 +336,9 @@ describe('BAI-16 — repasse de grupo exige identidade aprovada', () => {
     it('quem criou o grupo, sem documento aprovado, não abre as finanças; com o kill-switch de teste, abre', async () => {
         const dona = await novaConta('repasse-ident');
         const grupoId = (await GrupoService.create(dona.id, { nome: 'Grupo Repasse Identidade' })).id;
+        // D137: só grupo que VENDE pede a identidade.
+        await expect(GrupoRepasseService.listar(grupoId, dona.id)).resolves.toBeDefined();
+        await prisma.grupoVendedorAutorizacao.create({ data: { grupo_id: grupoId, requested_by: dona.id, status: 'aprovada' } });
         await expect(GrupoRepasseService.listar(grupoId, dona.id)).rejects.toThrow(/identidade/i);
         await comEnv({ IDENTIDADE_EXIGIR: 'false' }, async () => {
             await expect(GrupoRepasseService.listar(grupoId, dona.id)).resolves.toBeDefined();

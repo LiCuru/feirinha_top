@@ -29,13 +29,13 @@
           Confira o CPF pedido com o documento da pessoa antes de aprovar. Aprovar troca o CPF da conta na hora.
         </p>
         <div v-if="recusando !== c.id" class="ccm-acoes">
-          <n-popconfirm positive-text="Trocar o CPF" negative-text="Voltar" @positive-click="aprovar(c)">
+          <n-popconfirm positive-text="Trocar o CPF" :positive-button-props="{ type: 'info', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="aprovar(c)">
             <template #trigger>
-              <n-button strong size="small" type="primary" :loading="ocupado === c.id" data-test="cpf-correcao-aprovar">Aprovar</n-button>
+              <n-button type="info" ghost size="small" :loading="ocupado === c.id" data-test="cpf-correcao-aprovar">Aprovar</n-button>
             </template>
             Trocar o CPF desta conta para {{ c.cpf_novo }}?
           </n-popconfirm>
-          <n-button size="small" :disabled="ocupado === c.id" data-test="cpf-correcao-recusar" @click="abrirRecusa(c)">Recusar</n-button>
+          <n-button type="error" ghost size="small" :disabled="ocupado === c.id" data-test="cpf-correcao-recusar" @click="abrirRecusa(c)">Recusar</n-button>
         </div>
         <div v-else class="ccm-recusa">
           <n-input
@@ -47,8 +47,8 @@
             data-test="cpf-correcao-motivo-recusa"
           />
           <div class="ccm-acoes">
-            <n-button strong size="small" type="error" :loading="ocupado === c.id" :disabled="!motivoRecusa.trim()" data-test="cpf-correcao-confirmar-recusa" @click="recusar(c)">Recusar pedido</n-button>
-            <n-button size="small" :disabled="ocupado === c.id" @click="recusando = null">Voltar</n-button>
+            <n-button type="error" ghost size="small" :loading="ocupado === c.id" :disabled="!motivoRecusa.trim()" data-test="cpf-correcao-confirmar-recusa" @click="recusar(c)">Recusar pedido</n-button>
+            <n-button type="info" ghost size="small" :disabled="ocupado === c.id" @click="recusando = null">Voltar</n-button>
           </div>
         </div>
       </template>
@@ -57,7 +57,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { on as onRealtime } from '../utils/realtime'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 
@@ -93,6 +94,10 @@ async function carregar() {
   } catch { itens.value = [] }
 }
 watch(() => props.modo, carregar, { immediate: true })
+// D143: pedido novo de correção aparece sozinho com a Moderação aberta.
+let offRealtime: (() => void) | null = null
+onMounted(() => { offRealtime = onRealtime('notificacao', (n: any) => { if (n?.tipo === 'cpf_correcao_pedida') void carregar() }) })
+onBeforeUnmount(() => { offRealtime?.() })
 
 function abrirRecusa(c: CorrecaoModeracao) {
   recusando.value = c.id

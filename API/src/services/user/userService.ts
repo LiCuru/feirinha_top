@@ -1,4 +1,5 @@
 import { ContaAnteriorService } from './contaAnteriorService';
+import { UsuarioSuspensaoService } from './usuarioSuspensaoService';
 import { motivoParaTela } from '../security/motivoBloqueio';
 import { GrupoMemberService } from '../grupo/grupoMemberService';
 import { ContaExclusaoHistoricoService } from './contaExclusaoHistoricoService';
@@ -742,7 +743,7 @@ export class UserService {
         // existência da conta a quem só tem o e-mail. Sessões antigas já caem no
         // validateSession; aqui fecha a porta da frente.
         if (user.banned) {
-            throw new UnauthorizedError('Conta suspensa pela moderação. Fale com o suporte.');
+            throw new UnauthorizedError(await UsuarioSuspensaoService.mensagemParaQuemTentaEntrar(user.id));
         }
         if (!user.email_validado) {
             await LoginAttemptService.recordLoginAttempt({
@@ -924,7 +925,7 @@ export class UserService {
             select: { id: true, email: true, username_slug: true, email_validado: true, deleted_at: true, banned: true },
         });
         if (!user || user.deleted_at) throw new UnauthorizedError('Conta desativada ou deletada.');
-        if (user.banned) throw new UnauthorizedError('Conta suspensa pela moderação. Fale com o suporte.');
+        if (user.banned) throw new UnauthorizedError(await UsuarioSuspensaoService.mensagemParaQuemTentaEntrar(user.id));
         const blockCheck = await ThreatDetectionService.shouldBlockAccess({
             email: user.email,
             deviceDetailId,

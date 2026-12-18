@@ -235,6 +235,9 @@ function jaRepassadoA(repasses: RepasseRef[], f: Favorecido, modo: ModoDivida = 
     });
 }
 
+/** Venda desfeita: o dinheiro voltou (ou nunca ficou), não há parte a pagar. */
+const STATUS_SEM_DIVIDA = ['cancelado', 'reembolsado'];
+
 /** Seleção das linhas de repasse com o estado do lote (para `loteContestado`). */
 const repassesComLote = {
     where: { papel: 'produtor' },
@@ -325,7 +328,7 @@ export class GrupoRepasseService {
         // mexer no dinheiro do grupo é agir em nome dele, e estas rotas recebem
         // o grupo pela URL — não passavam pelo resolveGrupoContexto, então eram
         // o único caminho de grupo que dispensava o documento aprovado.
-        await IdentidadeService.exigirAprovada(userId);
+        await IdentidadeService.exigirAprovada(userId, grupoId);
         if (!(await GrupoAuthService.hasGrupoGrant(userId, grupoId, 'financeiro', acesso))) {
             throw new ForbiddenError(
                 acesso === 'gerenciar'
@@ -371,8 +374,8 @@ export class GrupoRepasseService {
             },
         });
         const ciclo = compras.length ? await cicloDoGrupo(grupoId) : null;
-        // "Sem repasse" (MEI, 2026-10-26): o dinheiro já caiu na conta do único
-        // produtor — não existe quinhão a pagar, nem vencimento, nem atraso.
+        // "Sem repasse" (2026-10-26; D147, qualquer cadastro fiscal): o grupo
+        // declarou que não paga parte a ninguém — não existe quinhão a pagar, nem vencimento, nem atraso.
         if (semRepasse(ciclo)) return new Map<string, PendenciaFavorecido>();
 
         const porFavorecido = new Map<string, PendenciaFavorecido>();
@@ -933,6 +936,22 @@ export class GrupoRepasseService {
     }
 
     /**
+     * Alguma venda PAGA do grupo ainda deve a parte de quem produziu? Conta
+     * também a que não foi entregue ou liberada: a dívida já está a caminho
+     * (D147, trava de quem quer passar a "sem repasse").
+     */
+    static async temQuinhaoEmAberto(grupoId: string): Promise<boolean> {
+        const compras = await prisma.compra.findMany({
+            where: { grupo_vendedor_id: grupoId, status: { notIn: STATUS_SEM_DIVIDA }, pagamento: { pix_status: 'paid' } },
+            select: { usuario_vendedor_id: true, pagamento: { select: { splits: true } }, repasses: repassesComLote },
+        });
+        return compras.some((c) => produtoresDoSplit(c.pagamento?.splits, c.usuario_vendedor_id).some((p) => {
+            const f = favorecidoDe(p, c.usuario_vendedor_id);
+            return !!f && Number(p.amount ?? 0) > 0 && !jaRepassadoA(c.repasses, f);
+        }));
+    }
+
+    /**
      * D53: anunciar e aprovar pelo grupo exigem o dia do repasse definido —
      * é ele que diz a quem produziu quando recebe, e é dele que o atraso
      * conta. Sem ciclo não há vencimento, e sem vencimento a trava do D48
@@ -941,16 +960,8 @@ export class GrupoRepasseService {
     static async exigirCicloDefinido(grupoId: string): Promise<void> {
         const ciclo = await cicloDoGrupo(grupoId);
         if (cicloDefinido(ciclo)) return;
-        if (semRepasse(ciclo)) {
-            // A declaração só vale enquanto o grupo for MEI: se o cadastro fiscal
-            // mudou, o grupo volta a precisar de um dia de repasse.
-            const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { mei: true } });
-            if (g?.mei) return;
-            throw new ValidationError(
-                'O grupo está como "sem repasse", que só vale para MEI, mas o cadastro fiscal não é mais MEI — '
-                + 'defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar.',
-            );
-        }
+        // D147 (2026-12-16): "sem repasse" vale para qualquer cadastro fiscal.
+        if (semRepasse(ciclo)) return;
         throw new ValidationError(
             'Defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar: '
             + 'é ele que diz quando quem produziu recebe.',

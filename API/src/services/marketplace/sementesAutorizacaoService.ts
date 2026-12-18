@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles } from './marketplaceUtils';
 import { NotificacaoService } from './notificacaoService';
+import { avisarModeracao } from '../security/avisoModeracaoService';
 
 /**
  * Seed-seller authorization queue (Lei nº 10.711/2003, Sementes e Mudas).
@@ -175,6 +176,15 @@ export class SementesAutorizacaoService {
             return row.id;
         });
 
+        // D143: a moderação fica sabendo na hora que há um pedido na fila.
+        await avisarModeracao({
+            tipo: 'moderacao_sementes_pedido',
+            titulo: 'Novo pedido para vender sementes',
+            corpo: 'Chegou um pedido de autorização para vender sementes. Ele está na fila de Autorizações.',
+            refTipo: 'usuario_sementes_autorizacao',
+            refId: created,
+            createdBy: userId,
+        });
         return this.getById(created, userId, { allowOwner: true });
     }
 

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
+import { esquecerLeituras } from '../utils/leituraGuardada'
 import { setGrupoContexto } from './GrupoContexto'
 import { recarregarPermissoes } from './GrupoPermissoes'
 import { identifyUser, resetUser } from '../posthog'
@@ -364,6 +365,8 @@ export const useAuthStore = defineStore('auth', () => {
       exclusaoPendente.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
+      // Listas de administração guardadas na memória (leituraGuardada.ts) são de quem saiu.
+      esquecerLeituras();
       // Drop the lens: the next login (possibly another person on a shared
       // device) must start in their own personal context.
       setGrupoContexto(null);
@@ -472,6 +475,11 @@ export const useAuthStore = defineStore('auth', () => {
       isLoading.value = false;
     }
     return true;
+  };
+
+  /** Foto trocada na tela do perfil: o topo e o "Quem está usando?" acompanham na hora. */
+  const atualizarFoto = (avatar_url: string | null): void => {
+    if (user.value) user.value = { ...user.value, avatar_url };
   };
 
   const clearError = (): void => {
@@ -752,6 +760,7 @@ export const useAuthStore = defineStore('auth', () => {
     checkAuth,
     requestPasswordReset,
     clearError,
+    atualizarFoto,
     emailNaoVerificado,
     reenviarVerificacao,
     clearRequiresPasswordChange,

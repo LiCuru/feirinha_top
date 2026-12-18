@@ -24,8 +24,7 @@
         Seu documento não foi aceito{{ motivo ? `: ${motivo}` : '' }}. Envie outro.
       </n-alert>
       <p class="ei-texto">
-        Envie um documento de identidade com foto (RG ou CNH, foto ou PDF). Ele fica guardado em área
-        privada e só a moderação o vê.
+        Envie um documento de identidade com foto (RG ou CNH, foto ou PDF).
       </p>
       <!-- Sem `capture`: junto com PDF, o toque morria no Android (ver IdentidadeGate). -->
       <input ref="inputRef" type="file" accept="image/*,application/pdf" style="display: none;" :disabled="enviando" @change="enviar" />

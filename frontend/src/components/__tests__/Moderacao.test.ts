@@ -11,6 +11,7 @@ const router = createRouter({
     history: createMemoryHistory(),
     routes: [
         { path: '/', component: { template: '<div />' } },
+        { path: '/moderacao', name: 'moderacao', component: { template: '<div />' } },
         { path: '/u/:slug', name: 'user-profile', component: { template: '<div />' } },
         { path: '/g/:slug', name: 'grupo-publico', component: { template: '<div />' } },
         { path: '/produto/:id', name: 'produto', component: { template: '<div />' } },
@@ -28,6 +29,17 @@ const { apiMock } = vi.hoisted(() => ({
     },
 }))
 vi.mock('../../utils/api', () => ({ api: apiMock }))
+
+// Canal em tempo real (o do sino): o teste guarda quem está escutando para
+// poder "entregar" um aviso à tela, como o servidor faria (D143).
+const { tempoReal } = vi.hoisted(() => ({ tempoReal: { ouvintes: [] as Array<(n: unknown) => void> } }))
+vi.mock('../../utils/realtime', () => ({
+    on: (_evento: string, h: (n: unknown) => void) => {
+        tempoReal.ouvintes.push(h)
+        return () => { tempoReal.ouvintes = tempoReal.ouvintes.filter((x) => x !== h) }
+    },
+}))
+const chegaAviso = async (tipo: string) => { tempoReal.ouvintes.forEach((h) => h({ tipo })); await flushPromises() }
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
 const fail = (body: unknown = {}) => ({ ok: false, json: async () => body })
@@ -68,7 +80,7 @@ const SEMENTE_REVOGADA = {
 const GRUPO_FISCAL = { perfil_fiscal: 'mei_dispensado_pf', respondido: true, cnpj: '11.222.333/0001-81', razao_social: 'Maria MEI', mei: true, inscricao_estadual: null, inscricao_estadual_uf: null }
 const SOLICITANTE_OK = { cpf_mascarado: '***.982.247-**', cpf_valido: true, vendedor_aprovado: true, identidade: { id: 'id-1', status: 'aprovada', arquivo_url: '/auth/moderacao/identidades/id-1/arquivo' } }
 const GRUPO_PENDENTE = {
-    id: 'grp-1', grupo: { id: 'g1', nome: 'Feirinha Top', username_slug: 'feirinha' }, grupo_fiscal: GRUPO_FISCAL,
+    id: 'grp-1', grupo: { id: 'g1', nome: 'Feirinha Top', username_slug: 'feirinha' }, grupo_fiscal: GRUPO_FISCAL, grupo_whatsapp: '13999990000',
     solicitante: DENUNCIANTE, solicitante_dados: SOLICITANTE_OK, status: 'pendente', observacao: null,
     submitted_at: '2026-10-25T10:00:00.000Z', reviewed_at: null, reviewer: null, rejection_reason: null, historico: [],
 }
@@ -117,6 +129,106 @@ beforeEach(() => {
     }
     // Modais teleportados de testes anteriores.
     document.body.querySelectorAll('.n-modal-container').forEach((el) => el.remove())
+})
+
+// D140 (2026-12-14): a fila traz só nome e @; os dados vêm do servidor quando
+// o cartão é aberto, e é essa abertura que o servidor registra.
+describe('Moderacao — dados só depois de "Ver dados"', () => {
+    it('cartão fechado mostra o nome e o botão; ao tocar, busca /dados daquela pessoa e mostra CPF e WhatsApp', async () => {
+        const pedidos: string[] = []
+        apiMock.get.mockImplementation(async (url: string) => {
+            pedidos.push(url)
+            if (url === '/auth/vendedor/autorizacao/vend-1/dados') {
+                return ok({ ...VENDEDOR_PENDENTE, cadastro: { nome: 'Maria das Dores', cpf: '52998224725', whatsapp: '43999998888', cidade: 'Londrina', uf: 'PR' } })
+            }
+            if (url === '/auth/vendedor/autorizacao') return ok([{ id: 'vend-1', resumo: true, usuario: DENUNCIADO, status: 'pendente', submitted_at: '2026-09-01T10:00:00.000Z', reviewed_at: null }])
+            return ok([])
+        })
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        expect(wrapper.find('[data-test="ver-dados"]').exists()).toBe(true)
+        expect(wrapper.find('[data-test="vend-cadastro"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="vend-aprovar"]').exists()).toBe(false)
+        expect(pedidos.some((u) => u.endsWith('/dados'))).toBe(false)
+
+        await wrapper.find('[data-test="ver-dados"] button').trigger('click')
+        await flushPromises()
+        expect(pedidos.filter((u) => u === '/auth/vendedor/autorizacao/vend-1/dados')).toHaveLength(1)
+        expect(wrapper.find('[data-test="ver-dados"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="vend-cadastro-cpf"]').text()).toBe('529.982.247-25')
+        expect(wrapper.find('[data-test="vend-aprovar"]').exists()).toBe(true)
+        wrapper.unmount()
+    })
+})
+
+// D143 (2026-12-15): com a tela aberta, a pendência nova aparece sozinha.
+describe('Moderacao — a fila se atualiza quando chega um aviso', () => {
+    const resumo = (id: string, usuario: unknown) => ({ id, resumo: true, usuario, status: 'pendente', submitted_at: '2026-09-01T10:00:00.000Z', reviewed_at: null })
+
+    it('pedido novo de venda: recarrega só a fila de Vendedores, sem spinner e sem fechar o cartão aberto', async () => {
+        let fila = [resumo('vend-1', DENUNCIADO)]
+        const pedidos: string[] = []
+        apiMock.get.mockImplementation(async (url: string) => {
+            pedidos.push(url)
+            if (url === '/auth/vendedor/autorizacao/vend-1/dados') return ok({ ...VENDEDOR_PENDENTE, cadastro: { nome: 'Fulano', cpf: '52998224725', whatsapp: '43999998888', cidade: 'Londrina', uf: 'PR' } })
+            if (url === '/auth/vendedor/autorizacao') return ok(fila)
+            return ok([])
+        })
+        const { wrapper, state } = await mountModeracao()
+        await wrapper.find('[data-test="ver-dados"] button').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('[data-test="vend-cadastro-cpf"]').exists()).toBe(true)
+        expect(state.vendedoresTabLabel).toContain('(1)')
+
+        fila = [resumo('vend-2', DENUNCIANTE), ...fila]
+        pedidos.length = 0
+        tempoReal.ouvintes.forEach((h) => h({ tipo: 'moderacao_vendedor_pedido' }))
+        // Recarga silenciosa: a lista não é trocada pelo spinner enquanto busca.
+        expect(state.loadingVend).toBe(false)
+        await flushPromises()
+        expect(pedidos).toContain('/auth/vendedor/autorizacao')
+        expect(pedidos.some((u) => u.startsWith('/auth/grupo-vendedor') || u.startsWith('/auth/moderacao/identidades'))).toBe(false)
+        expect(state.vendedoresTabLabel).toContain('(2)')
+        expect(wrapper.text()).toContain('Beltrana')
+        // O cartão que estava aberto continua aberto.
+        expect(wrapper.find('[data-test="vend-cadastro-cpf"]').exists()).toBe(true)
+        wrapper.unmount()
+    })
+
+    it('cada tipo de aviso recarrega a fila dele; aviso de outro assunto não recarrega nada', async () => {
+        const pedidos: string[] = []
+        apiMock.get.mockImplementation(async (url: string) => { pedidos.push(url); return ok([]) })
+        const { wrapper } = await mountModeracao()
+        const recarregou = async (tipo: string) => { pedidos.length = 0; await chegaAviso(tipo); return [...pedidos] }
+
+        expect(await recarregou('moderacao_grupo_pedido')).toEqual(['/auth/grupo-vendedor/autorizacao'])
+        const ident = await recarregou('moderacao_identidade_enviada')
+        expect(ident).toContain('/auth/moderacao/identidades?status=pendente')
+        expect(ident).toContain('/auth/grupo-vendedor/autorizacao')
+        expect(await recarregou('moderacao_sementes_pedido')).toEqual(['/auth/sementes/autorizacao'])
+        expect(await recarregou('moderacao_denuncia')).toEqual(['/auth/denuncias'])
+        expect(await recarregou('moderacao_denuncia_usuario')).toContain('/auth/denuncias-usuarios')
+        expect(await recarregou('cpf_correcao_pedida')).toEqual(['/auth/moderacao/cpf-correcoes?status=pendente'])
+        expect(await recarregou('pedido_pago')).toEqual([])
+        wrapper.unmount()
+    })
+
+    it('ao voltar para a tela (celular que estava em segundo plano) recarrega as filas; fechada, a tela para de escutar', async () => {
+        const pedidos: string[] = []
+        apiMock.get.mockImplementation(async (url: string) => { pedidos.push(url); return ok([]) })
+        const { wrapper } = await mountModeracao()
+        pedidos.length = 0
+        document.dispatchEvent(new Event('visibilitychange'))
+        await flushPromises()
+        expect(pedidos).toEqual(expect.arrayContaining(['/auth/vendedor/autorizacao', '/auth/grupo-vendedor/autorizacao', '/auth/sementes/autorizacao', '/auth/denuncias']))
+
+        wrapper.unmount()
+        expect(tempoReal.ouvintes).toHaveLength(0)
+        pedidos.length = 0
+        document.dispatchEvent(new Event('visibilitychange'))
+        await flushPromises()
+        expect(pedidos).toEqual([])
+    })
 })
 
 // 2026-12-13: o card de quem pede para vender mostra nome, CPF, WhatsApp e
@@ -239,6 +351,8 @@ describe('Moderacao — busca na aba Identidades', () => {
         const link = wrapper.find('a.item-handle')
         expect(link.text()).toBe('@maria-das-dores')
         expect(link.attributes('href')).toBe('/u/maria-das-dores')
+        // 2026-12-18: abre dentro do app, não em nova aba.
+        expect(link.attributes('target')).toBeUndefined()
         expect(wrapper.find('[data-test="ident-sem-arroba"]').exists()).toBe(false)
         await wrapper.find('[data-test="ident-busca-campo"] input').setValue('@Maria ')
         await wrapper.find('[data-test="ident-busca-botao"]').trigger('click')
@@ -265,6 +379,37 @@ describe('Moderacao — busca na aba Identidades', () => {
 })
 
 describe('Moderacao — aba Usuários', () => {
+    // D142 (2026-12-14): vendas entregues sem a nota exigida, por vendedor.
+    it('mostra quem tem vendas entregues sem a nota exigida, com a contagem; sem nenhuma, o cartão não aparece', async () => {
+        const padrao = apiMock.get.getMockImplementation()!
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url === '/auth/moderacao/vendas-sem-nota') {
+                return ok([
+                    { tipo: 'usuario', usuario: { id: 'u-9', nome: 'Maria Queijeira', username_slug: 'maria' }, grupo: null, quantidade: 3, ultima_em: '2026-12-10T10:00:00.000Z' },
+                    { tipo: 'grupo', usuario: null, grupo: { id: 'g-1', nome: 'Coop do Vale', username_slug: null }, quantidade: 1, ultima_em: null },
+                ])
+            }
+            return padrao(url)
+        })
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'usuarios'
+        await flushPromises()
+        const linhas = wrapper.findAll('[data-test="vendas-sem-nota-linha"]')
+        expect(linhas).toHaveLength(2)
+        expect(linhas[0]!.text()).toContain('Maria Queijeira')
+        expect(linhas[0]!.text()).toContain('3 vendas')
+        expect(linhas[1]!.text()).toContain('Coop do Vale')
+        expect(linhas[1]!.text()).toContain('1 venda')
+        wrapper.unmount()
+
+        apiMock.get.mockImplementation(padrao)
+        const semNada = await mountModeracao()
+        semNada.state.aba = 'usuarios'
+        await flushPromises()
+        expect(semNada.wrapper.find('[data-test="vendas-sem-nota"]').exists()).toBe(false)
+        semNada.wrapper.unmount()
+    })
+
     it('lista a denúncia contra usuário com o nome do denunciado', async () => {
         const { wrapper, state } = await mountModeracao()
         state.aba = 'usuarios'
@@ -525,7 +670,18 @@ describe('Moderacao — aba Grupos (dados fiscais, quem pediu, identidade)', () 
         expect(quem.text()).toContain('identidade aprovada')
         expect(quem.text()).toContain('vendedor aprovado')
         expect(wrapper.find('[data-test="grupo-identidade-doc"]').exists()).toBe(true)
-        expect(apiMock.get).toHaveBeenCalledWith('/auth/moderacao/identidades/id-1/arquivo')
+        // A foto aparece aberta, como no card da venda, e o arquivo é baixado uma vez só.
+        expect(wrapper.find('[data-test="grupo-identidade-doc"] img.cp-img').attributes('src')).toMatch(/^blob:/)
+        expect(apiMock.get.mock.calls.filter(([u]) => u === '/auth/moderacao/identidades/id-1/arquivo')).toHaveLength(1)
+        expect(wrapper.find('[data-test="grupo-conversar-whatsapp"]').attributes('href')).toContain('13999990000')
+        // Rejeitar à esquerda, Aprovar à direita, na mesma linha.
+        expect(wrapper.find('.acoes-decisao').findAll('button').map((b) => b.text())).toEqual(['Rejeitar', 'Aprovar'])
+        // 2026-12-16: contorno em todos; azul nos comuns, vermelho nos negativos.
+        for (const [nome, tipo] of [['Rejeitar', 'error'], ['Aprovar', 'info'], ['Pedir documento', 'info'], ['Registrar conversa ou visita', 'info']]) {
+            const classes = wrapper.findAll('button').find((b) => b.text() === nome)!.classes()
+            expect(classes).toEqual(expect.arrayContaining([`n-button--${tipo}-type`, 'n-button--small-type']))
+            expect(wrapper.findAll('button').find((b) => b.text() === nome)!.classes()).toContain('n-button--ghost')
+        }
 
         const aprovar = wrapper.find('[data-test="grupo-aprovar"]')
         expect(aprovar.attributes('disabled')).toBeUndefined()
@@ -657,5 +813,52 @@ describe('Moderacao — aba Grupos: suspender o grupo (D103)', () => {
         await flushPromises()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/grupos/g1/reativar', { motivo: 'Conferido.' })
         wrapper.unmount()
+    })
+})
+
+// 2026-12-18: no celular as nove subabas viram uma grade de três colunas.
+describe('Moderacao — grade de subabas do celular', () => {
+    it('mostra as nove filas com seus números e troca de fila ao tocar', async () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url === '/auth/vendedor/autorizacao') return ok([{ id: 'vend-1', resumo: true, usuario: DENUNCIADO, status: 'pendente', submitted_at: '2026-09-01T10:00:00.000Z', reviewed_at: null }])
+            return ok([])
+        })
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        const botoes = wrapper.findAll('[data-test="subabas-grade"] button')
+        expect(botoes).toHaveLength(9)
+        expect(wrapper.find('[data-test="subaba-vendedores"]').text()).toBe('Vendedores (1)')
+        expect(wrapper.find('[data-test="subaba-vendedores"]').classes()).toContain('ativa')
+        // Código de cores: só a fila com coisa esperando fica marcada como pendente.
+        expect(wrapper.find('[data-test="subaba-vendedores"]').classes()).toContain('pendente')
+        expect(wrapper.find('[data-test="subaba-grupos"]').classes()).not.toContain('pendente')
+        expect(wrapper.find('[data-test="subaba-convites"]').classes()).not.toContain('pendente')
+        await wrapper.find('[data-test="subaba-convites"]').trigger('click')
+        expect(wrapper.find('[data-test="subaba-convites"]').classes()).toContain('ativa')
+        expect(wrapper.find('[data-test="subaba-vendedores"]').classes()).not.toContain('ativa')
+    })
+})
+
+// 2026-12-18: a subaba aberta vai para o endereço, para o Voltar reabrir a mesma fila.
+describe('Moderacao — a subaba fica no endereço', () => {
+    it('trocar de subaba troca o ?aba= sem criar entrada nova no histórico', async () => {
+        apiMock.get.mockImplementation(async () => ok([]))
+        await router.push('/moderacao')
+        const { wrapper } = await mountModeracao()
+        await flushPromises()
+        const substituir = vi.spyOn(router, 'replace')
+        const empurrar = vi.spyOn(router, 'push')
+        await wrapper.find('[data-test="subaba-repasses"]').trigger('click')
+        await flushPromises()
+        expect(substituir).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ aba: 'repasses' }) }))
+        expect(router.currentRoute.value.query.aba).toBe('repasses')
+        expect(empurrar).not.toHaveBeenCalled()
+        substituir.mockRestore(); empurrar.mockRestore()
+        wrapper.unmount()
+        // Reabrir a tela nesse endereço (o que o Voltar faz) cai na mesma fila.
+        const de_novo = await mountModeracao()
+        expect(de_novo.wrapper.find('[data-test="subaba-repasses"]').classes()).toContain('ativa')
+        de_novo.wrapper.unmount()
+        await router.push('/')
     })
 })

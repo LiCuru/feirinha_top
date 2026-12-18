@@ -149,6 +149,8 @@ export interface CadastroFiscalDto {
 }
 
 type Opcao = 'nenhum' | 'mei' | 'ie' | 'cnpj'
+/** O que está na tela e pode ainda não ter sido gravado (D145). */
+export interface RascunhoFiscal { opcao: Opcao | null; cnpj: string; razaoSocial: string; ie: string; uf: string | null }
 /** null = ainda não respondeu: nenhuma opção marcada (marcar 'Nenhum' é uma resposta). */
 
 const props = withDefaults(defineProps<{
@@ -163,7 +165,9 @@ const props = withDefaults(defineProps<{
   /** Sem o botão "Salvar" próprio: a tela de fora tem um botão só para tudo
    *  e chama `salvarAgora()` (formulário "Quero vender", 2026-12-13). */
   semBotao?: boolean
-}>(), { inicial: null, somenteLeitura: false, cpf: undefined, semBotao: false })
+  /** Digitado antes de sair da página: entra por cima do que veio do servidor. */
+  rascunho?: RascunhoFiscal | null
+}>(), { inicial: null, rascunho: null, somenteLeitura: false, cpf: undefined, semBotao: false })
 
 const emit = defineEmits<{ (e: 'salvo', dto: CadastroFiscalDto): void }>()
 /** CPF completo e mascarado para mostrar; '' se ainda não há CPF válido gravado. */
@@ -337,7 +341,14 @@ if (!props.inicial) {
       const r = await api.get(props.endpoint)
       if (r.ok) aplicar(await r.json())
     } catch { /* sem rede: o form fica em branco */ }
-    finally { carregando.value = false }
+    finally {
+      const d = props.rascunho
+      if (d?.opcao) {
+        cnpj.value = d.cnpj; razaoSocial.value = d.razaoSocial; ie.value = d.ie; uf.value = d.uf
+        opcao.value = d.opcao
+      }
+      carregando.value = false
+    }
   })()
 }
 
@@ -441,7 +452,9 @@ async function salvarAgora(): Promise<boolean> {
   return respondido.value && !erroLocal.value && !erroServidor.value
 }
 
-defineExpose({ perfilDerivado, erroLocal, respondido, salvarAgora })
+const lerRascunho = (): RascunhoFiscal => ({ opcao: opcao.value, cnpj: cnpj.value, razaoSocial: razaoSocial.value, ie: ie.value, uf: uf.value })
+
+defineExpose({ perfilDerivado, erroLocal, respondido, salvarAgora, lerRascunho })
 </script>
 
 <style scoped>

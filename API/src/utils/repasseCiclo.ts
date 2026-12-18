@@ -11,7 +11,7 @@
  * biblioteca de fuso.
  */
 
-/** 'nenhum' (2026-10-26): grupo MEI em que tudo cai na conta do único produtor — não há repasse. */
+/** 'nenhum' (2026-10-26): o grupo não paga parte a ninguém. Só MEI até a D147 (2026-12-16); hoje, qualquer cadastro fiscal. */
 export type RepasseCiclo = 'semanal' | 'mensal' | 'nenhum';
 
 export interface CicloRepasse {
@@ -47,7 +47,7 @@ export function cicloDefinido(c: CicloRepasse | null | undefined): boolean {
     return !!c && (c.repasse_ciclo === 'semanal' || c.repasse_ciclo === 'mensal') && c.repasse_dia != null;
 }
 
-/** "Sem repasse": grupo MEI, tudo cai na conta do único produtor. Não é um ciclo definido — é a ausência de repasse. */
+/** "Sem repasse": o dinheiro fica na conta do grupo. Não é um ciclo definido — é a ausência de repasse. */
 export function semRepasse(c: CicloRepasse | null | undefined): boolean {
     return !!c && c.repasse_ciclo === 'nenhum';
 }
@@ -115,7 +115,7 @@ export function diasDesde(d: Date | string | null | undefined, agora: Date = new
 
 /** "toda sexta-feira" / "todo dia 10" / null. */
 export function descreverCiclo(ciclo: CicloRepasse | null | undefined): string | null {
-    if (semRepasse(ciclo)) return 'sem repasse — todo o dinheiro já cai na conta do único produtor (MEI)';
+    if (semRepasse(ciclo)) return 'sem repasse: todo o dinheiro das vendas fica na conta do grupo';
     if (!cicloDefinido(ciclo)) return null;
     return ciclo!.repasse_ciclo === 'semanal'
         ? `toda ${DIAS_SEMANA[ciclo!.repasse_dia!]}`

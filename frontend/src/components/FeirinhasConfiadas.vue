@@ -37,7 +37,7 @@
           <div class="linha">
             <span class="sub">Teto de anúncios</span>
             <n-input-number v-model:value="teto" :min="1" :max="2000" :disabled="salvando" style="width: 130px" data-test="feirinha-teto" />
-            <n-button type="primary" :loading="salvando" :disabled="!nome.trim() || !urlSite.trim()" data-test="feirinha-salvar" @click="adicionar">Adicionar</n-button>
+            <n-button type="info" ghost size="small" :loading="salvando" :disabled="!nome.trim() || !urlSite.trim()" data-test="feirinha-salvar" @click="adicionar">Adicionar</n-button>
           </div>
         </div>
         <p class="sub">
@@ -60,15 +60,15 @@
           <div class="linha acoes">
             <span class="sub">Teto</span>
             <n-input-number v-model:value="tetos[f.id]" :min="1" :max="2000" size="small" style="width: 110px" />
-            <n-button size="small" :disabled="tetos[f.id] === f.teto_anuncios || tetos[f.id] == null" :loading="ocupada === `teto:${f.id}`" data-test="feirinha-teto-salvar" @click="salvarTeto(f)">Salvar</n-button>
+            <n-button type="info" ghost size="small" :disabled="tetos[f.id] === f.teto_anuncios || tetos[f.id] == null" :loading="ocupada === `teto:${f.id}`" data-test="feirinha-teto-salvar" @click="salvarTeto(f)">Salvar</n-button>
           </div>
           <div class="linha acoes">
-            <n-button v-if="f.ativa" size="small" type="info" ghost :loading="ocupada === `buscar:${f.id}`" :disabled="!ligada" data-test="feirinha-buscar" @click="buscar(f)">Buscar agora</n-button>
-            <n-button v-if="f.ativa" size="small" tertiary type="warning" data-test="feirinha-cortar" @click="abrirCorte(f)">Cortar</n-button>
-            <n-button v-else size="small" type="info" ghost :loading="ocupada === `religar:${f.id}`" data-test="feirinha-religar" @click="religar(f)">Religar</n-button>
-            <n-popconfirm positive-text="Tirar da lista" negative-text="Voltar" @positive-click="remover(f)">
+            <n-button type="info" ghost size="small" v-if="f.ativa" :loading="ocupada === `buscar:${f.id}`" :disabled="!ligada" data-test="feirinha-buscar" @click="buscar(f)">Buscar agora</n-button>
+            <n-button type="error" ghost size="small" v-if="f.ativa" data-test="feirinha-cortar" @click="abrirCorte(f)">Cortar</n-button>
+            <n-button type="info" ghost size="small" v-else :loading="ocupada === `religar:${f.id}`" data-test="feirinha-religar" @click="religar(f)">Religar</n-button>
+            <n-popconfirm positive-text="Tirar da lista" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(f)">
               <template #trigger>
-                <n-button size="small" tertiary type="error" :loading="ocupada === `remover:${f.id}`" data-test="feirinha-remover">Tirar da lista</n-button>
+                <n-button type="error" ghost size="small" :loading="ocupada === `remover:${f.id}`" data-test="feirinha-remover">Tirar da lista</n-button>
               </template>
               Os anúncios copiados desta feirinha são apagados daqui. Para só
               parar de mostrar, use "Cortar".
@@ -89,7 +89,7 @@
                   <div class="sub">{{ o.vendedor_nome }} · escondido em {{ quando(o.oculto_em) }}</div>
                   <div v-if="o.oculto_motivo" class="sub">Motivo: {{ o.oculto_motivo }}</div>
                 </div>
-                <n-button size="small" type="info" ghost :loading="ocupada === `mostrar:${o.id}`" data-test="feirinha-mostrar" @click="mostrar(f, o.id)">Mostrar de novo</n-button>
+                <n-button type="info" ghost size="small" :loading="ocupada === `mostrar:${o.id}`" data-test="feirinha-mostrar" @click="mostrar(f, o.id)">Mostrar de novo</n-button>
               </div>
             </div>
           </template>
@@ -106,8 +106,8 @@
       <n-input v-model:value="corteMotivo" type="textarea" placeholder="Por que está cortando (fica registrado)" maxlength="300" show-count :autosize="{ minRows: 2, maxRows: 5 }" data-test="corte-motivo" />
       <template #footer>
         <div class="linha fim">
-          <n-button :disabled="cortando" @click="corteAberto = false">Voltar</n-button>
-          <n-button type="warning" :loading="cortando" :disabled="corteMotivo.trim().length < 3" data-test="corte-confirmar" @click="cortar">Cortar</n-button>
+          <n-button type="info" ghost size="small" :disabled="cortando" @click="corteAberto = false">Voltar</n-button>
+          <n-button type="error" ghost size="small" :loading="cortando" :disabled="corteMotivo.trim().length < 3" data-test="corte-confirmar" @click="cortar">Cortar</n-button>
         </div>
       </template>
     </n-modal>
@@ -118,6 +118,7 @@
 import { ref, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { useBackButtonClose } from '../utils/backButtonClose'
 
 interface Feirinha {
   id: string
@@ -148,6 +149,8 @@ const teto = ref<number | null>(200)
 const salvando = ref(false)
 const ocupada = ref<string | null>(null)
 const corteAberto = ref(false)
+// Voltar do celular fecha o modal de corte em vez de sair da Moderação.
+useBackButtonClose(corteAberto)
 const corteAlvo = ref<Feirinha | null>(null)
 const corteMotivo = ref('')
 const cortando = ref(false)

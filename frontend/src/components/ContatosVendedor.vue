@@ -39,16 +39,16 @@
           <div v-else class="sub">(sem anotação)</div>
           <div v-if="h.removido_em" class="sub contato-tirado" data-test="contato-historico-tirado">tirado por {{ h.removido_por_nome ?? '—' }} em {{ diaHora(h.removido_em) }}</div>
         </div>
-        <n-popconfirm v-if="!h.removido_em" positive-text="Tirar" negative-text="Voltar" @positive-click="remover(h.id)">
+        <n-popconfirm v-if="!h.removido_em" positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(h.id)">
           <template #trigger>
-            <n-button size="tiny" quaternary type="error" :loading="removendo === h.id" data-test="contato-remover">tirar</n-button>
+            <n-button type="error" ghost size="small" :loading="removendo === h.id" data-test="contato-remover">tirar</n-button>
           </template>
           Tirar este registro? Use só se foi lançado por engano.
         </n-popconfirm>
       </div>
     </div>
 
-    <n-button v-if="!aberto" size="small" type="info" ghost class="contato-abrir" data-test="contato-abrir" @click="abrir">Registrar conversa ou visita</n-button>
+    <n-button type="info" ghost size="small" v-if="!aberto" class="contato-abrir" data-test="contato-abrir" @click="abrir">Registrar conversa ou visita</n-button>
     <div v-else class="contato-form" data-test="contato-form">
       <n-radio-group v-model:value="tipo" name="contato-tipo" size="small">
         <n-radio value="conversa" data-test="contato-tipo-conversa">Conversa por WhatsApp</n-radio>
@@ -71,8 +71,8 @@
       />
       <span v-if="!nota.trim()" class="sub contato-data-rotulo" data-test="contato-nota-falta">Escreva a anotação para poder salvar.</span>
       <div class="contato-botoes">
-        <n-button size="large" :disabled="salvando" data-test="contato-cancelar" @click="aberto = false">Cancelar</n-button>
-        <n-button size="large" type="primary" :loading="salvando" :disabled="!feitoEm || !nota.trim()" data-test="contato-salvar" @click="salvar">Salvar</n-button>
+        <n-button type="info" ghost size="large" :disabled="salvando" data-test="contato-cancelar" @click="aberto = false">Cancelar</n-button>
+        <n-button type="info" ghost size="large" :loading="salvando" :disabled="!feitoEm || !nota.trim()" data-test="contato-salvar" @click="salvar">Salvar</n-button>
       </div>
     </div>
   </div>
@@ -220,7 +220,7 @@ async function remover(id: string) {
 
 <style scoped lang="sass">
 .contatos
-  margin: 10px 0
+  margin: 35px 0
   padding: 8px
   border: 1px dashed rgba(128, 128, 128, 0.35)
   border-radius: 8px

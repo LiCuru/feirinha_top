@@ -371,7 +371,12 @@
               <n-alert v-if="emailOtpError" type="error" :title="emailOtpError" closable @close="emailOtpError = null" style="margin-top:4px" />
             </template>
 
-            <n-alert v-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
+            <!-- Conta suspensa: o servidor manda o título na primeira linha e, nas
+                 seguintes, a data, o motivo e como responder (2026-12-14). -->
+            <n-alert v-if="authStore.error && authStore.error.includes('\n')" type="error" :title="authStore.error.split('\n')[0]" closable data-test="login-conta-suspensa" @close="authStore.clearError">
+              <div style="white-space: pre-line;">{{ authStore.error.split('\n').slice(1).join('\n') }}</div>
+            </n-alert>
+            <n-alert v-else-if="authStore.error" type="error" :title="authStore.error" closable @close="authStore.clearError" />
             <n-space justify="space-between" align="center">
               <n-space>
                 <n-button

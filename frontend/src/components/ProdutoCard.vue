@@ -1119,11 +1119,22 @@ async function confirmarAvaliacao() {
 .produto-tag-filtra
   cursor: pointer
 
+// O card não tem cor própria: fica na cor do fundo do feed. Quem separa um
+// anúncio do outro é o espaço (maior que os de dentro do card) e a linha fina
+// embaixo. Sem canto arredondado, para a linha sair reta.
 .produto-card
   position: relative
-  background-color: rgba(255, 255, 255, 0.04)
-  border-radius: 8px
+  background-color: transparent
   overflow: hidden
+  padding-bottom: 20px
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12)
+  &:last-child
+    border-bottom: none
+  // No celular (uma coluna) o espaço cresce: 45px, linha, 45px. Os 25px que
+  // faltam para a grade chegar a 45 vêm da margem, para valer nas quatro telas.
+  @media (max-width: 640px)
+    padding-bottom: 45px
+    margin-bottom: 25px
 
 // Seller header row on top of the card.
 .produto-seller-fiscal

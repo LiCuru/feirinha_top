@@ -58,7 +58,7 @@
     <!-- ── History ── -->
     <n-card :title="`Histórico de ${docLabel}`" size="small" class="card">
       <div class="toolbar">
-        <n-button :loading="loading" @click="fetchHistory" type="primary" ghost size="small">
+        <n-button :loading="loading" @click="fetchHistory()" type="primary" ghost size="small">
           Atualizar
         </n-button>
         <n-text depth="3" v-if="history.length > 0">
@@ -128,6 +128,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRoute } from 'vue-router'
 import { api } from '../../utils/api'
+import { abrirComGuardado, buscarEGuardar, type Buscar } from '../../utils/leituraGuardada'
 import { placeholdersPendentes } from '../../legal'
 
 interface UserRef {
@@ -177,11 +178,11 @@ function carregarRedigido() {
   message.info(`Texto carregado. Preencha os campos entre colchetes e publique.`)
 }
 
-async function fetchHistory() {
-  loading.value = true
+async function fetchHistory(silencioso = false, buscar: Buscar = buscarEGuardar) {
+  if (!silencioso) loading.value = true
   error.value = null
   try {
-    const res = await api.get(props.historyEndpoint)
+    const res = await buscar(props.historyEndpoint)
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
       error.value = data?.error ?? 'Erro ao carregar histórico'
@@ -263,7 +264,8 @@ function versionTagType(item: DocVersion, idx: number): 'success' | 'warning' | 
   return 'default'
 }
 
-onMounted(fetchHistory)
+// 2026-12-18: abre com o histórico guardado e confere em silêncio (leituraGuardada.ts).
+onMounted(() => abrirComGuardado([props.historyEndpoint], fetchHistory))
 </script>
 
 <style scoped>

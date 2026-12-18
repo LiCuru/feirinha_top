@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { VendasSemNotaService } from '../services/fiscal/vendasSemNotaService';
 import { UsuarioSuspensaoService } from '../services/user/usuarioSuspensaoService';
 import { GrupoSuspensaoService } from '../services/grupo/grupoSuspensaoService';
 import { CompraQuarentenaService } from '../services/marketplace/compraQuarentenaService';
@@ -86,5 +87,14 @@ export const reativarGrupo = async (req: Request, res: Response): Promise<void> 
     try {
         const userId = requireAuth(req, res); if (!userId) return;
         res.json(await GrupoSuspensaoService.reativar(req.params.grupoId, userId, req.body?.motivo ?? '', getClientIP(req)));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/moderacao/vendas-sem-nota — por vendedor, quantas vendas entregues sem a nota exigida (D142). */
+export const listVendasSemNota = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = (req as any).user?.id as string | undefined;
+        if (!userId) { res.status(401).json({ error: 'Não autenticado' }); return; }
+        res.json(await VendasSemNotaService.porVendedor());
     } catch (e) { handleServiceError(e, res); }
 };

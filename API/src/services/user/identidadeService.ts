@@ -5,6 +5,7 @@ import { ImageService } from '../content/imageService';
 import { NotificacaoService } from '../marketplace/notificacaoService';
 import { fetchUserProfiles } from '../marketplace/marketplaceUtils';
 import { ContaAnteriorService, type ContaAnteriorCandidata } from './contaAnteriorService';
+import { avisarModeracao } from '../security/avisoModeracaoService';
 
 /**
  * Identidade do usuário — o documento (RG/CNH, foto ou PDF) que a LENTE de
@@ -50,6 +51,16 @@ export class IdentidadeService {
         });
         // D81: o reenvio sobrescreve a linha; a trilha guarda cada envio (e cada rejeição anterior).
         await ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: linha.id, acao: 'identidade_enviada', usuarioId, por: usuarioId });
+        // D143: a moderação fica sabendo na hora que há um documento para conferir.
+        const quem = (await fetchUserProfiles([usuarioId])).get(usuarioId);
+        await avisarModeracao({
+            tipo: 'moderacao_identidade_enviada',
+            titulo: 'Documento de identidade para conferir',
+            corpo: `${quem?.nome ?? quem?.username_slug ?? 'Uma pessoa'} enviou o documento de identidade. Ele está na fila de Identidades.`,
+            refTipo: 'usuario_identidade',
+            refId: linha.id,
+            createdBy: usuarioId,
+        });
         return this.status(usuarioId);
     }
 
@@ -96,20 +107,49 @@ export class IdentidadeService {
         return true;
     }
 
-    /** Estado do próprio usuário — o que o modal da lente lê. */
-    static async status(usuarioId: string): Promise<{ status: IdentidadeStatus; enviado_em: Date | null; motivo: string | null }> {
+    /**
+     * O grupo VENDE pela feirinha? (D137, 2026-12-14)
+     *
+     * A identidade deixou de ser exigida de todo grupo: criar um grupo e usar
+     * as outras partes dele (produção, finanças) não pede documento. Quando a
+     * moderação APROVA a venda do grupo, a lente dele passa a exigir a
+     * identidade aprovada de cada membro. A última solicitação decide, como
+     * em GrupoVendedorAutorizacaoService.isApproved (repetido aqui para este
+     * serviço não importar aquele, que já importa este).
+     */
+    static async grupoVende(grupoId: string): Promise<boolean> {
+        const ultima = await prisma.grupoVendedorAutorizacao.findFirst({
+            where: { grupo_id: grupoId },
+            orderBy: { submitted_at: 'desc' },
+            select: { status: true },
+        });
+        return ultima?.status === 'aprovada';
+    }
+
+    /**
+     * Estado do próprio usuário — o que o modal da lente lê. Com `grupoId`,
+     * `exigida` diz se a lente DAQUELE grupo pede a identidade (só grupo que
+     * vende); sem ele, diz só se o gate está ligado.
+     */
+    static async status(usuarioId: string, grupoId: string | null = null): Promise<{ status: IdentidadeStatus; enviado_em: Date | null; motivo: string | null; exigida: boolean }> {
         await this.aproveitarDocumentoDeVendedor(usuarioId);
+        const exigida = !GATE_DESLIGADO() && (grupoId ? await this.grupoVende(grupoId) : true);
         const r = await prisma.usuarioIdentidade.findUnique({
             where: { usuario_id: usuarioId },
             select: { status: true, enviado_em: true, rejection_reason: true },
         });
-        if (!r) return { status: 'nenhum', enviado_em: null, motivo: null };
-        return { status: r.status as IdentidadeStatus, enviado_em: r.enviado_em, motivo: r.rejection_reason };
+        if (!r) return { status: 'nenhum', enviado_em: null, motivo: null, exigida };
+        return { status: r.status as IdentidadeStatus, enviado_em: r.enviado_em, motivo: r.rejection_reason, exigida };
     }
 
-    /** Gate da lente: sem identidade aprovada, nenhuma ação em nome do grupo. */
-    static async exigirAprovada(usuarioId: string): Promise<void> {
+    /**
+     * Gate da lente: num grupo que VENDE, sem identidade aprovada não há ação
+     * em nome do grupo (D137). Num grupo que não vende, passa. Sem `grupoId`
+     * a exigência vale sempre (uso fora de grupo).
+     */
+    static async exigirAprovada(usuarioId: string, grupoId: string | null = null): Promise<void> {
         if (GATE_DESLIGADO()) return;
+        if (grupoId && !(await this.grupoVende(grupoId))) return;
         let r = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: usuarioId }, select: { status: true } });
         if (r?.status === 'aprovada') return;
         // Vendedora já aprovada com documento: ele vale como identidade.
@@ -119,8 +159,8 @@ export class IdentidadeService {
         // /auth/identidade), mas quem bater na API crua entende o porquê.
         throw new ForbiddenError(
             r?.status === 'pendente'
-                ? 'Sua identidade está em análise — aguarde a aprovação para agir pelo grupo'
-                : 'Envie seu documento de identidade para agir em nome de um grupo',
+                ? 'Sua identidade está em análise — aguarde a aprovação para agir por um grupo que vende'
+                : 'Envie seu documento de identidade para agir em nome de um grupo que vende',
         );
     }
 
@@ -144,6 +184,20 @@ export class IdentidadeService {
             take: Math.min(Math.max(limit, 1), 100),
             select: { id: true, usuario_id: true, status: true, enviado_em: true, reviewed_at: true, rejection_reason: true },
         });
+        return this.montar(rows);
+    }
+
+    /** Uma identidade, com tudo o que a moderação vê ao abrir o cartão (D140). */
+    static async detalhe(id: string) {
+        const row = await prisma.usuarioIdentidade.findUnique({
+            where: { id },
+            select: { id: true, usuario_id: true, status: true, enviado_em: true, reviewed_at: true, rejection_reason: true },
+        });
+        if (!row) throw new NotFoundError('Identidade');
+        return (await this.montar([row]))[0];
+    }
+
+    private static async montar(rows: Array<{ id: string; usuario_id: string; status: string; enviado_em: Date; reviewed_at: Date | null; rejection_reason: string | null }>) {
         const perfis = await fetchUserProfiles(rows.map((r) => r.usuario_id));
         // Conta apagada com o mesmo CPF/CNPJ (D57): a moderação decide, depois
         // de aprovar o documento, se liga o histórico à conta nova.
@@ -227,10 +281,43 @@ export class IdentidadeService {
     static async arquivo(id: string, viewerId: string) {
         const r = await prisma.usuarioIdentidade.findUnique({ where: { id }, select: { usuario_id: true, imagem_id: true } });
         if (!r) throw new NotFoundError('Identidade');
-        if (r.usuario_id !== viewerId && !(await this.ehModerador(viewerId))) {
+        if (r.usuario_id === viewerId) return ImageService.resolveArquivoPrivado(r.imagem_id);
+        if (!(await this.ehModerador(viewerId))) {
             throw new ForbiddenError('Só a própria pessoa ou a moderação vê este documento');
         }
+        await this.registrarConsultaDeDocumento(viewerId, { alvoTipo: 'identidade', alvoId: id, usuarioId: r.usuario_id, oQue: 'Documento de identidade' });
         return ImageService.resolveArquivoPrivado(r.imagem_id);
+    }
+
+    /** A própria pessoa que modera já se identificou? (identidade aprovada) */
+    static async moderadorIdentificado(moderadorId: string): Promise<boolean> {
+        if (GATE_DESLIGADO()) return true;
+        const r = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: moderadorId }, select: { status: true } });
+        if (r?.status === 'aprovada') return true;
+        return this.aproveitarDocumentoDeVendedor(moderadorId);
+    }
+
+    /**
+     * Consulta de documento alheio pela moderação (D138, 2026-12-14).
+     *
+     * Duas travas, nesta ordem: (1) quem consulta precisa estar IDENTIFICADA,
+     * com a própria identidade aprovada, para que cada consulta tenha um
+     * nome e um documento por trás; (2) a consulta é REGISTRADA na trilha da
+     * moderação antes de o arquivo sair. Se o registro falhar, o arquivo não
+     * é entregue. Vale para a identidade, para os documentos do pedido de
+     * venda da pessoa e para os do grupo.
+     */
+    static async registrarConsultaDeDocumento(
+        moderadorId: string,
+        alvo: { alvoTipo: 'identidade' | 'usuario' | 'grupo_documento'; alvoId: string; usuarioId: string | null; oQue: string },
+    ): Promise<void> {
+        if (!(await this.moderadorIdentificado(moderadorId))) {
+            throw new ForbiddenError('Para consultar documentos de outras pessoas, primeiro envie o seu próprio documento de identidade e aguarde a aprovação. Cada consulta fica registrada no seu nome.');
+        }
+        await ModeracaoEventoService.registrar({
+            alvoTipo: alvo.alvoTipo, alvoId: alvo.alvoId, acao: 'documento_consultado',
+            usuarioId: alvo.usuarioId, por: moderadorId, motivo: alvo.oQue,
+        });
     }
 
     /** Grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */

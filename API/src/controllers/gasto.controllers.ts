@@ -21,7 +21,7 @@ async function resolveGrupoContextoHoras(req: Request, userId: string): Promise<
     if (!/^[0-9a-f-]{36}$/i.test(grupoId)) throw new ForbiddenError('Contexto de grupo inválido');
     const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
     if (!grupo) throw new NotFoundError('Grupo');
-    await IdentidadeService.exigirAprovada(userId);
+    await IdentidadeService.exigirAprovada(userId, grupoId);
     if (!(await GrupoAuthService.isMembro(userId, grupoId))) throw new ForbiddenError('Você não faz parte deste grupo');
     return grupoId;
 }

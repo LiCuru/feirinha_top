@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { GrupoService } from '../../src/services/grupo/grupoService';
+import { GrupoWhatsappService } from '../../src/services/grupo/grupoWhatsappService';
 import { VendedorAutorizacaoService } from '../../src/services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
@@ -33,6 +34,7 @@ beforeAll(async () => {
     const ident = await prisma.usuarioIdentidade.findUniqueOrThrow({ where: { usuario_id: pessoa.id }, select: { id: true } });
     await IdentidadeService.aprovar(ident.id, moderadora.id);
     grupoId = (await GrupoService.create(pessoa.id, { nome: 'Grupo Teste Fechado' })).id;
+    await GrupoWhatsappService.add(pessoa.id, grupoId, '13999990000', true);
     slug = `tf-grupo-${randomUUID().slice(0, 8)}`;
     await prisma.grupo.update({ where: { id: grupoId }, data: { username_slug: slug } });
 });

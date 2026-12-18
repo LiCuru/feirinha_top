@@ -31,10 +31,9 @@
       liberado, você recebe um aviso e este modal se fecha sozinho.
     </p>
     <p v-else class="idg-texto">
-      Para agir em nome de <strong>{{ grupoContexto?.nome ?? 'um grupo' }}</strong> é
-      preciso enviar um documento de identidade (RG ou CNH — foto ou PDF) e
-      aguardar a aprovação da moderação. O arquivo fica guardado em área
-      privada e só a moderação o vê.
+      <strong>{{ grupoContexto?.nome ?? 'Este grupo' }}</strong> vende pela feirinha. Para
+      agir em nome dele é preciso enviar um documento de identidade (RG ou CNH — foto ou
+      PDF) e aguardar a aprovação da moderação.
     </p>
 
     <!-- Rejeitado: o motivo antes de tudo, com o caminho de volta. -->
@@ -89,20 +88,39 @@
       </n-space>
     </template>
   </n-modal>
+
+  <!-- Confirmação do envio (2026-12-14): janela própria, com um botão, em vez
+       do aviso que some sozinho no canto da tela. -->
+  <n-modal
+    :show="enviado"
+    preset="card"
+    :mask-closable="false"
+    :closable="false"
+    title="Documento enviado"
+    style="width: 92vw; max-width: 420px;"
+    data-test="idg-confirmado"
+  >
+    <div class="idg-confirmado">
+      <div class="idg-marca">✓</div>
+      <p><strong>Recebemos o seu documento.</strong></p>
+      <p>Ele foi para a moderação. Você recebe um aviso aqui no site quando a resposta sair.</p>
+      <n-button type="primary" block data-test="idg-confirmado-ok" @click="enviado = false">Entendi</n-button>
+    </div>
+  </n-modal>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { NModal, NAlert, NButton, NSpace, useMessage } from 'naive-ui'
+import { NModal, NAlert, NButton, NSpace } from 'naive-ui'
 import { api } from '../utils/api'
 import { prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { on as onRealtime } from '../utils/realtime'
 
-interface Estado { status: 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada'; enviado_em: string | null; motivo: string | null }
+/** `exigida`: a lente DESTE grupo pede a identidade? Só grupo que vende (D137). Servidor antigo não manda: vale como sim. */
+interface Estado { status: 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada'; enviado_em: string | null; motivo: string | null; exigida?: boolean }
 
-const message = useMessage()
 const estado = ref<Estado>({ status: 'nenhum', enviado_em: null, motivo: null })
 /** Só mostra depois da PRIMEIRA resposta — sem isso o modal piscaria a cada
  *  troca de lente enquanto o GET /auth/identidade está no ar. */
@@ -110,6 +128,8 @@ const statusCarregado = ref(false)
 const carregando = ref(false)
 const enviando = ref(false)
 const erro = ref<string | null>(null)
+/** Janela de confirmação logo depois do envio. */
+const enviado = ref(false)
 const inputRef = ref<HTMLInputElement | null>(null)
 
 // Prestação de contas (lente de CONSULTA, D79/D107): quem só lê as contas do
@@ -117,7 +137,7 @@ const inputRef = ref<HTMLInputElement | null>(null)
 // servidor já não exige (resolveGrupoContextoConsulta). Até 2026-11-29 este
 // portão aparecia mesmo assim e barrava a leitura.
 const emConsulta = computed(() => grupoContexto.value?.consulta === true)
-const mostrar = computed(() => !!grupoContexto.value && !emConsulta.value && statusCarregado.value && estado.value.status !== 'aprovada')
+const mostrar = computed(() => !!grupoContexto.value && !emConsulta.value && statusCarregado.value && estado.value.exigida !== false && estado.value.status !== 'aprovada')
 
 function formatData(s: string): string {
   const d = new Date(s)
@@ -127,7 +147,8 @@ function formatData(s: string): string {
 async function carregarStatus() {
   carregando.value = true
   try {
-    const r = await api.get('/auth/identidade')
+    const g = grupoContexto.value?.id
+    const r = await api.get(g ? `/auth/identidade?grupo_id=${encodeURIComponent(g)}` : '/auth/identidade')
     if (r.ok) { estado.value = await r.json(); statusCarregado.value = true }
   } catch { /* rede fora: sem status não abre o modal; o 403 do servidor segura */ }
   finally { carregando.value = false }
@@ -151,8 +172,8 @@ async function enviar(e: Event) {
     const r = await api.postForm('/auth/identidade/documento', form)
     const data = await r.json().catch(() => ({}))
     if (!r.ok) { erro.value = data?.error ?? 'Não foi possível enviar o documento'; return }
-    estado.value = data
-    message.success('Documento enviado — a avaliação está pendente de liberação pela moderação; você recebe um aviso.')
+    estado.value = { ...data, exigida: true }
+    enviado.value = true
   } catch (e) { erro.value = e instanceof Error && e.message ? `Não foi possível preparar ou enviar o arquivo: ${e.message}` : 'Erro de conexão' }
   finally { enviando.value = false }
 }
@@ -170,7 +191,8 @@ watch(() => [grupoContexto.value?.id ?? null, emConsulta.value] as const, ([id, 
 let offRealtime: (() => void) | null = null
 onMounted(() => {
   offRealtime = onRealtime('notificacao', (n: any) => {
-    if (n?.tipo === 'identidade_aprovada' || n?.tipo === 'identidade_rejeitada') void carregarStatus()
+    // 'grupo_vendedor_autorizado': o grupo passou a vender, a lente dele passa a pedir a identidade.
+    if (n?.tipo === 'identidade_aprovada' || n?.tipo === 'identidade_rejeitada' || n?.tipo === 'grupo_vendedor_autorizado') { if (grupoContexto.value) void carregarStatus() }
   })
 })
 onBeforeUnmount(() => { offRealtime?.() })
@@ -179,5 +201,8 @@ onBeforeUnmount(() => { offRealtime?.() })
 <style scoped>
 .idg-texto { font-size: 0.9rem; line-height: 1.5; margin: 0 0 12px; }
 .idg-sub { font-size: 0.78rem; opacity: 0.75; }
+.idg-confirmado { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.idg-confirmado p { margin: 0; line-height: 1.5; }
+.idg-marca { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #63e2b7; border: 2px solid #63e2b7; }
 .idg-erro { display: block; margin-top: 8px; font-size: 0.8rem; color: #e88080; }
 </style>

@@ -580,3 +580,20 @@ Coisas que este guia sabe que não resolve:
 
 O raciocínio por trás das travas está em
 [`GUIA_RACIOCINIO_SEGURANCA.md`](./GUIA_RACIOCINIO_SEGURANCA.md).
+
+## Declaração das vendas à Fazenda (DIMP) — opcional, não validada
+
+A aba **Mensalidades** (permissão `mensalidades / gerenciar`) gera o arquivo da
+DIMP, um por estado e por mês, no leiaute versão 10 do manual do CONFAZ. Os
+dados de quem declara ficam no `.env` (`DIMP_*`, ver `API/exemplo.env.docker`);
+sem eles a tela avisa o que falta. Três avisos antes de usar:
+
+- O arquivo **nunca passou pelo programa oficial** que valida e transmite
+  (TED-TEF). Foi escrito pela leitura do manual.
+- O leiaute exige o **CNPJ de quem declara**. Instalação mantida por pessoa
+  física não tem como preencher esse campo.
+- Se a sua instalação é obrigada a entregar a DIMP, e a quais estados, é
+  pergunta para **advogado ou contador**. O sistema não envia nada sozinho.
+
+Cada download traz CPF e CNPJ de quem vendeu e de quem comprou e fica
+registrado em `admin_action_log` (`dimp_export`).

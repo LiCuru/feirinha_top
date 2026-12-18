@@ -9,6 +9,7 @@ import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { UserProfileService } from '../../src/services/user/userProfileService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
+import { GrupoWhatsappService } from '../../src/services/grupo/grupoWhatsappService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
 import { documentoExibicao } from '../../src/services/fiscal/documentos';
 
@@ -198,6 +199,7 @@ describe('Os 4 gates (ligados localmente)', () => {
             expect(r.status).toBe('pendente');
             expect((r as any).fiscal.perfil_fiscal).toBe('nao_contribuinte');
             expect((r as any).fiscal.documento_exibicao).toBe('CPF ***.982.247-**');
+            await GrupoWhatsappService.add(u.id, grupoId, '13999990000', true);
             const rg = await GrupoVendedorAutorizacaoService.request(grupoId, u.id);
             expect(rg.status).toBe('pendente');
         });

@@ -274,7 +274,7 @@ CREATE TABLE grupo (
     repasse_dia SMALLINT,
     CONSTRAINT ck_grupo_repasse_ciclo_dia CHECK (
         (repasse_ciclo IS NULL AND repasse_dia IS NULL)
-        -- 'nenhum' (2026-10-26): grupo MEI, tudo cai na conta do único produtor; sem quinhão a repassar.
+        -- 'nenhum' (2026-10-26): sem repasse: o grupo não paga parte a ninguém (qualquer cadastro fiscal).
         OR (repasse_ciclo = 'nenhum' AND repasse_dia IS NULL)
         OR (repasse_ciclo = 'semanal' AND repasse_dia BETWEEN 0 AND 6)
         OR (repasse_ciclo = 'mensal' AND repasse_dia BETWEEN 1 AND 28)

@@ -24,7 +24,7 @@
         <p class="sub">O e-mail da conta dela na Feirinha (ou o que ela vai usar para criar a conta).</p>
         <div class="linha">
           <n-input v-model:value="email" placeholder="email@exemplo.com" :input-props="{ type: 'email', autocomplete: 'off' }" :disabled="salvando === 'pessoa'" data-test="convite-email" @keyup.enter="convidar('pessoa')" />
-          <n-button type="primary" :loading="salvando === 'pessoa'" :disabled="!email.trim()" data-test="convite-pessoa-salvar" @click="convidar('pessoa')">Convidar</n-button>
+          <n-button type="info" ghost size="small" :loading="salvando === 'pessoa'" :disabled="!email.trim()" data-test="convite-pessoa-salvar" @click="convidar('pessoa')">Convidar</n-button>
         </div>
       </n-card>
 
@@ -32,7 +32,7 @@
         <p class="sub">O endereço do grupo: o que vem depois de <code>/g/</code> na página dele (pode colar o link inteiro). O grupo precisa já existir.</p>
         <div class="linha">
           <n-input v-model:value="grupo" placeholder="feirinha-da-esquina" :disabled="salvando === 'grupo'" data-test="convite-grupo" @keyup.enter="convidar('grupo')" />
-          <n-button type="primary" :loading="salvando === 'grupo'" :disabled="!grupo.trim()" data-test="convite-grupo-salvar" @click="convidar('grupo')">Convidar</n-button>
+          <n-button type="info" ghost size="small" :loading="salvando === 'grupo'" :disabled="!grupo.trim()" data-test="convite-grupo-salvar" @click="convidar('grupo')">Convidar</n-button>
         </div>
         <p class="sub">Quem anuncia pelo grupo também precisa do próprio convite de pessoa.</p>
       </n-card>
@@ -58,9 +58,9 @@
                 Convidado em {{ data(c.created_at) }}{{ c.convidado_por_nome ? ` por ${c.convidado_por_nome}` : '' }}
               </div>
             </div>
-            <n-popconfirm positive-text="Tirar" negative-text="Voltar" @positive-click="remover(c.id)">
+            <n-popconfirm positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(c.id)">
               <template #trigger>
-                <n-button size="small" tertiary type="error" :loading="removendo === c.id" data-test="convite-remover">Tirar convite</n-button>
+                <n-button type="error" ghost size="small" :loading="removendo === c.id" data-test="convite-remover">Tirar convite</n-button>
               </template>
               Tirar o convite fecha a porta para um pedido novo. Quem já foi
               aprovado continua aprovado — para isso use "revogar" na fila.

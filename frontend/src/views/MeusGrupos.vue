@@ -5,15 +5,10 @@
         </div>
 
         <div class="container">
-            <n-card class="grupos-card" size="small">
+            <n-card class="grupos-card" size="small" :bordered="false">
                 <n-spin v-if="loading" />
                 <template v-else>
-                    <n-empty
-                        v-if="grupos.length === 0"
-                        description="Você ainda não faz parte de nenhum grupo"
-                        style="margin-bottom: 16px;"
-                    />
-                    <n-space v-else vertical size="medium" style="margin-bottom: 16px;">
+                    <n-space v-if="grupos.length > 0" vertical size="medium" style="margin-bottom: 16px;">
                         <n-card v-for="g in grupos" :key="g.id" size="small" :bordered="true">
                             <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
                                 <div style="flex: 1; min-width: 200px;">
@@ -115,11 +110,11 @@
                         </n-space>
                     </template>
 
-                    <n-divider style="margin: 12px 0;">Criar novo grupo</n-divider>
-
-                    <n-button type="primary" block @click="showCreate = true">
-                        Criar grupo
-                    </n-button>
+                    <div style="display: flex; justify-content: center; margin: 12px 0;">
+                        <n-button type="info" ghost size="small" class="criar-grupo-cta" data-test="criar-grupo" @click="showCreate = true">
+                            Criar grupo
+                        </n-button>
+                    </div>
                 </template>
             </n-card>
         </div>
@@ -138,24 +133,19 @@
                          Ninguém sabe o que é "slug" — na tela é "@". O CNPJ não
                          entra aqui: é do cadastro fiscal, nas Configurações do
                          grupo, e nenhum grupo precisa dele para existir. -->
-                    <div>
-                        <n-input
-                            v-model:value="form.slug"
-                            placeholder="@ do grupo (opcional, ex: feirinha-da-vila)"
-                            :disabled="creating"
-                            maxlength="100"
-                            data-test="criar-grupo-arroba"
-                        >
-                            <template #prefix>@</template>
-                        </n-input>
-                        <n-text depth="3" style="font-size: 0.8rem; display: block; margin-top: 4px;">
-                            O @ é o endereço do grupo na vitrine: {{ ENDERECO_DO_SITE }}/g/<strong>{{ form.slug.trim().toLowerCase() || 'seu-arroba' }}</strong>. Só letras minúsculas, números e hífen; dá para mudar depois.
-                        </n-text>
-                    </div>
-                    <n-switch v-model:value="form.is_vendedor" :disabled="creating">
-                        <template #checked>Vendedor</template>
-                        <template #unchecked>Não vendedor</template>
-                    </n-switch>
+                    <!-- Sem explicação na tela (2026-12-14): o campo corrige
+                         enquanto a pessoa digita, e o que ainda sair errado é
+                         explicado numa janela. -->
+                    <n-input
+                        :value="form.slug"
+                        placeholder="@ do grupo (opcional)"
+                        :disabled="creating"
+                        maxlength="100"
+                        data-test="criar-grupo-arroba"
+                        @update:value="onArroba"
+                    >
+                        <template #prefix>@</template>
+                    </n-input>
 
                     <n-space justify="end">
                         <n-button :disabled="creating" @click="cancelCreate">Cancelar</n-button>
@@ -170,6 +160,10 @@
                     </n-space>
                 </n-space>
             </n-card>
+        </n-modal>
+        <n-modal :show="erroArroba !== null" preset="card" title="Este @ não pode ser usado" style="width: 92vw; max-width: 420px;" :mask-closable="false" :closable="false" data-test="criar-grupo-arroba-erro">
+            <p style="margin: 0 0 16px; line-height: 1.5; text-align: center;">{{ erroArroba }}</p>
+            <n-button type="primary" block data-test="criar-grupo-arroba-erro-ok" @click="erroArroba = null">Entendi</n-button>
         </n-modal>
     </n-dialog-provider>
 </template>
@@ -213,7 +207,7 @@ const grupos     = ref<GrupoListItem[]>([])
 const loading    = ref(true)
 const showCreate = ref(false)
 const creating   = ref(false)
-const form       = ref({ nome: '', slug: '', is_vendedor: false })
+const form       = ref({ nome: '', slug: '' })
 
 const saindoId = ref<string | null>(null)
 async function sairDoGrupo(g: GrupoListItem) {
@@ -274,20 +268,52 @@ async function loadGrupos() {
 
 function cancelCreate() {
   showCreate.value = false
-  form.value = { nome: '', slug: '', is_vendedor: false }
+  form.value = { nome: '', slug: '' }
+}
+
+/** Explicação do erro no @, numa janela (null = fechada). */
+const erroArroba = ref<string | null>(null)
+
+/** Corrige o @ enquanto a pessoa digita: minúsculas, sem acento, espaço vira
+ *  hífen, e o que não é letra, número ou hífen sai. */
+function onArroba(texto: string) {
+  form.value.slug = texto
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[\s_.]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-/, '')
+}
+
+/** Erro do servidor sobre o @, em palavras de gente. */
+function explicarErroDoArroba(msg: string): string {
+  if (/em uso/i.test(msg)) return 'Este @ já está sendo usado por outra pessoa ou por outro grupo. Escolha um @ diferente.'
+  if (/reservado/i.test(msg)) return 'Este @ é reservado pelo sistema. Escolha um @ diferente.'
+  if (/ao menos 2|min/i.test(msg)) return 'O @ precisa ter pelo menos 2 letras ou números.'
+  return 'O @ só pode ter letras minúsculas, números e hífen, com pelo menos 2 caracteres. Corrija o @ ou deixe o campo vazio para definir depois.'
 }
 
 async function handleCreate() {
+  const arroba = form.value.slug.replace(/-+$/, '')
+  form.value.slug = arroba
+  if (arroba && arroba.replace(/-/g, '').length < 2) {
+    erroArroba.value = 'O @ precisa ter pelo menos 2 letras ou números. Corrija o @ ou deixe o campo vazio para definir depois.'
+    return
+  }
   const body: Record<string, unknown> = { nome: form.value.nome.trim() }
   if (form.value.slug.trim())  body.slug  = form.value.slug.trim().toLowerCase()
-  if (form.value.is_vendedor)  body.is_vendedor = true
 
   creating.value = true
   try {
     const res = await api.post('/auth/grupos', body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao criar grupo')
+      const msg = String(data?.error ?? data?.details?.[0] ?? '')
+      const detalhes = JSON.stringify(data?.details ?? '')
+      if (body.slug && /slug|@/i.test(msg + detalhes)) erroArroba.value = explicarErroDoArroba(msg + ' ' + detalhes)
+      else message.error(msg || 'Erro ao criar grupo')
       return
     }
     message.success('Grupo criado!')
@@ -329,6 +355,9 @@ useBackButtonClose(showCreate)
 $tablet: 640px
 $desktop: 900px
 
+.criar-grupo-cta
+    background-color: rgb(24, 24, 28)
+
 h1
     color: white
     text-align: center
@@ -349,6 +378,7 @@ h1
 .grupos-card
     width: 100%
     max-width: 600px
+    background: transparent
 
 @media (max-width: $tablet)
     .container

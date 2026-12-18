@@ -686,9 +686,12 @@ export class GrupoService {
 
     /**
      * D53: ciclo + dia validados juntos (mensagem legível no lugar do CHECK do
-     * banco). "Sem repasse" ('nenhum', 2026-10-26) só para grupo com cadastro
-     * fiscal MEI e no máximo UMA pessoa autorizada como produtora — é a
-     * declaração de que todo o dinheiro já cai na conta dessa pessoa.
+     * banco). "Sem repasse" ('nenhum', 2026-10-26) é a declaração de que o
+     * grupo não paga parte a ninguém. D147 (2026-12-16): vale para qualquer
+     * cadastro fiscal (antes, só MEI), com no máximo UMA pessoa autorizada como
+     * produtora e sem dívida em aberto: com "sem repasse" a pendência sai da
+     * tela e o bloqueio por atraso deixa de existir, então quem já tem a
+     * receber precisa receber antes.
      */
     private static async normalizeCiclo(ciclo: unknown, dia: unknown, grupoId: string | null): Promise<{ repasse_ciclo: string | null; repasse_dia: number | null }> {
         let out: { repasse_ciclo: string | null; repasse_dia: number | null };
@@ -698,13 +701,16 @@ export class GrupoService {
             throw new ValidationError(e?.message ?? 'Dia do repasse inválido');
         }
         if (out.repasse_ciclo === 'nenhum') {
-            const g = grupoId ? await prisma.grupo.findUnique({ where: { id: grupoId }, select: { mei: true } }) : null;
-            if (!g?.mei) {
-                throw new ValidationError('"Sem repasse" só vale para grupo com cadastro fiscal MEI — marque MEI no cadastro fiscal do grupo primeiro');
-            }
-            const produtoras = await prisma.grupoPessoa.count({ where: { grupo_id: grupoId!, deleted_at: null, produtora_autorizada: true } });
+            // Grupo que ainda está sendo criado não tem produtora nem venda a conferir.
+            if (!grupoId) return out;
+            const atual = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { mei: true, repasse_ciclo: true } });
+            const produtoras = await prisma.grupoPessoa.count({ where: { grupo_id: grupoId, deleted_at: null, produtora_autorizada: true } });
             if (produtoras > 1) {
                 throw new ValidationError(`"Sem repasse" exige um único produtor: há ${produtoras} pessoas marcadas como produtoras — desmarque as outras em Pessoas do grupo`);
+            }
+            // No MEI o dinheiro já caiu na conta de quem produz: não há dívida a conferir.
+            if (!atual?.mei && atual?.repasse_ciclo !== 'nenhum' && await GrupoRepasseService.temQuinhaoEmAberto(grupoId)) {
+                throw new ValidationError('O grupo ainda tem repasse a pagar por vendas já feitas. Pague o que está em aberto, em Finanças → Repasses, antes de escolher "sem repasse"');
             }
         }
         return out;

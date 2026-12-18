@@ -64,6 +64,22 @@ export class UsuarioSuspensaoService {
         return this.status(alvoId);
     }
 
+    /**
+     * O que a pessoa SUSPENSA lê quando tenta entrar (2026-12-14). Antes ela
+     * só via "fale com o suporte": o motivo ficava no aviso guardado dentro
+     * da conta, onde ela não entra mais. Só é mostrado depois da senha certa
+     * (ou do Google), então não revela nada a quem só sabe o e-mail.
+     * A primeira linha é o título; as demais, o corpo.
+     */
+    static async mensagemParaQuemTentaEntrar(usuarioId: string): Promise<string> {
+        const u = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { banned_motivo: true, banned_at: true } });
+        const linhas = ['Conta suspensa pela moderação.'];
+        if (u?.banned_at) linhas.push(`Suspensa em ${u.banned_at.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`);
+        if (u?.banned_motivo?.trim()) linhas.push(`Motivo: ${u.banned_motivo.trim()}`);
+        linhas.push('A suspensão pode ser revertida. Para responder, use o contato indicado nos Termos de Uso (item 17).');
+        return linhas.join('\n');
+    }
+
     static async reativar(alvoId: string, moderadorId: string, motivo: string, ip?: string | null) {
         const trimmed = (motivo ?? '').trim();
         if (!trimmed) throw new ValidationError('Motivo da reativação é obrigatório');

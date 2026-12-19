@@ -19,6 +19,10 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-19 — andamento da lista de conferência no README
+
+Ela pensou em virar o checklist em issues públicas para mostrar o andamento. Ficou decidido que não: a lista tem coisa privada e seriam 88 itens em dois lugares. No lugar, o README ganhou uma tabela com as barras por fase, na seção "Quando o sistema fica pronto". Quem escreve é o mesmo script que marca os itens, entre os marcadores `ANDAMENTO:INICIO` e `ANDAMENTO:FIM`; vão só as contagens e nomes de fase escritos para o público, nunca o texto dos itens. Depois de marcar um item, o README muda e precisa de commit.
+
 ## 2026-12-19 — menu do topo que sumia e não voltava
 
 Ela mandou a foto: "Anúncios do grupo" vazio, sem o menu do topo e sem a faixa "Atuando como". O menu recolhido só voltava por um gesto de rolar; quando o conteúdo encolhia com ele recolhido (a lista carregou vazia), a tela deixava de rolar e não havia gesto que o trouxesse. Agora o app confere sempre que o conteúdo ou a área mudam de tamanho, e logo depois de recolher: recolhido + no topo ou sem o que rolar = menu de volta (`App.vue`, `utils/menuRecolhivel.ts`). Causa deduzida do código e da foto, não reproduzida no celular. Teste novo em `menuRecolhivel.test.ts` (12 passam). Não tem relação com o modal de aprovação (D151).

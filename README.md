@@ -39,6 +39,33 @@ Estimativa refeita em dezembro de 2026. O sistema só vai ser considerado pronto
 | 3. Teste fechado com um grupo | Entra depois que a primeira pessoa tiver feito uma venda inteira, e com as jornadas de grupo e de repasse percorridas | de junho a outubro de 2027 |
 | 4. Abertura ao público | Todas as 43 jornadas percorridas e o scan de vulnerabilidade completo | 25 de março de 2028 |
 
+**Andamento da lista de conferência:** cada fase abaixo é um pedaço da lista que decide os passos da tabela. As barras são refeitas a cada item conferido.
+
+<!-- ANDAMENTO:INICIO -->
+Atualizado em 19/12/2026.
+
+Até entrar a primeira pessoa de fora: **7 de 75** itens conferidos.
+
+```
+██░░░░░░░░░░░░░░░░░░
+```
+
+| Fase | Andamento | Feitos |
+|---|---|---|
+| 0. Pedidos e decisões que dependem de fora | `██████████` | 4 de 4 ✔ |
+| 1. Jornadas: o grupo do teste vira vendedor | `█░░░░░░░░░` | 2 de 15 |
+| 2. Jornadas: vender pelo grupo, devolver, avisar, finanças | `█░░░░░░░░░` | 1 de 13 |
+| 3. O servidor no ar, vazio | `░░░░░░░░░░` | 0 de 19 |
+| 4. A conferência e o código parado | `░░░░░░░░░░` | 0 de 2 |
+| 5. Segurança | `░░░░░░░░░░` | 0 de 8 |
+| 6. Papéis em ordem | `░░░░░░░░░░` | 0 de 7 |
+| 7. Entra a primeira pessoa de fora | `░░░░░░░░░░` | 0 de 7 |
+| 8. Entra o segundo grupo | `░░░░░░░░░░` | 0 de 9 |
+| 9. Até a abertura ao público | `░░░░░░░░░░` | 0 de 4 |
+
+Lista inteira, até a abertura ao público: 7 de 88.
+<!-- ANDAMENTO:FIM -->
+
 **O que precisa estar conferido antes de entrar a primeira pessoa de fora** (a lista completa, explicada item por item para quem está começando, está em [`docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md)):
 
 - nenhuma funcionalidade nova, só conserto do que as jornadas revelarem;

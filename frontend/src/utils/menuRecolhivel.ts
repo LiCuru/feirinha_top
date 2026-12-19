@@ -74,3 +74,12 @@ export function decidirMenu(e: EstadoScroll): DecisaoMenu {
   }
   return { acao: e.recolhido ? 'mostrar' : null, referencia: e.top }
 }
+
+/**
+ * O menu está recolhido e não chega evento de scroll: ele precisa voltar
+ * sozinho? Sim quando a tela está no topo ou não há o que rolar — nesses
+ * casos a pessoa não tem gesto que o traga de volta.
+ */
+export function deveMostrarSemGesto(top: number, max: number): boolean {
+  return top <= ZONA_TOPO_PX || max <= 0
+}

@@ -379,6 +379,8 @@ export class VendedorAutorizacaoService {
             corpo: 'Você já pode publicar anúncios na feirinha. Configure sua chave Pix no perfil para receber pagamentos.',
             refTipo: 'usuario_vendedor_autorizacao',
             refId: id,
+            // D151: marca a aprovação — é o que dá destino (e push) a este aviso.
+            dados: { evento: 'aprovada' },
             createdBy: moderatorId,
         });
         return this.getById(id, moderatorId, { allowOwner: true });

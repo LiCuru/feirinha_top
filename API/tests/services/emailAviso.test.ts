@@ -45,7 +45,8 @@ describe('EmailAvisoService', () => {
         expect(send).toHaveBeenCalledTimes(1);
         const [, aviso] = send.mock.calls[0] as any[];
         expect(aviso.titulo).toBe('Identidade aprovada');
-        expect(aviso.url).toMatch(/\/entregador(\?lente=eu)?$/);
+        // D151: o link leva o id do aviso, para o app abrir com o modal.
+        expect(aviso.url).toMatch(/\/entregador\?aviso=[0-9a-f-]{36}&lente=eu$/);
         expect(aviso.descadastroUrl).toMatch(/\/avisos\/descadastrar\?token=/);
         // A categoria é própria: descadastrar dela não mexe nos e-mails de repasse.
         expect((await EmailAvisoService.estado(userId)).map((c) => c.categoria).sort()).toEqual(['identidade', 'repasses']);

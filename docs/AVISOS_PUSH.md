@@ -38,6 +38,15 @@ Adicionar um tipo ao push = uma linha na whitelist `PUSH_TIPOS` do
 muda o que a pessoa faz agora?* Engajamento não entra — dia parado soa
 parado, e é isso que mantém o som confiável.
 
+## Avisos de aprovação abrem com um modal (D151, 2026-12-19)
+
+`identidade_aprovada` e a aprovação de venda (`vendedor_autorizado` e
+`grupo_vendedor_autorizado` com `dados.evento = 'aprovada'`) saem com
+`aviso=<id da notificação>` no destino. O `AvisoDeAprovacao.vue`, montado no
+`App.vue`, busca esse aviso na conta logada e mostra a boa notícia. O texto
+vem do tipo do aviso, nunca do endereço. Recusa e revogação usam os mesmos
+tipos, mas não têm destino, então não saem por push.
+
 ## Lente e destino (sino e push abrem a mesma tela, no mesmo contexto)
 
 A lente (você mesmo × um grupo) decide o header `x-grupo-contexto` de TODA

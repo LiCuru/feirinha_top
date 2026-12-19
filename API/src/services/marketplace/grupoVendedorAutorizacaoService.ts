@@ -427,6 +427,8 @@ export class GrupoVendedorAutorizacaoService {
             corpo: 'O grupo já pode publicar anúncios na feirinha. Configure a chave Pix do grupo para receber pagamentos.',
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
+            // D151: marca a aprovação — é o que dá destino (e push) a este aviso.
+            dados: { evento: 'aprovada' },
             grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });

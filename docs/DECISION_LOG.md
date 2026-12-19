@@ -3482,3 +3482,22 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   abriu aquela aba (marca guardada no aparelho, não no servidor). Sem mudança
   no banco. Código: `API/src/services/security/avisoSegurancaService.ts`,
   `frontend/src/utils/vistoNaSeguranca.ts`, `views/SecurityDashboard.vue`.
+- **D151 — O toque num aviso de aprovação abre o app com um modal
+  (2026-12-19, pedido da operadora).** Identidade aprovada: "Sua identificação
+  foi reconhecida pela moderação". Venda aprovada, de pessoa ou de grupo:
+  modal dizendo que foi autorizada a vender na feirinha (o do grupo traz o
+  nome e abre na lente dele). Vale para o sino e para o push.
+  **Como:** o destino do aviso ganha `aviso=<id da notificação>`; o
+  componente `AvisoDeAprovacao.vue` (montado uma vez no `App.vue`) busca esse
+  aviso na conta logada e escolhe o texto pelo tipo. O texto nunca vem do
+  endereço, então um link forjado não mostra modal nenhum.
+  **Escolhas minhas, a confirmar:** (1) não há "aprovação de grupo" separada
+  da venda, então o grupo recebe só o modal de venda; (2) a aprovação de
+  venda entrou no push (`vendedor_autorizado`, `grupo_vendedor_autorizado`),
+  mas só ela: é o emissor que carimba `dados.evento = 'aprovada'`, e recusa,
+  revogação e reativação seguem sem destino e sem push; (3) a venda aprovada
+  abre `/mercado?aba=inicio`; a identidade continua em `/entregador`; (4) o
+  parâmetro fica no endereço e a aba do navegador lembra os avisos já
+  mostrados (`sessionStorage`), para um F5 não repetir. Sem mudança no banco.
+  Código: `notificacaoService.ts` (`comAviso`, `urlDe`), os dois services de
+  autorização de venda, `frontend/src/components/AvisoDeAprovacao.vue`.

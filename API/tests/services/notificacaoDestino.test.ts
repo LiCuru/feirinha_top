@@ -116,6 +116,32 @@ describe('destinosDe — lente e URL de cada notificação', () => {
         expect(destinos.map((d) => d.url)).toEqual(['/entregador', '/entregador']);
         expect(destinos.every((d) => d.lente === 'eu')).toBe(true);
     });
+
+    it('D151: aprovações levam o id do aviso no link (o app abre com o modal); recusa e revogação seguem sem destino', async () => {
+        const id = randomUUID();
+        const base = { usuario_id: vendedor.id, ref_id: randomUUID() };
+        const [ident, pessoa, grupo, recusa, antiga] = await destinosDe([
+            { ...base, id, tipo: 'identidade_aprovada', ref_tipo: 'usuario_identidade', dados: null },
+            { ...base, id, tipo: 'vendedor_autorizado', ref_tipo: 'usuario_vendedor_autorizacao', dados: { evento: 'aprovada' } },
+            { ...base, id, tipo: 'grupo_vendedor_autorizado', ref_tipo: 'grupo_vendedor_autorizacao', dados: { evento: 'aprovada', grupo: { id: grupoId, nome: 'Grupo Destino' } } },
+            { ...base, id, tipo: 'vendedor_autorizado', ref_tipo: 'usuario_vendedor_autorizacao', dados: null },
+            { ...base, id, tipo: 'grupo_vendedor_autorizado', ref_tipo: 'grupo_vendedor_autorizacao', dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } } },
+        ]);
+        expect(ident).toMatchObject({ url: `/entregador?aviso=${id}`, lente: 'eu' });
+        expect(pessoa).toMatchObject({ url: `/mercado?aba=inicio&aviso=${id}`, lente: 'eu' });
+        expect(grupo).toMatchObject({ url: `/mercado?aba=inicio&aviso=${id}`, lente: grupoId });
+        expect(recusa.url).toBeNull();
+        expect(antiga.url).toBeNull();
+    });
+
+    it('D151: a aprovação da venda sai por push com o link do modal; a recusa não sai', async () => {
+        const push = jest.spyOn(PushService, 'sendToUser').mockResolvedValue(undefined as any);
+        const criado = await NotificacaoService.create({ usuarioId: vendedor.id, tipo: 'vendedor_autorizado', titulo: 'Cadastro de vendedor aprovado', refTipo: 'usuario_vendedor_autorizacao', refId: randomUUID(), dados: { evento: 'aprovada' } });
+        await NotificacaoService.create({ usuarioId: vendedor.id, tipo: 'vendedor_autorizado', titulo: 'rejeitada', refTipo: 'usuario_vendedor_autorizacao', refId: randomUUID() });
+        expect(push).toHaveBeenCalledTimes(1);
+        expect((push.mock.calls[0] as any[])[1].url).toBe(`/mercado?aba=inicio&aviso=${criado!.id}&lente=eu`);
+        push.mockRestore();
+    });
 });
 
 describe('create + list — push e sino abrem a mesma tela na mesma lente', () => {

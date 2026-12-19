@@ -48,6 +48,10 @@ const PUSH_TIPOS = new Set([
     // D125: quem enviou o documento (entregador, ou quem age por um grupo)
     // fica sabendo do resultado no celular.
     'identidade_aprovada', 'identidade_rejeitada',
+    // D151: a moderação autorizou a venda (pessoa ou grupo). O tipo é o mesmo
+    // da recusa e da revogação, mas só a APROVAÇÃO tem destino (`urlDe`), e
+    // sem destino o push não sai — então só ela chega ao celular.
+    'vendedor_autorizado', 'grupo_vendedor_autorizado',
     // D143: chegou algo para a moderação conferir (pedido de venda, documento
     // de identidade, pedido de sementes, denúncia).
     'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
@@ -162,13 +166,36 @@ const TIPOS_SEMPRE_PESSOAIS: ReadonlySet<string> = new Set([
 type Lado = 'comprador' | 'vendedor' | null;
 
 /**
+ * D151 (2026-12-19): avisos de APROVAÇÃO abrem o app com um modal de boas
+ * notícias (AvisoDeAprovacao.vue). O link leva o ID do aviso (`aviso=<id>`),
+ * não o texto: o app busca o aviso na conta de quem está logado e só então
+ * mostra o modal. Um link montado à mão por outra pessoa não acha aviso
+ * nenhum e não mostra nada — ninguém consegue fazer a tela dizer "você foi
+ * autorizada" a quem não foi.
+ */
+function comAviso(url: string, id: string | undefined): string {
+    if (!id) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}aviso=${id}`;
+}
+
+/** Quem emite a aprovação de venda carimba `dados.evento = 'aprovada'`. */
+export const EVENTO_APROVADA = 'aprovada';
+
+/**
  * Para onde o CLIQUE leva (sino e push), sem a lente — quem a carimba é
  * `comLente`. `lado` só importa para pedidos: o mesmo tipo (ex.:
  * pedido_cancelado) avisa comprador E vendedor, e cada um abre a sua aba —
  * Compras feitas (com o modal do evento) ou Vendas feitas com o pedido aberto.
  * `null` = aviso sem tela própria (o clique só marca como lido).
  */
-function urlDe(n: { tipo: string; ref_tipo: string | null; ref_id: string | null }, lado: Lado): string | null {
+function urlDe(n: { id?: string; tipo: string; ref_tipo: string | null; ref_id: string | null; dados?: any }, lado: Lado): string | null {
+    // D151: aprovações abrem com o modal (ver `comAviso`). A identidade segue
+    // caindo na página do documento; a venda, na abertura do app, já na lente
+    // do grupo quando a autorização é do grupo.
+    if (n.tipo === 'identidade_aprovada') return comAviso('/entregador', n.id);
+    if ((n.tipo === 'vendedor_autorizado' || n.tipo === 'grupo_vendedor_autorizado') && n.dados?.evento === EVENTO_APROVADA) {
+        return comAviso('/mercado?aba=inicio', n.id);
+    }
     const porTipo = URL_POR_TIPO[n.tipo];
     if (porTipo) return porTipo(n.ref_id);
     const id = n.ref_id;
@@ -211,6 +238,8 @@ function comLente(url: string, lente: string): string {
 }
 
 interface NotifRef {
+    /** Ausente só em chamadas de teste; com ele as aprovações ganham `aviso=<id>`. */
+    id?: string;
     usuario_id: string;
     tipo: string;
     ref_tipo: string | null;

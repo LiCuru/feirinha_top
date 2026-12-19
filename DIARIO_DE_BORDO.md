@@ -19,6 +19,22 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-19 — menu do topo que sumia e não voltava
+
+Ela mandou a foto: "Anúncios do grupo" vazio, sem o menu do topo e sem a faixa "Atuando como". O menu recolhido só voltava por um gesto de rolar; quando o conteúdo encolhia com ele recolhido (a lista carregou vazia), a tela deixava de rolar e não havia gesto que o trouxesse. Agora o app confere sempre que o conteúdo ou a área mudam de tamanho, e logo depois de recolher: recolhido + no topo ou sem o que rolar = menu de volta (`App.vue`, `utils/menuRecolhivel.ts`). Causa deduzida do código e da foto, não reproduzida no celular. Teste novo em `menuRecolhivel.test.ts` (12 passam). Não tem relação com o modal de aprovação (D151).
+
+## 2026-12-19 — tocar no aviso de aprovação abre o app com um modal (D151)
+
+Pedido dela. Três avisos passaram a abrir o app com uma janela dizendo a boa notícia, tanto pelo sino quanto pelo aviso do celular:
+
+- **Identidade aprovada:** "Sua identificação foi reconhecida pela moderação." (continua abrindo a página do documento, agora com a janela por cima).
+- **Pessoa autorizada a vender:** "A moderação autorizou você a vender na feirinha."
+- **Grupo autorizado a vender:** "A moderação autorizou o grupo <nome> a vender na feirinha.", já na lente do grupo.
+
+O que mudou por baixo: a aprovação de venda (pessoa e grupo) não chegava ao celular nem tinha para onde levar ao tocar; agora chega por push e abre a abertura do app. Recusa e revogação continuam só no sino, sem destino, como antes. O link leva o número do aviso, não o texto: o app procura o aviso na conta de quem está logado e só então abre a janela, então um link montado por outra pessoa não faz a tela dizer nada. Recarregar a página não repete a janela.
+
+**Leitura minha, a confirmar:** "grupo aprovado" não existe separado no sistema; a única aprovação de grupo é a da venda, então o grupo recebe a janela de "autorizado a vender". Avisos de aprovação de venda emitidos antes de hoje seguem sem destino. Sem mudança no banco. Testes: `AvisoDeAprovacao.test.ts` (5) na tela; 2 novos em `notificacaoDestino.test.ts` e 45 das suítes vizinhas no servidor passam. Não visto no celular nem recebido um push de verdade.
+
 ## 2026-12-18 — subabas da Moderação em grade de três colunas no celular
 
 Ideia dela (empilhar as abas); a forma de grade 3×3 foi sugestão minha, aprovada por ela. No celular (até 700px de largura) a faixa de nove subabas, que passava muito da tela, dá lugar a nove botões em três colunas, cada um com o nome da fila e o número; o selecionado fica azul. No computador a faixa continua igual. A grade fica no topo e rola com a página (`views/Moderacao.vue`). Teste novo na `Moderacao.test.ts` (28 passam). Ainda não visto no celular — conferir se "Sementes crioulas (n)" quebra bem em duas linhas.

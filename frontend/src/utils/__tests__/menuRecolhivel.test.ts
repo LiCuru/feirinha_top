@@ -61,3 +61,16 @@ describe('decidirMenu', () => {
     expect(decidirMenu({ ...base, top: 2050 })).toEqual({ acao: null, referencia: 500 })
   })
 })
+
+import { deveMostrarSemGesto } from '../menuRecolhivel'
+
+describe('deveMostrarSemGesto (rede de segurança, 2026-12-19)', () => {
+  it('conteúdo encolheu e não há mais o que rolar: o menu volta sozinho', () => {
+    expect(deveMostrarSemGesto(0, 0)).toBe(true)
+    expect(deveMostrarSemGesto(0, -40)).toBe(true)
+  })
+  it('no topo: volta; no meio de uma página que rola: fica como está', () => {
+    expect(deveMostrarSemGesto(5, 900)).toBe(true)
+    expect(deveMostrarSemGesto(300, 900)).toBe(false)
+  })
+})

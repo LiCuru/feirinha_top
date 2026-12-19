@@ -124,7 +124,7 @@ Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesm
 
 ### De onde vem a imagem: o Dockerfile e a fase de build
 
-Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile`, e que, dentro da pasta `frontend` (na subpasta `dockerfile_development`), existe outro arquivo `Dockerfile`. Ele é a receita, escrita passo a passo: 
+Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile` ([abrir o `API/Dockerfile`](API/Dockerfile)), e que, dentro da pasta `frontend` (na subpasta `dockerfile_development`), existe outro arquivo `Dockerfile` ([abrir o `frontend/dockerfile_development/Dockerfile`](frontend/dockerfile_development/Dockerfile)). Ele é a receita, escrita passo a passo: 
 
 - "baixe e instale um Linux com o Node.js"
 - "copie o código do programa para dentro da imagem",
@@ -137,7 +137,7 @@ O Docker lê esse `Dockerfile` e executa os passos, um por um, até a imagem fic
 
 Acontece assim:
 
-- **Dockerfile** (a receita) está lá guardada nas pastas `API` e `frontend`
+- **Dockerfile** (a receita) está lá guardada nas pastas `API` e `frontend`: são dois, o [`API/Dockerfile`](API/Dockerfile) e o [`frontend/dockerfile_development/Dockerfile`](frontend/dockerfile_development/Dockerfile)
 - Você manda o Docker subir a aplicação
 - O Docker constrói (**build**) cada **imagem** usando o seu respectivo **Dockerfile**
 - O Docker pega cada **imagem** e roda cada uma em um **contêiner**
@@ -150,8 +150,8 @@ A Feirinha roda em 3 contêineres, cada um com um trabalho:
 
 | Contêiner | O que faz | De onde vem a imagem |
 |---|---|---|
-| `frontend` | O **app**: as telas que você vê no navegador ou no celular. | É construída aqui, pela receita `frontend/dockerfile_development/Dockerfile`. |
-| `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita `API/Dockerfile`. |
+| `frontend` | O **app**: as telas que você vê no navegador ou no celular. | É construída aqui, pela receita [`frontend/dockerfile_development/Dockerfile`](frontend/dockerfile_development/Dockerfile). |
+| `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita [`API/Dockerfile`](API/Dockerfile). |
 | `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
 
 Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** que é lido pelo processo de **build** (etapa de construção da **imagem**). `API`, `frontend` e `database` cada uma dessas imagens roda em um contêiner.
@@ -230,6 +230,7 @@ feirinha_top/
 ├── compose.yaml              # sobe os três contêineres (app, API, banco)
 ├── compose.federacao.yaml    # soma a segunda feirinha de teste (usado pelo scripts/federacao-dev.sh)
 ├── API/                      # servidor: Node.js + TypeScript + Express + Prisma
+│   ├── Dockerfile            #   a receita da imagem do servidor
 │   ├── src/                  #   controllers, services, middleware
 │   ├── tests/                #   testes (Jest) — rodam contra um banco de teste
 │   ├── prisma/schema.prisma  #   modelo do banco para o Prisma
@@ -237,6 +238,7 @@ feirinha_top/
 │   ├── scripts/              #   backup, rebuild do banco, conceder acessos, seeds
 │   └── exemplo.env.docker    #   modelo do .env.docker da API
 ├── frontend/                 # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
+│   ├── dockerfile_development/Dockerfile   # a receita da imagem do app
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # a documentação: explicador, decisões, guias, roteiros de teste
@@ -246,6 +248,8 @@ feirinha_top/
 ├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
 ```
+
+Os dois Dockerfiles, para abrir e ler: [`API/Dockerfile`](API/Dockerfile) (o do servidor) e [`frontend/dockerfile_development/Dockerfile`](frontend/dockerfile_development/Dockerfile) (o do app). O que é um Dockerfile está explicado em [De onde vem a imagem](#de-onde-vem-a-imagem-o-dockerfile-e-a-fase-de-build).
 
 ## Diagrama do banco de dados
 

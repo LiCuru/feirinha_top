@@ -116,6 +116,9 @@
           <!-- Portão da lente: documento de identidade aprovado ou nada de
                agir pelo grupo (o servidor trava; este modal explica e coleta). -->
           <IdentidadeGate v-if="showShell" />
+          <!-- D151: o toque num aviso de aprovação (identidade, venda da
+               pessoa ou do grupo) abre o app com o modal da boa notícia. -->
+          <AvisoDeAprovacao v-if="showShell" />
           <!-- Carrinho de visitante: a prévia (deslogada) e a passagem para o
                carrinho de verdade depois do login. -->
           <CarrinhoVisitante />
@@ -138,13 +141,14 @@ import ConviteInstalarApp from './components/ConviteInstalarApp.vue'
 import { registrarAppAberto, registrarAppInstalado } from './utils/pwaUso'
 import ConfirmarArquivo from './components/ConfirmarArquivo.vue'
 import IdentidadeGate from './components/IdentidadeGate.vue'
+import AvisoDeAprovacao from './components/AvisoDeAprovacao.vue'
 import CarrinhoVisitante from './components/CarrinhoVisitante.vue'
 import SoPessoaFisicaModal from './components/SoPessoaFisicaModal.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'
 import { APP_TOP_RESIZED } from './utils/appTop'
-import { decidirMenu, TRAVA_MS } from './utils/menuRecolhivel'
+import { decidirMenu, deveMostrarSemGesto, TRAVA_MS } from './utils/menuRecolhivel'
 import { instalarSwipePager } from './utils/swipePager'
 
 // Lens tint: in grupo context the whole app shifts from the brand green to a
@@ -243,7 +247,27 @@ function onScrollConteudo() {
   if (acao === null) return
   menuRecolhido.value = acao === 'recolher'
   travadoAte = performance.now() + TRAVA_MS
+  // O que acontecer durante a trava é ignorado; confere de novo quando ela acaba.
+  if (menuRecolhido.value) window.setTimeout(garantirMenuAlcancavel, TRAVA_MS + 50)
 }
+
+// Rede de segurança (2026-12-19): o menu recolhido só volta por um evento de
+// scroll. Se o conteúdo encolhe com ele recolhido (a lista carregou vazia, a
+// tela trocou de aba sem trocar de endereço), a área deixa de rolar, nenhum
+// evento chega e o menu ficava escondido sem jeito de trazer de volta. Aqui,
+// sempre que o conteúdo ou a área mudam de tamanho: recolhido + no topo ou
+// sem o que rolar = mostra.
+function garantirMenuAlcancavel() {
+  const el = scrollEl.value
+  if (!el || !menuRecolhido.value) return
+  if (deveMostrarSemGesto(el.scrollTop, el.scrollHeight - el.clientHeight)) {
+    menuRecolhido.value = false
+    ultimoTop = el.scrollTop
+    ultimaAltura = el.scrollHeight
+    travadoAte = performance.now() + TRAVA_MS
+  }
+}
+let observadorDeTamanho: ResizeObserver | null = null
 
 // Fim da animação de altura: as faixas fixas que se medem contra `.app-top`
 // (TituloSticky, AcessoTag) precisam reposicionar. TituloSticky já observa o
@@ -279,6 +303,11 @@ const vv = typeof window !== 'undefined' ? window.visualViewport : null
 onMounted(() => {
   syncViewportHeight()
   desligarSwipePager = instalarSwipePager(pagerEl.value)
+  if (typeof ResizeObserver !== 'undefined') {
+    observadorDeTamanho = new ResizeObserver(() => garantirMenuAlcancavel())
+    if (scrollEl.value) observadorDeTamanho.observe(scrollEl.value)
+    if (pagerEl.value) observadorDeTamanho.observe(pagerEl.value)
+  }
   // Se o invólucro for recriado, o motor passa a deslizar o novo.
   watch(pagerEl, (el) => { if (el) instalarSwipePager(el) })
   vv?.addEventListener('resize', syncViewportHeight)
@@ -304,6 +333,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('appinstalled', onAppInstalado)
   desligarSwipePager?.()
   desligarSwipePager = null
+  observadorDeTamanho?.disconnect()
+  observadorDeTamanho = null
   vv?.removeEventListener('resize', syncViewportHeight)
   vv?.removeEventListener('scroll', syncViewportHeight)
   window.removeEventListener('resize', syncViewportHeight)

@@ -23,6 +23,10 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 O job "API Tests" vinha vermelho havia dias. Eram defeitos nos testes, não no sistema. (1) `vitrineVisitaService.test.ts` cortava o "hoje" com `setHours()`, que usa o fuso da máquina; o serviço conta os dias em São Paulo. No computador dela (fuso de Brasília) batia; no GitHub (UTC) a janela pegava um pedaço do dia vizinho e vinham 4 dias em vez de 3. Agora o teste corta o dia em São Paulo; passa com a máquina em UTC, Tóquio e São Paulo. (2) `estoqueGrupo.test.ts`, teste 6, falhou em uma das rodadas: o grupo do teste nascia sem @, e abrir a página pública pelo @ vazio devolvia qualquer grupo sem @ do banco. O grupo do teste agora nasce com @ próprio. Nenhum arquivo de `src/` mudou.
 
+## 2026-12-19 — decisão: backup incremental não entra
+
+Ela perguntou se o sistema não é pequeno demais para backup incremental (issue #17). É: o banco tem cerca de 93 MB e a cópia inteira de toda noite resolve. Contra ransomware o que protege já está no guia de deploy (cópia fora do servidor, chave que só escreve, arquivo cifrado, várias datas guardadas). Se um dia perder um dia de vendas incomodar, o remédio é rodar o mesmo backup mais vezes. Ficou em aberto: conferir se as fotos e os comprovantes dos buckets têm versionamento, e fechar a issue #17.
+
 ## 2026-12-19 — andamento da lista de conferência no README
 
 Ela pensou em virar o checklist em issues públicas para mostrar o andamento. Ficou decidido que não: a lista tem coisa privada e seriam 88 itens em dois lugares. No lugar, o README ganhou uma tabela com as barras por fase, na seção "Quando o sistema fica pronto". Quem escreve é o mesmo script que marca os itens, entre os marcadores `ANDAMENTO:INICIO` e `ANDAMENTO:FIM`; vão só as contagens e nomes de fase escritos para o público, nunca o texto dos itens. Depois de marcar um item, o README muda e precisa de commit.

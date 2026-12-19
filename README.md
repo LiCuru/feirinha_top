@@ -256,26 +256,27 @@ Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em
 
 ```
 feirinha_top/
-├── compose.yaml              # sobe os três contêineres (app, API, banco)
-├── compose.federacao.yaml    # soma a segunda feirinha de teste (usado pelo scripts/federacao-dev.sh)
-├── API/                      # servidor: Node.js + TypeScript + Express + Prisma
-│   ├── Dockerfile            #   a receita da imagem do servidor
-│   ├── src/                  #   controllers, services, middleware
-│   ├── tests/                #   testes (Jest) — rodam contra um banco de teste
-│   ├── prisma/schema.prisma  #   modelo do banco para o Prisma
-│   ├── banco_de_dados/       #   criacao_das_tabelas.sql (canônico), migracao_*.sql, tabelas_para_diagramas.sql
-│   ├── scripts/              #   backup, rebuild do banco, conceder acessos, seeds
-│   └── exemplo.env.docker    #   modelo do .env.docker da API
-├── frontend/                 # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
-│   ├── dockerfile_development/Dockerfile   # a receita da imagem do app
-│   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
-│   └── exemplo.env.docker    #   modelo do .env.docker do app
-├── docs/                     # a documentação: explicador, decisões, guias, roteiros de teste
-├── scripts/                  # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar),
-│                             #   marcar-producao.sh (anota no git qual versão está no servidor)
-│                             #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
-├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
-└── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
+├── compose.yaml                # sobe os três contêineres (app, API, banco)
+├── compose.federacao.yaml      # soma a segunda feirinha de teste (usado pelo scripts/federacao-dev.sh)
+├── API/                        # servidor: Node.js + TypeScript + Express + Prisma
+│   ├── Dockerfile              #   a receita da imagem do servidor
+│   ├── src/                    #   controllers, services, middleware
+│   ├── tests/                  #   testes (Jest) — rodam contra um banco de teste
+│   ├── prisma/schema.prisma    #   modelo do banco para o Prisma
+│   ├── banco_de_dados/         #   criacao_das_tabelas.sql (canônico), migracao_*.sql, tabelas_para_diagramas.sql
+│   ├── scripts/                #   backup, rebuild do banco, conceder acessos, seeds
+│   └── exemplo.env.docker      #   modelo do .env.docker da API
+├── frontend/                   # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
+│   ├── dockerfile_development/ #   a pasta da receita da imagem do app
+│   │   └── Dockerfile          #     a receita em si
+│   ├── src/                    #   views, components, stores, legal/ (Termos e Política)
+│   └── exemplo.env.docker      #   modelo do .env.docker do app
+├── docs/                       # a documentação: explicador, decisões, guias, roteiros de teste
+├── scripts/                    # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar),
+│                               #   marcar-producao.sh (anota no git qual versão está no servidor)
+│                               #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
+├── deploy/vps/                 # modelo de compose, Caddyfile e scripts para um servidor próprio
+└── privado/                    # NÃO está no git: notas pessoais, segurança aberta, infra própria
 ```
 
 Os dois Dockerfiles, para abrir e ler: [`API/Dockerfile`](API/Dockerfile) (o do servidor) e [`frontend/dockerfile_development/Dockerfile`](frontend/dockerfile_development/Dockerfile) (o do app). O que é um Dockerfile está explicado em [De onde vem a imagem](#de-onde-vem-a-imagem-o-dockerfile-e-a-fase-de-build).

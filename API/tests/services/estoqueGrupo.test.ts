@@ -83,7 +83,10 @@ beforeAll(async () => {
     [criador, gerente, leitor, estranho, comprador, comprador2] = await Promise.all([mk('criador'), mk('gerente'), mk('leitor'), mk('estranho'), mk('comp'), mk('comp2')]);
     for (const u of [criador, gerente, leitor]) await aprovarIdentidade(u.id);
 
-    const g = await GrupoService.create(criador.id, { nome: 'Associação do Estoque', repasse_ciclo: 'semanal', repasse_dia: 5 });
+    // Com @ próprio: o teste 6 abre a página pública pelo @. Sem ele o @ era
+    // null e a busca devolvia qualquer grupo sem @ do banco (no CI, às vezes
+    // o de outra suíte).
+    const g = await GrupoService.create(criador.id, { nome: 'Associação do Estoque', slug: `estoque-${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
     // Endereço principal do grupo define a área atendida; retirada no local é
     // o método de entrega mínimo para o checkout aceitar a compra.

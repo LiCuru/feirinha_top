@@ -7,6 +7,13 @@ const UA_IG = 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 Chro
 const UA_CHROME = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36';
 const APP = 'feirinhatop.com';
 
+// Começo e fim do dia em America/Sao_Paulo (UTC-3 fixo, sem horário de verão),
+// o fuso em que o serviço conta os dias. Não usar setHours(): ele corta o dia
+// no fuso da máquina, e no GitHub Actions (UTC) a janela de "hoje" pegava um
+// pedaço do dia vizinho em São Paulo.
+const inicioDoDiaSP = (d: Date): Date => new Date(`${diaLocal(d)}T00:00:00.000-03:00`);
+const fimDoDiaSP = (d: Date): Date => new Date(inicioDoDiaSP(d).getTime() + 24 * 3600_000 - 1);
+
 describe('classificarOrigem', () => {
   it('utm_source vence tudo', () => {
     const c = classificarOrigem({ utm_source: 'whatsapp', referrer: 'https://l.instagram.com/', host: APP }, UA_IG);
@@ -97,7 +104,7 @@ describe('VitrineVisitaService (banco)', () => {
     expect(r.por_dia).toEqual([{ dia: hoje, total: 3, origens: { instagram: 1, whatsapp: 1, direto: 1 } }]);
 
     // Janela de 3 dias terminando hoje: os dois dias anteriores entram zerados.
-    const fimHoje = new Date(); fimHoje.setHours(23, 59, 59, 999);
+    const fimHoje = fimDoDiaSP(new Date());
     const inicio = new Date(fimHoje.getTime() - 3 * 24 * 3600_000 + 1);
     const j = await VitrineVisitaService.serieDaVitrine('grupo', slug, { desde: inicio, ate: fimHoje });
     expect(j.por_dia).toHaveLength(3);
@@ -127,8 +134,8 @@ describe('VitrineVisitaService (banco)', () => {
     const agora = new Date();
     const hoje = diaLocal(agora);
     const h = horaLocal(agora);
-    const inicio = new Date(agora); inicio.setHours(0, 0, 0, 0);
-    const fim = new Date(agora); fim.setHours(23, 59, 59, 999);
+    const inicio = inicioDoDiaSP(agora);
+    const fim = fimDoDiaSP(agora);
     const r = await VitrineVisitaService.serieDaVitrine('grupo', slug, { desde: inicio, ate: fim });
     expect(r.granularidade).toBe('hora');
     expect(r.total).toBe(3);

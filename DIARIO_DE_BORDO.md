@@ -19,6 +19,10 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-19 — testes da API que falhavam no GitHub Actions
+
+O job "API Tests" vinha vermelho havia dias. Eram defeitos nos testes, não no sistema. (1) `vitrineVisitaService.test.ts` cortava o "hoje" com `setHours()`, que usa o fuso da máquina; o serviço conta os dias em São Paulo. No computador dela (fuso de Brasília) batia; no GitHub (UTC) a janela pegava um pedaço do dia vizinho e vinham 4 dias em vez de 3. Agora o teste corta o dia em São Paulo; passa com a máquina em UTC, Tóquio e São Paulo. (2) `estoqueGrupo.test.ts`, teste 6, falhou em uma das rodadas: o grupo do teste nascia sem @, e abrir a página pública pelo @ vazio devolvia qualquer grupo sem @ do banco. O grupo do teste agora nasce com @ próprio. Nenhum arquivo de `src/` mudou.
+
 ## 2026-12-19 — andamento da lista de conferência no README
 
 Ela pensou em virar o checklist em issues públicas para mostrar o andamento. Ficou decidido que não: a lista tem coisa privada e seriam 88 itens em dois lugares. No lugar, o README ganhou uma tabela com as barras por fase, na seção "Quando o sistema fica pronto". Quem escreve é o mesmo script que marca os itens, entre os marcadores `ANDAMENTO:INICIO` e `ANDAMENTO:FIM`; vão só as contagens e nomes de fase escritos para o público, nunca o texto dos itens. Depois de marcar um item, o README muda e precisa de commit.

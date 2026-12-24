@@ -66,13 +66,13 @@
             <n-button type="info" ghost size="small" v-if="f.ativa" :loading="ocupada === `buscar:${f.id}`" :disabled="!ligada" data-test="feirinha-buscar" @click="buscar(f)">Buscar agora</n-button>
             <n-button type="error" ghost size="small" v-if="f.ativa" data-test="feirinha-cortar" @click="abrirCorte(f)">Cortar</n-button>
             <n-button type="info" ghost size="small" v-else :loading="ocupada === `religar:${f.id}`" data-test="feirinha-religar" @click="religar(f)">Religar</n-button>
-            <n-popconfirm positive-text="Tirar da lista" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(f)">
+            <ConfirmarAntes titulo="Tirar da lista?" positive-text="Tirar da lista" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(f)">
               <template #trigger>
                 <n-button type="error" ghost size="small" :loading="ocupada === `remover:${f.id}`" data-test="feirinha-remover">Tirar da lista</n-button>
               </template>
               Os anúncios copiados desta feirinha são apagados daqui. Para só
               parar de mostrar, use "Cortar".
-            </n-popconfirm>
+            </ConfirmarAntes>
           </div>
 
           <!-- Anúncios desta feirinha que a moderação escondeu (pelo cartão,
@@ -97,24 +97,23 @@
       </div>
     </template>
 
-    <n-modal v-model:show="corteAberto" preset="card" title="Cortar esta feirinha" style="max-width: 460px" :mask-closable="!cortando">
-      <p class="sub">
-        Os anúncios de <strong>{{ corteAlvo?.nome }}</strong> somem do Mercado
-        daqui na hora e ela deixa de ser buscada. Ela continua na lista, e você
-        pode religar depois.
-      </p>
-      <n-input v-model:value="corteMotivo" type="textarea" placeholder="Por que está cortando (fica registrado)" maxlength="300" show-count :autosize="{ minRows: 2, maxRows: 5 }" data-test="corte-motivo" />
-      <template #footer>
-        <div class="linha fim">
-          <n-button type="info" ghost size="small" :disabled="cortando" @click="corteAberto = false">Voltar</n-button>
-          <n-button type="error" ghost size="small" :loading="cortando" :disabled="corteMotivo.trim().length < 3" data-test="corte-confirmar" @click="cortar">Cortar</n-button>
-        </div>
+    <ConfirmacaoModeracao
+      v-model:show="corteAberto" titulo="Cortar esta feirinha" acao="Cortar"
+      v-model:motivo="corteMotivo" rotulo-motivo="Motivo do corte (mínimo de 3 caracteres)" :limite="300"
+      tipo="error" teste="corte" :ocupado="cortando"
+      :bloqueado="corteMotivo.trim().length < 3" @confirmar="cortar"
+    >
+      <template #resumo>
+        Os anúncios de <strong>{{ corteAlvo?.nome }}</strong> saem do Mercado agora.
+        A feirinha deixa de ser buscada, mas continua na lista. Você pode religá-la depois.
       </template>
-    </n-modal>
+    </ConfirmacaoModeracao>
   </div>
 </template>
 
 <script setup lang="ts">
+import ConfirmarAntes from './ConfirmarAntes.vue'
+import ConfirmacaoModeracao from './ConfirmacaoModeracao.vue'
 import { ref, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'

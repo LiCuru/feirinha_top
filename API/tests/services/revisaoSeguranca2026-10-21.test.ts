@@ -150,8 +150,9 @@ describe('B1 — recuperação de 2FA não apaga a exigência de 2FA da conta', 
         await ativarTotp(u.id);
         await setMobileRequired(u.id, true, u.id);
         const plain = 'TOKEN-DE-TESTE-' + randomUUID();
-        await prisma.twoFactorRecovery.create({ data: { usuario_id: u.id, token_hash: await bcrypt.hash(plain, 10), status: 'pending', expires_at: new Date(Date.now() + 3600_000) } });
-        const r = await TwoFactorService.verifyTwoFactorRecovery(plain, SENHA);
+        const rec = await prisma.twoFactorRecovery.create({ data: { usuario_id: u.id, token_hash: await bcrypt.hash(plain, 10), status: 'pending', expires_at: new Date(Date.now() + 3600_000) } });
+        // A07-3: o link leva o id da linha + o segredo.
+        const r = await TwoFactorService.verifyTwoFactorRecovery(`${rec.id}.${plain}`, SENHA);
         expect(r.success).toBe(true);
         expect(await getMobileEnabled(u.id)).toBe(false);
         expect(await getMobileRequired(u.id)).toBe(true);

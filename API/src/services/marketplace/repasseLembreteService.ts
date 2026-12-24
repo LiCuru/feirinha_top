@@ -1,4 +1,5 @@
 import { GrupoRepasseService } from './grupoRepasseService';
+import { conferirEAvisar } from '../gasto/conferenciaFinancasService';
 
 /**
  * Agendador do lembrete SEMANAL de repasses a fazer (grupo → produtor). Tick
@@ -19,6 +20,13 @@ const HORA_DO_LEMBRETE = 8;
  * grupo (6 dias) mora no serviço; aqui só o relógio.
  */
 const HORA_DO_ALERTA_DE_ATRASO = 9;
+/**
+ * A CONFERÊNCIA DAS FINANÇAS (2026-12-23) roda toda madrugada, às 4h, quando
+ * ninguém está comprando: compara vendas, repasses e as telas de Finanças e
+ * só avisa a moderação se algum número não fechar
+ * (gasto/conferenciaFinancasService.ts). CONFERENCIA_FINANCAS=false desliga.
+ */
+const HORA_DA_CONFERENCIA = 4;
 
 export class RepasseLembreteService {
     private timer: NodeJS.Timeout | null = null;
@@ -26,7 +34,7 @@ export class RepasseLembreteService {
     start() {
         if (this.timer) return;
         this.timer = setInterval(() => { void this.tick(); }, 3600_000);
-        console.log('✅ Repasse reminder service running (Fridays at 08:00; overdue alert daily at 09:00 America/Sao_Paulo)');
+        console.log('✅ Repasse reminder service running (Fridays at 08:00; overdue alert daily at 09:00; finance check daily at 04:00 America/Sao_Paulo)');
     }
 
     stop() {
@@ -40,6 +48,15 @@ export class RepasseLembreteService {
             new Intl.DateTimeFormat('pt-BR', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' })
                 .format(agora),
         );
+        if (hora === HORA_DA_CONFERENCIA && process.env.CONFERENCIA_FINANCAS !== 'false') {
+            try {
+                const n = await conferirEAvisar();
+                if (n > 0) console.log(`[RepasseLembrete] conferência das finanças: ${n} divergência(s), moderação avisada`);
+            } catch (e) {
+                console.error('[RepasseLembrete] conferência das finanças falhou:', e);
+            }
+            return;
+        }
         if (hora === HORA_DO_ALERTA_DE_ATRASO) {
             try {
                 const n = await GrupoRepasseService.alertarRepassesAtrasados();

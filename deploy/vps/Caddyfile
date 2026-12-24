@@ -90,5 +90,11 @@
 }
 
 {$API_DOMAIN} {
+	# Teto do corpo antes de chegar na API (o maior upload é de 10 MB; o
+	# JSON, 1 MB) e sem o cabeçalho que anuncia o servidor.
+	request_body {
+		max_size 12MB
+	}
+	header -Server
 	reverse_proxy api:3000
 }

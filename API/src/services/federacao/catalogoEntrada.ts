@@ -39,7 +39,10 @@ const PRECO_MAX = 10_000_000;
 function texto(v: unknown, max: number): string | null {
     if (typeof v !== 'string') return null;
     // Sem caracteres de controle; o mesmo saneamento dos textos digitados aqui.
-    const limpo = sanitizeString(v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')).trim();
+    // Corta ANTES de sanear (A03-2): o texto vem de outro servidor e pode ter
+    // megabytes; sanear tudo para depois aproveitar `max` caracteres era
+    // trabalho que o par escolhia o tamanho.
+    const limpo = sanitizeString(v.slice(0, max * 4).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')).trim();
     return limpo ? limpo.slice(0, max) : null;
 }
 

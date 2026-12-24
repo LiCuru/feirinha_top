@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { AdminActionLogService } from '../security/adminActionLogService';
 import { NotificacaoService } from './notificacaoService';
 import { fetchUserProfiles } from './marketplaceUtils';
+import { recusarSeAlvoForOperador } from '../security/protecaoDeOperador';
 
 /**
  * D56 — quarentena de COMPRA: a conta continua entrando e vendendo, mas não
@@ -24,6 +25,8 @@ export class CompraQuarentenaService {
     static async colocar(userId: string, motivo: string, por: string | null, ip?: string | null): Promise<boolean> {
         const m = (motivo ?? '').trim();
         if (!m) throw new ValidationError('Motivo da quarentena é obrigatório');
+        // Só a quarentena MANUAL tem autor; a automática (por = null) vale para qualquer conta.
+        if (por) await recusarSeAlvoForOperador(userId, por, 'pôr em quarentena');
         const u = await prisma.usuario.findUnique({ where: { id: userId }, select: { id: true, compra_bloqueada_em: true, deleted: true } });
         if (!u || u.deleted) throw new NotFoundError('Usuário');
         if (u.compra_bloqueada_em) return false;

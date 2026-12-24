@@ -1,3 +1,4 @@
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from './sessaoNoPedido'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { useAuthStore } from '../stores/AuthStore'
 import { getDeviceInfo } from './api'
@@ -24,9 +25,10 @@ export function reportarFalhaDeUpload(contexto: string, erro: unknown, file?: Fi
     }
     void fetch(`${ENDERECO_DE_REDE_DA_API}/auth/diagnostico/upload`, {
       method: 'POST',
+      credentials: CREDENCIAIS_DA_SESSAO,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.sessionToken}`,
+        ...cabecalhoDeSessao(),
         'x-device-info': JSON.stringify({
           user_agent: di.user_agent, device_type: di.device_type, screen_resolution: di.screen_resolution,
           screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,

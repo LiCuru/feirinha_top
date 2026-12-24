@@ -94,6 +94,13 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
     }
     const criado = await ProdutoVendaService.create(userId, {
       titulo: b.titulo,
+      // 2026-12-20: as etiquetas, a origem animal (D80) e o "do grupo" chegavam
+      // no pedido e não eram repassadas: o anúncio nascia sem etiqueta (só
+      // entrava ao editar depois) e sem o registro sanitário.
+      tags: Array.isArray(b.tags) ? b.tags : undefined,
+      origem_animal: b.origem_animal === true,
+      registro_sanitario: typeof b.registro_sanitario === 'string' ? b.registro_sanitario : null,
+      ...(typeof b.do_grupo === 'boolean' ? { do_grupo: b.do_grupo } : {}),
       descricao: b.descricao ?? null,
       semente_crioula: b.semente_crioula === true,
       is_doacao: b.is_doacao === true,
@@ -529,6 +536,14 @@ export const setProdutoTagsModeracao = async (req: Request, res: Response): Prom
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json({ tags: await TagProdutoService.definirPelaModeracao(req.params.produtoId, req.body?.tags, userId) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** POST /auth/moderacao/produtos/:produtoId/devolver — desfaz a retirada: a dona volta a poder religar o anúncio. */
+export const devolverProdutoModeracao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ProdutoVendaService.devolverPelaModeracao(req.params.produtoId, userId, req.body?.motivo ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 

@@ -49,7 +49,7 @@ describe('EmailAvisoService', () => {
         expect(aviso.url).toMatch(/\/entregador\?aviso=[0-9a-f-]{36}&lente=eu$/);
         expect(aviso.descadastroUrl).toMatch(/\/avisos\/descadastrar\?token=/);
         // A categoria é própria: descadastrar dela não mexe nos e-mails de repasse.
-        expect((await EmailAvisoService.estado(userId)).map((c) => c.categoria).sort()).toEqual(['identidade', 'repasses']);
+        expect((await EmailAvisoService.estado(userId)).map((c) => c.categoria).sort()).toEqual(['identidade', 'postagem', 'repasses']);
         await EmailAvisoService.definir(userId, 'identidade', false);
         await NotificacaoService.create({ usuarioId: userId, tipo: 'identidade_rejeitada', titulo: 'Documento não aceito', corpo: 'foto ilegível', refTipo: 'usuario_identidade' });
         await new Promise((r) => setTimeout(r, 50));

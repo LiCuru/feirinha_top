@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
-// D53 — o "i" da tela de repasses. Tudo o que aparece aqui vem do servidor,
+// D53 — o "i" da tela de repasses. O calendário e os avisos vêm do servidor,
 // gerado das MESMAS constantes que disparam os avisos (dia do repasse,
 // tolerância, degraus da cobrança, responsáveis). A tela nunca descreve um
 // aviso que o código não manda — é o mesmo princípio dos Termos.
@@ -41,9 +41,11 @@ const historico = ref<Historico | null>(null)
 const carregando = ref(false)
 const erro = ref<string | null>(null)
 const mostrarHistorico = ref(false)
+const erroHistorico = ref(false)
+const publicos = { produtor: 'Quem recebe', gestora: 'Quem paga', moderacao: 'Moderação' } as const
 
 function formatData(s: string | null | undefined): string {
-  return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+  return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }) : ''
 }
 function nome(p: Pessoa | null | undefined): string {
   return p?.nome ?? (p?.username_slug ? `@${p.username_slug}` : 'alguém')
@@ -57,7 +59,7 @@ async function carregar() {
     const r = await api.get(`/auth/grupos/${props.grupoId}/repasses/politica`)
     const p = r?.ok ? await r.json() : null
     if (p && typeof p === 'object' && p.ciclo) politica.value = p
-    else erro.value = 'Não foi possível carregar a política de repasse.'
+    else erro.value = 'Não deu para carregar as regras.'
   } catch { erro.value = 'Sem conexão.' }
   finally { carregando.value = false }
 }
@@ -71,131 +73,165 @@ function irDefinirDia() {
 async function abrirHistorico() {
   mostrarHistorico.value = !mostrarHistorico.value
   if (historico.value || !mostrarHistorico.value) return
+  erroHistorico.value = false
   try {
     const r = await api.get(`/auth/grupos/${props.grupoId}/grants/historico?funcionalidade=financeiro`)
     const h = r?.ok ? await r.json() : null
     if (h && typeof h === 'object' && Array.isArray(h.concessoes)) historico.value = h
-  } catch { /* fica sem histórico; o botão continua lá */ }
+    else erroHistorico.value = true
+  } catch { erroHistorico.value = true }
 }
 </script>
 
 <template>
-  <n-modal :mask-closable="false" v-model:show="aberto" preset="card" title="Como funciona o repasse neste grupo" class="politica-modal" :style="{ maxWidth: '560px' }">
+  <n-modal v-model:show="aberto" :mask-closable="false" preset="card" title="Regras do repasse"
+    class="politica-modal" style="width: min(100vw - 24px, 30rem)">
     <n-spin v-if="carregando" size="small" />
-    <p v-else-if="erro" class="politica-erro">{{ erro }}</p>
+    <p v-else-if="erro" role="alert">{{ erro }}</p>
     <div v-else-if="politica" class="politica" data-test="politica">
-      <!-- 1. O dia -->
-      <h4>Dia do repasse</h4>
       <p v-if="politica.ciclo.sem_repasse" data-test="politica-sem-repasse">
-        Este grupo está <strong>sem repasse</strong>: todo o dinheiro das vendas fica na chave Pix do grupo.
-        O site não calcula parte a pagar a ninguém, nem vencimento, nem bloqueio.
+        <strong>Sem repasse.</strong> O dinheiro das vendas fica com o grupo.
       </p>
-      <p v-else-if="politica.ciclo.definido">
-        O grupo paga o quinhão a quem produziu <strong>{{ politica.ciclo.descricao }}</strong>.
-        Cada venda liberada (depois dos 7 dias de arrependimento do comprador) vence no primeiro dia de repasse a partir da liberação.
-        <template v-if="politica.ciclo.proximo_vencimento">Próximo dia de repasse: <strong>{{ formatData(politica.ciclo.proximo_vencimento) }}</strong>.</template>
-      </p>
-      <p v-else class="politica-alerta">
-        Este grupo ainda <strong>não definiu o dia do repasse</strong>. Sem ele o grupo não publica anúncios.
-        Quem gerencia o grupo define em
-        <n-button text size="small" class="politica-link politica-link-inline" data-test="politica-definir-dia" @click="irDefinirDia">
-          Configurações do grupo → Dia do repasse
-        </n-button>.
-      </p>
-
-      <!-- 2. A obrigação e quem responde -->
-      <h4>Quem responde pelo repasse</h4>
-      <p>
-        Nas vendas do grupo o dinheiro cai na conta do grupo. Quem deve o repasse é o grupo, e quem cuida disso são as pessoas abaixo
-        (quem criou o grupo e quem recebeu acesso de <em>gerenciar</em> em Financeiro). A Feirinha não recebe, não guarda nem garante esses valores
-        (Termos, itens 7.4 a 7.8).
-      </p>
-      <ul class="politica-lista">
-        <li v-for="r in politica.responsaveis" :key="r.usuario_id">
-          <strong>{{ nome(r) }}</strong>
-          <span class="politica-sub">
-            · {{ r.papel === 'criador' ? 'criou o grupo' : 'gerencia o financeiro' }} desde {{ formatData(r.desde) }}<template v-if="r.concedido_por">, acesso concedido por {{ nome(r.concedido_por) }}</template>
-          </span>
-        </li>
-      </ul>
-      <n-button text size="small" class="politica-link" data-test="politica-historico" @click="abrirHistorico">
-        {{ mostrarHistorico ? 'Esconder histórico de gestoras' : 'Ver histórico de gestoras (quem concedeu e revogou)' }}
-      </n-button>
-      <div v-if="mostrarHistorico" class="politica-historico">
-        <p v-if="!historico" class="politica-sub">Carregando…</p>
-        <template v-else>
-          <p v-if="historico.criador" class="politica-sub">Grupo criado por <strong>{{ nome(historico.criador) }}</strong> em {{ formatData(historico.criador.desde) }}.</p>
-          <p v-if="historico.concessoes.length === 0" class="politica-sub">Ninguém além de quem criou o grupo recebeu acesso ao financeiro.</p>
-          <ul class="politica-lista">
-            <li v-for="c in historico.concessoes" :key="c.id">
-              <strong>{{ nome(c.usuario) }}</strong> <n-tag size="tiny" round :type="c.ativo ? 'success' : 'default'">{{ c.ativo ? 'ativo' : (c.revogado_em ? 'revogado' : 'pendente') }}</n-tag>
-              <span class="politica-sub">
-                · financeiro / {{ c.acesso }}, concedido por {{ nome(c.concedido_por) }} em {{ formatData(c.concedido_em) }}<template v-if="c.aceito_em">, aceito em {{ formatData(c.aceito_em) }}</template><template v-if="c.revogado_em">, revogado por {{ nome(c.revogado_por) }} em {{ formatData(c.revogado_em) }}</template>
-              </span>
-            </li>
-          </ul>
-        </template>
+      <template v-else-if="politica.ciclo.definido">
+        <div v-if="politica.ciclo.proximo_vencimento" class="proximo">
+          Próximo repasse
+          <time :datetime="politica.ciclo.proximo_vencimento">{{ formatData(politica.ciclo.proximo_vencimento) }}</time>
+        </div>
+        <p>O grupo paga sua parte <strong>{{ politica.ciclo.descricao }}</strong>.</p>
+      </template>
+      <div v-else>
+        <p>Para anunciar, o grupo precisa escolher o dia do repasse.</p>
+        <n-button size="small" type="primary" class="politica-link" data-test="politica-definir-dia" @click="irDefinirDia">
+          Escolher o dia
+        </n-button>
       </div>
 
-      <!-- 3. O que acontece se atrasar -->
-      <h4>Se o grupo atrasar</h4>
-      <p>
-        Passados <strong>{{ politica.tolerancia_dias }} dias</strong> do dia do repasse sem o pagamento registrado, o grupo
-        <strong>para de vender</strong> na feirinha: não publica anúncio novo, os anúncios no ar saem da vitrine e o checkout recusa.
-        Pagar a parcela vencida destrava na hora. O bloqueio só conta repasses que o grupo registrou sem anexar comprovante (ou que quem recebe diz não ter recebido). Um comprovante marcado como inválido por quem recebe reabre a pendência, mas não trava o grupo: a prova foi enviada.
-      </p>
+      <template v-if="!politica.ciclo.sem_repasse">
+        <ul class="regras">
+          <li>Com o comprovante, o Pix já conta como <strong>pago</strong>.</li>
+          <li>
+            <strong>O Pix não caiu?</strong> Em <b>Meus repasses</b>, toque em <b>Não recebi</b>.
+            <template v-if="politica.prazo_contestacao_dias">
+              Você tem <strong class="prazo">{{ politica.prazo_contestacao_dias }} dias</strong> após o envio do comprovante.
+            </template>
+          </li>
+          <li>Após <strong>{{ politica.tolerancia_dias }} dias de atraso</strong>, o grupo para de vender até pagar o que venceu.</li>
+        </ul>
 
-      <!-- 3b. Pago × contestado (D90/D91) -->
-      <h4>Quando o repasse conta como pago</h4>
-      <p>
-        Assim que o grupo anexa o comprovante do Pix, o repasse conta como <strong>pago</strong> — quem recebe não precisa confirmar.
-        Se o dinheiro não chegou, quem recebe marca o comprovante como inválido em Meus repasses<template v-if="politica.prazo_contestacao_dias">,
-        em até <strong>{{ politica.prazo_contestacao_dias }} dias</strong> do comprovante</template>, e a pendência reabre.
-        <template v-if="politica.prazo_contestacao_dias">Passado esse prazo, o repasse fica encerrado como pago.</template>
-      </p>
+        <details>
+          <summary>Mais sobre os prazos</summary>
+          <ul>
+            <li>Só tem perecíveis no pedido? A venda é liberada na entrega. Nos outros casos, 7 dias depois.</li>
+            <li v-if="politica.ciclo.definido">A venda liberada entra no próximo repasse.</li>
+            <li v-else>Sem dia definido, o grupo deve pagar assim que a venda for liberada.</li>
+            <li v-if="politica.prazo_contestacao_dias">Se você não reclamar no prazo, o app encerra o repasse como pago.</li>
+            <li>Recusou o comprovante? O grupo precisa resolver, mas pode continuar vendendo.</li>
+            <li>Sem comprovante, o atraso volta a contar quando você toca em <b>Não recebi</b>.</li>
+          </ul>
+        </details>
+      </template>
 
-      <!-- 4. Avisos — gerados do código -->
-      <h4>Quando o aplicativo avisa</h4>
-      <p class="politica-sub">Avisos saem às {{ politica.hora_dos_avisos }} por: {{ politica.canais.join(', ') }}. Cada e-mail traz um link para parar de receber e-mails de repasse; o sino continua.</p>
-      <div class="politica-colunas">
-        <div>
-          <strong>Quem gerencia o financeiro</strong>
-          <ul class="politica-lista compacta">
-            <li v-for="a in politica.avisos.gestora" :key="a.tipo">{{ a.quando }}</li>
+      <details>
+        <summary>Quem cuida do dinheiro?</summary>
+        <p>O grupo recebe e paga. A Feirinha não guarda o dinheiro nem garante o repasse.</p>
+        <ul class="pessoas">
+          <li v-for="r in politica.responsaveis" :key="r.usuario_id">
+            <b>{{ nome(r) }}</b>
+            <template v-if="r.papel === 'criador'">criou o grupo em {{ formatData(r.desde) }}.</template>
+            <template v-else>cuida do financeiro desde {{ formatData(r.desde) }}.</template>
+            <div v-if="r.concedido_por">{{ nome(r.concedido_por) }} deu o acesso.</div>
+          </li>
+        </ul>
+        <n-button text type="info" class="politica-link" :aria-expanded="mostrarHistorico" data-test="politica-historico" @click="abrirHistorico">
+          {{ mostrarHistorico ? 'Fechar histórico' : 'Ver histórico de acessos' }}
+        </n-button>
+        <div v-if="mostrarHistorico" class="politica-historico">
+          <p v-if="erroHistorico" role="alert">Não deu para abrir o histórico.</p>
+          <p v-else-if="!historico">Carregando…</p>
+          <template v-else>
+            <p v-if="historico.criador">{{ nome(historico.criador) }} criou o grupo em {{ formatData(historico.criador.desde) }}.</p>
+            <p v-if="!historico.concessoes.length">Ninguém mais recebeu acesso.</p>
+            <ul v-else class="pessoas">
+              <li v-for="c in historico.concessoes" :key="c.id">
+                <b>{{ nome(c.usuario) }}</b>
+                <n-tag size="small" :type="c.ativo ? 'success' : 'default'">{{ c.ativo ? 'ativo' : (c.revogado_em ? 'removido' : 'pendente') }}</n-tag>
+                <div>{{ nome(c.concedido_por) }} deu acesso para {{ c.acesso }} em {{ formatData(c.concedido_em) }}.</div>
+                <div v-if="c.aceito_em">Aceitou em {{ formatData(c.aceito_em) }}.</div>
+                <div v-if="c.revogado_em">{{ nome(c.revogado_por) }} tirou o acesso em {{ formatData(c.revogado_em) }}.</div>
+              </li>
+            </ul>
+          </template>
+        </div>
+      </details>
+
+      <details v-if="!politica.ciclo.sem_repasse">
+        <summary>Quando o app avisa?</summary>
+        <p>Às {{ politica.hora_dos_avisos }}. Só quem tem conta recebe avisos.</p>
+        <ul>
+          <li v-for="canal in politica.canais" :key="canal">{{ canal }}</li>
+        </ul>
+        <div v-for="(rotulo, chave) in publicos" :key="chave" class="avisos">
+          <b>{{ rotulo }}</b>
+          <ul>
+            <li v-for="a in politica.avisos[chave]" :key="a.tipo">{{ a.quando }}</li>
           </ul>
         </div>
-        <div>
-          <strong>Quem produziu (favorecido)</strong>
-          <ul class="politica-lista compacta">
-            <li v-for="a in politica.avisos.produtor" :key="a.tipo">{{ a.quando }}</li>
-          </ul>
-        </div>
-        <div>
-          <strong>Moderação da plataforma</strong>
-          <ul class="politica-lista compacta">
-            <li v-for="a in politica.avisos.moderacao" :key="a.tipo">{{ a.quando }}</li>
-          </ul>
-        </div>
-      </div>
-      <p class="politica-sub">Pessoa sem conta no aplicativo não recebe aviso: para ela, vale o comprovante anexado pela gestora.</p>
+      </details>
     </div>
   </n-modal>
 </template>
 
 <style scoped>
-.politica { font-size: 0.9rem; line-height: 1.45; }
-.politica h4 { margin: 14px 0 4px; font-size: 0.95rem; }
-.politica h4:first-child { margin-top: 0; }
-.politica p { margin: 0 0 6px; }
-.politica-alerta { color: #e8a24a; }
-.politica-erro { opacity: 0.8; }
-.politica-sub { opacity: 0.7; font-size: 0.85rem; }
-.politica-lista { margin: 4px 0 6px; padding-left: 18px; }
-.politica-lista li { margin-bottom: 4px; }
-.politica-lista.compacta { font-size: 0.82rem; }
-.politica-link { padding: 0; }
-.politica-link-inline { vertical-align: baseline; font-size: inherit; line-height: inherit; text-decoration: underline; }
-.politica-historico { margin: 6px 0 4px; padding: 8px 10px; border-radius: 8px; background: rgba(127, 127, 127, 0.1); }
-.politica-colunas { display: grid; grid-template-columns: 1fr; gap: 8px; }
-@media (min-width: 640px) { .politica-colunas { grid-template-columns: 1fr 1fr 1fr; } }
+.politica {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  font-size: .93rem;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.politica p { margin: 0; }
+.politica strong, .politica li::marker { color: var(--janela-destaque); }
+.politica .prazo { white-space: nowrap; }
+.politica ul { list-style: disc; margin: 6px 0 0; padding-left: 1.15em; }
+.politica li + li { margin-top: 6px; }
+.politica .regras { margin: 0 0 4px; }
+.regras li + li { margin-top: 10px; }
+.proximo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font: 500 .88rem/1.4 var(--janela-fonte);
+}
+.proximo time {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--janela-destaque);
+  color: var(--janela-rodape);
+  font-weight: 600;
+}
+.politica details { font-size: .88rem; }
+.politica summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 7px 10px;
+  background: var(--janela-rodape);
+  border-radius: 7px;
+  font: 500 .86rem/1.35 var(--janela-fonte);
+  letter-spacing: -.025em;
+  color: var(--janela-destaque);
+  cursor: pointer;
+}
+.politica summary::-webkit-details-marker { display: none; }
+.politica summary::before { content: '+'; font-size: 1.1rem; }
+.politica details[open] > summary { margin-bottom: 10px; }
+.politica details[open] > summary::before { content: '−'; }
+.politica summary:is(:hover, :focus-visible) { outline: 1px solid currentColor; }
+.politica-link, .politica-historico, .avisos { margin-top: 12px; }
+.politica .pessoas { list-style: none; padding: 0; margin-top: 12px; }
+.pessoas b { margin-right: .3em; }
 </style>

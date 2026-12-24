@@ -36,6 +36,7 @@
  *     em que o modo é desligado, a varredura diária começa o mês de teste de
  *     quem já vende, e os períodos gravados antes voltam a valer como estão.
  */
+import { recusarDecisaoSobreSiMesma } from '../security/protecaoDeOperador';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { NotificacaoService } from './notificacaoService';
@@ -489,6 +490,7 @@ export class MensalidadeService {
         const r = await prisma.mensalidadeComprovante.findUnique({ where: { id } });
         if (!r) throw new NotFoundError('Comprovante');
         if (r.status !== 'pendente') throw new ValidationError(`Este comprovante já foi ${r.status}`);
+        await recusarDecisaoSobreSiMesma(r.usuario_id ?? r.enviado_por, operadorId, 'confirmar a sua própria mensalidade');
         // Trava a linha antes de criar o período: dois cliques não viram dois meses.
         const travou = await prisma.mensalidadeComprovante.updateMany({
             where: { id, status: 'pendente' }, data: { status: 'confirmado', decidido_por: operadorId, decidido_em: new Date() },

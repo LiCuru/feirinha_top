@@ -4,7 +4,11 @@
     Vendedores da moderação. Em "pendentes" mostra a fila; em "histórico", as
     já decididas. Sem nada para mostrar, o bloco não aparece.
   -->
-  <div v-if="itens.length" class="cpf-correcoes" data-test="cpf-correcoes">
+  <n-alert v-if="falha" type="warning" :show-icon="false">
+    Não foi possível consultar as correções de CPF.
+    <n-button ghost type="warning" @click="carregar">Tentar de novo</n-button>
+  </n-alert>
+  <div v-else-if="itens.length" class="cpf-correcoes" data-test="cpf-correcoes">
     <div class="ccm-titulo">Correções de CPF {{ modo === 'pendente' ? 'pedidas' : 'decididas' }}</div>
     <n-card v-for="c in itens" :key="c.id" size="small" :bordered="true" class="ccm-card" data-test="cpf-correcao-item">
       <div class="ccm-linha">
@@ -29,13 +33,13 @@
           Confira o CPF pedido com o documento da pessoa antes de aprovar. Aprovar troca o CPF da conta na hora.
         </p>
         <div v-if="recusando !== c.id" class="ccm-acoes">
-          <n-popconfirm positive-text="Trocar o CPF" :positive-button-props="{ type: 'info', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="aprovar(c)">
+          <ConfirmarAntes titulo="Trocar o CPF?" positive-text="Trocar o CPF" :positive-button-props="{ type: 'info', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="aprovar(c)">
             <template #trigger>
-              <n-button type="info" ghost size="small" :loading="ocupado === c.id" data-test="cpf-correcao-aprovar">Aprovar</n-button>
+              <n-button type="info" ghost size="small" :loading="ocupado === c.id" :disabled="!!ocupado" data-test="cpf-correcao-aprovar">Aprovar</n-button>
             </template>
             Trocar o CPF desta conta para {{ c.cpf_novo }}?
-          </n-popconfirm>
-          <n-button type="error" ghost size="small" :disabled="ocupado === c.id" data-test="cpf-correcao-recusar" @click="abrirRecusa(c)">Recusar</n-button>
+          </ConfirmarAntes>
+          <n-button type="error" ghost size="small" :disabled="!!ocupado" data-test="cpf-correcao-recusar" @click="abrirRecusa(c)">Recusar</n-button>
         </div>
         <div v-else class="ccm-recusa">
           <n-input
@@ -48,7 +52,7 @@
           />
           <div class="ccm-acoes">
             <n-button type="error" ghost size="small" :loading="ocupado === c.id" :disabled="!motivoRecusa.trim()" data-test="cpf-correcao-confirmar-recusa" @click="recusar(c)">Recusar pedido</n-button>
-            <n-button type="info" ghost size="small" :disabled="ocupado === c.id" @click="recusando = null">Voltar</n-button>
+            <n-button type="info" ghost size="small" :disabled="!!ocupado" @click="recusando = null">Voltar</n-button>
           </div>
         </div>
       </template>
@@ -57,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import ConfirmarAntes from './ConfirmarAntes.vue'
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { on as onRealtime } from '../utils/realtime'
 import { useMessage } from 'naive-ui'
@@ -86,14 +91,23 @@ const motivoRecusa = ref('')
 
 const dia = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
 
+const falha = ref(false)
+let consulta = 0
 async function carregar() {
+  const atual = ++consulta
   try {
     const r = await api.get(`/auth/moderacao/cpf-correcoes?status=${props.modo === 'pendente' ? 'pendente' : 'decididas'}`)
-    const b = r.ok ? await r.json() : []
+    const b = r.ok ? await r.json() : null
+    if (consulta !== atual) return
+    falha.value = !Array.isArray(b)
     itens.value = Array.isArray(b) ? b : []
-  } catch { itens.value = [] }
+  } catch { if (consulta === atual) falha.value = true }
 }
-watch(() => props.modo, carregar, { immediate: true })
+watch(() => props.modo, () => {
+  itens.value = []
+  recusando.value = null
+  void carregar()
+}, { immediate: true })
 // D143: pedido novo de correção aparece sozinho com a Moderação aberta.
 let offRealtime: (() => void) | null = null
 onMounted(() => { offRealtime = onRealtime('notificacao', (n: any) => { if (n?.tipo === 'cpf_correcao_pedida') void carregar() }) })
@@ -105,6 +119,7 @@ function abrirRecusa(c: CorrecaoModeracao) {
 }
 
 async function decidir(c: CorrecaoModeracao, acao: 'aprovar' | 'recusar', corpo: Record<string, unknown>, okMsg: string) {
+  if (ocupado.value || !itens.value.some(item => item.id === c.id)) return
   ocupado.value = c.id
   try {
     const r = await api.post(`/auth/moderacao/cpf-correcoes/${c.id}/${acao}`, corpo)
@@ -123,10 +138,11 @@ defineExpose({ carregar })
 
 <style scoped>
 .cpf-correcoes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.ccm-titulo { font-weight: 600; }
+.ccm-titulo { color: #ffcd7e; font: 600 1rem "IBM Plex Mono", monospace; }
+.ccm-card { overflow-wrap: anywhere; }
 .ccm-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .ccm-nome { font-weight: 600; }
-.ccm-meta { font-size: 0.8rem; color: #888; margin: 0; }
+.ccm-meta { font-size: 0.8rem; color: #b8c9bd; margin: 0; }
 .ccm-cpfs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }
 .ccm-texto { font-size: 0.85rem; margin: 4px 0; }
 .ccm-acoes { display: flex; gap: 8px; margin-top: 6px; }

@@ -38,7 +38,7 @@
           <n-button @click="newText = ''" :disabled="!newText.trim() || publishing">
             Limpar
           </n-button>
-          <n-popconfirm @positive-click="handlePublish">
+          <ConfirmarAntes titulo="Publicar esta versão?" @positive-click="handlePublish">
             <template #trigger>
               <n-button
                 type="primary"
@@ -50,7 +50,7 @@
             </template>
             Tem certeza? A versão atual será revogada e a nova exigirá novo aceite de
             todas as pessoas na próxima ação delas, inclusive de você, agora.
-          </n-popconfirm>
+          </ConfirmarAntes>
         </n-space>
       </n-space>
     </n-card>
@@ -124,6 +124,7 @@
 </template>
 
 <script setup lang="ts">
+import ConfirmarAntes from '../ConfirmarAntes.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useRoute } from 'vue-router'

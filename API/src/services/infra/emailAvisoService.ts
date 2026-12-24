@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import { prisma } from '../../prismaClient';
 import { ValidationError } from '../../middleware/errorHandler';
-import { sendAvisoEmail } from './emailService';
+import { sendAvisoEmail, sendPedidoPostadoEmail } from './emailService';
+import type { DadosEmailPostagem } from '../marketplace/compraEmailPostagem';
 
 /**
  * D53 — avisos do app por E-MAIL, por categoria, com descadastro.
@@ -23,6 +24,9 @@ export const CATEGORIAS_EMAIL: Record<string, { rotulo: string }> = {
     // cadastra como entregador fecha o site e espera; o e-mail é o aviso que
     // chega mesmo sem o aplicativo instalado.
     identidade: { rotulo: 'conferência do documento de identidade' },
+    // 2026-12-20: o pedido foi postado — dados do pedido, código e link de
+    // rastreio para quem comprou.
+    postagem: { rotulo: 'postagem dos seus pedidos' },
 };
 
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -104,6 +108,29 @@ export class EmailAvisoService {
             url: aviso.url ? `${base}${aviso.url}` : null,
             descadastroUrl: `${base}/avisos/descadastrar?token=${encodeURIComponent(token)}`,
             categoriaRotulo: CATEGORIAS_EMAIL[aviso.categoria].rotulo,
+        });
+        return true;
+    }
+
+    /**
+     * E-mail da postagem de um pedido (categoria 'postagem'), com a mesma
+     * regra do `enviar`: respeita o descadastro e não sai sem o link de
+     * "parar de receber".
+     */
+    static async enviarPedidoPostado(usuarioId: string, dados: DadosEmailPostagem): Promise<boolean> {
+        const categoria = 'postagem';
+        const token = this.tokenDescadastro(usuarioId, categoria);
+        if (!token) return false;
+        const [u, optOut] = await Promise.all([
+            prisma.usuario.findUnique({ where: { id: usuarioId }, select: { email: true } }),
+            prisma.usuarioEmailOptOut.findUnique({ where: { usuario_id_categoria: { usuario_id: usuarioId, categoria } }, select: { usuario_id: true } }),
+        ]);
+        if (!u?.email || optOut) return false;
+        const base = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+        await sendPedidoPostadoEmail(u.email, {
+            ...dados,
+            url: `${base}${dados.url}`,
+            descadastroUrl: `${base}/avisos/descadastrar?token=${encodeURIComponent(token)}`,
         });
         return true;
     }

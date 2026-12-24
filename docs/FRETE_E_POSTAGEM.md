@@ -60,7 +60,10 @@ Regras estruturais:
   era "só para quem emite nota"). Quem vende só com CPF
   (`nao_contribuinte`) liga o opt-in e vê um aviso: o pacote vai com
   declaração de conteúdo, por conta dela. O risco de retenção do pacote
-  continua existindo (ver `NOTA_FISCAL.md`).
+  continua existindo (ver `NOTA_FISCAL.md`). **Desde a D158 (2026-12-20)**
+  ligar o opt-in continua liberado, mas a etiqueta de cada pedido só é
+  gerada com a chave da nota fiscal anexada; a tela avisa disso no lugar
+  do aviso da declaração.
 
 ## 2. Cotação Correios — a arquitetura em camadas
 
@@ -408,9 +411,10 @@ que foi cobrado.
   (ou duas pessoas do grupo) comprem duas. A trava esquecida por uma
   queda do servidor vence em 5 minutos.
 - **Dados conferidos antes de gastar:** nome, documento e endereço dos
-  dois lados. O grupo precisa ter CNPJ; a pessoa, CPF. Sem nota fiscal
-  anexada ao pedido, o envio vai com declaração de conteúdo; com a chave
-  da NF-e, vai como envio comercial.
+  dois lados. O grupo precisa ter CNPJ; a pessoa, CPF. Sem a chave da
+  nota fiscal anexada ao pedido a etiqueta é recusada antes de qualquer
+  chamada ao Melhor Envio (D158, 2026-12-20); com a chave, vai como envio
+  comercial. Não há mais envio com declaração de conteúdo.
 - **Saldo insuficiente** volta como mensagem em português e o pedido
   fica como estava.
 - **O link de impressão é privado:** só abre para quem está logado na
@@ -435,6 +439,7 @@ que foi cobrado.
   explicação; despacha-se pelo balcão.
 - **Um pedido em vários volumes.** É sempre um pacote: peso somado e a
   maior medida de cada lado, como na cotação.
+- **Seguro desde a D158 (2026-12-20):** todo despacho é cotado e etiquetado com seguro, porque toda etiqueta leva nota e o Melhor Envio exige valor segurado igual ao dela. A chave `despacho_com_seguro` ficou no banco, sem efeito, e a caixa aparece marcada e travada para todos. O parágrafo seguinte descreve a regra anterior.
 - **Seguro (D122, 2026-12-07):** no valor dos produtos do pedido (sem o frete), com mínimo de R$ 1,00, igual na cotação do checkout e na etiqueta. Quem **emite nota** despacha sempre com seguro: no despacho a nota é obrigatória para esses perfis, e o Melhor Envio só gera a etiqueta de um pacote com nota se o valor segurado for o valor da nota. Quem vende **só com CPF** (declaração de conteúdo) escolhe nas Configurações, chave "Despachar com seguro", ligada por padrão (`despacho_com_seguro`, em `usuario` e `grupo`). O pedido grava se foi cotado com seguro (`compra.frete_seguro`) e a etiqueta sai igual. Exceção: pedido cotado sem seguro que ganha a chave de uma nota leva o seguro na etiqueta de qualquer jeito, custa mais que o frete cobrado, e a tela avisa quem vende (`seguroForaDaCotacao`). Tetos de valor segurado por serviço: `GET /api/v2/me/shipment/services` do Melhor Envio (o Mini Envios dos Correios é o único baixo, perto de R$ 112).
 - **Aviso de recebimento e mão própria:** sempre desligados.
 

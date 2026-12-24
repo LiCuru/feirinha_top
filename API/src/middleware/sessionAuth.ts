@@ -5,6 +5,7 @@ import { getClientIP } from '../utils/getClientIP';
 import { TermsService } from '../services/user/termsService';
 import { PasswordService } from '../services/auth/passwordService';
 import { ContaExclusaoService } from '../services/user/contaExclusaoService';
+import { getMobileEnabled, getMobileRequired } from '../services/auth/twoFactorHistoryService';
 
 // Paths that bypass the consent check (so users can still log out, read/sign
 // docs, and admins can publish new versions even if their own consent lapsed).
@@ -17,6 +18,38 @@ import { ContaExclusaoService } from '../services/user/contaExclusaoService';
 // apagar os próprios dados não dependem de aceitar os termos).
 /** Rotas que uma sessão aberta com senha temporária ainda pode chamar. */
 const PASSWORD_CHANGE_EXEMPT = new Set(['/auth/force-change-password', '/auth/logout', '/auth/logout-all', '/auth/me']);
+
+/**
+ * 2FA de aplicativo OBRIGATÓRIO e ainda não configurado (A07-5, revisão de
+ * 2026-12-21): a sessão só serve para configurá-lo. Antes o login devolvia
+ * `requiresTwoFactorSetup` e a TELA segurava a pessoa; a API não. Quem tinha
+ * a senha de uma conta de operação nessa situação ignorava o aviso e chamava
+ * /admin/* direto.
+ */
+const SETUP_2FA_EXEMPT = new Set([
+    '/auth/2fa/setup', '/auth/2fa/verify-setup', '/auth/2fa/status',
+    '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/force-change-password',
+]);
+// "Não é obrigatório" fica guardado por um minuto por conta: a pergunta é
+// feita em toda requisição autenticada. A resposta "é obrigatório" nunca é
+// guardada — quem acabou de configurar passa na requisição seguinte.
+const semExigenciaDe2FA = new Map<string, number>();
+async function falta2FAObrigatorio(usuarioId: string): Promise<boolean> {
+    const agora = Date.now();
+    const ate = semExigenciaDe2FA.get(usuarioId);
+    if (ate && ate > agora) return false;
+    if (!(await getMobileRequired(usuarioId))) {
+        if (semExigenciaDe2FA.size > 5000) semExigenciaDe2FA.clear();
+        semExigenciaDe2FA.set(usuarioId, agora + 60_000);
+        return false;
+    }
+    semExigenciaDe2FA.delete(usuarioId);
+    return !(await getMobileEnabled(usuarioId));
+}
+/** Para os testes e para quem acaba de mudar a exigência de uma conta. */
+export function esquecerExigenciaDe2FA(usuarioId?: string): void {
+    if (usuarioId) semExigenciaDe2FA.delete(usuarioId); else semExigenciaDe2FA.clear();
+}
 
 const CONSENT_EXEMPT_EXACT = new Set([
     '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/me/dados', '/auth/me/exclusao/cancelar',
@@ -145,6 +178,16 @@ export const authenticateSession = async (req: Request, res: Response, next: Nex
                 res.status(403).json({
                     error: 'Troque a senha temporária antes de continuar',
                     code: 'PASSWORD_CHANGE_REQUIRED',
+                });
+                return;
+            }
+        }
+
+        if (req.user && !SETUP_2FA_EXEMPT.has(req.path) && !req.path.startsWith('/terms/')) {
+            if (await falta2FAObrigatorio(req.user.id)) {
+                res.status(403).json({
+                    error: 'Configure a verificação em duas etapas pelo aplicativo antes de continuar',
+                    code: 'TWO_FACTOR_SETUP_REQUIRED',
                 });
                 return;
             }

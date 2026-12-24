@@ -9,6 +9,7 @@ import { ImageService } from '../content/imageService';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { IdentidadeService } from '../user/identidadeService';
 import { CicloRepasse, cicloDefinido, semRepasse, vencimentoDe, janelaDoVencimento, proximoVencimento, descreverCiclo, formatarDataSP, diasDesde as diasDesdeData } from '../../utils/repasseCiclo';
+import { reais } from '../../utils/dinheiro';
 
 /**
  * Rateio grupo→produtor no modo Pix manual — a metade que faltava do "o
@@ -289,10 +290,10 @@ export const ATRASO_DIAS = 15;
  * saem — uma fonte só, para a tela nunca prometer um aviso que não existe.
  */
 export const ESCADA_COBRANCA = [
-    { tipo: 'repasse_vence_em_breve', de: -2, ate: -1, rotulo: '2 dias antes do dia do repasse' },
-    { tipo: 'repasse_vencido', de: 0, ate: 6, rotulo: 'no dia do repasse, se não foi registrado' },
-    { tipo: 'repasse_vencido_7d', de: 7, ate: 11, rotulo: '7 dias depois do vencimento' },
-    { tipo: 'repasse_bloqueio_proximo', de: 12, ate: ATRASO_DIAS - 1, rotulo: `3 dias antes do bloqueio (${ATRASO_DIAS - 3} dias depois do vencimento)` },
+    { tipo: 'repasse_vence_em_breve', de: -2, ate: -1, rotulo: '2 dias antes do repasse' },
+    { tipo: 'repasse_vencido', de: 0, ate: 6, rotulo: 'no dia, se faltar registrar o pagamento' },
+    { tipo: 'repasse_vencido_7d', de: 7, ate: 11, rotulo: 'com 7 dias de atraso' },
+    { tipo: 'repasse_bloqueio_proximo', de: 12, ate: ATRASO_DIAS - 1, rotulo: '3 dias antes do bloqueio' },
 ] as const;
 
 const diasDesde = (d: Date | string | null | undefined): number => diasDesdeData(d);
@@ -435,7 +436,8 @@ export class GrupoRepasseService {
                 status: 'entregue',
                 OR: [
                     { frete_metodo: 'local', frete_valor: { gt: 0 } },
-                    { frete_metodo: 'correios', frete_custo_pago_por: 'membro', frete_custo_real: { gt: 0 } },
+                    // Pedido com etiqueta nunca é "postagem do bolso" (A08-1).
+                    { frete_metodo: 'correios', frete_custo_pago_por: 'membro', frete_custo_real: { gt: 0 }, frete_me_ordem_id: null },
                 ],
                 liberacao_prevista: {
                     not: null,
@@ -532,7 +534,7 @@ export class GrupoRepasseService {
             this.pessoasPorId(entradas.map((e) => e.f.pessoa_id).filter((x): x is string => !!x)),
         ]);
         const itens = await Promise.all(entradas.map(async ({ f, total: bruto, compras, papel }) => {
-            const total = Math.round(bruto * 100) / 100;
+            const total = reais(bruto);
             const pessoa = f.pessoa_id ? pessoas.get(f.pessoa_id) ?? null : null;
             const perfil = f.usuario_id ? perfis.get(f.usuario_id) ?? null : null;
             const nome = pessoa?.nome ?? perfil?.nome ?? f.nome ?? null;
@@ -645,7 +647,7 @@ export class GrupoRepasseService {
             fetchUserProfiles([...linhas.values()].map((l) => l.usuario_id).filter((x): x is string => !!x)),
             this.pessoasPorId([...linhas.values()].map((l) => l.pessoa_id).filter((x): x is string => !!x)),
         ]);
-        const r2 = (n: number) => Math.round(n * 100) / 100;
+        const r2 = reais;
         return [...linhas.values()]
             .map((l) => {
                 const pessoa = l.pessoa_id ? pessoas.get(l.pessoa_id) ?? null : null;
@@ -718,9 +720,9 @@ export class GrupoRepasseService {
                     nome: pessoa?.nome ?? perfil?.nome ?? f.nome ?? null,
                     sem_conta: !!f.pessoa_id && !f.usuario_id,
                     /** Tudo o que o grupo deve a esta pessoa (liberado, sem repasse). */
-                    total: Math.round(total * 100) / 100,
+                    total: reais(total),
                     /** A parcela vencida há mais de ATRASO_DIAS. */
-                    atrasado: Math.round(atrasado * 100) / 100,
+                    atrasado: reais(atrasado),
                     mais_antiga_liberada_em: liberada,
                     /** D53: o vencimento mais antigo em aberto. */
                     vencida_em: mais_antiga,
@@ -729,7 +731,7 @@ export class GrupoRepasseService {
                 };
             })
             .sort((a, b) => b.dias - a.dias);
-        const r2 = (n: number) => Math.round(n * 100) / 100;
+        const r2 = reais;
         return {
             atrasado: favorecidos.length > 0,
             limite_dias: ATRASO_DIAS,
@@ -1048,7 +1050,7 @@ export class GrupoRepasseService {
             const quem = favs.slice(0, 3).map(nomeDe).join(', ') + (quantos > 3 ? ` e mais ${quantos - 3}` : '');
             const data = formatarDataSP(vencimento);
             const faltam = ATRASO_DIAS - dias;
-            const resumo = `${brl(Math.round(total * 100) / 100)} a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})`;
+            const resumo = `${brl(reais(total))} a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})`;
             const [titulo, corpo] = passo.tipo === 'repasse_vence_em_breve'
                 ? ['Repasse vence em 2 dias', `${nome}: ${resumo} vence ${data}, o dia do repasse do grupo. Pague em Repasses do grupo até lá e anexe o comprovante.`]
                 : passo.tipo === 'repasse_vencido'
@@ -1069,7 +1071,7 @@ export class GrupoRepasseService {
                         usuarioId: f.usuario_id,
                         tipo: 'quinhao_vencido',
                         titulo: 'Seu repasse venceu',
-                        corpo: `${nome} tinha de repassar ${brl(Math.round(f.total * 100) / 100)} do seu quinhão em ${data} e ainda não registrou o pagamento. `
+                        corpo: `${nome} tinha de repassar ${brl(reais(f.total))} do seu quinhão em ${data} e ainda não registrou o pagamento. `
                             + `Quem deve é o grupo: cobre quem cuida do financeiro dele. Se nada for registrado em ${ATRASO_DIAS} dias, o grupo para de vender na feirinha. `
                             + 'Acompanhe em Meus repasses.',
                         refTipo: 'grupo', refId: grupoId, grupoId,
@@ -1170,20 +1172,20 @@ export class GrupoRepasseService {
             avisos: {
                 gestora: [
                     ...ESCADA_COBRANCA.map((p) => ({ tipo: p.tipo, quando: p.rotulo })),
-                    { tipo: 'repasse_atrasado', quando: `${ATRASO_DIAS} dias depois do vencimento: o grupo para de vender até pagar a parcela vencida` },
-                    { tipo: 'repasse_comprovante_rejeitado', quando: 'quando quem recebe marca um comprovante como inválido (a pendência reabre; como o comprovante foi enviado, isso não trava o grupo)' },
-                    { tipo: 'repasse_nao_recebido', quando: 'quando quem recebe diz que não recebeu um repasse registrado sem comprovante (a dívida volta a contar para o bloqueio)' },
-                    { tipo: 'repasse_confirmado', quando: 'quando quem recebe confirma o recebimento (opcional — o comprovante anexado já vale como pago)' },
+                    { tipo: 'repasse_atrasado', quando: `com ${ATRASO_DIAS} dias de atraso` },
+                    { tipo: 'repasse_comprovante_rejeitado', quando: 'quando alguém recusa o comprovante' },
+                    { tipo: 'repasse_nao_recebido', quando: 'quando alguém avisa que o Pix não caiu' },
+                    { tipo: 'repasse_confirmado', quando: 'quando alguém confirma que recebeu' },
                 ],
                 produtor: [
-                    { tipo: 'quinhao_vencido', quando: 'no dia do repasse, se o grupo não registrou o pagamento' },
+                    { tipo: 'quinhao_vencido', quando: 'no dia, se faltar registrar o pagamento' },
                     { tipo: 'repasse_pago', quando: 'quando o grupo registra o pagamento' },
-                    { tipo: 'repasse_comprovante', quando: 'quando o grupo anexa um comprovante depois de registrar o pagamento' },
-                    { tipo: 'repasse_contestar_prazo', quando: `${AVISO_CONTESTACAO_DIAS_ANTES} dias antes de acabar o prazo de ${PRAZO_CONTESTACAO_DIAS} dias para contestar um repasse com comprovante` },
-                    { tipo: 'quinhao_atrasado', quando: `${ATRASO_DIAS} dias depois do vencimento, quando o grupo para de vender` },
+                    { tipo: 'repasse_comprovante', quando: 'quando o grupo envia o comprovante depois' },
+                    { tipo: 'repasse_contestar_prazo', quando: `${AVISO_CONTESTACAO_DIAS_ANTES} dias antes de acabar o prazo para reclamar` },
+                    { tipo: 'quinhao_atrasado', quando: `com ${ATRASO_DIAS} dias de atraso` },
                 ],
                 moderacao: [
-                    { tipo: 'repasse_atraso_moderacao', quando: `${ATRASO_DIAS} dias depois do vencimento` },
+                    { tipo: 'repasse_atraso_moderacao', quando: `com ${ATRASO_DIAS} dias de atraso` },
                 ],
             },
             canais: ['sino no app', 'notificação no celular (se ativada)', 'e-mail (com link para parar de receber)'],
@@ -1331,7 +1333,7 @@ export class GrupoRepasseService {
             where: { id: { in: compraIds }, grupo_vendedor_id: grupoId },
             select: {
                 id: true, status: true, usuario_vendedor_id: true, liberacao_prevista: true,
-                frete_metodo: true, frete_valor: true, frete_custo_real: true, frete_custo_pago_por: true,
+                frete_metodo: true, frete_valor: true, frete_custo_real: true, frete_custo_pago_por: true, frete_me_ordem_id: true,
                 pagamento: { select: { pix_status: true, splits: true } },
                 repasses: {
                     select: {
@@ -1385,7 +1387,7 @@ export class GrupoRepasseService {
                 // Delivery: o frete da entrega. Correios: só a postagem paga
                 // DO BOLSO do membro, e o que se repassa é o que ele pagou no
                 // balcão (reembolso), não o frete cobrado do comprador.
-                const postagemDoBolso = c.frete_metodo === 'correios' && c.frete_custo_pago_por === 'membro';
+                const postagemDoBolso = c.frete_metodo === 'correios' && c.frete_custo_pago_por === 'membro' && !c.frete_me_ordem_id;
                 if (c.frete_metodo !== 'local' && !postagemDoBolso) {
                     throw new ValidationError(
                         c.frete_metodo === 'correios'
@@ -1409,7 +1411,7 @@ export class GrupoRepasseService {
             const contestado = c.repasses.find((r) => repasseDe(r, favorecido) && loteContestado(r.lote));
             linhas.push({ compra_id: c.id, valor, pix_key: alvo.pix_key ?? null, repasse_contestado_id: contestado?.id, lote_contestado_id: contestado?.lote_id ?? null });
         }
-        const total = Math.round(linhas.reduce((s, l) => s + l.valor, 0) * 100) / 100;
+        const total = reais(linhas.reduce((s, l) => s + l.valor, 0));
 
         // Copia-e-cola do lote, congelado no ato do pagamento (auditoria) —
         // MESMOS insumos do QR exibido em pendencias() (chave = última não

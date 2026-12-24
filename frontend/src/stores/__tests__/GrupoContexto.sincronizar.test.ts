@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { grupoContexto, setGrupoContexto, sincronizarContextoDoGrupo } from '../GrupoContexto'
 
-// A tarja "Atuando como <nome>" acompanha o nome/logo salvos na tela do grupo
+// O seletor de perfil acompanha o nome/logo salvos na tela do grupo
 // — só quando a lente está nesse grupo.
 
 describe('sincronizarContextoDoGrupo', () => {

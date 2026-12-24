@@ -324,6 +324,18 @@ export const updateHorasTrabalhadas = async (req: Request, res: Response): Promi
     } catch (e) { handleServiceError(e, res); }
 };
 
+/** Cards em que eu posso registrar horas nesta lente (2026-12-23) — o seletor
+ *  do "+ Registrar horas". Mesma porta das outras rotas de horas: a pessoa
+ *  logada, e, na lente, membro do grupo. */
+export const listCardsParaHoras = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoId = await resolveGrupoContextoHoras(req, userId);
+        res.json(await GastoService.cardsParaHoras(userId, grupoId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
 /** Gráfico semanal (2026-10-23): as MINHAS horas num período, com horário e card.
  *  D89 (2026-11-09): só existem as horas de quem pede (lente pessoal ou a face
  *  "Minhas finanças" do grupo). O `escopo=grupo` da D79/D88 — as horas de todo

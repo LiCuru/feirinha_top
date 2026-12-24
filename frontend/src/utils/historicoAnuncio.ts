@@ -27,6 +27,9 @@ export const HISTORICO_LABELS: Record<string, string> = {
   producao_desvinculada: 'Produção desvinculada',
   enviado_para_aprovacao: 'Enviado para aprovação (editado)',
   migrado_para_grupo: 'Migrado da conta pessoal para o grupo',
+  // 2026-12-20: detalhe = nome da etiqueta.
+  etiqueta_adicionada: 'Etiqueta adicionada',
+  etiqueta_removida: 'Etiqueta removida',
   aprovado: 'Anúncio aprovado',
   reprovado: 'Anúncio reprovado',
   // D42: "de quem é" (pessoa do grupo). detalhe = nome da pessoa.

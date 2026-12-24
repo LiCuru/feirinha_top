@@ -27,15 +27,40 @@ function botaoDoDialogo(texto: string): HTMLButtonElement {
     return b
 }
 
-describe('PerfilHeader — remoção de contatos pede confirmação', () => {
+describe('PerfilHeader — endereço e remoção de contatos', () => {
     beforeEach(() => { document.body.innerHTML = '' })
+
+    it('consulta os oito dígitos sem sair do campo e descarta a resposta de um CEP anterior', async () => {
+        const w = montar()
+        let terminar!: (texto: string) => void
+        await w.setProps({ buscarCep: cep => cep === '01001000'
+            ? new Promise<string>(resolve => { terminar = resolve })
+            : Promise.resolve('Endereço atual') })
+        await w.findAll('.ph-add-btn').find(b => b.text().includes('Endereço'))!.trigger('click')
+        await flushPromises()
+        const campo = document.querySelector<HTMLInputElement>('input[autocomplete="postal-code"]')!
+        const digitar = async (valor: string) => {
+            campo.value = valor
+            campo.dispatchEvent(new Event('input', { bubbles: true }))
+            await flushPromises()
+        }
+        await digitar('01001000')
+        await digitar('01001001')
+        terminar('Endereço antigo')
+        await flushPromises()
+        expect(document.body.textContent).toContain('Endereço atual')
+        expect(document.body.textContent).not.toContain('Endereço antigo')
+        await digitar('0100')
+        expect(document.body.textContent).not.toContain('Endereço atual')
+        w.unmount()
+    })
 
     it('o X do WhatsApp abre o diálogo com o número e só emite em "Remover"', async () => {
         const w = montar()
         await flushPromises()
         const xs = w.findAll('button.ph-editar[title="Remover"]')
         expect(xs.length).toBe(3)
-        await xs[0].trigger('click')
+        await xs[0]!.trigger('click')
         await flushPromises()
         expect(w.emitted('remover-whatsapp')).toBeUndefined()
         expect(dialogo()?.textContent).toContain('Remover este WhatsApp?')
@@ -49,7 +74,7 @@ describe('PerfilHeader — remoção de contatos pede confirmação', () => {
         const w = montar()
         await flushPromises()
         const xs = w.findAll('button.ph-editar[title="Remover"]')
-        await xs[2].trigger('click')
+        await xs[2]!.trigger('click')
         await flushPromises()
         expect(dialogo()?.textContent).toContain('Remover este endereço?')
         expect(dialogo()?.textContent).toContain('Praça da Sé')
@@ -57,7 +82,7 @@ describe('PerfilHeader — remoção de contatos pede confirmação', () => {
         await flushPromises()
         expect(w.emitted('remover-endereco')).toBeUndefined()
 
-        await xs[1].trigger('click')
+        await xs[1]!.trigger('click')
         await flushPromises()
         expect(dialogo()?.textContent).toContain('Remover esta rede social?')
         botaoDoDialogo('Remover').click()
@@ -95,5 +120,27 @@ describe('PerfilHeader — rede social só aceita URL', () => {
         adicionar().click()
         await flushPromises()
         expect(w.emitted('adicionar-social')).toEqual([[{ perfil: 'https://facebook.com/feiradamaria', publico: false }]])
+    })
+})
+
+// 2026-12-20: o @ do perfil (e o do grupo, que usa o mesmo cabeçalho) é
+// corrigido enquanto se digita, igual ao campo de criar grupo.
+describe('PerfilHeader — o @ é corrigido enquanto se digita', () => {
+    beforeEach(() => { document.body.innerHTML = '' })
+
+    it('maiúsculas, acento, espaço e símbolos são corrigidos; o hífen do fim sai ao salvar', async () => {
+        const w = montar()
+        await w.find('button[title="Editar @"]').trigger('click')
+        await flushPromises()
+        const campo = document.body.querySelector<HTMLInputElement>('[data-test="ph-arroba"] input')!
+        campo.value = '@Lígia Mello!_'
+        campo.dispatchEvent(new Event('input'))
+        await flushPromises()
+        expect(campo.value).toBe('ligia-mello-')
+        const salvar = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.ph-editor-acoes button')).find((b) => b.textContent?.trim() === 'Salvar')!
+        salvar.click()
+        await flushPromises()
+        expect(w.emitted('salvar')![0]).toEqual([{ campo: 'slug', valor: 'ligia-mello' }])
+        w.unmount()
     })
 })

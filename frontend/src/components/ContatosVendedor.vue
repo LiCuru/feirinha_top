@@ -39,29 +39,30 @@
           <div v-else class="sub">(sem anotação)</div>
           <div v-if="h.removido_em" class="sub contato-tirado" data-test="contato-historico-tirado">tirado por {{ h.removido_por_nome ?? '—' }} em {{ diaHora(h.removido_em) }}</div>
         </div>
-        <n-popconfirm v-if="!h.removido_em" positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(h.id)">
+        <ConfirmarAntes titulo="Tirar este registro?" v-if="!h.removido_em" positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(h.id)">
           <template #trigger>
             <n-button type="error" ghost size="small" :loading="removendo === h.id" data-test="contato-remover">tirar</n-button>
           </template>
           Tirar este registro? Use só se foi lançado por engano.
-        </n-popconfirm>
+        </ConfirmarAntes>
       </div>
     </div>
 
     <n-button type="info" ghost size="small" v-if="!aberto" class="contato-abrir" data-test="contato-abrir" @click="abrir">Registrar conversa ou visita</n-button>
     <div v-else class="contato-form" data-test="contato-form">
-      <n-radio-group v-model:value="tipo" name="contato-tipo" size="small">
+      <n-radio-group v-model:value="tipo" :name="campoId" :disabled="salvando" size="small">
         <n-radio value="conversa" data-test="contato-tipo-conversa">Conversa por WhatsApp</n-radio>
         <n-radio value="video" data-test="contato-tipo-video">Chamada de vídeo</n-radio>
         <n-radio value="visita" data-test="contato-tipo-visita">Visita</n-radio>
       </n-radio-group>
       <!-- Data digitada, sempre dia/mês/ano: o campo de data do navegador
            mostrava mês/dia/ano em alguns celulares. -->
-      <label class="sub contato-data-rotulo" for="contato-data">Quando aconteceu (dia/mês/ano)</label>
-      <input id="contato-data" :value="dataTexto" class="contato-data" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off" data-test="contato-data" @input="onData" />
+      <label class="sub contato-data-rotulo" :for="campoId">Quando aconteceu (dia/mês/ano)</label>
+      <input :id="campoId" :disabled="salvando" :value="dataTexto" class="contato-data" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off" data-test="contato-data" @input="onData" />
       <span v-if="erroData" class="contato-erro" data-test="contato-data-erro">{{ erroData }}</span>
       <n-input
         v-model:value="nota"
+        :disabled="salvando"
         type="textarea"
         :rows="2"
         :maxlength="1000"
@@ -79,7 +80,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import ConfirmarAntes from './ConfirmarAntes.vue'
+import { ref, computed, onMounted, watch, useId } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 
@@ -107,6 +109,7 @@ interface ContatoHistorico extends ContatoVendedor { removido_em: string | null;
 const ROTULO: Record<Tipo, string> = { conversa: 'Conversa por WhatsApp', video: 'Chamada de vídeo', visita: 'Visita' }
 
 const message = useMessage()
+const campoId = useId()
 const aberto = ref(false)
 const tipo = ref<Tipo>('conversa')
 /** AAAA-MM-DD válido e não futuro; '' enquanto a data digitada não fecha. */
@@ -196,7 +199,7 @@ async function salvar() {
     })
     const body = await r.json().catch(() => ({}))
     if (!r.ok) { message.error(body?.error ?? 'Não foi possível registrar'); return }
-    message.success('Registrado')
+    message.success(tipo.value === 'visita' ? 'Visita registrada' : tipo.value === 'video' ? 'Chamada registrada' : 'Conversa registrada')
     aberto.value = false
     void carregarHistorico()
     emit('mudou')
@@ -235,6 +238,8 @@ async function remover(id: string) {
   flex-wrap: wrap
 
 .contatos-titulo
+  color: #89e6af
+  font-family: "IBM Plex Mono", monospace
   font-weight: 700
   font-size: 0.85rem
 
@@ -260,7 +265,10 @@ async function remover(id: string) {
 .contato-form
   display: flex
   flex-direction: column
-  gap: 6px
+  gap: 10px
+  :deep(.n-radio-group)
+    display: grid
+    gap: 10px
 
 .contato-data-rotulo
   text-align: center

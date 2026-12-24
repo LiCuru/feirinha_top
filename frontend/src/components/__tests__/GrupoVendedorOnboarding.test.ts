@@ -265,10 +265,12 @@ describe('Vender pelo grupo — estados', () => {
         expect(q('[data-test="grupo-onboarding-form"]')).toBeNull()
     })
 
-    it('teste fechado sem convite: inscrições fechadas, sem formulário', async () => {
+    it('teste fechado sem convite: agradece e oferece o WhatsApp da Lígia, sem formulário', async () => {
         servidor(status({ teste_fechado: { ativo: true, convidado: false, inscricao_aberta: false } }))
         montar(); await flushPromises()
-        expect(q('[data-test="grupo-inscricao-fechada"]')).not.toBeNull()
+        expect(q('.n-card-header__main')?.textContent).toContain('Gratidão pelo interesse!')
+        expect(q('[data-test="grupo-inscricao-fechada"]')?.textContent).toContain('ainda não há cobrança')
+        expect(q('[data-test="whatsapp-venda-teste"]')?.getAttribute('href')).toBe('https://wa.me/5513991590770')
         expect(q('[data-test="grupo-onboarding-form"]')).toBeNull()
     })
 

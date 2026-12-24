@@ -21,9 +21,8 @@
               O menu se recolhe ao rolar o conteúdo para baixo e volta ao rolar
               para cima (ver utils/menuRecolhivel.ts). Grid 1fr→0fr anima a
               altura sem medir nada; como é filho normal do flex, a área de
-              scroll ganha o espaço liberado. Desde 2026-11-29 (pedido da
-              operadora) o banner da lente e a etiqueta de acesso recolhem
-              junto — voltam ao rolar para cima e a cada troca de tela.
+              scroll ganha o espaço liberado. A etiqueta de acesso e o filtro
+              de período se recolhem junto com o menu.
             -->
             <div
               class="app-top-menu"
@@ -34,33 +33,6 @@
               <div ref="menuWrapEl" class="app-top-menu-inner">
                 <TopMenu />
               </div>
-            </div>
-            <!--
-              Lens banner — the loud "you are acting as the group" cue. The
-              avatar swap alone is too quiet to prevent posting into the wrong
-              ledger; this strip stays visible on every screen while the
-              context is active.
-            -->
-            <div
-              v-if="grupoContexto && !lensBannerOculto"
-              class="app-recolhivel"
-              :class="{ recolhido: menuRecolhido }"
-              :aria-hidden="menuRecolhido ? 'true' : undefined"
-            >
-            <div ref="lensBannerEl" class="app-recolhivel-inner">
-            <div class="lens-banner">
-              <span class="lens-banner-texto">
-                Atuando como <strong>{{ grupoContexto.nome }}</strong>
-              </span>
-              <button
-                type="button"
-                class="lens-banner-fechar"
-                title="Ocultar aviso"
-                aria-label="Ocultar aviso"
-                @click="fecharLensBanner"
-              >×</button>
-            </div>
-            </div>
             </div>
           </div>
           <!--
@@ -132,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { renovarPushSeAtivo } from './utils/push'
 import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
@@ -159,6 +131,8 @@ import { instalarSwipePager } from './utils/swipePager'
 // app é em rem e segue o `html`; os dois precisam mudar juntos. Os outros
 // n-config-provider do app não passam theme-overrides, então herdam estes.
 const FONTE_TEMA = {
+  borderRadius: '7px',
+  borderRadiusSmall: '5px',
   fontSize: '14.5px',
   fontSizeMini: '12.4px',
   fontSizeTiny: '12.4px',
@@ -181,22 +155,8 @@ const lensThemeOverrides = computed<GlobalThemeOverrides>(() =>
     : { common: FONTE_TEMA },
 )
 
-// The lens banner can be dismissed for the current session. Deliberately NOT
-// persisted: it exists to stop someone posting into the wrong ledger, so it
-// comes back on a reload and on any change of lens — dismissing it silences the
-// strip you just read, not the warning itself.
-const lensBannerOculto = ref(false)
-watch(grupoContexto, () => { lensBannerOculto.value = false })
-
-async function fecharLensBanner() {
-  lensBannerOculto.value = true
-  // Strips that pin themselves to the bottom of this top block (TituloSticky,
-  // UserProfile's sticky seller row) re-measure on mount and on window resize.
-  // Losing the banner is neither, so say so explicitly once the DOM has
-  // settled — otherwise they'd hang 26px low, over the gap the banner left.
-  await nextTick()
-  window.dispatchEvent(new Event(APP_TOP_RESIZED))
-}
+// A cor da faixa dos modais segue a lente (style.css, "Janelas (modais)").
+watch(grupoContexto, (g) => { document.body.classList.toggle('lente-do-grupo', !!g) }, { immediate: true })
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -215,8 +175,6 @@ let desligarSwipePager: (() => void) | null = null
 const menuWrapEl = ref<HTMLElement | null>(null)
 // Filtro de período de Finanças: recolhe junto com o menu (vazio nas outras telas).
 const filtroSlotEl = ref<HTMLElement | null>(null)
-// Banner "Atuando como X" e etiqueta de acesso: recolhem junto (2026-11-29).
-const lensBannerEl = ref<HTMLElement | null>(null)
 const acessoSlotEl = ref<HTMLElement | null>(null)
 let ultimoTop = 0
 let travadoAte = 0
@@ -238,10 +196,8 @@ function onScrollConteudo() {
     ultimoTop,
     recolhido: menuRecolhido.value,
     conteudoMudou,
-    // O espaço que recolher libera: o menu mais o banner da lente, a etiqueta
-    // de acesso e o filtro de período, quando há.
     alturaMenu: (menuWrapEl.value?.offsetHeight ?? 0) + (filtroSlotEl.value?.scrollHeight ?? 0)
-      + (lensBannerEl.value?.scrollHeight ?? 0) + (acessoSlotEl.value?.scrollHeight ?? 0),
+      + (acessoSlotEl.value?.scrollHeight ?? 0),
   })
   ultimoTop = referencia
   if (acao === null) return
@@ -269,9 +225,6 @@ function garantirMenuAlcancavel() {
 }
 let observadorDeTamanho: ResizeObserver | null = null
 
-// Fim da animação de altura: as faixas fixas que se medem contra `.app-top`
-// (TituloSticky, AcessoTag) precisam reposicionar. TituloSticky já observa o
-// bloco com ResizeObserver; AcessoTag só ouve este evento.
 function onMenuTransicao() {
   window.dispatchEvent(new Event(APP_TOP_RESIZED))
 }
@@ -343,61 +296,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="sass">
-// Lens banner: warm amber strip matching the group-context theme tint. Sized to
-// the app's content column — same 100vw / 45rem pair TopMenu's `.container` and
-// TituloSticky use — so it lines up with the menu above it instead of bleeding
-// the full window width on a desktop.
-.lens-banner
-  position: relative
-  box-sizing: border-box
-  width: 100vw
-  margin: 0 auto
-  display: flex
-  align-items: center
-  justify-content: center
-  background: rgba(232, 162, 74, 0.18)
-  border: none
-  color: #f0c288
-  font-size: 0.8rem
-  // Right padding clears the × so a long grupo name can't run under it.
-  padding: 3px 32px
-
-  @media (min-width: 640px)
-    width: 45rem
-
-.lens-banner-texto
-  text-align: center
-  overflow: hidden
-  text-overflow: ellipsis
-  white-space: nowrap
-
-// Absolutely placed so the text stays centred on the strip rather than being
-// pushed off-centre by the button's width.
-.lens-banner-fechar
-  position: absolute
-  top: 50%
-  right: 4px
-  transform: translateY(-50%)
-  display: flex
-  align-items: center
-  justify-content: center
-  // Comfortably tappable without making the strip taller — the box overflows
-  // the 3px padding band, which is empty either side of the text anyway.
-  width: 28px
-  height: 28px
-  border: none
-  background: none
-  color: inherit
-  font-size: 1.05rem
-  line-height: 1
-  cursor: pointer
-  opacity: 0.75
-  touch-action: manipulation
-  -webkit-tap-highlight-color: transparent
-
-  &:hover
-    opacity: 1
-
 .app-shell
   display: flex
   flex-direction: column
@@ -450,8 +348,7 @@ onBeforeUnmount(() => {
   min-height: 0
   overflow: hidden
 
-// Banner da lente e etiqueta de acesso (2026-11-29): recolhem com o menu, do
-// mesmo jeito (altura animada por grid 1fr→0fr).
+// A etiqueta de acesso se recolhe com o menu.
 .app-recolhivel
   display: grid
   grid-template-rows: 1fr

@@ -63,6 +63,7 @@ const ROTULOS: Record<string, string> = {
     ativado: 'Anúncio ativado',
     desativado: 'Anúncio desativado',
     retirado_moderacao: 'Anúncio retirado pela moderação',
+    devolvido_moderacao: 'Anúncio devolvido pela moderação',
     titulo_alterado: 'Título alterado',
     descricao_alterada: 'Descrição alterada',
     destacado: 'Anúncio destacado',

@@ -122,8 +122,11 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         expect(eventos).toContain('enviado_para_aprovacao');
         // O avulso não foi.
         expect((await prisma.produtoVenda.findUnique({ where: { id: avulso.id }, select: { grupo_vendedor_id: true } }))?.grupo_vendedor_id).toBeNull();
-        // Na lente do grupo o anúncio só aparece em Produção depois de aprovado; o produto já é do grupo.
-        expect((await ProducaoDoAnuncioService.listarAnuncios(criadorId, grupoId)).some((a) => a.id === anuncio.id)).toBe(false);
+        // Desde 2026-12-22 o anúncio que já tem produção continua em Produção na
+        // lente do grupo enquanto espera a aprovação, com a marca de pendente
+        // (antes sumia da tela junto com a produção dele).
+        const naLente = (await ProducaoDoAnuncioService.listarAnuncios(criadorId, grupoId)).find((a) => a.id === anuncio.id);
+        expect(naLente).toMatchObject({ aprovacao_pendente: true });
         expect((await ProducaoDoAnuncioService.listarAnuncios(membroId, null)).some((a) => a.id === anuncio.id)).toBe(false);
     });
 

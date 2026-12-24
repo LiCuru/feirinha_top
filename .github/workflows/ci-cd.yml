@@ -192,5 +192,6 @@ jobs:
           chmod +x /usr/local/bin/osv-scanner
 
       - name: Audit dependencies (pnpm audit + osv-scanner)
+        # Reprova o job (2026-12-21): com `continue-on-error` ele ficava verde
+        # mesmo com vulnerabilidade crítica em dependência de produção.
         run: scripts/security/audit-deps.sh
-        continue-on-error: true

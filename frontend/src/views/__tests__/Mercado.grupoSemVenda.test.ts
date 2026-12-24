@@ -49,7 +49,7 @@ async function montar() {
 const SEM_VENDA = { grupo_id: 'g-1', pode_solicitar: true, autorizado: false, requisitos_solicitante: null, ultima: null, teste_fechado: { ativo: true, convidado: false, inscricao_aberta: false } }
 
 describe('Mercado — grupo sem a venda aprovada não entra em Vender', () => {
-    it('tocar em "Vender": fica em Comprar e abre o formulário "Vender pelo grupo"', async () => {
+    it('grupo sem convite toca em "Vender", fica em Comprar e vê como falar com a Lígia', async () => {
         statusDoGrupo = SEM_VENDA
         const { wrapper, vm } = await montar()
         try {
@@ -57,11 +57,13 @@ describe('Mercado — grupo sem a venda aprovada não entra em Vender', () => {
             await flushPromises(); await flushPromises()
             expect(vm.modo).toBe('comprar')
             expect(vm.showGrupoVendedorOnboarding).toBe(true)
-            expect(document.body.textContent).toContain('Vender pelo grupo Área Gourmet')
+            expect(document.body.textContent).toContain('Gratidão pelo interesse!')
+            expect(document.querySelector('[data-test="whatsapp-venda-teste"]')).not.toBeNull()
+            expect(document.querySelector('[data-test="grupo-onboarding-form"]')).toBeNull()
         } finally { wrapper.unmount() }
     })
 
-    it('chegar em Vender por outro caminho (link, abertura do app): é devolvido a Comprar, com o formulário', async () => {
+    it('chegar em Vender por outro caminho (link, abertura do app): é devolvido a Comprar, com o aviso', async () => {
         statusDoGrupo = SEM_VENDA
         const { wrapper, vm } = await montar()
         try {
@@ -81,6 +83,22 @@ describe('Mercado — grupo sem a venda aprovada não entra em Vender', () => {
             expect(vm.modo).toBe('vender')
             expect(vm.showGrupoVendedorOnboarding).toBe(false)
         } finally { wrapper.unmount() }
+    })
+
+    // 2026-12-20: o aviso "venda do grupo aprovada" chega com ?anunciar=novo.
+    it('aviso de grupo aprovado (?anunciar=novo): abre Vender com o "Anunciar produto" e limpa o endereço', async () => {
+        statusDoGrupo = { ...SEM_VENDA, autorizado: true }
+        await router.push({ name: 'mercado', query: { anunciar: 'novo', aviso: 'n-1' } })
+        const wrapper = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
+        await flushPromises(); await flushPromises(); await flushPromises()
+        const vm = wrapper.findComponent(Mercado).vm as any
+        try {
+            expect(vm.modo).toBe('vender')
+            expect(vm.showNovoModal).toBe(true)
+            expect(vm.showGrupoVendedorOnboarding).toBe(false)
+            expect(router.currentRoute.value.query.anunciar).toBeUndefined()
+            expect(router.currentRoute.value.query.aviso).toBe('n-1')
+        } finally { vm.showNovoModal = false; wrapper.unmount() }
     })
 
     it('sem resposta clara do servidor não tranca ninguém do lado de fora', async () => {

@@ -4,6 +4,7 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
+import { GastoService } from '../../src/services/gasto/gastoService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { PixBancoService } from '../../src/services/marketplace/pixBanco/pixBancoService';
 import { BancoSimulador } from '../../src/services/marketplace/pixBanco/bancoSimulador';
@@ -171,6 +172,47 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         expect(await CompraService.varrerPixDoBanco()).toEqual({ conferidos: 0, confirmados: 0 });
         // Baixa do banco não se desfaz pelo botão de "desfazer baixa".
         await expect(CompraService.reverterStatus(c.id, gestoraId)).rejects.toThrow(/confirmado pelo banco/i);
+    });
+
+    // 2026-12-22: tarifa do banco nas Finanças (pedido dela).
+    it('com o percentual informado, a tarifa estimada é gravada na confirmação e aparece nas Finanças do grupo; sem ele, nada', async () => {
+        // Sem PIX_BANCO_TARIFA_PERCENTUAL (o beforeEach liga assim): nada é gravado.
+        const sem = await pedidoDoGrupo();
+        BancoSimulador.pagar(await txidDe(sem.id));
+        await CompraService.varrerPixDoBanco();
+        expect((await prisma.pagamentoPix.findUnique({ where: { compra_id: sem.id } }))?.tarifa_banco).toBeNull();
+        expect(((await GastoService.resumo(gestoraId, {}, grupoId)) as any).tarifa_banco).toBeNull();
+
+        ligar({ PIX_BANCO_TARIFA_PERCENTUAL: '1,19' });
+        expect(conta()?.tarifaPercentual).toBe(1.19);
+        const c = await pedidoDoGrupo();
+        BancoSimulador.pagar(await txidDe(c.id));
+        expect(await CompraService.varrerPixDoBanco()).toEqual({ conferidos: 1, confirmados: 1 });
+        const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: c.id } });
+        // 1,19% do valor do Pix, em centavos inteiros.
+        const esperado = Math.round(Math.round(Number(pag!.pix_amount) * 100) * 1.19 / 100) / 100;
+        expect(esperado).toBeGreaterThan(0);
+        expect(Number(pag!.tarifa_banco)).toBe(esperado);
+
+        const r: any = await GastoService.resumo(gestoraId, {}, grupoId);
+        expect(r.tarifa_banco).toMatchObject({ recebido: Number(pag!.pix_amount), tarifa: esperado });
+        expect(r.tarifa_banco.pedidos).toEqual([expect.objectContaining({ compra_id: c.id, tarifa: esperado })]);
+        // Custo do grupo: o split do pedido (quinhões) não muda por causa da tarifa.
+        expect(pag!.splits).toEqual((await prisma.pagamentoPix.findUnique({ where: { compra_id: sem.id } }))!.splits);
+        // Prestação de contas (consulta): o total aparece, a lista de pedidos não.
+        const consulta: any = await GastoService.resumo(gestoraId, {}, grupoId, null, { consulta: true });
+        expect(consulta.tarifa_banco.tarifa).toBe(esperado);
+        expect(consulta.tarifa_banco.pedidos).toEqual([]);
+        // Mudar o percentual depois não reescreve o que já foi gravado.
+        ligar({ PIX_BANCO_TARIFA_PERCENTUAL: '3' });
+        expect(Number((await prisma.pagamentoPix.findUnique({ where: { compra_id: c.id } }))!.tarifa_banco)).toBe(esperado);
+    });
+
+    it('percentual mal escrito não liga a conta', () => {
+        ligar({ PIX_BANCO_TARIFA_PERCENTUAL: 'um por cento' });
+        const l = lerConfigPixBanco();
+        expect(l.estado).toBe('invalido');
+        expect(l.estado === 'invalido' ? l.problemas.join(' | ') : '').toMatch(/PIX_BANCO_TARIFA_PERCENTUAL precisa ser um número/);
     });
 
     it('Pix de valor menor que o do pedido não dá baixa', async () => {

@@ -83,7 +83,14 @@ find "$BACKUP_DIR" \( -name 'ecde_db-*.dump' -o -name 'ecde_db-*.dump.age' \) -m
 done
 find "$BACKUP_DIR" \( -name 'ecde_db-*.dump' -o -name 'ecde_db-*.dump.age' \) -mtime +56 -print -delete
 
-# Cópia para fora da máquina.
+# Cópia para fora da máquina — só CIFRADA (revisão de 2026-12-21, A02-1). O
+# dump tem o banco inteiro: CPF, chaves Pix, a semente do 2FA de cada conta.
+# Antes, sem BACKUP_AGE_RECIPIENT, o script avisava e enviava em claro mesmo
+# assim. PERMITIR_BACKUP_EM_CLARO=1 é a saída consciente de quem quer isso.
+if [ -n "${RCLONE_REMOTE:-}" ] && [ "${OUT##*.}" != "age" ] && [ "${PERMITIR_BACKUP_EM_CLARO:-0}" != "1" ]; then
+    echo "ERRO: o dump está em claro e NÃO foi enviado para $RCLONE_REMOTE. Defina BACKUP_AGE_RECIPIENT em /srv/feirinha/backup.env (o backup local ficou em $OUT)." >&2
+    exit 1
+fi
 if [ -n "${RCLONE_REMOTE:-}" ]; then
     rclone copy "$OUT" "$RCLONE_REMOTE" --s3-no-check-bucket
     echo "[backup] enviado para $RCLONE_REMOTE"

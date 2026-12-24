@@ -383,6 +383,40 @@ describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
         }
     });
 
+    // D152 (2026-12-20): pelo grupo não se pede o cadastro de vendedora da
+    // pessoa. Valem a venda do grupo aprovada e a identidade de quem anuncia.
+    it('anúncio pelo grupo: não exige a pessoa aprovada como vendedora; exige a venda do grupo e a identidade', async () => {
+        const prev = process.env.MARKETPLACE_EXIGIR_VENDEDOR_APROVADO;
+        process.env.MARKETPLACE_EXIGIR_VENDEDOR_APROVADO = 'true';
+        const anuncio = { titulo: 'Geleia do grupo', unidades_tipo: [{ unidade: 'pote', quantidade_por_unidade: 1, preco: 12, quantidade_inicial: 2 }] } as any;
+        const g = await GrupoService.create(vendedor.id, { nome: `Grupo D152 ${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
+        await habilitarRetiradaDoGrupo(g.id, vendedor.id);
+        await prisma.usuarioIdentidade.deleteMany({ where: { usuario_id: vendedor.id } });
+        try {
+            // A pessoa NÃO é vendedora aprovada (o beforeEach limpou os pedidos).
+            expect(await VendedorAutorizacaoService.isApproved(vendedor.id)).toBe(false);
+            // Grupo sem a venda aprovada: recusa pelo grupo, não pela pessoa.
+            await expect(ProdutoVendaService.create(vendedor.id, anuncio, g.id)).rejects.toThrow(/grupo ainda não tem autorização de venda/);
+
+            await prisma.grupoVendedorAutorizacao.create({ data: { grupo_id: g.id, requested_by: vendedor.id, status: 'aprovada', reviewed_by: comprador.id, reviewed_at: new Date() } });
+            // Venda do grupo aprovada, identidade ainda não: a trava da lente.
+            await expect(ProdutoVendaService.create(vendedor.id, anuncio, g.id)).rejects.toThrow(/identidade/i);
+
+            const doc = await novaImagem(vendedor.id);
+            await prisma.usuarioIdentidade.create({ data: { usuario_id: vendedor.id, imagem_id: doc, status: 'aprovada', reviewed_by: comprador.id, reviewed_at: new Date() } });
+            const p = await ProdutoVendaService.create(vendedor.id, anuncio, g.id);
+            expect((p as any).id).toBeTruthy();
+            // Continua sem o cadastro de vendedora: em nome próprio não anuncia.
+            await expect(ProdutoVendaService.create(vendedor.id, anuncio)).rejects.toThrow(/não foi aprovado/i);
+            expect((await VendedorAutorizacaoService.tierStatus(vendedor.id)).anunciar.liberado_pelo_grupo).toBe(true);
+        } finally {
+            process.env.MARKETPLACE_EXIGIR_VENDEDOR_APROVADO = prev;
+            await prisma.produtoVenda.deleteMany({ where: { grupo_vendedor_id: g.id } });
+            await prisma.usuarioIdentidade.deleteMany({ where: { usuario_id: vendedor.id } });
+            await prisma.grupo.delete({ where: { id: g.id } });
+        }
+    });
+
     // 2026-12-13: sem forma de entrega valendo não anuncia; o despacho só
     // vale com a conta do Melhor Envio conectada.
     it('MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA: sem entrega não anuncia; despacho sem conta não conta; com retirada, anuncia', async () => {

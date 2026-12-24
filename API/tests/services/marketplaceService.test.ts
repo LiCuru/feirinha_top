@@ -8,6 +8,8 @@ import { ProdutoVendaService } from '../../src/services/marketplace/produtoVenda
 import { AtividadeService } from '../../src/services/atividade/atividadeService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
+import { MelhorEnvioService } from '../../src/services/marketplace/melhorEnvioService';
+
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../../src/services/marketplace/avaliacaoVendedorService';
@@ -782,7 +784,10 @@ describe('CompraService + PIX', () => {
         const cedo = await CompraService.expirarPedidosNaoPagos();
         expect(cedo.expirados).toBe(0);
 
-        const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        // D157: 24 h para pagar + 1 h de folga. Com 24 h e meia ainda não cai;
+        // com 25 h e meia, cai.
+        expect((await CompraService.expirarPedidosNaoPagos(new Date(Date.now() + 24.5 * 60 * 60 * 1000))).expirados).toBe(0);
+        const muitoDepois = new Date(Date.now() + 25.5 * 60 * 60 * 1000);
         const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
         expect(expirados).toBeGreaterThanOrEqual(1);
 
@@ -1656,21 +1661,28 @@ describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
         return prisma.imagem.create({ data: { imagem_url: url, uploaded_by: userId, mime_type: 'image/png' } });
     }
 
-    it('a baixa Correios exige valor pago E recibo anexado', async () => {
+    /** Etiqueta do Melhor Envio no pedido (2026-12-20: sem ela não há despacho). */
+    async function comEtiqueta(compraId: string) {
+        await prisma.compra.update({ where: { id: compraId }, data: { frete_me_ordem_id: randomUUID() } });
+        return jest.spyOn(MelhorEnvioService, 'rastrear').mockResolvedValue({ status: 'posted', rastreio: 'ME26ABC12DE' });
+    }
+
+    it('2026-12-20: a baixa do despacho exige a etiqueta — rastreio, valor e recibo digitados não bastam', async () => {
         const compra = await compraCorreiosPaga();
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
-        // Sem rastreio → recusa; sem valor → recusa; sem recibo → recusa; nada mudou.
-        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/rastreio/);
-        await expect(CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR')).rejects.toThrow(/pagou nos Correios/);
-        await expect(CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5)).rejects.toThrow(/comprovante/i);
-        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, frete_rastreio: true } })))
-            .toEqual({ status: 'conferido', frete_rastreio: null });
-        // Com o recibo no pedido, fecha — e grava rastreio + valor.
         const img = await imagemDe(vendedor.id);
         await CompraService.anexarComprovanteFrete(compra.id, vendedor.id, img.id);
-        expect((await CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5)).status).toBe('entregue');
-        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { frete_rastreio: true } }))?.frete_rastreio).toBe('AA123456789BR');
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
+        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, frete_rastreio: true } })))
+            .toEqual({ status: 'conferido', frete_rastreio: null });
+        // Com a etiqueta, fecha — e o código gravado é o do Melhor Envio, não o digitado.
+        const rastrear = await comEtiqueta(compra.id);
+        try {
+            expect((await CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5)).status).toBe('entregue');
+            expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { frete_rastreio: true } }))?.frete_rastreio).toBe('ME26ABC12DE');
+        } finally { rastrear.mockRestore(); }
         // Retirada/local não pedem nada disso.
         const outra = await compraCorreiosPaga();
         await prisma.compra.update({ where: { id: outra.id }, data: { frete_metodo: 'retirada' } });
@@ -1686,7 +1698,11 @@ describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
 
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
-        await CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5);
+        const rastrear = await comEtiqueta(compra.id);
+        // A08-1 (2026-12-21): o valor pago é o que a COMPRA DA ETIQUETA gravou;
+        // o que vem digitado na baixa é ignorado.
+        await prisma.compra.update({ where: { id: compra.id }, data: { frete_custo_real: 18.5 } });
+        try { await CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 99); } finally { rastrear.mockRestore(); }
 
         // Depois da baixa ainda anexa — e substitui o ponteiro (um por pedido).
         const img2 = await imagemDe(vendedor.id);
@@ -2183,7 +2199,7 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
         expect(buyerNotifs.some((n: any) => n.tipo === 'pedido_cancelado' && n.ref_id === sellerSide.id)).toBe(true);
     });
 
-    it('refund emits pedido_reembolsado to the buyer', async () => {
+    it('refund with the receipt emits reembolso_comprovante to the buyer', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await pagarPix(compra.pix!.txid, 'E1');
@@ -2191,8 +2207,12 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
         await CompraService.refund(compra.id, vendedor.id, prova.id);
 
         const buyerNotifs = await NotificacaoService.list(comprador.id, {});
-        const aviso = buyerNotifs.find((n: any) => n.tipo === 'pedido_reembolsado' && n.ref_id === compra.id);
+        // O comprovante veio junto: o aviso é o do comprovante (abre o pedido
+        // direto), e não chega um segundo aviso de "pedido reembolsado".
+        const aviso = buyerNotifs.find((n: any) => n.tipo === 'reembolso_comprovante' && n.ref_id === compra.id);
         expect(aviso).toBeTruthy();
+        expect(aviso?.url).toBe(`/mercado?compra=${compra.id}&evento=reembolso_comprovante`);
+        expect(buyerNotifs.some((n: any) => n.tipo === 'pedido_reembolsado' && n.ref_id === compra.id)).toBe(false);
         // Com o comprovante junto, o aviso já pede a confirmação do comprador.
         expect(aviso?.corpo).toMatch(/comprovante/i);
     });

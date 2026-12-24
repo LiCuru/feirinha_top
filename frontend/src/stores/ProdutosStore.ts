@@ -1,3 +1,4 @@
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import { defineStore } from 'pinia';
 import ENDERECO_DE_REDE_DA_API from '../environment/environment';
 import { useAuthStore } from './AuthStore';
@@ -54,8 +55,9 @@ export const useProdutosStore = defineStore( 'Produtos', {
             this.erroMeus = null;
             console.log('[getMeusProdutos] Fetching', baseUrl, 'token?', !!authStore.sessionToken);
             const res = await fetch(baseUrl, {
+              credentials: CREDENCIAIS_DA_SESSAO,
               headers: {
-                'Authorization': `Bearer ${authStore.sessionToken}`
+                ...cabecalhoDeSessao(),
               }
             });
             console.log('[getMeusProdutos] Status', res.status);
@@ -126,8 +128,9 @@ export const useProdutosStore = defineStore( 'Produtos', {
                   //http://192.168.2.23
                 const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/produtos/${id}`, {
                   method: 'DELETE',
+                  credentials: CREDENCIAIS_DA_SESSAO,
                   headers: {
-                    'Authorization': `Bearer ${authStore.sessionToken}`
+                    ...cabecalhoDeSessao(),
                   }
                 });
             
@@ -161,9 +164,10 @@ export const useProdutosStore = defineStore( 'Produtos', {
               
               const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/produtos/${id}`, {
                 method: 'PUT',
+                credentials: CREDENCIAIS_DA_SESSAO,
                 headers: {
                   'Content-Type': 'application/json',
-                  'Authorization': `Bearer ${authStore.sessionToken}`
+                  ...cabecalhoDeSessao(),
                 },
                 body: JSON.stringify(bodyData),
               });
@@ -211,9 +215,10 @@ export const useProdutosStore = defineStore( 'Produtos', {
               
               const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/produtos/`, {
                 method: 'POST',
+                credentials: CREDENCIAIS_DA_SESSAO,
                 headers: {
                   'Content-Type': 'application/json',
-                  'Authorization': `Bearer ${authStore.sessionToken}`
+                  ...cabecalhoDeSessao(),
                 },
                 body: JSON.stringify(bodyData),
               });

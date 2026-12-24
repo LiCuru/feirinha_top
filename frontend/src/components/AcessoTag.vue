@@ -80,8 +80,7 @@ const alvo = typeof document !== 'undefined' && document.getElementById(ACESSO_S
 </script>
 
 <style scoped lang="sass">
-// `$content` is the app's content column — the same 45rem TopMenu's
-// `.container`, TituloSticky and the lens banner cap themselves to.
+// `$content` is the app's content column — the same 45rem TopMenu and TituloSticky use.
 $content: 45rem
 
 // Linha própria, centralizada sob o título (2026-11-28; antes ficava à

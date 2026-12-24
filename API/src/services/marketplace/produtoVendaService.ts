@@ -16,6 +16,7 @@ import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from './grupoVendedorAutorizacaoService';
+import { IdentidadeService } from '../user/identidadeService';
 import { AtividadeService } from '../atividade/atividadeService';
 import { rotuloAtividade } from '../atividade/atividadeRotulo';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
@@ -514,19 +515,25 @@ export class ProdutoVendaService {
         // Tier 0 do onboarding de vendedor: todo anúncio exige a aprovação
         // manual na fila usuario_vendedor_autorizacao (documentos + revisão de
         // moderador). Desligável em dev via MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false.
+        //
+        // D152 (2026-12-20): anúncio PELO GRUPO deixou de exigir também a
+        // aprovação da pessoa como vendedora. Quem pede a venda do grupo já
+        // informa nome, CPF e documento, e a moderação já aprova o grupo;
+        // pedir "Quero vender" em seguida repetia endereço, Pix, cadastro
+        // fiscal e forma de entrega, agora os da pessoa, para um anúncio que
+        // usa só os do grupo. Pelo grupo vale: venda do grupo aprovada +
+        // identidade aprovada de quem anuncia (a mesma trava da lente, D137).
         if (VendedorAutorizacaoService.aprovacaoExigida()) {
-            const aprovado = await VendedorAutorizacaoService.isApproved(userId);
-            if (!aprovado) {
+            if (grupoId) {
+                if (!(await GrupoVendedorAutorizacaoService.isApproved(grupoId))) {
+                    throw new ForbiddenError(
+                        'O grupo ainda não tem autorização de venda. Quem criou o grupo precisa solicitá-la na página do grupo e aguardar a aprovação da plataforma.',
+                    );
+                }
+                await IdentidadeService.exigirAprovada(userId, grupoId);
+            } else if (!(await VendedorAutorizacaoService.isApproved(userId))) {
                 throw new ForbiddenError(
                     'Seu cadastro de vendedor ainda não foi aprovado. Envie sua solicitação com documentos em "Quero vender".',
-                );
-            }
-            // Anúncio grupo-branded exige TAMBÉM a autorização do GRUPO —
-            // solicitada pelo dono e aprovada por um admin da plataforma.
-            // As duas filas se compõem: pessoa aprovada + grupo aprovado.
-            if (grupoId && !(await GrupoVendedorAutorizacaoService.isApproved(grupoId))) {
-                throw new ForbiddenError(
-                    'O grupo ainda não tem autorização de venda. Quem criou o grupo precisa solicitá-la na página do grupo e aguardar a aprovação da plataforma.',
                 );
             }
         }
@@ -881,6 +888,7 @@ export class ProdutoVendaService {
         });
         if (!produto || produto.grupo_vendedor_id !== grupoId) throw new NotFoundError('Anúncio');
         if (produto.aprovado_em) throw new ValidationError('Este anúncio já foi aprovado');
+        await this.exigirPodeIrAoAr(produtoId);
         // D48: aprovar é o que põe o anúncio à venda — passa pela mesma trava
         // do anunciar. Sem isso, editar + re-aprovar contornava o atraso.
         await GrupoRepasseService.exigirCicloDefinido(grupoId);
@@ -1760,8 +1768,54 @@ export class ProdutoVendaService {
         return limpo.slice(0, 80);
     }
 
+    /**
+     * O anúncio foi tirado do ar pela MODERAÇÃO e ainda não foi devolvido?
+     * (A01-1, revisão de 2026-12-21.) A retirada grava `ativo: false` e o
+     * evento `retirado_moderacao`; antes, nada lia esse evento, e a dona
+     * religava o anúncio com um PUT {ativo: true}. Vale o evento mais recente
+     * entre "retirado" e "devolvido".
+     */
+    static async retiradoPelaModeracao(produtoId: string): Promise<boolean> {
+        const ultimo = await prisma.produtoEvento.findFirst({
+            where: { produto_id: produtoId, tipo: { in: ['retirado_moderacao', 'devolvido_moderacao'] } },
+            orderBy: { created_at: 'desc' },
+            select: { tipo: true },
+        });
+        return ultimo?.tipo === 'retirado_moderacao';
+    }
+
+    /** Trava de quem quer pôr o anúncio à venda (ligar ou aprovar). */
+    private static async exigirPodeIrAoAr(produtoId: string): Promise<void> {
+        const row = await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { excluido_em: true, usuario_vendedor_id: true, grupo_vendedor_id: true } });
+        if (!row) throw new NotFoundError('Produto');
+        // Lixeira: só "restaurar" tira de lá (e devolve pausado).
+        if (row.excluido_em) throw new ValidationError('Este anúncio está na lixeira. Restaure-o antes de colocá-lo à venda.');
+        if (await this.retiradoPelaModeracao(produtoId)) {
+            throw new ForbiddenError('Este anúncio foi retirado pela moderação e não pode ser reativado. Fale com a moderação.');
+        }
+        // A01-5: a autorização de venda tem de estar valendo AGORA, não só no
+        // dia em que o anúncio nasceu (uma revogação pausa os anúncios; sem
+        // isto, religar desfazia a revogação).
+        if (VendedorAutorizacaoService.aprovacaoExigida()) {
+            const autorizado = row.grupo_vendedor_id
+                ? await GrupoVendedorAutorizacaoService.isApproved(row.grupo_vendedor_id)
+                : !!row.usuario_vendedor_id && (await VendedorAutorizacaoService.isApproved(row.usuario_vendedor_id));
+            if (!autorizado) throw new ForbiddenError('A autorização de venda não está aprovada; o anúncio não pode ir ao ar.');
+        }
+    }
+
+    /** Moderação devolve o anúncio à dona: ele continua pausado, mas ela pode religar. */
+    static async devolverPelaModeracao(produtoId: string, moderadorId: string, motivo: string | null) {
+        const produto = await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { id: true } });
+        if (!produto) throw new NotFoundError('Produto');
+        if (!(await this.retiradoPelaModeracao(produtoId))) throw new ValidationError('Este anúncio não está retirado pela moderação');
+        await this.registrarEvento(prisma, produtoId, 'devolvido_moderacao', moderadorId, (motivo ?? '').trim() || null);
+        return { ok: true };
+    }
+
     static async update(id: string, userId: string, input: UpdateProdutoInput) {
         const { grupoVendedorId } = await this.assertCanManage(id, userId);
+        if (input.ativo === true) await this.exigirPodeIrAoAr(id);
         // D42: responsável só em anúncio do grupo; pessoa do grupo do anúncio.
         // Limpar (null) não deixa o anúncio "do grupo": volta para quem o
         // publicou (2026-10-20) — todo anúncio tem quem o produziu.

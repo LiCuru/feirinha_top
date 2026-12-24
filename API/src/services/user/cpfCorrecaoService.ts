@@ -1,3 +1,4 @@
+import { recusarDecisaoSobreSiMesma } from '../security/protecaoDeOperador';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { AppError, NotFoundError, ValidationError } from '../../middleware/errorHandler';
@@ -173,6 +174,7 @@ export class CpfCorrecaoService {
         const pedido = await prisma.usuarioCpfCorrecao.findUnique({ where: { id }, select: SELECT });
         if (!pedido) throw new NotFoundError('Pedido de correção');
         if (pedido.status !== 'pendente') throw new ValidationError(`Este pedido já está ${pedido.status}`);
+        await recusarDecisaoSobreSiMesma(pedido.usuario_id, moderadorId, 'aprovar a correção do seu próprio CPF');
         const dono = await prisma.usuario.findFirst({ where: { cpf: pedido.cpf_novo, id: { not: pedido.usuario_id } }, select: { id: true } });
         if (dono) throw new ValidationError('O CPF novo já está cadastrado em outra conta — recuse o pedido');
         try {

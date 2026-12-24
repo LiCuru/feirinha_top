@@ -43,7 +43,10 @@ export class BancoSimulador {
     private static tokens = new Map<string, number>();
 
     static disponivel(): boolean {
-        return process.env.NODE_ENV !== 'production' && process.env.PIX_BANCO_SIMULADOR === 'true';
+        // Só em development/test, por lista (A05-4, 2026-12-21): antes bastava
+        // NÃO ser 'production' — staging, vazio ou erro de digitação ligavam o
+        // banco de mentira, cujas rotas são públicas.
+        return ['development', 'test'].includes(process.env.NODE_ENV ?? '') && process.env.PIX_BANCO_SIMULADOR === 'true';
     }
 
     private static dados(): Record<string, CobSimulada> {

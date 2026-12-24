@@ -240,9 +240,12 @@ describe('TwoFactorService', () => {
     });
 
     /** Helper: plant a known plain token as a bcrypt-hashed pending recovery record. */
+    // Desde 2026-12-21 (A07-3) o link leva `<id da linha>.<segredo>`.
+    let ultimoRegistroId = '';
+    const linkDe = (segredo: string) => `${ultimoRegistroId}.${segredo}`;
     async function plantRecovery(plainToken: string, expiresInMs = 60 * 60 * 1000) {
       const tokenHash = await bcrypt.hash(plainToken, 10);
-      return prisma.twoFactorRecovery.create({
+      const r = await prisma.twoFactorRecovery.create({
         data: {
           usuario_id: testUserId,
           token_hash:  tokenHash,
@@ -250,26 +253,28 @@ describe('TwoFactorService', () => {
           expires_at:  new Date(Date.now() + expiresInMs),
         }
       });
+      ultimoRegistroId = r.id;
+      return r;
     }
 
     it('should reject an invalid token', async () => {
       await plantRecovery('VALIDTOKEN');
       await expect(
-        TwoFactorService.verifyTwoFactorRecovery('WRONGTOKEN', testPassword)
+        TwoFactorService.verifyTwoFactorRecovery(linkDe('WRONGTOKEN'), testPassword)
       ).rejects.toThrow('Token de recuperação inválido ou expirado');
     });
 
     it('should reject an expired token', async () => {
       await plantRecovery('EXPIREDTOKEN', -1000); // already in the past
       await expect(
-        TwoFactorService.verifyTwoFactorRecovery('EXPIREDTOKEN', testPassword)
+        TwoFactorService.verifyTwoFactorRecovery(linkDe('EXPIREDTOKEN'), testPassword)
       ).rejects.toThrow('Token de recuperação inválido ou expirado');
     });
 
     it('should reject a wrong password', async () => {
       await plantRecovery('MYTOKEN');
       await expect(
-        TwoFactorService.verifyTwoFactorRecovery('MYTOKEN', 'WrongPassword!')
+        TwoFactorService.verifyTwoFactorRecovery(linkDe('MYTOKEN'), 'WrongPassword!')
       ).rejects.toThrow('Senha incorreta');
 
       // Failure attempt should be logged
@@ -282,7 +287,7 @@ describe('TwoFactorService', () => {
 
     it('should disable 2FA on successful recovery', async () => {
       await plantRecovery('GOODTOKEN');
-      const result = await TwoFactorService.verifyTwoFactorRecovery('GOODTOKEN', testPassword);
+      const result = await TwoFactorService.verifyTwoFactorRecovery(linkDe('GOODTOKEN'), testPassword);
 
       expect(result.success).toBe(true);
 
@@ -296,7 +301,7 @@ describe('TwoFactorService', () => {
 
     it('should mark the recovery record as completed', async () => {
       const record = await plantRecovery('MYTOKEN2');
-      await TwoFactorService.verifyTwoFactorRecovery('MYTOKEN2', testPassword);
+      await TwoFactorService.verifyTwoFactorRecovery(linkDe('MYTOKEN2'), testPassword);
 
       const updated = await prisma.twoFactorRecovery.findUnique({ where: { id: record.id } });
       expect(updated!.status).toBe('completed');
@@ -315,7 +320,7 @@ describe('TwoFactorService', () => {
       });
 
       await plantRecovery('REVOKETOKEN');
-      await TwoFactorService.verifyTwoFactorRecovery('REVOKETOKEN', testPassword);
+      await TwoFactorService.verifyTwoFactorRecovery(linkDe('REVOKETOKEN'), testPassword);
 
       const updatedSession = await prisma.sessao.findUnique({ where: { id: session.id } });
       expect(updatedSession!.revoked).toBe(true);
@@ -327,7 +332,7 @@ describe('TwoFactorService', () => {
 
     it('should log a successful recovery_verify attempt', async () => {
       await plantRecovery('LOGTOKEN');
-      await TwoFactorService.verifyTwoFactorRecovery('LOGTOKEN', testPassword);
+      await TwoFactorService.verifyTwoFactorRecovery(linkDe('LOGTOKEN'), testPassword);
 
       const attempt = await prisma.twoFactorAttempt.findFirst({
         where: { usuario_id: testUserId, attempt_type: 'recovery_verify', success: true }
@@ -337,7 +342,7 @@ describe('TwoFactorService', () => {
 
     it('should not allow token reuse (already completed)', async () => {
       await plantRecovery('ONCETOKEN');
-      await TwoFactorService.verifyTwoFactorRecovery('ONCETOKEN', testPassword);
+      await TwoFactorService.verifyTwoFactorRecovery(linkDe('ONCETOKEN'), testPassword);
 
       // Re-enable 2FA so the service doesn't bail out for a different reason
       await setTwoFactorEnabled(testUserId, true, testUserId);
@@ -347,7 +352,7 @@ describe('TwoFactorService', () => {
       });
 
       await expect(
-        TwoFactorService.verifyTwoFactorRecovery('ONCETOKEN', testPassword)
+        TwoFactorService.verifyTwoFactorRecovery(linkDe('ONCETOKEN'), testPassword)
       ).rejects.toThrow('Token de recuperação inválido ou expirado');
     });
   });

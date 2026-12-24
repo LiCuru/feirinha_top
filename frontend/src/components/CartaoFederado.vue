@@ -11,21 +11,21 @@
     operadora cadastrou. A marca "De outra feirinha" fica sempre à vista: a
     pessoa precisa saber que está saindo desta.
   -->
-  <div class="cartao-federado" data-test="cartao-federado">
-    <div class="origem" data-test="federado-origem">
-      <span class="origem-rotulo">De outra feirinha</span>
-      <span class="origem-nome">{{ item.federado.feirinha_nome }}</span>
-    </div>
-
-    <div class="vendedor">
-      <n-avatar round :size="28" class="vendedor-avatar">{{ iniciais }}</n-avatar>
-      <a
-        v-if="item.federado.url_vendedor"
-        class="vendedor-nome is-link" :style="estiloLink"
-        :href="item.federado.url_vendedor" target="_blank" rel="noopener"
-        data-test="federado-vendedor"
-      >{{ item.vendedor_nome }}</a>
-      <span v-else class="vendedor-nome" data-test="federado-vendedor">{{ item.vendedor_nome }}</span>
+  <div class="produto-card cartao-federado" data-test="cartao-federado">
+    <div class="produto-seller">
+      <n-avatar round :size="28" class="seller-avatar">{{ iniciais }}</n-avatar>
+      <div class="produto-seller-textos">
+        <a
+          v-if="item.federado.url_vendedor"
+          class="produto-seller-nome" :style="estiloLink"
+          :href="item.federado.url_vendedor" target="_blank" rel="noopener"
+          data-test="federado-vendedor"
+        >{{ item.vendedor_nome }}</a>
+        <span v-else class="produto-seller-nome" data-test="federado-vendedor">{{ item.vendedor_nome }}</span>
+        <div class="origem" data-test="federado-origem">
+          De outra feirinha · <strong>{{ item.federado.feirinha_nome }}</strong>
+        </div>
+      </div>
     </div>
 
     <!-- Mais de uma foto, ou alguma produção vinculada: o mesmo carrossel do
@@ -35,11 +35,11 @@
     <n-carousel
       v-if="comCarrossel"
       :show-dots="true" :show-arrow="true" :autoplay="false"
-      class="carrossel carousel-fit" data-test="federado-carrossel"
+      class="produto-carousel carousel-fit" data-test="federado-carrossel"
     >
       <div
         v-for="img in item.imagens" :key="img.id"
-        class="carousel-fit-slide slide" role="link" tabindex="0"
+        class="carousel-fit-slide produto-carousel-slide" role="link" tabindex="0"
         :aria-label="`Abrir ${item.titulo} em ${item.federado.feirinha_nome}`"
         data-test="federado-slide-foto"
         @pointerdown="toqueInicio" @pointerup="toqueFim($event, () => abrir(item.federado.url_anuncio))"
@@ -49,44 +49,44 @@
       </div>
       <div
         v-for="p in producoes" :key="`producao:${p.id}`"
-        class="carousel-fit-slide slide slide-producao" role="link" tabindex="0"
+        class="carousel-fit-slide produto-carousel-slide" role="link" tabindex="0"
         :aria-label="`Ver a produção de ${item.titulo} em ${item.federado.feirinha_nome}`"
         data-test="federado-slide-producao"
         @pointerdown="toqueInicio" @pointerup="toqueFim($event, () => abrir(p.url))"
         @keyup.enter="abrir(p.url)"
       >
         <img :src="miniaturaDe(p.imagem_url)" alt="" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, p.imagem_url)" />
-        <div class="producao-capa">
-          <n-icon :size="52" :color="themeVars.infoColor" class="producao-icone"><IconeAba nome="plantas" /></n-icon>
-          <span class="producao-rotulo" :style="estiloLink">Clique para ver a produção</span>
-          <span class="producao-onde">em {{ item.federado.feirinha_nome }}</span>
-        </div>
+        <ChamadaProducao rotulo="Clique para ver a produção" :feirinha="item.federado.feirinha_nome" />
       </div>
     </n-carousel>
-    <a v-else class="foto" :href="item.federado.url_anuncio" target="_blank" rel="noopener" :aria-label="`Abrir ${item.titulo} em ${item.federado.feirinha_nome}`">
-      <img v-if="foto" :src="miniaturaDe(foto)" :alt="item.titulo" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, foto)" />
-      <span v-else class="foto-vazia">🧺</span>
+    <a v-else class="foto carousel-fit" :href="item.federado.url_anuncio" target="_blank" rel="noopener" :aria-label="`Abrir ${item.titulo} em ${item.federado.feirinha_nome}`">
+      <div v-if="foto" class="carousel-fit-slide">
+        <img :src="miniaturaDe(foto)" :alt="item.titulo" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, foto)" />
+      </div>
+      <div v-else class="produto-carousel produto-carousel-empty">
+        <span class="produto-emoji">🧺</span>
+      </div>
     </a>
 
-    <div class="info">
-      <a class="titulo" :href="item.federado.url_anuncio" target="_blank" rel="noopener" data-test="federado-titulo">{{ item.titulo }}</a>
-      <div v-if="item.preco_min != null" class="preco" data-test="federado-preco">
-        <span v-if="item.preco_max != null && item.preco_max > item.preco_min" class="desde">desde</span>
-        {{ brl(item.preco_min) }}<span v-if="item.unidade" class="unidade"> / {{ item.unidade }}</span>
+    <div class="produto-info">
+      <a class="produto-titulo clickable" :href="item.federado.url_anuncio" target="_blank" rel="noopener" data-test="federado-titulo">{{ item.titulo }}</a>
+      <div v-if="item.preco_min != null" class="produto-preco-row" data-test="federado-preco">
+        <div class="produto-preco">
+          <span v-if="item.preco_max != null && item.preco_max > item.preco_min" class="produto-preco-desde">desde</span>
+          {{ brl(item.preco_min) }}<span v-if="item.unidade" class="produto-unidade"> / {{ item.unidade }}</span>
+        </div>
       </div>
-      <p v-if="item.descricao" class="descricao">{{ item.descricao }}</p>
-      <!-- O mesmo selo do cartão de casa: mesma frase, mesma pílula verde,
-           encostada à direita. -->
-      <div class="entrega" data-test="federado-entrega">
+      <p v-if="item.descricao" class="produto-descricao">{{ item.descricao }}</p>
+      <div class="produto-entrega produto-entrega-envio" data-test="federado-entrega">
         <span>
           {{ entrega }}
-          <span v-if="aConfirmar" class="nota">· a confirmar pela sua cidade</span>
+          <span v-if="aConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
         </span>
       </div>
-      <div v-if="item.tags.length > 0" class="tags">
+      <div v-if="item.tags.length > 0" class="produto-tags">
         <n-tag
           v-for="t in item.tags" :key="t.id" size="small" round :bordered="false"
-          class="etiqueta" :class="{ filtra: etiquetasFiltram }"
+          class="etiqueta produto-tag" :class="{ 'produto-tag-filtra': etiquetasFiltram }"
           :role="etiquetasFiltram ? 'button' : undefined" :tabindex="etiquetasFiltram ? 0 : undefined"
           data-test="federado-tag"
           @click="etiquetasFiltram && emit('filtrar-etiqueta', t.nome)"
@@ -126,7 +126,7 @@
 import { ref, computed } from 'vue'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
-import IconeAba from './IconeAba.vue'
+import ChamadaProducao from './ChamadaProducao.vue'
 import { inicioDoToque, toqueValido } from '../utils/toqueSemRolagem'
 import { miniaturaDe, aoFalharMiniatura } from '../utils/miniatura'
 import { fraseDoSeloDeEntrega } from '../utils/seloDeEntrega'
@@ -222,165 +222,42 @@ async function esconder() {
 </script>
 
 <style scoped lang="sass">
-// Cor do cartão de fora (D121, 2026-12-07): roxo-berinjela, o único tom que o
-// app ainda não usava (azul = tocável, âmbar = marca, verde/amarelo/vermelho =
-// sucesso/aviso/erro). Reforça a faixa "De outra feirinha", que continua
-// sendo o aviso de verdade; a cor sozinha não basta para quem não distingue
-// tons. Sutil de propósito: o cartão de fora não pode chamar mais atenção que
-// o de casa. Uma cor só para todas as feirinhas de fora.
-$fora-fundo: #241f2e
-$fora-faixa: #3a2f4d
-$fora-filete: #9d86c9
+@use "./cartaoProduto"
 
+// O roxo identifica a origem em qualquer perfil. O nome fica visível
+// mesmo quando não há link para o vendedor.
 .cartao-federado
-  position: relative
-  background-color: $fora-fundo
-  border-left: 3px solid $fora-filete
-  border-radius: 8px
-  overflow: hidden
+  --janela-destaque: #c6a7f5
 
 .origem
-  display: flex
-  align-items: baseline
-  gap: 6px
-  flex-wrap: wrap
-  padding: 5px 10px
-  font-size: 0.74rem
-  background-color: $fora-faixa
-.origem-rotulo
-  text-transform: uppercase
-  letter-spacing: 0.04em
-  opacity: 0.7
-.origem-nome
-  font-weight: 700
+  color: var(--janela-destaque)
+  font: 500 .76rem/1.4 var(--janela-fonte)
+  letter-spacing: -.025em
   overflow-wrap: anywhere
 
-.vendedor
-  display: flex
-  align-items: center
-  gap: 10px
-  padding: 8px 10px
-  background-color: rgba(255, 255, 255, 0.03)
-.vendedor-avatar
-  flex-shrink: 0
-.vendedor-nome
-  font-size: 0.9rem
-  min-width: 0
-  overflow-wrap: anywhere
-  &.is-link
-    text-decoration: none
-    cursor: pointer
-
-.foto
-  display: flex
-  align-items: center
-  justify-content: center
-  width: 100%
-  max-height: min(48vh, 360px)
-  aspect-ratio: 4 / 3
-  background-color: rgba(0, 0, 0, 0.25)
-  overflow: hidden
-  text-decoration: none
-  img
-    width: 100%
-    height: 100%
-    object-fit: cover
-.foto-vazia
-  font-size: 2.4rem
-
-// Carrossel: as mesmas medidas do cartão de casa (ProdutoCard).
-:deep(.carrossel)
-  background-color: rgba(0, 0, 0, 0.25)
-  --carousel-fit-max-h: min(48vh, 360px)
-  --carousel-fit-fit: cover
-.slide
-  position: relative
-  cursor: pointer
-.producao-capa
-  position: absolute
-  inset: 0
-  display: flex
-  flex-direction: column
-  align-items: center
-  justify-content: center
-  gap: 8px
-  text-align: center
-  background: rgba(0, 0, 0, 0.5)
-.producao-icone
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6))
-.producao-rotulo
-  font-weight: 800
-  font-size: 1.7rem
-  line-height: 1.1
-  letter-spacing: 0.3px
-  padding: 0 16px
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7)
-.producao-onde
-  font-size: 0.82rem
-  color: rgba(255, 255, 255, 0.85)
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7)
-
-.info
-  padding: 8px 10px 12px
-
-.titulo
+.foto, a.produto-titulo
   display: block
-  font-weight: 600
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.82)
   text-decoration: none
-  &:hover
-    color: rgba(255, 255, 255, 1)
 
-.preco
-  color: #36ad6a
-  font-weight: 700
-.desde, .unidade
-  font-weight: 400
-  font-size: 0.8rem
-  color: rgba(255, 255, 255, 0.6)
-
-.descricao
-  font-size: 0.82rem
-  color: rgba(255, 255, 255, 0.7)
-  margin: 4px 0
-  white-space: pre-line
-  overflow-wrap: anywhere
-
-// Selo de entrega: cópia do `.produto-entrega` + `.produto-entrega-envio` do
-// cartão de casa (ProdutoCard). Se um mudar, mudar o outro.
-.entrega
-  display: flex
-  align-items: center
-  gap: 5px
-  width: fit-content
-  max-width: 100%
-  margin: 2px 0 4px auto
-  padding: 2px 8px
-  border-radius: 999px
-  font-size: 15.75px
-  line-height: 1.5
-  text-align: right
-  color: #63e2b7
-  background: rgba(99, 226, 183, 0.10)
-  border: 1px solid rgba(99, 226, 183, 0.28)
-  &:has(+ .tags)
-    margin-bottom: 0
-  & + .tags
-    margin-top: 15px
-.nota
-  opacity: 0.75
-
-.tags
+.produto-tags
   display: flex
   flex-wrap: wrap
-  gap: 6px
-  margin: 6px 0
-.filtra
-  cursor: pointer
+  justify-content: flex-end
+  gap: 4px 6px
+  margin: 4px 0 2px
 
 .ver
   margin-top: 8px
+  white-space: normal
+  height: auto
+  min-height: 36px
+  padding-block: 8px
+  line-height: 1.35
+  text-align: center
+  :deep(.n-button__content)
+    min-width: 0
+    overflow-wrap: anywhere
+
 .aviso
   font-size: 0.74rem
   opacity: 0.65

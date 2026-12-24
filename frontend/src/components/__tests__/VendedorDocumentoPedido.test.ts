@@ -106,9 +106,10 @@ describe('VendedorOnboarding — a pessoa responde ao pedido', () => {
         const [rota, form] = apiMock.postForm.mock.calls[0]!
         expect(rota).toBe('/auth/vendedor/autorizacao/s-1/documento-pedido')
         expect(((form as FormData).get('file') as File).name).toBe('cpf.jpg')
-        // Recarregou: a caixa do pedido some e fica o aviso de "na fila da moderação".
+        // Recarregou: a caixa do pedido some; fica o aviso de pedido na fila
+        // (no formulário, se ainda falta campo, ou na janela curta).
         expect(noCorpo('[data-test="doc-pedido"]')).toBeNull()
-        expect(document.body.textContent).toContain('Sua solicitação está na fila da moderação')
+        expect(document.body.textContent).toMatch(/na fila da moderação|Aguardando aprovação da moderação/)
     })
 
     it('solicitação comum na fila: nada de pedido de documento', async () => {

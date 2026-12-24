@@ -94,8 +94,9 @@ const Host = defineComponent({
     template: '<n-message-provider><moderacao /></n-message-provider>',
 })
 
-async function mountModeracao(): Promise<{ wrapper: VueWrapper; state: any }> {
-    const wrapper = mount(Host, { global: { plugins: [naive, router] } })
+async function mountModeracao(transicaoReal = false): Promise<{ wrapper: VueWrapper; state: any }> {
+    // O stub de Transition insere uma tag extra entre a trava de foco e o modal.
+    const wrapper = mount(Host, { global: { plugins: [naive, router], stubs: { transition: !transicaoReal } } })
     await flushPromises()
     const state = (wrapper.findComponent(Moderacao).vm as any).$.setupState
     return { wrapper, state }
@@ -157,6 +158,11 @@ describe('Moderacao — dados só depois de "Ver dados"', () => {
         expect(wrapper.find('[data-test="ver-dados"]').exists()).toBe(false)
         expect(wrapper.find('[data-test="vend-cadastro-cpf"]').text()).toBe('529.982.247-25')
         expect(wrapper.find('[data-test="vend-aprovar"]').exists()).toBe(true)
+        await wrapper.get('[data-test="ocultar-vendedor"]').trigger('click')
+        expect(wrapper.find('[data-test="vend-cadastro"]').exists()).toBe(false)
+        await wrapper.get('[data-test="ver-dados"] button').trigger('click')
+        await flushPromises()
+        expect(pedidos.filter((u) => u.endsWith('/vend-1/dados'))).toHaveLength(2)
         wrapper.unmount()
     })
 })
@@ -208,6 +214,7 @@ describe('Moderacao — a fila se atualiza quando chega um aviso', () => {
         expect(await recarregou('moderacao_sementes_pedido')).toEqual(['/auth/sementes/autorizacao'])
         expect(await recarregou('moderacao_denuncia')).toEqual(['/auth/denuncias'])
         expect(await recarregou('moderacao_denuncia_usuario')).toContain('/auth/denuncias-usuarios')
+        expect(await recarregou('moderacao_entrega_sem_nota')).toEqual(['/auth/moderacao/vendas-sem-nota'])
         expect(await recarregou('cpf_correcao_pedida')).toEqual(['/auth/moderacao/cpf-correcoes?status=pendente'])
         expect(await recarregou('pedido_pago')).toEqual([])
         wrapper.unmount()
@@ -424,7 +431,7 @@ describe('Moderacao — aba Usuários', () => {
     })
 
     it('"Procedente — Suspender" abre o modal de motivo e confirma via /review', async () => {
-        const { wrapper, state } = await mountModeracao()
+        const { wrapper, state } = await mountModeracao(true)
         state.aba = 'usuarios'
         await flushPromises()
 
@@ -442,9 +449,12 @@ describe('Moderacao — aba Usuários', () => {
         expect(bodyTexto()).toContain('A conta de Fulano Denunciado será suspensa')
         const textarea = document.body.querySelector('.n-modal-container textarea, .n-modal textarea') as HTMLTextAreaElement | null
         expect(textarea).not.toBeNull()
+        textarea!.focus()
+        expect(document.activeElement).toBe(textarea)
+        expect(textarea!.labels?.[0]?.textContent).toContain('Motivo da decisão')
 
         // Sem texto o Confirmar fica travado.
-        const confirmar = botaoNoBody('Confirmar')
+        const confirmar = botaoNoBody('Suspender conta')
         expect(confirmar).toBeDefined()
         expect(confirmar!.disabled).toBe(true)
 
@@ -452,9 +462,9 @@ describe('Moderacao — aba Usuários', () => {
         textarea!.dispatchEvent(new Event('input'))
         await flushPromises()
         expect(state.reasonText).toBe('Assédio comprovado nas mensagens')
-        expect(botaoNoBody('Confirmar')!.disabled).toBe(false)
+        expect(botaoNoBody('Suspender conta')!.disabled).toBe(false)
 
-        botaoNoBody('Confirmar')!.click()
+        botaoNoBody('Suspender conta')!.click()
         await flushPromises()
 
         expect(apiMock.post).toHaveBeenCalledWith(
@@ -536,7 +546,7 @@ describe('Moderacao — aba Usuários: suspender uma conta direto', () => {
 
         state.reasonText = 'Conta suspensa para verificação de identidade.'
         await flushPromises()
-        botaoNoBody('Confirmar')!.click()
+        botaoNoBody('Suspender conta')!.click()
         await flushPromises()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/usuarios/u-falsa/suspender', { motivo: 'Conta suspensa para verificação de identidade.' })
         // Fecha, limpa a busca e recarrega a lista de suspensas.
@@ -622,7 +632,7 @@ describe('Moderacao — aba Vendedores', () => {
         // Confirmar dispara a aprovação.
         await aprovar.trigger('click')
         await flushPromises()
-        const confirmar = [...document.body.querySelectorAll('.n-dialog button')]
+        const confirmar = [...document.body.querySelectorAll('[role="dialog"] button')]
             .find((b) => b.textContent?.trim() === 'Aprovar') as HTMLButtonElement
         expect(confirmar).toBeDefined()
         confirmar.click()
@@ -690,7 +700,7 @@ describe('Moderacao — aba Grupos (dados fiscais, quem pediu, identidade)', () 
         expect(state.showConfirmModal).toBe(true)
         expect(bodyTexto()).toContain('solicitada por Beltrana (CPF ***.982.247-**, identidade aprovada)')
         expect(apiMock.post).not.toHaveBeenCalled()
-        const confirmar = [...document.body.querySelectorAll('.n-dialog button')]
+        const confirmar = [...document.body.querySelectorAll('[role="dialog"] button')]
             .find((b) => b.textContent?.trim() === 'Aprovar') as HTMLButtonElement
         confirmar.click()
         await flushPromises()
@@ -741,6 +751,31 @@ describe('Moderacao — aba Grupos (dados fiscais, quem pediu, identidade)', () 
         expect(wrapper.find('[data-test="grupo-aprovar-trava"]').text()).toContain('identidade aprovada')
         wrapper.unmount()
     })
+
+    // 2026-12-20: aprovada a identidade de quem pediu, o cartão do grupo destrava
+    // na hora, sem recarregar a página.
+    it('aprovar a identidade na aba Identidades relê a fila de grupos e destrava o "Aprovar" do grupo', async () => {
+        let aprovada = false
+        const IDENT = { id: 'id-2', usuario: DENUNCIANTE, status: 'pendente', enviado_em: '2026-12-20T10:00:00.000Z', reviewed_at: null, rejection_reason: null, cpf: null, arquivo_url: 'data:image/png;base64,AAAA', conta_anterior_candidata: null, conta_anterior_vinculada_em: null }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/grupo-vendedor/autorizacao')) return ok([aprovada ? { ...GRUPO_SEM_IDENTIDADE, solicitante_dados: { ...SOLICITANTE_OK, identidade: { id: 'id-2', status: 'aprovada', arquivo_url: null } } } : GRUPO_SEM_IDENTIDADE])
+            if (url.startsWith('/auth/moderacao/identidades?status=pendente')) return ok(aprovada ? [] : [IDENT])
+            return ok([])
+        })
+        apiMock.post.mockImplementation(async (url: string) => { if (url === '/auth/moderacao/identidades/id-2/aprovar') aprovada = true; return ok({}) })
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'grupos'
+        await flushPromises()
+        expect(wrapper.find('[data-test="grupo-aprovar"]').attributes('disabled')).toBeDefined()
+
+        await state.aprovarIdentidade('id-2')
+        await flushPromises()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/identidades/id-2/aprovar')
+        expect(wrapper.find('[data-test="grupo-aprovar"]').attributes('disabled')).toBeUndefined()
+        expect(wrapper.find('[data-test="grupo-aprovar-trava"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="grupo-identidade"]').text()).toContain('aprovada')
+        wrapper.unmount()
+    })
 })
 
 describe('Moderacao — aba Grupos: suspender o grupo (D103)', () => {
@@ -780,7 +815,7 @@ describe('Moderacao — aba Grupos: suspender o grupo (D103)', () => {
         apiMock.post.mockResolvedValue(ok({ pedidos_cancelados: 1, pedidos_avisados: 1 }))
         state.reasonText = 'Grupo suspenso para verificação.'
         await flushPromises()
-        botaoNoBody('Confirmar')!.click()
+        botaoNoBody('Suspender grupo')!.click()
         await flushPromises()
         // O id enviado é o do GRUPO, não o da linha da autorização.
         expect(apiMock.post).toHaveBeenCalledWith('/auth/moderacao/grupos/g1/suspender', { motivo: 'Grupo suspenso para verificação.' })
@@ -841,19 +876,25 @@ describe('Moderacao — grade de subabas do celular', () => {
 
 // 2026-12-18: a subaba aberta vai para o endereço, para o Voltar reabrir a mesma fila.
 describe('Moderacao — a subaba fica no endereço', () => {
-    it('trocar de subaba troca o ?aba= sem criar entrada nova no histórico', async () => {
+    // 2026-12-19 (pedido dela): cada troca de subaba vira um passo do Voltar.
+    // Antes a troca substituía a entrada do histórico e o Voltar saía da tela.
+    it('trocar de subaba escreve o ?aba= e o Voltar reabre a subaba anterior', async () => {
         apiMock.get.mockImplementation(async () => ok([]))
         await router.push('/moderacao')
         const { wrapper } = await mountModeracao()
         await flushPromises()
-        const substituir = vi.spyOn(router, 'replace')
-        const empurrar = vi.spyOn(router, 'push')
+        await wrapper.find('[data-test="subaba-identidades"]').trigger('click')
+        await flushPromises()
         await wrapper.find('[data-test="subaba-repasses"]').trigger('click')
         await flushPromises()
-        expect(substituir).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ aba: 'repasses' }) }))
         expect(router.currentRoute.value.query.aba).toBe('repasses')
-        expect(empurrar).not.toHaveBeenCalled()
-        substituir.mockRestore(); empurrar.mockRestore()
+        router.back(); await flushPromises()
+        expect(wrapper.find('[data-test="subaba-identidades"]').classes()).toContain('ativa')
+        router.back(); await flushPromises()
+        expect(wrapper.find('[data-test="subaba-vendedores"]').classes()).toContain('ativa')
+        expect(router.currentRoute.value.name).toBe('moderacao')
+        await wrapper.find('[data-test="subaba-repasses"]').trigger('click')
+        await flushPromises()
         wrapper.unmount()
         // Reabrir a tela nesse endereço (o que o Voltar faz) cai na mesma fila.
         const de_novo = await mountModeracao()

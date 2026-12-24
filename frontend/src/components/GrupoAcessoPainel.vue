@@ -26,7 +26,8 @@
     <!-- 1. o grupo -->
     <div v-if="funcionalidade === 'produtos'" class="bloco">
       <div class="bloco-titulo">O grupo</div>
-      <n-tag v-if="vendaStatus?.autorizado" type="success" size="small">
+      <p v-if="!vendaStatus" class="sub">Não foi possível consultar a autorização de venda.</p>
+      <n-tag v-else-if="vendaStatus.autorizado" type="success" size="small">
         {{ nomeGrupo }} pode vender
       </n-tag>
       <n-tag v-else-if="vendaStatus?.ultima?.status === 'pendente'" type="warning" size="small">
@@ -73,8 +74,8 @@
       </p>
       <p v-else class="sub">
         {{ nivel === 'visualizar'
-          ? `Para ${verboGerenciar}, alguém que gerencia o grupo precisa te dar “${funcionalidade} / gerenciar”.`
-          : `Para ${verboVer}, alguém que gerencia o grupo precisa te dar “${funcionalidade} / visualizar” (ou gerenciar).` }}
+          ? `Para ${verboGerenciar}, alguém que gerencia o grupo precisa te dar “${rotuloFuncionalidade(funcionalidade)} / gerenciar”.`
+          : `Para ${verboVer}, alguém que gerencia o grupo precisa te dar “${rotuloFuncionalidade(funcionalidade)} / visualizar” (ou gerenciar).` }}
       </p>
     </div>
 
@@ -84,19 +85,20 @@
       <n-space v-if="gestores.length" size="small" style="flex-wrap: wrap;">
         <n-tag v-for="g in gestores" :key="g.id" size="small" round>{{ g.nome }}</n-tag>
       </n-space>
-      <p v-else class="sub">Não foi possível listar os gestores agora.</p>
+      <div v-else class="sub">
+        Não foi possível listar os gestores agora.
+        <n-button ghost type="warning" @click="carregar">Tentar de novo</n-button>
+      </div>
       <div class="acao">
         <n-button
-          v-if="!jaPedido"
+          v-if="!jaPedido && gestores.length"
           type="primary"
-          size="small"
           :loading="pedindo"
-          :disabled="gestores.length === 0"
           @click="pedir"
         >
           Pedir acesso
         </n-button>
-        <n-alert v-else type="success" :show-icon="false">
+        <n-alert v-else-if="jaPedido" role="status" type="success" :show-icon="false">
           Pedido enviado — {{ gestores.length === 1 ? 'a pessoa que gerencia o grupo foi avisada' : 'quem gerencia o grupo foi avisado' }}.
           Quando alguém conceder, você recebe uma notificação.
         </n-alert>
@@ -107,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { grupoContexto } from '../stores/GrupoContexto'
@@ -185,47 +187,55 @@ const verboGerenciar = computed(() =>
     : 'lançar, editar e registrar repasses',
 )
 
+let consulta = 0
 async function carregar() {
+  const atual = ++consulta
   const gid = grupoIdAtivo.value
+  gestores.value = []
+  jaPedido.value = false
+  vendaStatus.value = null
+  pedindo.value = false
+  loading.value = !!gid
   if (!gid) return
-  loading.value = true
-  try {
-    const [membrosRes, pedidosRes, vendaRes] = await Promise.all([
-      api.get(`/auth/grupos/${gid}/members`),
-      api.get(`/auth/grupos/${gid}/pedidos-acesso`),
-      props.funcionalidade === 'produtos' ? api.get(`/auth/grupos/${gid}/vendedor-autorizacao/status`) : Promise.resolve(null),
-    ])
-    if (membrosRes.ok) {
-      const membros: { id: string; nome: string | null; username_slug: string | null; is_creator: boolean; grants: { funcionalidade: { funcionalidade: string }; acesso: { acesso: string } }[] }[] = await membrosRes.json()
-      gestores.value = membros
-        .filter((m) => m.is_creator || m.grants.some((g) => g.funcionalidade.funcionalidade === 'perfil' && g.acesso.acesso === 'gerenciar'))
-        .map((m) => ({ id: m.id, nome: m.nome || m.username_slug || 'Gestor(a)' }))
-    }
-    if (pedidosRes.ok) {
-      const d = await pedidosRes.json()
-      jaPedido.value = Array.isArray(d?.funcionalidades) && d.funcionalidades.includes(funcionalidadeApi.value)
-    }
-    if (vendaRes && vendaRes.ok) vendaStatus.value = await vendaRes.json()
-  } catch { /* the modal still explains; only the roster/status may be missing */ }
-  finally { loading.value = false }
+  const obter = async (caminho: string) => {
+    try {
+      const r = await api.get(`/auth/grupos/${gid}/${caminho}`)
+      return r.ok ? await r.json() : null
+    } catch { return null }
+  }
+  const [membros, pedidos, venda] = await Promise.all([
+    obter('members'), obter('pedidos-acesso'),
+    props.funcionalidade === 'produtos' ? obter('vendedor-autorizacao/status') : null,
+  ])
+  if (atual !== consulta) return
+  if (Array.isArray(membros)) {
+    gestores.value = membros
+      .filter(m => m.is_creator || m.grants?.some((g: { funcionalidade: { funcionalidade: string }; acesso: { acesso: string }; pending?: boolean }) =>
+        !g.pending && g.funcionalidade.funcionalidade === 'perfil' && g.acesso.acesso === 'gerenciar'))
+      .map(m => ({ id: m.id, nome: m.nome || m.username_slug || 'Gestor(a)' }))
+  }
+  jaPedido.value = Array.isArray(pedidos?.funcionalidades) && pedidos.funcionalidades.includes(funcionalidadeApi.value)
+  vendaStatus.value = venda
+  loading.value = false
 }
 
 async function pedir() {
   const gid = grupoIdAtivo.value
-  if (!gid) return
+  if (!gid || pedindo.value || jaPedido.value) return
+  const atual = consulta
   pedindo.value = true
   try {
     const r = await api.post(`/auth/grupos/${gid}/pedir-acesso`, { funcionalidade: funcionalidadeApi.value })
     const d = await r.json().catch(() => ({}))
+    if (atual !== consulta) return
     if (!r.ok) { message.error(d?.error ?? 'Não foi possível pedir acesso'); return }
     jaPedido.value = true
     if (d?.ja_pedido) message.info('Você já tinha pedido — quem gerencia o grupo já foi avisado.')
-  } catch { message.error('Erro de conexão') }
-  finally { pedindo.value = false }
+  } catch { if (atual === consulta) message.error('Erro de conexão') }
+  finally { if (atual === consulta) pedindo.value = false }
 }
 
-onMounted(() => { void carregar() })
-watch(grupoIdAtivo, () => { void carregar() })
+watch([grupoIdAtivo, funcionalidadeApi], carregar, { immediate: true })
 </script>
 
 <style scoped>
@@ -233,10 +243,11 @@ watch(grupoIdAtivo, () => { void carregar() })
    Repasses forces white on everything) — the panel must read the same
    everywhere. Dark theme only, like the rest of the app. */
 .grupo-acesso-painel { max-width: 45rem; margin: 12px auto 0; padding: 4px 4px 12px; color: #ececec; }
-.grupo-acesso-painel .sub, .grupo-acesso-painel .bloco-titulo { color: #ececec; }
-.painel-titulo { font-weight: 700; font-size: 1.05rem; margin-bottom: 12px; }
+.grupo-acesso-painel .sub { color: #ececec; }
+.grupo-acesso-painel :deep(.n-tag) { white-space: normal; overflow-wrap: anywhere; max-width: 100%; height: auto; min-height: 28px; }
+.painel-titulo { color: #ffcd7e; font-family: "IBM Plex Mono", monospace; font-weight: 600; font-size: 1.05rem; margin-bottom: 12px; }
 .bloco { margin-bottom: 14px; }
-.bloco-titulo { font-weight: 700; font-size: 0.85rem; letter-spacing: .03em; text-transform: uppercase; opacity: .7; margin-bottom: 6px; }
-.sub { font-size: 0.85rem; opacity: 0.8; margin: 8px 0 0; }
+.grupo-acesso-painel .bloco-titulo { font-weight: 700; font-size: 0.85rem; letter-spacing: .03em; text-transform: uppercase; color: #89e6af; margin-bottom: 6px; }
+.sub { font-size: 0.85rem; line-height: 1.55; margin: 8px 0 0; }
 .acao { margin-top: 10px; }
 </style>

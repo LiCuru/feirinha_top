@@ -16,6 +16,7 @@
         Documento enviado{{ enviadoEm ? ` em ${formatData(enviadoEm)}` : '' }}. A moderação ainda vai conferir.
         Você recebe um aviso quando for aprovado.
       </n-alert>
+      <PreviaDocumento v-if="previa" :previa="previa" />
       <n-button size="small" type="info" ghost :loading="carregando" data-test="ei-atualizar" @click="carregar">Já fui aprovado: atualizar</n-button>
     </template>
 
@@ -43,6 +44,7 @@ import { api } from '../utils/api'
 import { prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { on as onRealtime } from '../utils/realtime'
+import PreviaDocumento, { type PreviaDoDocumento } from './PreviaDocumento.vue'
 
 export type StatusIdentidade = 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada'
 
@@ -52,7 +54,14 @@ const props = withDefaults(defineProps<{
   motivoInicial?: string | null
 }>(), { statusInicial: null, motivoInicial: null })
 
-const emit = defineEmits<{ (e: 'mudou', status: StatusIdentidade): void }>()
+const emit = defineEmits<{
+  (e: 'mudou', status: StatusIdentidade): void
+  /** O documento que acabou de ser enviado, para a tela de fora mostrar a prévia. */
+  (e: 'enviado', previa: PreviaDoDocumento): void
+}>()
+
+/** Prévia do documento enviado NESTA visita (o arquivo fica no bucket privado; a foto vem do próprio aparelho). */
+const previa = ref<PreviaDoDocumento | null>(null)
 
 const status = ref<StatusIdentidade>(props.statusInicial ?? 'nenhum')
 const motivo = ref<string | null>(props.motivoInicial)
@@ -102,6 +111,9 @@ async function enviar(e: Event) {
     const r = await api.postForm('/auth/identidade/documento', form)
     const data = await r.json().catch(() => ({}))
     if (!r.ok) { erro.value = data?.error ?? 'Não foi possível enviar o documento'; return }
+    if (previa.value?.url) URL.revokeObjectURL(previa.value.url)
+    previa.value = { url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null, nome: file.name }
+    emit('enviado', previa.value)
     aplicar(data)
   } catch (e) { erro.value = e instanceof Error && e.message ? `Não foi possível preparar ou enviar o arquivo: ${e.message}` : 'Erro de conexão' }
   finally { enviando.value = false }
@@ -116,6 +128,7 @@ onMounted(() => {
   })
 })
 onBeforeUnmount(() => { offRealtime?.() })
+// A prévia não é revogada ao desmontar: a tela de fora (formulário do grupo) continua mostrando a mesma foto.
 </script>
 
 <style scoped>

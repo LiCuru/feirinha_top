@@ -1,3 +1,4 @@
+import { recusarDecisaoSobreSiMesma } from '../security/protecaoDeOperador';
 import { prisma } from '../../prismaClient';
 import { ModeracaoEventoService } from '../security/moderacaoEventoService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
@@ -238,6 +239,7 @@ export class IdentidadeService {
         const r = await prisma.usuarioIdentidade.findUnique({ where: { id }, select: { usuario_id: true, status: true } });
         if (!r) throw new NotFoundError('Identidade');
         if (r.status === 'aprovada') return { ok: true };
+        await recusarDecisaoSobreSiMesma(r.usuario_id, moderadorId, 'aprovar a sua própria identidade');
         await prisma.usuarioIdentidade.update({
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderadorId, reviewed_at: new Date(), rejection_reason: null },

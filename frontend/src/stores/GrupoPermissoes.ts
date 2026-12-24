@@ -213,13 +213,21 @@ export function rotuloGrant(funcionalidade: string, acesso: string): string {
       ? 'Compras do grupo / comprar em nome do grupo'
       : 'Compras do grupo / ver as compras'
   }
-  return `${funcionalidade} / ${acesso}`
+  return `${rotuloFuncionalidade(funcionalidade)} / ${acesso}`
 }
 /** Label for a funcionalidade in pickers (the super-grant gets its honest name). */
 export function rotuloFuncionalidade(funcionalidade: string): string {
   if (funcionalidade === 'perfil') return 'gestão do grupo (acesso total)'
   if (funcionalidade === 'compras') return 'Compras do grupo'
-  return funcionalidade
+  switch (funcionalidade) {
+    case 'produtos': return 'Anúncios e vendas'
+    case 'producao': return 'Produção'
+    case 'financeiro': return 'Financeiro'
+    case 'entrega_local': return 'Delivery'
+    case 'entrega_correios': return 'Despachos'
+    case 'entrega_retirada': return 'Retiradas'
+    default: return funcionalidade
+  }
 }
 /** One-line description of what each level of a funcionalidade unlocks. */
 export function descricaoGrant(funcionalidade: string, acesso: string): string | null {

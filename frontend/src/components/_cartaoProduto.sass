@@ -1,0 +1,159 @@
+// Cartões de anúncios locais e de outras feirinhas. A moldura e a cor do
+// título usam o destaque de cada cartão em retro.css.
+.produto-card
+  position: relative
+  min-width: 0
+  overflow: hidden
+  padding-bottom: 12px
+
+.produto-seller
+  display: flex
+  align-items: center
+  gap: 10px
+  padding: 8px 10px
+  background-color: rgba(255, 255, 255, 0.03)
+
+  &.is-link
+    cursor: pointer
+    &:hover
+      background-color: rgba(255, 255, 255, 0.06)
+
+// O avatar nunca encolhe: num card estreito (ou com o canto de ações
+// ocupando a direita) o flex espremia a foto na horizontal.
+.seller-avatar
+  flex-shrink: 0
+
+.produto-seller-textos
+  display: flex
+  flex-direction: column
+  min-width: 0    // let both lines ellipsis instead of stretching the row
+
+.produto-seller-nome
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.82)
+  font-weight: 500
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+
+// A moldura da foto e da cesta é a mesma na vitrine e no Mercado (style.css).
+:deep(.produto-carousel)
+  width: 100%
+  min-height: 200px
+  --carousel-fit-max-h: min(48vh, 360px)
+  --carousel-fit-fit: cover
+  background-color: rgba(255, 255, 255, 0.05)
+
+.produto-carousel-slide
+  cursor: pointer
+
+.produto-carousel-empty
+  display: flex
+  align-items: center
+  justify-content: center
+  height: 200px
+  background-color: rgba(255, 255, 255, 0.05)
+  cursor: pointer
+
+  .produto-emoji
+    font-size: 3rem
+
+.produto-info
+  padding: 8px 10px
+
+.produto-titulo
+  font-weight: 600
+  font-size: 0.9rem
+  color: rgba(255, 255, 255, 0.82)
+
+.produto-titulo.clickable
+  cursor: pointer
+  &:hover
+    color: rgba(255, 255, 255, 1)
+
+// Preço e estoque na mesma linha: preço à esquerda (pode quebrar se a
+// unidade for comprida), estoque encostado à direita, sem quebrar.
+.produto-preco-row
+  display: flex
+  align-items: baseline
+  justify-content: space-between
+  gap: 10px
+  margin-top: 2px
+
+.produto-preco
+  color: #36ad6a
+  font-weight: 700
+  min-width: 0
+
+.produto-unidade
+  color: rgba(255, 255, 255, 0.5)
+  font-weight: 400
+  font-size: 0.8rem
+
+.produto-preco-desde
+  font-size: 0.7rem
+  color: rgba(255, 255, 255, 0.5)
+  font-weight: 400
+  margin-right: 4px
+  text-transform: uppercase
+  letter-spacing: 0.5px
+
+// Selo de entrega — sempre o mesmo verde, seja Correios, entrega ou retirada
+// (o tipo está no texto; a cor só diz "é o selo de entrega"). Discreto: uma
+// linha, mesma escala da descrição. Fica abaixo da descrição, antes das
+// etiquetas (2026-11-28), na própria linha.
+.produto-entrega
+  display: inline-flex
+  align-items: center
+  gap: 5px
+  margin: 2px 0 4px
+  padding: 2px 8px
+  border-radius: 999px
+  font-size: 0.74rem
+  line-height: 1.5
+  color: #63e2b7
+  background: rgba(99, 226, 183, 0.10)
+  border: 1px solid rgba(99, 226, 183, 0.28)
+
+// O selo do tipo de envio fica encostado à direita, como as etiquetas
+// (2026-11-28). Vira bloco do tamanho do texto, empurrado pela margem; frase
+// comprida quebra dentro do selo, alinhada à direita.
+.produto-entrega-envio
+  display: flex
+  width: fit-content
+  max-width: 100%
+  margin-left: auto
+  text-align: right
+  // 2026-11-29: mesma letra das etiquetas (15,75px — o `.etiqueta` de
+  // style.css); se uma mudar, mudar a outra.
+  font-size: 15.75px
+  // 15px entre a pílula de envio e as etiquetas logo abaixo (antes ficavam
+  // coladas). A margem é toda das etiquetas, para as duas não se somarem.
+  &:has(+ .produto-tags)
+    margin-bottom: 0
+  & + .produto-tags
+    margin-top: 15px
+
+.produto-entrega-nota
+  opacity: 0.75
+
+.produto-descricao
+  font-size: 0.82rem
+  color: rgba(255, 255, 255, 0.65)
+  margin: 6px 0 4px
+  white-space: pre-wrap
+  overflow-wrap: anywhere
+  display: -webkit-box
+  -webkit-line-clamp: 4
+  -webkit-box-orient: vertical
+  overflow: hidden
+
+.produto-tag
+  flex: 0 1 auto
+  min-width: 0
+  :deep(.n-tag__content)
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+.produto-tag-filtra
+  cursor: pointer

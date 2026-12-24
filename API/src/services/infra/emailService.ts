@@ -110,6 +110,71 @@ export async function sendAvisoEmail(
   );
 }
 
+const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/**
+ * 2026-12-20: o pedido foi postado. Dados do pedido (itens, frete, total,
+ * endereço), o código de rastreio e o link para acompanhar. Só sai com o
+ * código em mãos.
+ * Tudo que vem de dado (título do anúncio, nome, endereço) passa por esc().
+ */
+export async function sendPedidoPostadoEmail(
+  to: string,
+  p: {
+    feitoEm: Date;
+    vendedor: string | null;
+    itens: Array<{ titulo: string; quantidade: number; rotulo: string | null; subtotal: number | null }>;
+    frete: number | null;
+    total: number | null;
+    servico: string | null;
+    endereco: string | null;
+    rastreio: string;
+    linkRastreio: string;
+    url: string;
+    descadastroUrl: string;
+  },
+) {
+  const titulo = 'Seu pedido foi postado';
+  const data = p.feitoEm.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const celula = 'padding:6px 8px;border-bottom:1px solid #eee';
+  const linhas = p.itens.map((i) => `
+        <tr>
+          <td style="${celula}">${esc(i.titulo)}${i.rotulo ? ` <span style="color:#666">(${esc(i.rotulo)})</span>` : ''}</td>
+          <td style="${celula};text-align:center">${i.quantidade}</td>
+          <td style="${celula};text-align:right">${i.subtotal != null ? brl(i.subtotal) : ''}</td>
+        </tr>`).join('');
+  const rastreio = `
+      <p><strong>Código de rastreio:</strong> <span style="font-size:18px;font-weight:bold;letter-spacing:1px">${esc(p.rastreio)}</span></p>
+      <p><a href="${p.linkRastreio}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Acompanhar a entrega</a></p>
+      <p>Ou copie e cole este link no seu navegador:</p>
+      <p><a href="${p.linkRastreio}">${p.linkRastreio}</a></p>
+      <p style="color:#666;font-size:12px">O rastreio pode levar algumas horas para mostrar a primeira movimentação.</p>`;
+  await sendEmail(
+    to,
+    `${titulo} - ${nomeDaFeirinha()}`,
+    `
+      <p><strong>${titulo}</strong></p>
+      <p>Quem vendeu entregou o seu pedido à transportadora, e ele está a caminho.</p>
+      ${rastreio}
+      <p><strong>Dados do pedido</strong></p>
+      <p>Pedido feito em ${esc(data)}${p.vendedor ? `, vendido por ${esc(p.vendedor)}` : ''}.</p>
+      <table style="border-collapse:collapse;width:100%;max-width:520px">
+        <tr>
+          <th style="${celula};text-align:left">Item</th>
+          <th style="${celula};text-align:center">Qtd.</th>
+          <th style="${celula};text-align:right">Valor</th>
+        </tr>${linhas}
+        ${p.frete != null ? `<tr><td style="${celula}" colspan="2">Frete${p.servico ? ` (${esc(p.servico)})` : ''}</td><td style="${celula};text-align:right">${brl(p.frete)}</td></tr>` : ''}
+        ${p.total != null ? `<tr><td style="${celula}" colspan="2"><strong>Total</strong></td><td style="${celula};text-align:right"><strong>${brl(p.total)}</strong></td></tr>` : ''}
+      </table>
+      ${p.endereco ? `<p><strong>Endereço de entrega:</strong> ${esc(p.endereco)}</p>` : ''}
+      <p><a href="${p.url}">Ver o pedido no aplicativo</a></p>
+      <p style="color:#666;font-size:12px">Você recebe este e-mail porque comprou pela ${nomeDaFeirinha()}. O aviso continua no sino do aplicativo. Para não receber mais e-mails sobre a postagem dos seus pedidos: <a href="${p.descadastroUrl}">parar de receber</a>.</p>
+      <p>Equipe ${nomeDaFeirinha()}</p>
+    `,
+  );
+}
+
 export async function sendPasswordResetEmail(to: string, resetUrl: string) {
   await sendEmail(
     to,

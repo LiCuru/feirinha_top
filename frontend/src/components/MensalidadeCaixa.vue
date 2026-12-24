@@ -11,7 +11,7 @@
     situação é `fase_teste` — ninguém é cobrado, e a caixa só diz isso (sem
     valor, Pix nem histórico).
   -->
-  <div v-if="dto && dto.situacao !== 'isenta'" ref="caixa" class="mens-caixa" :class="'mens-' + dto.situacao" data-test="mensalidade-caixa">
+  <div v-if="dto && visivel" ref="caixa" class="mens-caixa" :class="'mens-' + dto.situacao" data-test="mensalidade-caixa">
     <div class="mens-cabeca">
       <span class="mens-titulo">{{ grupoId ? 'Mensalidade do grupo' : 'Sua mensalidade' }}</span>
       <n-tag size="small" round :type="tagType" data-test="mensalidade-situacao">{{ tagTexto }}</n-tag>
@@ -174,6 +174,8 @@ const props = defineProps<{ grupoId?: string | null }>()
 const message = useMessage()
 
 const dto = ref<MensalidadeResumo | null>(null)
+const visivel = computed(() => !!dto.value && dto.value.situacao !== 'isenta')
+defineExpose({ visivel })
 const qs = computed(() => (props.grupoId ? `?grupo_id=${props.grupoId}` : ''))
 
 async function carregar() {

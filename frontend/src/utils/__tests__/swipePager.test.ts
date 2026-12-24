@@ -51,6 +51,10 @@ beforeEach(() => {
     pagina = document.getElementById('pagina')!
     alvo = document.getElementById('alvo')!
     Object.defineProperty(pagina, 'clientWidth', { value: LARGURA, configurable: true })
+    // O happy-dom 21 passou a ter `Element.animate`; o padrão destes testes é
+    // "sem animação disponível" (troca imediata) — quem quer animação chama
+    // comAnimacao().
+    ;(pagina as unknown as { animate: unknown }).animate = undefined
     animacoes = []
 })
 afterEach(() => __resetSwipePagerParaTestes())

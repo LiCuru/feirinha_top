@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AbasMenu, { abasCompra } from '../components/AbasMenu.vue'
 import VoltarParaOFeed from '../components/VoltarParaOFeed.vue'
 import { useChegadaDeOutraFeirinha } from '../utils/chegadaDeOutraFeirinha'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
@@ -225,26 +226,13 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
          grupo) montam no menu de cima: a página do anúncio é parte do Mercado
          e lê como aninhada nele. Substitui o antigo "← Voltar à feirinha". -->
     <Teleport v-if="authStore.isAuthenticated" to="#topmenu-actions-slot">
-      <n-tabs value="produtos" type="line" justify-content="space-evenly" class="produto-mercado-subtabs" @update:value="onMercadoSubtab">
-        <n-tab-pane name="produtos">
-          <template #tab>
-            <!-- "produtos" já é a sub-aba ativa; o n-tabs não emite nada ao
-                 tocar nela, então o click direto manda à feirinha geral. -->
-            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;" @click="onMercadoSubtab('produtos')">
-              <svg viewBox="0 0 24 24">
-                <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
-              </svg>
-            </n-icon>
-          </template>
-        </n-tab-pane>
-        <n-tab-pane name="compras">
-          <template #tab>
-            <n-icon :size="20" title="Minhas Compras" style="vertical-align: middle;">
-              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
-            </n-icon>
-          </template>
-        </n-tab-pane>
-      </n-tabs>
+      <AbasMenu
+        value="produtos"
+        :abas="abasCompra"
+        class="produto-mercado-subtabs"
+        @update:value="onMercadoSubtab"
+        @repetir="onMercadoSubtab"
+      />
     </Teleport>
 
     <!-- Chegou por um cartão "De outra feirinha": Voltar leva ao feed daqui. -->
@@ -349,19 +337,6 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
   max-width: 480px
   margin: 0 auto
   padding: 12px 16px 48px
-
-// Faixa teleportada para o TopMenu — mesmas medidas da das vitrines
-// (estilos escopados viajam com o markup teleportado, por isso moram aqui).
-.produto-mercado-subtabs
-  flex: 1
-  min-width: 0
-
-  :deep(.n-tabs-nav)
-    padding-bottom: 0
-
-  :deep(.n-tabs-tab)
-    padding-left: 6px
-    padding-right: 6px
 
 // Footer-slot controls (variant picker + stepper + "Ir para o carrinho"). The
 // card visual itself is styled inside ProdutoCard.vue.

@@ -5,7 +5,7 @@
 // (pagamento_pix.splits, congelada na compra) encolhe depois de um reembolso
 // parcial. As regras de quem pode e quando continuam em CompraService.
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
+import { paraCentavos, deCentavos, reais as r2, porcentoDe, ratear } from '../../utils/dinheiro';
 
 export interface ItemEscolhido { compra_produto_id: string; quantidade: number }
 
@@ -65,26 +65,27 @@ export function ajustarSplitsPorDevolucao(spRaw: unknown, devolvidos: Array<{ po
         // o primeiro — não há como saber de quem era o item.
         else if (produtores.length > 0) produtores[0].subtotal = Math.max(0, r2(Number(produtores[0].subtotal ?? 0) - d.valor));
     }
+    // Recalcula em CENTAVOS (utils/dinheiro.ts), com a mesma regra do
+    // computeSplit: comissão sobre o subtotal dos produtores, o último
+    // produtor leva o resíduo.
     const pct = Number(sp.grupo_commission_pct ?? 0);
-    const frete = Number(sp.frete?.valor ?? 0);
+    const freteC = paraCentavos(sp.frete?.valor ?? 0);
     const freteDoGrupo = sp.frete?.para === 'grupo';
-    const subtotal = r2(produtores.reduce((s, p) => s + Number(p.subtotal ?? 0), 0));
-    const proprio = sp.grupo ? r2(proprios.length ? proprios.reduce((s, x) => s + Number(x.subtotal ?? 0), 0) : proprioAntes) : 0;
-    const subtotalProdutos = r2(subtotal + proprio);
-    const total = r2(subtotalProdutos + frete);
-    const grupoAmount = sp.grupo ? r2(subtotal * (pct / 100) + proprio + (freteDoGrupo ? frete : 0)) : 0;
-    const produtoresTotal = r2(total - grupoAmount);
-    let acumulado = 0;
-    produtores.forEach((p, i) => {
-        const amount = i === produtores.length - 1
-            ? r2(produtoresTotal - acumulado)
-            : r2(produtoresTotal * (subtotal > 0 ? Number(p.subtotal ?? 0) / subtotal : 1 / produtores.length));
-        p.amount = amount;
-        acumulado = r2(acumulado + amount);
-    });
+    const subtotalC = produtores.reduce((s, p) => s + paraCentavos(p.subtotal ?? 0), 0);
+    const proprioC = sp.grupo ? (proprios.length ? proprios.reduce((s, x) => s + paraCentavos(x.subtotal ?? 0), 0) : paraCentavos(proprioAntes)) : 0;
+    const proprio = deCentavos(proprioC);
+    const subtotalProdutosC = subtotalC + proprioC;
+    const subtotalProdutos = deCentavos(subtotalProdutosC);
+    const totalC = subtotalProdutosC + freteC;
+    const total = deCentavos(totalC);
+    const grupoC = sp.grupo ? porcentoDe(subtotalC, pct) + proprioC + (freteDoGrupo ? freteC : 0) : 0;
+    const grupoAmount = deCentavos(grupoC);
+    const produtoresTotal = deCentavos(totalC - grupoC);
+    const partes = ratear(totalC - grupoC, produtores.map((p) => paraCentavos(p.subtotal ?? 0)));
+    produtores.forEach((p, i) => { p.amount = deCentavos(partes[i]); });
     sp.subtotal_produtos = subtotalProdutos;
     if (sp.grupo) { sp.grupo.amount = grupoAmount; if (sp.grupo.proprio != null || proprio > 0) sp.grupo.proprio = proprio; }
     if (sp.produtor) sp.produtor.amount = produtoresTotal;
-    if (sp.impostos && typeof sp.impostos === 'object') sp.impostos.valor = r2(subtotalProdutos * (Number(sp.impostos.pct ?? 0) / 100));
+    if (sp.impostos && typeof sp.impostos === 'object') sp.impostos.valor = deCentavos(porcentoDe(subtotalProdutosC, sp.impostos.pct ?? 0));
     return { splits: sp, seller_amount: total };
 }

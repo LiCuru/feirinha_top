@@ -4,21 +4,65 @@ import { Request, Response, NextFunction } from 'express';
 import { getClientIP } from '../utils/getClientIP';
 
 // Simple HTML sanitization function (without DOMPurify for server-side simplicity)
+//
+// TEMPO LINEAR (revisão de 2026-12-21, A03-1). A versão anterior usava
+// `/<[^>]*>/g`, `<script…</script>` e `/on\w+\s*=/gi` num laço "até
+// estabilizar". Num texto só de `<` (ou de `<script`, ou de `onaona…`) cada
+// uma dessas expressões anda até o fim a partir de CADA posição: dobrar o
+// texto quadruplicava o tempo, e 1 MB — o limite do corpo — travava o
+// servidor por minutos com UM pedido sem login. Agora:
+//  - as tags saem numa passada só, com pilha (o mesmo resultado de repetir a
+//    remoção de `<…>` até estabilizar, inclusive o aninhado `<scr<script>ipt>`);
+//  - esquema e handler usam expressões de alcance limitado, em no máximo
+//    PASSADAS_MAX voltas; se ainda sobrar algo depois disso (só acontece com
+//    aninhamento fabricado), `:` e `=` saem todos — sem eles não existe
+//    `javascript:` nem `on…=`.
+const ESQUEMA_PERIGOSO = /(?:javascript|vbscript)\s{0,20}:/gi;
+const HANDLER_INLINE = /on[a-z]{1,30}\s{0,5}=/gi;
+const PASSADAS_MAX = 8;
+
+/** Remove todo trecho `<…>` (aninhado ou não) numa única passada. */
+const tirarTags = (input: string): string => {
+    if (input.indexOf('<') === -1) return input;
+    const partes: string[] = [];
+    // Em cada `<` aberto, quantas partes havia: o `>` que o fecha descarta
+    // tudo o que entrou desde então.
+    const abertos: number[] = [];
+    let inicio = 0;
+    for (let i = 0; i < input.length; i++) {
+        const c = input.charCodeAt(i);
+        if (c === 60 /* < */) {
+            if (i > inicio) partes.push(input.slice(inicio, i));
+            abertos.push(partes.length);
+            partes.push('<');
+            inicio = i + 1;
+        } else if (c === 62 /* > */ && abertos.length > 0) {
+            partes.length = abertos.pop() as number;
+            inicio = i + 1;
+        }
+    }
+    if (inicio < input.length) partes.push(input.slice(inicio));
+    return partes.join('');
+};
+
 const sanitizeHtml = (input: string): string => {
-    // Loop until stable: a single pass is defeatable by NESTING, e.g.
-    // "javascriptjavascript::" → after removing the inner "javascript:" a fresh
-    // "javascript:" is left behind. Repeating until nothing else is removed
-    // closes that bypass (also for nested tags like "<scr<script>ipt>").
-    let out = input;
-    let prev: string;
-    do {
-        prev = out;
-        out = out
-            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')  // <script>…</script>
-            .replace(/<[^>]*>/g, '')                 // any remaining HTML tag
-            .replace(/(?:javascript|vbscript)\s*:/gi, '')  // dangerous URL schemes (js/vbs)
-            .replace(/on\w+\s*=/gi, '');             // inline event handlers (onerror=, onclick=)
-    } while (out !== prev);
+    // O conteúdo de <script>…</script> sai junto com as tags (só quando o
+    // texto é curto o bastante para a expressão não pesar; num texto longo as
+    // tags saem do mesmo jeito e o miolo vira texto inerte).
+    let out = input.length <= 2_000
+        ? input.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+        : input;
+    out = tirarTags(out);
+    for (let i = 0; i < PASSADAS_MAX; i++) {
+        const prev = out;
+        out = out.replace(ESQUEMA_PERIGOSO, '').replace(HANDLER_INLINE, '');
+        if (out === prev) return out;
+    }
+    ESQUEMA_PERIGOSO.lastIndex = 0;
+    HANDLER_INLINE.lastIndex = 0;
+    if (ESQUEMA_PERIGOSO.test(out) || HANDLER_INLINE.test(out)) out = out.replace(/[:=]/g, '');
+    ESQUEMA_PERIGOSO.lastIndex = 0;
+    HANDLER_INLINE.lastIndex = 0;
     return out;
 };
 
@@ -731,6 +775,51 @@ export const isRateLimitingDisabled = (): boolean => {
     return !isProd && (process.env.DEV_DISABLE_RATE_LIMIT || '').toLowerCase() === 'true';
 };
 
+/**
+ * A chave de contagem de um IP (A07-4, revisão de 2026-12-21).
+ *
+ * IPv4: o próprio endereço. IPv6: o bloco /64 — os quatro primeiros grupos.
+ * Uma conexão de casa ou um servidor alugado recebe um /64 INTEIRO (2^64
+ * endereços); contando pelo endereço exato, quem trocava de endereço a cada
+ * pedido nunca chegava a limite nenhum (cadastro, login, redefinição, código
+ * por e-mail…).
+ */
+export const chaveDoIP = (ip: string | null | undefined): string => {
+    const v = (ip ?? '').trim().toLowerCase();
+    if (!v) return 'unknown';
+    const v4 = v.startsWith('::ffff:') && v.includes('.') ? v.slice(7) : v;
+    if (!v4.includes(':')) return v4;
+    const [antes, depois = ''] = v4.split('::');
+    const cabeca = antes ? antes.split(':') : [];
+    const cauda = v4.includes('::') ? (depois ? depois.split(':') : []) : [];
+    const meio = v4.includes('::') ? Array(Math.max(0, 8 - cabeca.length - cauda.length)).fill('0') : [];
+    const grupos = [...cabeca, ...meio, ...cauda].map((g) => g.replace(/^0+(?=.)/, ''));
+    return grupos.slice(0, 4).join(':') + '::/64';
+};
+
+/**
+ * Os contadores dos limitadores. Antes cada um era um Map que só crescia: a
+ * entrada vencida de um IP ficava lá até o processo reiniciar. Uma varredura
+ * por minuto apaga o que venceu.
+ */
+type Contagem = { count: number; resetTime: number };
+const mapasDeContagem: Array<Map<string, Contagem>> = [];
+const novoMapaDeContagem = (): Map<string, Contagem> => {
+    const m = new Map<string, Contagem>();
+    mapasDeContagem.push(m);
+    return m;
+};
+export const varrerContagensVencidas = (agora: number = Date.now()): number => {
+    let apagadas = 0;
+    for (const m of mapasDeContagem) {
+        for (const [chave, dado] of m) {
+            if (agora > dado.resetTime) { m.delete(chave); apagadas++; }
+        }
+    }
+    return apagadas;
+};
+setInterval(() => varrerContagensVencidas(), 60_000).unref();
+
 // IP-based rate limiter - for public/unauthenticated endpoints
 /**
  * @param opts.countOnlyFailures — a 2xx response gives the slot back. For the
@@ -744,10 +833,10 @@ export const createIPRateLimiter = (windowMs: number, max: number, message: stri
         return (_req: Request, _res: Response, next: NextFunction): void => next();
     }
 
-    const requests = new Map<string, { count: number; resetTime: number }>();
+    const requests = novoMapaDeContagem();
     
     return (req: Request, res: Response, next: NextFunction): void => {
-        const clientIP = getClientIP(req) || 'unknown';
+        const clientIP = chaveDoIP(getClientIP(req));
         const now = Date.now();
         
         let clientData = requests.get(clientIP);
@@ -782,7 +871,7 @@ export const createUserRateLimiter = (windowMs: number, max: number, message: st
         return (_req: Request, _res: Response, next: NextFunction): void => next();
     }
 
-    const requests = new Map<string, { count: number; resetTime: number }>();
+    const requests = novoMapaDeContagem();
     
     return (req: Request, res: Response, next: NextFunction): void => {
         if (!req.user) {
@@ -829,11 +918,11 @@ export const createHybridRateLimiter = (
         return (_req: Request, _res: Response, next: NextFunction): void => next();
     }
 
-    const userRequests = new Map<string, { count: number; resetTime: number }>();
-    const ipRequests = new Map<string, { count: number; resetTime: number }>();
+    const userRequests = novoMapaDeContagem();
+    const ipRequests = novoMapaDeContagem();
     
     return (req: Request, res: Response, next: NextFunction): void => {
-        const clientIP = getClientIP(req) || 'unknown';
+        const clientIP = chaveDoIP(getClientIP(req));
         const now = Date.now();
         
         // Check IP limit (always)

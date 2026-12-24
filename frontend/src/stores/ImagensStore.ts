@@ -1,3 +1,4 @@
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import { defineStore } from 'pinia';
 import ENDERECO_DE_REDE_DA_API from '../environment/environment';
 import { useAuthStore } from './AuthStore';
@@ -43,8 +44,9 @@ export const useImagensStore = defineStore( 'imagensDoProduto', {
 
             const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens/${id_imagem}`, {
               method: 'DELETE',
+              credentials: CREDENCIAIS_DA_SESSAO,
               headers: {
-                'Authorization': `Bearer ${authStore.sessionToken}`
+                ...cabecalhoDeSessao(),
               }
             });
             const data = await res.json();
@@ -93,8 +95,9 @@ export const useImagensStore = defineStore( 'imagensDoProduto', {
 
             const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
               method: 'POST',
+              credentials: CREDENCIAIS_DA_SESSAO,
               headers: {
-                'Authorization': `Bearer ${authStore.sessionToken}`
+                ...cabecalhoDeSessao(),
               },
               body: formData
             });

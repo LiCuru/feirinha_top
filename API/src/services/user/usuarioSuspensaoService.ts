@@ -4,6 +4,7 @@ import { AdminActionLogService } from '../security/adminActionLogService';
 import { NotificacaoService } from '../marketplace/notificacaoService';
 import { fetchUserProfiles } from '../marketplace/marketplaceUtils';
 import { SecureSessionService } from '../auth/sessionServiceSecure';
+import { recusarSeAlvoForOperador } from '../security/protecaoDeOperador';
 
 /**
  * Suspensão de usuário pela moderação (denúncia procedente, golpe, abuso).
@@ -22,6 +23,7 @@ export class UsuarioSuspensaoService {
         if (!trimmed) throw new ValidationError('Motivo da suspensão é obrigatório');
         if (trimmed.length > MOTIVO_MAX) throw new ValidationError(`Motivo muito longo (máximo ${MOTIVO_MAX} caracteres)`);
         if (alvoId === moderadorId) throw new ValidationError('Você não pode suspender a si mesmo');
+        await recusarSeAlvoForOperador(alvoId, moderadorId, 'suspender');
         const alvo = await prisma.usuario.findUnique({ where: { id: alvoId }, select: { id: true, banned: true, deleted: true } });
         if (!alvo || alvo.deleted) throw new NotFoundError('Usuário');
         if (alvo.banned) throw new ValidationError('Usuário já está suspenso');

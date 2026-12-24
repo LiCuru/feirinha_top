@@ -122,7 +122,9 @@ async function main() {
     for (const [email, cfg] of Object.entries(SELLERS)) {
         const u = await prisma.usuario.findUnique({ where: { email }, select: { id: true } });
         if (!u) throw new Error(`${email} não existe — rode seed-marketplace`);
-        await FiscalService.atualizarCadastro({ usuarioId: u.id }, cfg.docs as any, u.id);
+        // D161 (2026-12-20): "só CPF" não é mais aceito; quem não tem documento fica sem cadastro fiscal.
+        const d = cfg.docs as any;
+        if (d?.cnpj || d?.inscricaoEstadual) await FiscalService.atualizarCadastro({ usuarioId: u.id }, d, u.id);
         const p = await prisma.usuario.findUnique({ where: { id: u.id }, select: { perfil_fiscal: true } });
         console.log(`  ${email}: ${cfg.rotulo} → ${p?.perfil_fiscal}`);
     }

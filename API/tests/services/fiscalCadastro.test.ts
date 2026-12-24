@@ -86,14 +86,24 @@ beforeEach(async () => {
 });
 
 describe('FiscalService.atualizarCadastro — 4 perfis + histórico', () => {
-    it('nenhum documento → nao_contribuinte, respondido', async () => {
-        const out = await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id, '10.0.0.1');
-        expect(out.perfil_fiscal).toBe('nao_contribuinte');
+    // D161 (2026-12-20): não se vende mais só com CPF.
+    it('nenhum documento (só CPF) é recusado e nada é gravado; a primeira resposta válida entra no histórico', async () => {
+        await expect(FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id, '10.0.0.1')).rejects.toThrow(/MEI, CNPJ ou Inscrição Estadual/);
+        expect(await prisma.cadastroFiscalHistorico.count({ where: { usuario_id: u.id } })).toBe(0);
+        expect((await FiscalService.getCadastro({ usuarioId: u.id })).respondido).toBe(false);
+        // Cadastro antigo, gravado como "só CPF" antes da regra: conta como não respondido.
+        await prisma.usuario.update({ where: { id: u.id }, data: { perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: new Date() } });
+        expect((await FiscalService.getCadastro({ usuarioId: u.id })).respondido).toBe(false);
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).rejects.toThrow(/cadastro fiscal/i);
+        });
+
+        const out = await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id, '10.0.0.1');
+        expect(out.perfil_fiscal).toBe('mei_dispensado_pf');
         expect(out.respondido).toBe(true);
         const h = await prisma.cadastroFiscalHistorico.findMany({ where: { usuario_id: u.id } });
         expect(h).toHaveLength(1);
-        expect(h[0].de_perfil).toBeNull(); // primeira resposta
-        expect(h[0].para_perfil).toBe('nao_contribuinte');
+        expect(h[0].para_perfil).toBe('mei_dispensado_pf');
         expect(h[0].ip).toBe('10.0.0.1');
         expect(h[0].alterado_por).toBe(u.id);
     });
@@ -159,7 +169,7 @@ describe('FiscalService.exigirCadastro — gate, kill-switch e grace', () => {
         });
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
             await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).rejects.toThrow(/cadastro fiscal/i);
-            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
             await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).resolves.toBeUndefined();
         });
     });
@@ -193,12 +203,12 @@ describe('Os 4 gates (ligados localmente)', () => {
             const doc = await novaImagem(u.id);
             await expect(VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] })).rejects.toThrow(/cadastro fiscal/i);
             await expect(GrupoVendedorAutorizacaoService.request(grupoId, u.id)).rejects.toThrow(/cadastro fiscal do grupo/i);
-            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
-            await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
+            await FiscalService.atualizarCadastro({ grupoId }, { cnpj: CNPJ_OK, razaoSocial: 'Grupo MEI', mei: true }, u.id);
             const r = await VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] });
             expect(r.status).toBe('pendente');
-            expect((r as any).fiscal.perfil_fiscal).toBe('nao_contribuinte');
-            expect((r as any).fiscal.documento_exibicao).toBe('CPF ***.982.247-**');
+            expect((r as any).fiscal.perfil_fiscal).toBe('mei_dispensado_pf');
+            expect((r as any).fiscal.documento_exibicao).toMatch(/^CNPJ /);
             await GrupoWhatsappService.add(u.id, grupoId, '13999990000', true);
             const rg = await GrupoVendedorAutorizacaoService.request(grupoId, u.id);
             expect(rg.status).toBe('pendente');
@@ -209,7 +219,7 @@ describe('Os 4 gates (ligados localmente)', () => {
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true', MARKETPLACE_EXIGIR_VENDEDOR_APROVADO: 'false' }, async () => {
             const input = { titulo: 'Tomate', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 1 }] } as any;
             await expect(ProdutoVendaService.create(u.id, input)).rejects.toThrow(/cadastro fiscal/i);
-            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
             const p = await ProdutoVendaService.create(u.id, input);
             expect((p as any).id).toBeTruthy();
         });
@@ -219,8 +229,8 @@ describe('Os 4 gates (ligados localmente)', () => {
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
             await expect(UserProfileService.updateRecebimento(u.id, { pix_key: 'a@b.com', pix_key_type: 'email' })).rejects.toThrow(/cadastro fiscal/i);
             await expect(GrupoService.update(grupoId, u.id, { pix_key: 'a@b.com', pix_key_type: 'email' })).rejects.toThrow(/cadastro fiscal/i);
-            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
-            await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
+            await FiscalService.atualizarCadastro({ grupoId }, { cnpj: CNPJ_OK, razaoSocial: 'Grupo MEI', mei: true }, u.id);
             const r = await UserProfileService.updateRecebimento(u.id, { pix_key: 'a@b.com', pix_key_type: 'email' });
             expect(r.pix_key).toBe('a@b.com');
             const g = await GrupoService.update(grupoId, u.id, { pix_key: 'a@b.com', pix_key_type: 'email' });
@@ -231,7 +241,7 @@ describe('Os 4 gates (ligados localmente)', () => {
         });
     });
 
-    it('(4) despacho exige o cadastro respondido; quem vende só com CPF também liga (D112)', async () => {
+    it('(4) despacho exige o cadastro respondido (MEI, CNPJ ou IE; só CPF não vale, D161)', async () => {
         // D117: ligar o despacho exige também a conta do Melhor Envio (coberto
         // em melhorEnvio.test.ts); aqui ela já está conectada, para o teste
         // olhar só o portão fiscal.
@@ -240,10 +250,9 @@ describe('Os 4 gates (ligados localmente)', () => {
         await conectarMelhorEnvioDeTeste({ grupoId }, u.id);
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
             await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
-            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
-            // informal (só CPF), com o cadastro respondido: liga
-            const inf = await UserProfileService.updateEntrega(u.id, { envio_correios: true });
-            expect(inf.envio_correios).toBe(true);
+            // D161: "só CPF" não é mais resposta; o despacho continua recusado.
+            await expect(FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id)).rejects.toThrow(/só com o CPF/);
+            await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
             await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
             const r = await UserProfileService.updateEntrega(u.id, { envio_correios: true });
             expect(r.envio_correios).toBe(true);
@@ -252,7 +261,7 @@ describe('Os 4 gates (ligados localmente)', () => {
             await expect(UserProfileService.updateEntrega(u.id, { envio_correios: false })).resolves.toBeTruthy();
             // grupo
             await expect(GrupoService.update(grupoId, u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
-            await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
+            await FiscalService.atualizarCadastro({ grupoId }, { cnpj: CNPJ_OK, razaoSocial: 'Grupo MEI', mei: true }, u.id);
             const g = await GrupoService.update(grupoId, u.id, { envio_correios: true });
             expect((g as any).envio_correios).toBe(true);
             // Sem a conta do grupo, a mesma chave é recusada.

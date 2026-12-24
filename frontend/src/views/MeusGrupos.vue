@@ -12,7 +12,7 @@
                         <n-card v-for="g in grupos" :key="g.id" size="small" :bordered="true">
                             <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
                                 <div style="flex: 1; min-width: 200px;">
-                                    <n-text strong>{{ g.nome ?? '(sem nome)' }}</n-text>
+                                    <n-text strong class="grupo-nome">{{ g.nome ?? '(sem nome)' }}</n-text>
                                     <n-tag
                                         :type="g.is_creator ? 'success' : 'info'"
                                         size="small"
@@ -28,7 +28,7 @@
                                 <n-space size="small" align="center">
                                     <!-- Sair: revoga todas as minhas permissões no grupo.
                                          O criador não sai (o grupo ficaria sem gestor). -->
-                                    <n-popconfirm
+                                    <ConfirmarAntes titulo="Sair do grupo?"
                                         v-if="!g.is_creator"
                                         positive-text="Sair"
                                         negative-text="Cancelar"
@@ -38,7 +38,7 @@
                                             <n-button size="small" tertiary :loading="saindoId === g.id">Sair</n-button>
                                         </template>
                                         Sair de {{ g.nome ?? 'este grupo' }}? Você perde o acesso ao que é do grupo — quem gerencia pode convidar de novo.
-                                    </n-popconfirm>
+                                    </ConfirmarAntes>
                                     <n-button size="small" type="primary" @click="acessarGrupo(g)">
                                         Acessar
                                     </n-button>
@@ -49,13 +49,17 @@
 
                     <!-- Pending invitations — a first access grant only turns
                          into membership after the invitee accepts it here. -->
+                    <n-alert v-if="falhaConvites" type="warning" :show-icon="false">
+                        Não foi possível carregar os convites.
+                        <n-button ghost type="warning" @click="loadConvites">Tentar de novo</n-button>
+                    </n-alert>
                     <template v-if="convites.length > 0">
                         <n-divider style="margin: 12px 0;">Convites</n-divider>
                         <n-space vertical size="medium" style="margin-bottom: 16px;">
                             <n-card v-for="c in convites" :key="c.grupo_id" size="small" :bordered="true">
                                 <n-space vertical size="small">
                                     <div>
-                                        <n-text strong>{{ c.grupo_nome ?? '(sem nome)' }}</n-text>
+                                        <n-text strong class="grupo-nome">{{ c.grupo_nome ?? '(sem nome)' }}</n-text>
                                         <br/>
                                         <n-text depth="3" style="font-size: 0.85rem;">
                                             Convidado por {{ c.convidado_por ?? 'um gestor do grupo' }}
@@ -111,7 +115,7 @@
                     </template>
 
                     <div style="display: flex; justify-content: center; margin: 12px 0;">
-                        <n-button type="info" ghost size="small" class="criar-grupo-cta" data-test="criar-grupo" @click="showCreate = true">
+                        <n-button type="success" ghost class="criar-grupo-cta" data-test="criar-grupo" @click="showCreate = true">
                             Criar grupo
                         </n-button>
                     </div>
@@ -119,12 +123,13 @@
             </n-card>
         </div>
 
-        <n-modal v-model:show="showCreate" :mask-closable="false">
-            <n-card style="width: 480px" title="Criar grupo" :bordered="false" size="huge" role="dialog" aria-modal="true">
+        <n-modal v-model:show="showCreate" :close-on-esc="!creating" :mask-closable="false">
+            <n-card class="criar-grupo-modal" title="Criar grupo" :bordered="false" size="medium" role="dialog" aria-modal="true">
                 <n-space vertical size="medium">
                     <n-input
                         v-model:value="form.nome"
                         placeholder="Nome do grupo (obrigatório)"
+                        :input-props="{ 'aria-label': 'Nome do grupo' }"
                         :disabled="creating"
                         maxlength="255"
                         show-count
@@ -142,11 +147,14 @@
                         :disabled="creating"
                         maxlength="100"
                         data-test="criar-grupo-arroba"
+                        :input-props="{ 'aria-label': '@ do grupo' }"
+                        @keyup.enter="handleCreate"
                         @update:value="onArroba"
                     >
                         <template #prefix>@</template>
                     </n-input>
 
+                    <div v-if="form.slug" class="previa-grupo">/g/{{ form.slug.replace(/-+$/, '') }}</div>
                     <n-space justify="end">
                         <n-button :disabled="creating" @click="cancelCreate">Cancelar</n-button>
                         <n-button
@@ -169,7 +177,9 @@
 </template>
 
 <script setup lang="ts">
+import ConfirmarAntes from '../components/ConfirmarAntes.vue'
 import { ref, onMounted } from 'vue'
+import { formatarArroba } from '../utils/arroba'
 import { ENDERECO_DO_SITE } from '../utils/enderecoDoSite'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -228,11 +238,14 @@ const convites = ref<ConviteItem[]>([])
 // `${grupoId}:${acao}` while a response is in flight — drives per-button spinners.
 const conviteRespondendoId = ref<string | null>(null)
 
+const falhaConvites = ref(false)
 async function loadConvites() {
   try {
     const res = await api.get('/auth/grupos/convites')
-    if (res.ok) convites.value = await res.json()
-  } catch { /* silent — the section just stays hidden */ }
+    if (!res.ok) { falhaConvites.value = true; return }
+    convites.value = await res.json()
+    falhaConvites.value = false
+  } catch { falhaConvites.value = true }
 }
 
 async function responderConvite(grupoId: string, acao: 'aceitar' | 'recusar') {
@@ -241,6 +254,7 @@ async function responderConvite(grupoId: string, acao: 'aceitar' | 'recusar') {
     const res = await api.post(`/auth/grupos/${grupoId}/convites/${acao}`, {})
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao responder o convite'); return }
+    convites.value = convites.value.filter(c => c.grupo_id !== grupoId)
     message.success(acao === 'aceitar' ? 'Convite aceito — você agora é membro do grupo' : 'Convite recusado')
     await Promise.all([loadConvites(), loadGrupos()])
   } catch {
@@ -277,14 +291,7 @@ const erroArroba = ref<string | null>(null)
 /** Corrige o @ enquanto a pessoa digita: minúsculas, sem acento, espaço vira
  *  hífen, e o que não é letra, número ou hífen sai. */
 function onArroba(texto: string) {
-  form.value.slug = texto
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/^@+/, '')
-    .replace(/[\s_.]+/g, '-')
-    .replace(/[^a-z0-9-]/g, '')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-/, '')
+  form.value.slug = formatarArroba(texto)
 }
 
 /** Erro do servidor sobre o @, em palavras de gente. */
@@ -296,6 +303,7 @@ function explicarErroDoArroba(msg: string): string {
 }
 
 async function handleCreate() {
+  if (creating.value || !form.value.nome.trim()) return
   const arroba = form.value.slug.replace(/-+$/, '')
   form.value.slug = arroba
   if (arroba && arroba.replace(/-/g, '').length < 2) {
@@ -317,9 +325,9 @@ async function handleCreate() {
       return
     }
     message.success('Grupo criado!')
-    cancelCreate()
     // Grupo recém-criado: entra nele direto, como o "Acessar" da lista faz.
-    setGrupoContexto({ id: data.grupo.id, nome: form.value.nome.trim() || 'Grupo' })
+    setGrupoContexto({ id: data.grupo.id, nome: form.value.nome.trim() })
+    cancelCreate()
     window.location.href = router.resolve({
       name: 'atualizar-grupo',
       params: { grupoId: data.grupo.id },
@@ -358,6 +366,16 @@ $desktop: 900px
 .criar-grupo-cta
     background-color: rgb(24, 24, 28)
 
+.previa-grupo
+    color: #8ae5ae
+    font-family: "IBM Plex Mono", monospace
+    overflow-wrap: anywhere
+
+.criar-grupo-modal
+    width: min(92vw, 480px)
+    max-height: calc(100dvh - 32px)
+    overflow-y: auto
+
 h1
     color: white
     text-align: center
@@ -379,6 +397,13 @@ h1
     width: 100%
     max-width: 600px
     background: transparent
+    overflow-wrap: anywhere
+    :deep(.n-tag)
+        white-space: normal
+        height: auto
+        min-height: 28px
+    :deep(.n-button)
+        min-height: 40px
 
 @media (max-width: $tablet)
     .container

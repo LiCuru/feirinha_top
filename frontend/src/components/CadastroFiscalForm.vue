@@ -6,32 +6,19 @@
     `endpoint` (perfil próprio ou grupo). Texto fixo D30 abaixo da pergunta.
   -->
   <div class="cadastro-fiscal">
-    <!-- Enquanto o cadastro salvo não chegou, nada de "Nenhum" marcado como se
-         fosse resposta: spinner curto, o form aparece com o valor real. -->
+    <!-- Enquanto o cadastro salvo não chegou, nada marcado como se fosse
+         resposta: spinner curto, o form aparece com o valor real.
+         D161 (2026-12-20): a opção "Nenhum — só CPF" saiu. Para vender é
+         preciso MEI, Inscrição Estadual ou CNPJ. -->
     <n-spin v-if="carregando" size="small" />
     <template v-else>
     <n-radio-group v-model:value="opcao" :disabled="somenteLeitura || saving" name="cadastro-fiscal">
       <n-space vertical size="small">
-        <n-radio value="nenhum">Nenhum — só CPF (produtor ou artesão informal)</n-radio>
         <n-radio value="mei">MEI</n-radio>
         <n-radio value="ie">Inscrição Estadual de produtor rural</n-radio>
         <n-radio value="cnpj">CNPJ (cooperativa, empresa, agroindústria)</n-radio>
       </n-space>
     </n-radio-group>
-
-    <!-- "Nenhum — só CPF" (2026-11-27): mostra o CPF que já está em Dados
-         financeiros, para a pessoa ver qual documento vale e não procurar
-         onde digitar. Só quando a tela de fora informa o CPF (perfil da
-         pessoa); no grupo este bloco não existe. -->
-    <div v-if="opcao === 'nenhum' && cpf !== undefined" class="campos" data-test="fiscal-cpf-info">
-      <p v-if="cpfFormatado" class="consulta-info">
-        Seu CPF: <strong data-test="fiscal-cpf-valor">{{ cpfFormatado }}</strong>.
-        É o mesmo que você já informou em Dados financeiros, logo acima. Não precisa digitar de novo.
-      </p>
-      <p v-else class="consulta-aviso" data-test="fiscal-cpf-falta">
-        Você ainda não informou o CPF. Preencha em Dados financeiros, logo acima.
-      </p>
-    </div>
 
     <div v-if="opcao === 'mei' || opcao === 'cnpj'" class="campos">
       <!-- Máscara ENQUANTO digita (2026-11-27): 00.000.000/0000-00 vai se
@@ -98,12 +85,30 @@
     <p v-if="opcao" class="perfil-derivado">
       <strong>No site você fica como:</strong> {{ PERFIL_FISCAL_LABEL[perfilDerivado] }}
     </p>
-    <p v-else class="perfil-derivado">Marque uma opção — se não tiver nenhum documento, marque "Nenhum".</p>
+    <p v-else class="perfil-derivado" data-test="fiscal-sem-opcao">Marque uma opção. Para vender na feirinha é preciso ter um destes documentos.</p>
 
-    <p class="texto-d30">
-      {{ TEXTO_D30 }}
-      <router-link :to="{ name: 'ajuda-nota-fiscal' }" class="ajuda-link">O que é isso?</router-link>
-    </p>
+    <div class="texto-d30" role="note">
+      <div class="aviso-titulo">
+        <n-icon :size="20" aria-hidden="true"><ReceiptOutline /></n-icon>
+        Nota fiscal e tributos
+      </div>
+      <p>
+        Você é responsável pelos seus tributos e pela emissão da nota fiscal.
+        A plataforma não emite nota de produto, não recolhe e não calcula imposto.
+      </p>
+      <p>
+        Você precisa <strong>anexar a nota</strong> quando enviar por transportadora ou quando quem compra pedir.
+      </p>
+      <!-- Abre numa janela por cima (2026-12-23): ir para a página de ajuda
+           apagava o que a pessoa já tinha digitado no "Quero vender". -->
+      <button type="button" class="ajuda-link" data-test="fiscal-ajuda" aria-haspopup="dialog" @click="ajudaAberta = true">
+        <n-icon :size="20" aria-hidden="true"><HelpCircleOutline /></n-icon>
+        O que é isso?
+      </button>
+    </div>
+    <n-modal v-model:show="ajudaAberta" preset="card" title="Nota fiscal na feirinha" style="width: 92vw; max-width: 560px;" data-test="fiscal-ajuda-janela">
+      <AjudaNotaFiscalTexto para-vendedor />
+    </n-modal>
 
     <!-- Grava sozinho assim que o cadastro fica válido (2026-10-10) — a opção
          e a UF na hora, os números logo depois de a pessoa parar de digitar.
@@ -120,7 +125,9 @@
         @click="agendarSalvar(0)"
       >Salvar</n-button>
       <span v-if="saving" class="respondido" data-test="fiscal-salvando">Salvando…</span>
-      <span v-else-if="respondido && respondidoEm" class="respondido">Respondido em {{ respondidoEm }}</span>
+      <!-- Nos formulários de "Quero vender" (semBotao) a data não aparece
+           (retirada a pedido, 2026-12-23); em Configurações continua. -->
+      <span v-else-if="respondido && respondidoEm && !semBotao" class="respondido" data-test="fiscal-respondido-em">Respondido em {{ respondidoEm }}</span>
     </div>
     </template>
   </div>
@@ -129,10 +136,13 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useMessage, type NInput } from 'naive-ui'
+import { HelpCircleOutline, ReceiptOutline } from '@vicons/ionicons5'
 import { api } from '../utils/api'
+import { useBackButtonClose } from '../utils/backButtonClose'
+import AjudaNotaFiscalTexto from './AjudaNotaFiscalTexto.vue'
 import {
-  isValidCnpj, isValidIE, somenteDigitos, mascararCnpjInput, mascararCpfInput, derivarPerfil,
-  UFS, PERFIL_FISCAL_LABEL, TEXTO_D30,
+  isValidCnpj, isValidIE, somenteDigitos, mascararCnpjInput, derivarPerfil,
+  UFS, PERFIL_FISCAL_LABEL,
 } from '../utils/documentosFiscais'
 
 /** Shape devolvido por GET/PUT …/cadastro-fiscal (documentos crus para o dono). */
@@ -148,10 +158,10 @@ export interface CadastroFiscalDto {
   grace_ate?: string | null
 }
 
-type Opcao = 'nenhum' | 'mei' | 'ie' | 'cnpj'
+type Opcao = 'mei' | 'ie' | 'cnpj'
 /** O que está na tela e pode ainda não ter sido gravado (D145). */
 export interface RascunhoFiscal { opcao: Opcao | null; cnpj: string; razaoSocial: string; ie: string; uf: string | null }
-/** null = ainda não respondeu: nenhuma opção marcada (marcar 'Nenhum' é uma resposta). */
+/** null = ainda não respondeu: nenhuma opção marcada. */
 
 const props = withDefaults(defineProps<{
   /** Endpoint do PUT/GET: '/auth/perfil/cadastro-fiscal' ou '/auth/grupos/:id/cadastro-fiscal'. */
@@ -159,7 +169,7 @@ const props = withDefaults(defineProps<{
   /** Valor inicial (se o pai já carregou); senão o form faz GET. */
   inicial?: CadastroFiscalDto | null
   somenteLeitura?: boolean
-  /** CPF já gravado em Dados financeiros (só dígitos ou mascarado; '' = não
+  /** CPF já gravado em Pix e vendas (só dígitos ou mascarado; '' = não
    *  informado). Ausente = a tela de fora não tem CPF a mostrar (grupo). */
   cpf?: string | null
   /** Sem o botão "Salvar" próprio: a tela de fora tem um botão só para tudo
@@ -170,9 +180,10 @@ const props = withDefaults(defineProps<{
 }>(), { inicial: null, rascunho: null, somenteLeitura: false, cpf: undefined, semBotao: false })
 
 const emit = defineEmits<{ (e: 'salvo', dto: CadastroFiscalDto): void }>()
-/** CPF completo e mascarado para mostrar; '' se ainda não há CPF válido gravado. */
-const cpfFormatado = computed(() => (somenteDigitos(props.cpf).length === 11 ? mascararCpfInput(props.cpf ?? '') : ''))
 const message = useMessage()
+/** Janela do "O que é isso?": o botão voltar do celular fecha só ela. */
+const ajudaAberta = ref(false)
+useBackButtonClose(ajudaAberta)
 
 const opcao = ref<Opcao | null>(null)
 /** true até o cadastro salvo chegar (via `inicial` ou pelo GET do endpoint). */
@@ -312,7 +323,7 @@ function payloadDeDto(dto: CadastroFiscalDto) {
     inscricao_estadual_uf: ieDigitos ? (dto.inscricao_estadual_uf ?? null) : null,
   }
 }
-/** JSON do último cadastro gravado; null = nunca respondeu (marcar "Nenhum" já é resposta). */
+/** JSON do último cadastro gravado; null = nunca respondeu. */
 const ultimoSalvo = ref<string | null>(null)
 
 function aplicar(dto: CadastroFiscalDto | null) {
@@ -320,16 +331,16 @@ function aplicar(dto: CadastroFiscalDto | null) {
   carregando.value = false
   respondido.value = dto.respondido
   respondidoEm.value = dto.perfil_fiscal_em ? new Date(dto.perfil_fiscal_em).toLocaleDateString('pt-BR') : null
-  // Só sobrescreve o que o servidor TEM: trocar para "Nenhum" (que zera os
-  // documentos no servidor) não apaga o CNPJ/IE digitados — um toque errado
-  // no rádio se desfaz marcando a opção de volta.
+  // Só sobrescreve o que o servidor TEM: trocar de opção não apaga o CNPJ/IE
+  // digitados — um toque errado no rádio se desfaz marcando a opção de volta.
   if (dto.cnpj) cnpj.value = mascararCnpjInput(dto.cnpj)
   if (dto.razao_social) razaoSocial.value = dto.razao_social
   if (dto.inscricao_estadual) ie.value = somenteDigitos(dto.inscricao_estadual)
   if (dto.inscricao_estadual_uf) uf.value = dto.inscricao_estadual_uf
   if (dto.cnpj) opcao.value = dto.mei ? 'mei' : 'cnpj'
   else if (dto.inscricao_estadual) opcao.value = 'ie'
-  else opcao.value = dto.respondido ? 'nenhum' : null
+  // Cadastro antigo "só CPF" (D161): volta como não respondido, sem opção marcada.
+  else opcao.value = null
   ultimoSalvo.value = dto.respondido ? JSON.stringify(payloadDeDto(dto)) : null
 }
 
@@ -343,7 +354,8 @@ if (!props.inicial) {
     } catch { /* sem rede: o form fica em branco */ }
     finally {
       const d = props.rascunho
-      if (d?.opcao) {
+      // Rascunho antigo com a opção "nenhum", que não existe mais, é ignorado.
+      if (d?.opcao && ['mei', 'ie', 'cnpj'].includes(d.opcao)) {
         cnpj.value = d.cnpj; razaoSocial.value = d.razaoSocial; ie.value = d.ie; uf.value = d.uf
         opcao.value = d.opcao
       }
@@ -462,8 +474,34 @@ defineExpose({ perfilDerivado, erroLocal, respondido, salvarAgora, lerRascunho }
 .campos { display: flex; flex-direction: column; gap: 6px; padding-left: 4px; }
 .erro { color: #d03050; font-size: 0.85rem; margin: 0; }
 .perfil-derivado { margin: 0; font-size: 0.9rem; }
-.texto-d30 { margin: 0; font-size: 0.82rem; color: #666; line-height: 1.35; }
-.ajuda-link { margin-left: 4px; }
+.texto-d30 {
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--janela-destaque) 28%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--janela-destaque) 6%, transparent);
+  text-align: left;
+  font-size: .9rem;
+  line-height: 1.5;
+}
+.aviso-titulo, .ajuda-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--janela-destaque);
+  font-weight: 600;
+}
+.aviso-titulo { margin-bottom: 8px; font-size: .96rem; }
+.ajuda-link {
+  margin: 14px auto 0;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid currentColor;
+  border-radius: 24px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  cursor: pointer;
+}
+.ajuda-link:hover, .ajuda-link:active { background: color-mix(in srgb, currentColor 20%, transparent); }
+.ajuda-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .acoes { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .respondido { font-size: 0.8rem; color: #888; }
 .consulta-info { font-size: 0.8rem; color: #888; margin: 0; }

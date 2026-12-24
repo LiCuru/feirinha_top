@@ -19,6 +19,502 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-23 — "Quero vender": menos texto, ajuda em janela, e "pedido enviado" para quem já pediu
+
+Pedido dela, três coisas no formulário "Quero vender na feirinha" da pessoa.
+
+- **Textos retirados:** a introdução ("preencha o que falta abaixo…"), "Escolha pelo menos uma forma de entrega para anunciar.", "Para vender é preciso ter MEI, Inscrição Estadual de produtor rural ou CNPJ." e o parêntese "(se não constar no documento, anexe os dois)". A frase parecida do formulário do grupo ("Escolha pelo menos uma forma de entrega para o grupo anunciar.") saiu em seguida, também a pedido.
+- **"O que é isso?" não apaga mais o que foi digitado:** o link levava para a página de ajuda, e o formulário era desmontado. Agora a ajuda abre numa janela por cima (o texto é o mesmo da página `/ajuda/nota-fiscal`, movido para `AjudaNotaFiscalTexto.vue`). Vale em todo lugar onde o cadastro fiscal aparece: pessoa, grupo e Configurações.
+- **Quem já pediu vê outra janela:** com o pedido na fila e nenhum campo em aberto, em vez do formulário aparece "Pedido para vender na Feirinha Top enviado. Aguardando aprovação da moderação." Se ainda falta algum campo (por exemplo a forma de entrega), o formulário continua aparecendo para a pessoa completar: escolha minha.
+- **"Quanto custa vender" some na fase de teste:** a pedido dela, o título e o parágrafo "Durante a fase de teste… não há mensalidade" saíram. Com a fase de teste desligada no servidor, o bloco volta com a regra da mensalidade (primeiro mês sem custo, depois valor fixo): escolha minha.
+- **"Respondido em 23/12/2026" saiu do "Quero vender":** a pedido dela. Some nos formulários de vender (pessoa e grupo); em Configurações a data continua: escolha minha.
+- **Frase da nota trocada no cadastro fiscal:** "Se você tem CNPJ ou Inscrição Estadual, vai precisar anexar a nota nos pedidos" virou "Você precisa anexar a nota aos pedidos", a pedido dela, e logo depois "Você precisa anexar a nota quando enviar por transportadora ou quando quem compra pedir" (sugestão minha, aceita por ela: a frase anterior prometia mais do que o site exige). A dispensa de nota do MEI em venda para pessoa física não foi conferida na fonte: pergunta para a advogada. Vale onde o cadastro fiscal aparece (pessoa, grupo e Configurações).
+- **Como foi conferido:** testes das telas de vender, cadastro fiscal, perfil e grupo (79) passam, com um teste novo da janela de ajuda. **Não conferido** no celular.
+
+## 2026-12-23 — "+ Registrar horas" aparece sempre que o gráfico de horas aparece
+
+Ela relatou: o botão de adicionar horas não aparece sempre que as horas aparecem.
+
+- **Causa:** o botão ao lado do gráfico "Horas da semana" só era desenhado quando a tela tinha pelo menos um card. Na face "Minhas finanças" de um grupo a tela só traz os cards de que a pessoa é dona; quem não é dona de nenhum anúncio (ou está num grupo em que tudo é "Do grupo", como o do primeiro teste) via o gráfico e ficava sem botão. O servidor sempre aceitou a hora da pessoa em qualquer anúncio do grupo; era a tela que não oferecia.
+- **Medido no banco de desenvolvimento:** no grupo Feirinha da Esquina, 7 de 8 pessoas com conta estavam nessa situação. Agora cada uma tem 11 cards para escolher.
+- **Conserto:** o botão acompanha o gráfico, sempre. A lista "De qual card são estas horas?" vem de uma rota nova (`GET /auth/gastos/horas/cards`): fora da lente, os meus anúncios e produtos; na lente, todos os do grupo. Devolve só nome e id. Se não houver produto nenhum, a janela explica em vez de mostrar uma lista vazia.
+- **Como foi conferido:** teste novo no servidor (lista na lente e fora dela; hora aceita num anúncio de outra pessoa) e dois na tela; testes de Finanças e Produção (102) passam. O contêiner da API não recompilou sozinho (armadilha conhecida) e foi reiniciado. **Não conferido** no celular.
+
+## 2026-12-23 — saiu o "+ adicionar produção": produção só em produto já cadastrado
+
+Pedido dela. O botão "+ adicionar produção" do rodapé e a janela de cadastro saíram das duas telas que os tinham: Produção e Finanças (pessoal e na lente do grupo). A produção passa a nascer só pelo "+ produção" do card de um produto que já existe.
+
+- **O que continua:** o "+ produção" / "+ novo lote" nos cards; as produções que já existiam, com seus lotes, gastos e horas; anunciar a partir de uma produção existente.
+- **Textos de tela vazia** trocados: em vez de mandar apertar o botão, explicam que a produção aparece quando houver um produto anunciado.
+- **O que não mudou:** o servidor ainda aceita o pedido de criar produção solta (`POST /auth/produtos-artesanais`); só a tela deixou de oferecer. Fechar isso no servidor é outra decisão, porque o "+ produção" do card usa a mesma peça por dentro.
+- **Junto saiu:** escolher etiqueta no cadastro da produção (era dessa janela). A linha correspondente em "Trechos novos" foi marcada como retirada.
+- **Como foi conferido:** testes das duas telas (100) e a suíte inteira do site passam; os testes que apertavam o botão agora conferem que ele não existe. **Não conferido** no celular (linha nova em "Trechos novos").
+
+## 2026-12-23 — cidade e "trocar" acima da busca no feed do Mercado
+
+Pedido dela. No feed do Mercado (logado) a linha "produtos em 📍 cidade · trocar" ficava abaixo do campo "Buscar produtos…"; agora fica acima. O feed de quem não tem conta não tem campo de busca e a cidade já era a primeira coisa da tela, então não mudou. Os feeds de perfil e de grupo não têm busca nem cidade. Testes do Mercado e do feed público (33) passam. Não conferido no celular.
+
+## 2026-12-23 — revisão das finanças: devolução parcial, conferência toda noite, contas em centavos, arquivos divididos
+
+Ela perguntou o que eu achava da parte de finanças. Listei sete melhorias e ela mandou fazer todas menos o teste da tarifa com o banco de verdade (que já está no Portão 1). Fora do congelamento, por decisão dela.
+
+- **Conta errada corrigida (devolução parcial):** quando a compradora devolve um item de um pedido e é reembolsada, a divisão do dinheiro já encolhia, mas as telas continuavam somando o pedido inteiro. Eu tinha dito que só a tela Finanças errava; lendo mais, Comissão e "Minha parte" tinham o mesmo erro. As três agora leem o item pelo mesmo lugar (`vendasDoResumo.ts`), que desconta o que voltou. Na linha da venda aparece "1 devolvida".
+- **Conferência das finanças dentro do servidor:** a prova que era um script do computador virou serviço (`conferenciaFinancasService.ts`). Roda sozinha todo dia às 4h; se algum número não fecha, quem modera recebe um aviso no sino; fechando, não avisa ninguém. Só lê. `CONFERENCIA_FINANCAS=false` desliga. O `pnpm conferir:financas` continua existindo e chama a mesma conta.
+- **A conferência aprendeu a devolução parcial** (antes acusaria erro falso no primeiro pedido assim) e ganhou duas provas: o valor devolvido bate com as devoluções item a item, e as vendas da tela Finanças do grupo batem com a divisão gravada.
+- **Contas em centavos inteiros:** `utils/dinheiro.ts` novo. A divisão da venda, o ajuste da devolução e os rateios das telas convertem para centavos, fazem a conta com números inteiros e voltam para reais no fim. Os arredondamentos soltos que restavam no código de pedidos e repasses (24 pontos) passam pelo mesmo ajudante. Nenhuma coluna do banco mudou.
+- **Arquivos divididos, sem mudar comportamento:** `gastoService.ts` foi de 2.773 para 2.061 linhas (Comissão, Minha parte, frete e tarifa, fotos e a máscara da prestação de contas saíram para arquivos próprios). A tela `GastosResumo.vue` foi de 5.329 para 3.903 (estilos, tipos, formatos e os cartões de Comissão e de Frete/Tarifa foram para `components/financas/`).
+- **Guias:** `docs/COMO_CONFERIR_AS_CONTAS.md` reescrito no que estava velho (dizia "sem mensalidade", não falava de devolução parcial nem da tarifa); `docs/DEPLOY_VPS.md` e `exemplo.env.docker` ganharam a conferência da noite.
+- **Escolhas minhas, a confirmar:** a hora (4h); o aviso vai para quem modera e abre Moderação → Repasses, sem tela própria; o texto "N devolvida(s)"; valores de venda em Comissão e Minha parte fechados em centavos (antes iam com quatro casas).
+- **Como foi conferido:** suíte inteira do servidor (160 arquivos, 2.305 testes) e do site (117 arquivos, 825 testes) passam; teste novo fabrica uma devolução parcial e confere divisão, Finanças, Comissão, Minha parte e a conferência; a conferência rodou no banco de desenvolvimento (166 vendas, 22 lotes) e fechou; o site monta. Um teste antigo de migração para grupo falhava desde a mudança de 22/12 na tela de Produção (esperava o comportamento anterior) e foi atualizado.
+- **Não conferido:** no celular (linha nova em "Trechos novos" de `docs/JORNADAS_A_PERCORRER.md`). A devolução parcial foi testada com dados fabricados, não por um pedido de verdade. O banco de desenvolvimento não tem nenhuma devolução parcial nem pedido com tarifa.
+- **O que ficou:** a tela ainda tem 3.903 linhas e a função do resumo cerca de 600; só saíram as partes que não dependem do resto. Quem vende em nome próprio (sem grupo) não tem a tela "Minhas finanças" comparada pela conferência.
+
+## 2026-12-22 — comprovante do reembolso: tela atualizada e aviso que abre o pedido
+
+Pedido dela: ao anexar o comprovante do reembolso a tela já mostra o comprovante novo; quem comprou recebe um aviso; tocar no aviso abre a compra reembolsada, aberta e recarregada.
+
+- **O que já existia e o que faltava:** o aviso "Comprovante do reembolso" só saía quando o comprovante era anexado *depois*, pelo botão do card. No caminho comum (reembolsar já com o comprovante, que é obrigatório no Pix manual) saía "Pedido reembolsado", que abria primeiro uma janela com a linha do tempo.
+- **Aviso:** com o comprovante junto, o aviso passa a ser o do comprovante (um só, não dois). Reembolso sem comprovante (aceite automático da devolução) continua como estava.
+- **Toque no aviso:** abre Minhas compras com o pedido aberto, buscado de novo no servidor, e a tela para no bloco do reembolso. Sem janela no meio.
+- **Tela ao vivo:** com Minhas compras aberta, o comprovante novo aparece sozinho quando o aviso chega; com Minhas vendas aberta, a confirmação ou a contestação de quem comprou também. A lista recarrega sem piscar e sem fechar o card.
+- **Quem anexa:** além de mostrar na hora, a lista de vendas é buscada de novo no servidor em silêncio.
+- **Como foi conferido:** testes do servidor (suíte do mercado, 129) e das telas (74) passam; o teste do aviso foi ajustado para o tipo novo e para o endereço que o toque abre. **Não conferido:** nos dois celulares (linha nova na lista de trechos de `docs/JORNADAS_A_PERCORRER.md`).
+
+## 2026-12-22 — conta de teste apagada (sexta do dia), desta vez com pedidos
+
+A pedido dela, com ensaio antes. Desta vez a conta tinha comprado: 2 pedidos do grupo (um parado em "aguardando Pix", outro já conferido, com nota anexada e etiqueta do Melhor Envio emitida). Foram apagados os 2 pedidos com seus itens, Pix e comprovantes, os avisos ligados a eles (os da conta e os de quem vendeu), endereço, WhatsApp, sessões e o registro de atividade. As 4 unidades presas nesses pedidos voltaram ao estoque como disponíveis. O convite de pessoa continua valendo.
+
+Fica de fora do banco: a etiqueta emitida no Melhor Envio (protocolo ORD-202612324074) continua existindo na conta do Melhor Envio; apagar o pedido aqui não a cancela lá.
+
+## 2026-12-22 — tela preta ao abrir a feirinha (diagnóstico e conserto)
+
+Ela relatou: fica presa numa tela preta e o aplicativo não abre.
+
+- **Causa:** no trabalho de 21/12 a API e a tela foram recriadas só com o `compose.yaml`, sem a camada dos túneis. A tela passou a procurar a API num endereço de túnel antigo, que não existe mais; a página carregava e não conseguia falar com o servidor.
+- **Segunda causa, que impedia o conserto:** no mesmo dia a permissão do `API/secrets/db-password.txt` foi fechada para 600. O banco roda como outro usuário dentro do contêiner e deixou de conseguir ler a senha: o `scripts/federacao-dev.sh` parava, e **o backup da madrugada de 22/12 falhou**. A permissão voltou a 644 (a pasta pessoal dela já é fechada a outros usuários, 700).
+- **Conserto:** `scripts/federacao-dev.sh subir --tuneis` reaproveitou os túneis vivos e recriou os contêineres com os endereços certos. O endereço da feirinha dela não mudou.
+- **Backup refeito à mão** e conferido no registro (248M, 1329 objetos).
+- **Feirinha do Vale (a de exemplo):** duas migrações de 13/12 já estavam no banco dela sem anotação (conferido peça por peça) e foram só anotadas; as três de 20–21/12 entraram pelo script.
+- **Como foi conferido:** site e API respondem 200 pelos túneis, o CORS devolve o endereço certo, as duas feirinhas buscaram o catálogo uma da outra. **Não conferido:** a tela aberta no celular dela.
+
+## 2026-12-22 — tarifa do banco nas Finanças (Pix conferido pelo banco)
+
+- **Conversa:** ela perguntou se a tarifa do Efí é 1,19% e se as Finanças podem contar esse desconto. Resposta: 1,19% é o que a página oficial anuncia (lido em 09/12/2026, aba de conta para empresa; não confirmado para CPF; nunca visto num extrato). Ela decidiu, fora do congelamento: fazer agora, tarifa **descontada do grupo**.
+- **Configuração:** variável nova e opcional por conta, `PIX_BANCO_<n>_TARIFA_PERCENTUAL` (aceita `1,19` ou `1.19`; entre 0 e 20; mal escrita, a conta não liga). Sem ela, nada muda.
+- **Gravação:** coluna nova `pagamento_pix.tarifa_banco` (migração `migracao_2026-12-22_tarifa_do_banco.sql`, `criacao_das_tabelas.sql`, Prisma e o arquivo de diagramas atualizados; aplicada no banco A e no B). Quando o banco confirma o Pix, o servidor grava a tarifa estimada do pedido: valor do Pix × percentual da conta naquele dia. Mudar o percentual depois não reescreve o passado. Pix com comprovante não tem tarifa.
+- **Finanças:** card novo "🏦 Tarifa do banco (estimada)" junto do card de Frete (na lente do grupo, na visão Frete): recebido pelo banco, tarifa, líquido na conta e a lista de pedidos. Fica fora dos totais de gastos e ganhos, como o frete. Na prestação de contas (consulta) aparece o total, não a lista de pedidos.
+- **"Descontado do grupo":** a tarifa é custo de quem é dono da conta; o split e o quinhão de cada pessoa não mudam. Para conta de pessoa que vende em nome próprio, o card aparece nas finanças dela.
+- **Escolhas minhas, a confirmar:** o card não entra nos totais de cima; pedido que cancelou depois de o Pix entrar não gera tarifa no card; a tarifa incide sobre o valor inteiro do Pix (produtos + frete).
+- Testes: servidor `pixBanco` + `consultaFinancas` (48) e tela `GastosResumo.test.ts` (79) passaram; `check-schema-sql.sh` fiel. Nunca testado com banco de verdade. Não conferido no celular. No dev dela nenhuma conta tem o percentual ligado, então o card não aparece até alguém configurar.
+
+## 2026-12-22 — alerta à moderação quando uma entrega sai sem a nota exigida
+
+- **Conversa:** ela perguntou se o sistema ainda deixa entregar sem a nota. Resposta conferida no código: despacho trava (etiqueta só com a chave, D158); entrega em mãos e retirada só avisam e registram `entregue_sem_nota` (regra de 2026-09-26). Ela pediu, fora do congelamento ("faça agora"), alerta à moderação, destaque no menu e o toque levando à sub-aba.
+- **Feito:** tipo novo de aviso `moderacao_entrega_sem_nota`, emitido em `compraEntrega.ts` quando a baixa registra `entregue_sem_nota`. Chega pelo sino, em tempo real e por push a toda conta com moderação; tocar abre `/moderacao?aba=usuarios`, onde já existia o cartão "Vendas entregues sem a nota exigida" (D142). Com a Moderação aberta, o cartão recarrega sozinho. O número da sub-aba Usuários (e o destaque de pendência) passou a somar cada vendedor ou grupo desse cartão.
+- **Texto do aviso:** "Um pedido foi marcado como entregue sem a nota fiscal exigida. Veja na fila de Usuários." Sem nome, documento nem valor, porque vira push.
+- **Escolhas minhas, a confirmar:** nada é suspenso sozinho; o número da sub-aba só baixa quando a nota é anexada ao pedido (não há botão de "já vi"); pela regra geral dos avisos, a moderadora que der ela mesma a baixa não recebe o próprio aviso.
+- A trava na entrega em mãos/retirada continua não existindo; ela não pediu.
+- Testes: servidor `notaFiscalPedido` + `vendasSemNota` (15) e tela `Moderacao.test.ts` passaram. `docker restart api`. Não conferido no celular.
+
+## 2026-12-22 — filtro "Quem cadastrou" não recortava os cards de anúncio (conserto)
+
+- **O que ela viu:** em Nossas produções, escolher alguém em "Quem cadastrou" não mudava nada.
+- **Causa:** o filtro só era aplicado aos cards de produto sem anúncio. Desde D67 quase tudo vive em card de anúncio ("Produtos do mercado"), e esses passavam direto. Defeito antigo, não veio da mudança de desenho de hoje.
+- **Conserto:** o servidor passou a devolver quem publicou cada anúncio (`publicado_por`, em `producaoDoAnuncioService.ts`); na tela (`MinhasPlantas.vue`) o card de anúncio passa no filtro se a pessoa publicou o anúncio ou cadastrou o produto que guarda a produção dele. Quem publicou anúncio também entra na lista de nomes do filtro.
+- **Escolha minha, a confirmar:** "quem cadastrou" um anúncio = quem publicou (ou quem cadastrou o produto por trás). Não olha quem registrou cada produção dentro do card.
+- Conferido no servidor: os 6 anúncios do grupo dos brincos vêm com quem publicou. Testes da tela (8) passaram; sem teste novo. `docker restart api` de novo. Não conferido no celular.
+
+## 2026-12-22 — filtros de pessoa de "Nossas produções" empilhados e retrô
+
+- **Pedido dela:** empilhar, centralizar e dar 25px entre os filtros de usuário ("Quem cadastrou" e "De quem é") de Nossas produções, no estilo retrô. Em `MinhasPlantas.vue` os dois ficaram num bloco próprio (`.filtros-de-pessoa`): um embaixo do outro, no centro, 25px entre eles e 25px abaixo da busca, largura de até 360px.
+- **Visual (escolha minha, a confirmar):** fundo do painel, contorno cinza, letra mono em negrito e texto no centro; aberto ou em foco, contorno na cor de destaque.
+- **Correção no mesmo dia:** a primeira versão quebrou a tela (ela mandou a foto): a busca virou uma caixa alta e dos filtros só aparecia a setinha. O `.container` em volta é uma linha flex; o bloco novo foi para o lado da busca, espremido. Minha página de teste não tinha esse contêiner, por isso não vi. Conserto: `.container.search-container` em coluna, bloco dos filtros com largura inteira.
+- Testes da tela (8) passaram. Conferido de novo numa página de teste a 360px, agora com o contêiner de verdade; não conferido na tela real nem no celular.
+
+## 2026-12-22 — botões de período maiores e com a cara das abas
+
+- **Pedido dela:** aumentar a letra dos filtros de dias, em todos os filtros, no visual retrô do app. Os botões "Hoje / 7 dias / 30 dias / Tudo" (`.filtro-presets`: Finanças, Repasses, Compras, Vendas, Histórico de entregas, Produção, Visitas da vitrine, Segurança) passaram de 10,5px para 13,125px, a mesma letra dos filtros do feed.
+- **Visual (escolha minha, a confirmar):** o botão escolhido deixou de ser um bloco verde com letra preta e ficou como a aba ativa do menu: fundo escuro tingido, contorno e filete de cima na cor de destaque (verde; âmbar na lente do grupo), letra nessa cor. Os outros: fundo do painel, contorno cinza. Bloco novo no fim de `retro.css`; os botões saíram da regra de 10,5px em `style.css`.
+- Os campos de data "início / fim" ao lado e o seletor pendentes/entregues de Vendas não mudaram.
+- Conferido numa página de teste a 360px de largura (os quatro botões cabem numa linha). Não conferido nas telas reais nem no celular.
+
+## 2026-12-22 — produção adicionada a anúncio de grupo sumia da tela (conserto)
+
+- **O que ela viu:** no grupo dos brincos, preencheu "adicionar produção" em dois anúncios e nada apareceu em Nossas produções.
+- **O que aconteceu de fato:** o servidor gravou as duas produções (17:50 e 17:51), com foto, cada uma vinculada ao seu anúncio. Mas vincular produção conta como edição do anúncio, e toda edição de anúncio de grupo aprovado o devolve à fila de aprovação. A tela de produção só listava anúncios aprovados, e o produto por trás não tem card próprio quando há anúncio. Resultado: card e produção sumiam juntos.
+- **Conserto** (`API/src/services/atividade/producaoDoAnuncioService.ts`, `frontend/src/views/MinhasPlantas.vue`): a lista da tela de produção passou a incluir o anúncio de grupo que já tem produção, mesmo aguardando aprovação; o card mostra "aguardando aprovação do grupo para voltar ao Mercado". Depois de cadastrar, a tela recarrega (já recarregava) e agora rola até o card do anúncio.
+- **Não mexi:** a regra de devolver o anúncio à aprovação ao vincular produção. Os dois anúncios (e um terceiro mais antigo, na mesma situação) estão fora do Mercado até serem aprovados de novo na aba Aprovar. Se ela não quiser isso para o vínculo de produção, é decisão dela.
+- Conferido chamando a listagem no servidor: os três anúncios voltaram, cada um com 1 produção. Teste do servidor `producaoDoAnuncio.test.ts` (6) passou; não escrevi teste novo para o caso de grupo. Foi preciso `docker restart api` (o `tsc --watch` não pegou o arquivo). Não conferido no celular.
+
+## 2026-12-22 — "Conferido" com foto não marcava (conserto)
+
+- **O que ela viu:** em Vendas, ao marcar "Conferido" tirando a foto do pedido, a foto ia mas a etapa não era marcada.
+- **Causa:** a janela "Confirmar etapa?" tinha `@mask-click="cancelarWorkflow"`. O Naive dispara esse evento em qualquer toque fora da janela, inclusive nos botões de uma janela aberta por cima. Tocar em "É esta, usar" na prévia da foto fechava a janela de baixo; a foto subia para o servidor e se perdia. Os registros do servidor mostravam isso: dois envios de foto às 17:26 e nenhum pedido de "conferir".
+- **Conserto** (`ModaisVenda.vue`): o `@mask-click` saiu dessa janela. Ela fecha pelo Cancelar, pelo X ou pelo Voltar. O mesmo defeito atingia o recibo da postagem e a foto em tela cheia dentro dela.
+- Teste novo `janelaDaEtapaNaoFechaPorFora.test.ts` (2): um prova o comportamento do Naive, o outro impede o `@mask-click` de voltar. Não conferido no celular.
+- Ficaram duas fotos soltas no armazenamento (os dois envios perdidos); não atrapalham.
+- Outras janelas ainda têm `@mask-click` (pausar, reativar, excluir anúncio, confirmar Pix, "não recebi", remover do carrinho). Não abrem outra janela por cima, então não têm o defeito; não mexi.
+
+## 2026-12-22 — botão "Conectar minha conta" centralizado
+
+- **Pedido dela:** nas Configurações do perfil, centralizar o botão de conectar a conta do Melhor Envio e deixá-lo no estilo dos outros botões do perfil. Em `MelhorEnvioConta.vue` o botão passou de azul vazado, à esquerda, para o verde cheio dos botões "Ativar 2FA" e "Salvar", no centro.
+- **Escolhas minhas, a confirmar:** li "os outros botões do perfil" como os verdes das Configurações; o componente é o mesmo das Configurações do grupo, então "Conectar conta do grupo" mudou junto.
+- Não conferido em navegador nem no celular.
+
+## 2026-12-22 — filtro de preço sem os botões "− +"
+
+- **Pedido dela:** tirar o "− +" dos campos "R$ mín" e "R$ máx". Feito nos dois lugares em que o filtro existe: o feed do Mercado logado (`ComprarFeirinha.vue`) e o filtro dos perfis de pessoa e de grupo (`FiltrosDoPerfil.vue`, que também serve a quem não entrou). A vitrine deslogada da página inicial não tem filtro de preço.
+- Não conferido em navegador nem no celular.
+
+## 2026-12-22 — cabeçalho do perfil sem a borda
+
+- **Pedido dela:** tirar a borda em volta do cabeçalho do perfil (avatar, nome e @). Feito em `frontend/src/retro.css`, numa regra só, que vale para o perfil público (`.seller-header`) e para o cabeçalho das Configurações do perfil e das telas do grupo (`.ph-header`). O fundo do painel e os cantos arredondados ficaram (escolha minha, a confirmar).
+- **Correção no mesmo dia:** a primeira tentativa (um `border: none` na regra de baixo) não funcionou, ela mandou a foto com a borda ainda lá. A regra da moldura pesa mais no CSS. Conserto: o cabeçalho saiu da lista da moldura e ganhou regra própria só com fundo e cantos.
+- Não conferido em navegador nem no celular.
+
+## 2026-12-22 — etiquetas: a janela de Finanças direto no card do anúncio
+
+- **Pedido dela:** usar em Anunciar produto, Editar anúncio e nos cards de Meus/Nossos anúncios a mesma janela de adicionar etiqueta de Finanças. A janela "Adicionar etiqueta" (`EtiquetaInput.vue`) já era a mesma nos três lugares; perguntei o que mudar e ela escolheu "abrir direto, como em Finanças".
+- **Cards de Meus/Nossos anúncios e da fila "Aprovar"** (`ProdutoCard.vue`, `useMercadoAnuncios.ts`, `ModaisAnuncio.vue`): "+ adicionar etiqueta" abre direto a janela "Adicionar etiqueta" e a escolha é gravada na hora. A janela do meio ("Etiquetas — nome do anúncio", com Salvar/Cancelar) não abre mais ali. Cada etiqueta do card ganhou o ✕ para tirar (some na hora; volta se o servidor recusar). Com 4 etiquetas o "+ adicionar etiqueta" some.
+- **Anunciar produto e Editar anúncio:** o "+" pequeno virou o botão "+ adicionar etiqueta", igual ao de Finanças; some quando já há 4.
+- **Escolhas minhas, a confirmar:** a correção de etiquetas pela moderação, no feed, continua com a janela do meio (tem o aviso de que a troca fica registrada). O ✕ no card tira sem pedir confirmação, como em Finanças.
+- Teste novo `ProdutoCard.etiquetas.test.ts` (3). Não conferido em navegador nem no celular.
+
+## 2026-12-22 — janela do cadastro antes do carrinho: título "Cadastro para compra"; conta de teste apagada (quinta do dia)
+
+- **Pedido dela** (`EnderecoObrigatorioModal.vue`): o título passou a ser sempre "Cadastro para compra" (antes listava o que faltava). Saíram a frase "Para comprar, informe nome, CPF, WhatsApp e endereço" e a explicação do CPF ("O CPF fica no pedido…").
+- **Escolha minha, a confirmar**: o título novo vale para todas as variações da janela (só endereço, só WhatsApp, só CPF). Nas variações de um campo só a frase curta de cima continuou (ex.: "Adicione seu endereço para poder receber delivery"), porque ela não pediu para tirar essas.
+- Testes do componente ajustados: 13 passaram. Não conferido em navegador nem no celular.
+- Conta de teste apagada do banco de desenvolvimento, com ensaio antes: só 2 itens de carrinho e registros de entrada. Convite de pessoa mantido.
+
+## 2026-12-22 — conta de teste apagada (quarta do dia)
+
+A pedido dela, com ensaio antes. Só tinha 2 itens no carrinho e os registros de entrada (8 sessões); nenhum pedido, grupo ou anúncio. O convite de pessoa continua valendo.
+
+## 2026-12-22 — tela de Termos e Política: sem etiquetas e sem o histórico
+
+Pedido dela. Na tela de aceite (`/termos`) saíram a etiqueta ao lado de cada documento ("Aceite pendente" / "Versão atual aceita") e a lista recolhível "Meus aceites (histórico)". Ficam os dois botões de ler, o botão de aceitar e o Sair. O servidor continua gravando cada aceite (data, versão, hash) e a rota `/terms/my-docs` continua existindo: só deixou de aparecer nesta tela. Nas Configurações do perfil as etiquetas dos dois documentos continuam, porque ela pediu só a tela de Termos. A lista de aceites era o único lugar onde a pessoa via a própria trilha de consentimento; se os textos legais prometerem essa consulta, vale conferir. **Correção no mesmo dia:** ela avisou que "Aceite pendente" continuava aparecendo. Erro meu: parei de passar a informação à etiqueta, mas o Vue lê uma propriedade booleana ausente como "falso", e "falso" é justamente "pendente". Agora o componente tem o padrão "sem etiqueta", com teste próprio (`DocumentoLegalBotao.test.ts`). No mesmo pedido, o botão "Sair" foi para o centro, 30px abaixo do que vem antes, azul como os botões de ler. Depois, o botão de aceitar também ficou nesse estilo (azul vazado, fundo preto, tamanho comum, no centro; era verde cheio, grande, da largura do cartão); o texto longo continua quebrando em duas linhas quando não cabe. Por fim ela pediu para tirar o "Sair" desta tela: saiu. Quem não quer aceitar ainda sai da conta pelo ícone de sair do menu do topo, que aparece nesta tela. E os dois botões dos documentos perderam o "Ler: " da frente: dizem só "Termos de Uso" e "Política de Privacidade". Como o botão é o mesmo componente, a mudança vale também nas Configurações do perfil. Saiu também o título do cartão ("Termos de Uso e Política de Privacidade"). E a borda do cartão que envolve os botões. Testes da tela passam (811); não vista num navegador nem no celular.
+
+## 2026-12-22 — "Confirmar cadastro?": uma informação por linha; conta de teste apagada (terceira do dia)
+
+Pedido dela. Na janela "Confirmar cadastro?" (a que aparece depois de entrar e antes do carrinho, ao tocar em Cadastrar), nome, CPF, WhatsApp, endereço, complemento e CEP vinham numa frase só, separados por "·". Agora cada um fica na sua linha, na ordem dos campos. De passagem: quando a janela não pede endereço, a linha "CEP" vazia deixou de ser montada. Teste do modal passa (13), com a conferência nova das linhas; não vista num navegador nem no celular.
+
+Conta de teste apagada de novo, com ensaio antes: só tinha 4 itens no carrinho, nenhum pedido. O convite de pessoa continua valendo.
+
+## 2026-12-22 — card do Pix sem o aviso do comprovante; conta de teste apagada outra vez
+
+Pedido dela. No card de pagamento com Pix saiu a frase "Os itens continuam no carrinho até você anexar o comprovante. Para ver este Pix de novo, abra o carrinho e toque em Pagar com PIX." A frase irmã, que só aparece no Pix conferido pelo banco ("…até o pagamento ser confirmado…"), ficou: ela não pediu essa. Ainda não visto no celular.
+
+Conta de teste (criada hoje de manhã) apagada de novo no banco de desenvolvimento, com ensaio antes. Tinha só um pedido aguardando pagamento, de 1 unidade de outro grupo: o pedido saiu e a unidade voltou ao estoque. O convite de pessoa continua valendo.
+
+## 2026-12-22 — carrinho de quem não entrou: texto retirado e botões novos
+
+Pedido dela. No modal do carrinho da área deslogada saiu o parágrafo "Esta é uma prévia guardada neste aparelho…". Os dois botões do rodapé agora são azuis, ficam no centro, com 30px entre eles, e se chamam "Continuar escolhendo" e "Concluir compra" (este continua levando à tela de entrar). Medido num navegador em tamanho de celular (360px): os dois não cabem lado a lado nessa largura, então ficam um embaixo do outro, centralizados, com os 30px na vertical. Em seguida, também a pedido dela: a linha do total passou a dizer "Total sem frete" no lugar de "Produtos", e saiu o valor que aparecia embaixo de cada produto (o preço de cada um continua na linha do nome). Depois, ainda a pedido dela: o título de cada produto virou link azul; tocar fecha o carrinho e abre a página do produto (conferido num navegador em tamanho de celular). Por último: o Voltar, na página do produto aberta pelo título, reabre o carrinho; um segundo Voltar fecha o carrinho e a pessoa continua na tela onde estava (as duas coisas conferidas num navegador em tamanho de celular). Ainda não visto no celular dela (linha nova em `docs/JORNADAS_A_PERCORRER.md`).
+
+## 2026-12-22 — a aba "Entrar" tinha sumido (e as abas da Moderação também)
+
+Relato dela, com foto do celular: deslogada, só aparecia a aba "Feirinha Top".
+
+- **Causa:** a atualização do naive-ui de 21/12 (2.44.1 → 2.45.3). Na versão nova, uma aba sem conteúdo com o rótulo escrito na propriedade (`<n-tab-pane name="entrar" tab="Entrar" />`) é desenhada com o rótulo vazio. A aba existia e ocupava o lugar, só não tinha texto.
+- **Onde pegava:** 11 abas — "Entrar" na tela de entrada e nas vitrines públicas, e as 9 abas de dentro da Moderação (Vendedores, Identidades, Grupos, Autorizações, Denúncias, Usuários, Repasses, Convites, Feirinhas).
+- **Conserto:** nessas 11 o rótulo passou para o slot `#tab`, que a versão nova desenha. A biblioteca ficou na versão nova.
+- **Teste de guarda novo** (`abaSemConteudoComRotulo.test.ts`): lê todas as telas e falha se essa forma de escrever voltar.
+- **Como foi conferido:** reproduzido e depois visto corrigido num navegador em tamanho de celular (tela de entrada); 8 arquivos de teste das telas mexidas, 53 testes passando. **Não conferido:** as abas da Moderação na tela (só pelo código e pelos testes), e nada no celular dela.
+- **Lição:** os testes passaram ontem com a aba sumida. Depois de atualizar a biblioteca de telas, abrir as telas principais num navegador.
+
+## 2026-12-22 — conta de teste apagada de novo
+
+No banco de desenvolvimento, a pedido dela, com o backup da manhã já feito
+(`ecde_db-20261222-092934.dump.gpg`). Saíram junto: o grupo que ela tinha
+criado (só ela de membro) com os 2 anúncios dele, o anúncio em nome próprio,
+o convite que o grupo tinha recebido, as duas conexões do Melhor Envio (a
+dela e a do grupo) e 2 compras entregues — uma que ela fez de outro grupo
+(a unidade voltou ao estoque) e uma que a conta principal fez do anúncio
+dela, que por isso some também do histórico da conta principal. O convite de
+pessoa de 20/12 foi mantido. As duas etiquetas do Melhor Envio não foram
+canceladas lá. Ficaram, por serem registro de auditoria: 16 linhas em
+`moderacao_evento` e 7 em `tabela_modificada`.
+
+## 2026-12-21 (noite) — pendências da revisão de segurança: semente do 2FA, reserva de estoque, senha na chave Pix
+
+Pedido dela: resolver o que tinha ficado aberto. A janela caiu no meio do trabalho; a sessão seguinte retomou de onde parou.
+
+- **Semente do 2FA cifrada no banco** (A02-1): uma cópia do banco ou do backup, sozinha, não entrega mais o segundo fator de ninguém. As sementes antigas são cifradas quando a API sobe. Em produção a API não sobe sem a chave nova (`TWO_FACTOR_SECRET_KEY`); em desenvolvimento, sem a chave, fica como era.
+- **O mesmo código do aplicativo não vale duas vezes** (A07-9).
+- **Reserva de estoque sem pagar** (A04-2): uma conta não segura mais a feira inteira em pedidos que não paga — teto de 100 unidades em aberto para conta nova, que cresce a cada pedido pago, e 20 fechamentos de pedido a cada 10 minutos.
+- **Trocar a chave Pix pede a senha** (A04-1): com uma chave já salva, trocar ou tirar abre a janela "Confirme a sua senha", na pessoa e no grupo. A primeira chave (cadastro de quem começa a vender) entra sem senha. Cinco senhas erradas travam por 15 minutos.
+- **Mudança de banco:** `migracao_2026-12-21_semente_2fa_cifrada.sql` (coluna maior e o último passo aceito), aplicada no banco de desenvolvimento e escrita no arquivo canônico.
+- **Como foi conferido:** suíte do servidor inteira (159 arquivos, 2.299 testes passando, 2 pulados) e da tela (111 arquivos, 810 testes); regressões novas em `revisaoSeguranca2026-12-21b.test.ts` e em `AtualizarGrupo.salvar.test.ts`. A janela de senha da tela da pessoa não tem teste próprio — só a do grupo.
+- **Não conferido:** nada no celular (três linhas novas em `docs/JORNADAS_A_PERCORRER.md`); a cifra com a chave de verdade só rodou nos testes.
+- **Escolhas minhas esperando a confirmação dela:** os números do teto (100 unidades, 10×, 20 pedidos/10 min); a primeira chave Pix sem senha; conta que entra só pelo Google troca a chave sem senha (não tem senha para confirmar).
+- **Continua aberto:** as duas decisões dela (quem do grupo aparece ao público; comprovantes no SightEngine), histórico e e-mail da troca de chave Pix, limites por IP no IPv6 (A07-4), alertas que não saem da máquina (A09-1), o passo de firewall no deploy (A05-3) e os baixos.
+- **Achado no caminho, não investigado:** a checagem de tipos da tela (`vue-tsc`) aponta 87 erros em arquivos que esta leva não tocou; os testes passam e o build não depende dela.
+
+## 2026-12-21 (tarde) — correções da revisão de segurança e dependências atualizadas (D162)
+
+Pedido dela: usar o relatório como guia e resolver, inclusive as dependências, mantendo os túneis de pé.
+
+- **Fechado:** os 4 altos, 15 médios inteiros e 5 em parte. Um pedido sem login não congela mais a API (900 KB de `<` no login: de minutos para 131 ms, medido ao vivo). "Sair" encerra a sessão em produção e o login com 2FA grava o cookie — e, no caminho, apareceu que 20 pedidos da tela montavam o cabeçalho de sessão à mão e falhariam em produção depois de recarregar a página (envio de fotos, comprovantes, notas); todos passam agora por uma peça só. Anúncio retirado pela moderação não é mais religado pela dona. Ninguém aprova a si mesma; a moderação não suspende conta de operação. A baixa de um pedido com etiqueta não aceita mais custo de frete vindo de quem dá a baixa. A chave Pix das produtoras não sai mais no pedido. E-mail de outras contas não sai mais pela lista de bloqueados nem pelo convite de grupo.
+- **Dependências:** `pnpm audit` sem nenhum aviso (eram 2 críticos e 14 altos em produção). Cinco pacotes sem uso saíram da API. As imagens de desenvolvimento da API e do frontend foram reconstruídas e os contêineres trocados; o Vite dentro do contêiner passou de 6.4.3 para 6.4.6. Os quatro túneis continuam de pé.
+- **Achado no caminho:** uma sobreposição de versão sem teto (`effect`) subiu sozinha de 3 para 4 e quebrava o `prisma generate` — só apareceu ao construir a imagem. Ficou limitada, e as outras sobreposições que mexi também ganharam teto.
+- **A API não sobe mais** com `NODE_ENV` vazio ou desconhecido, com segredo de exemplo ou curto, sem os peppers, ou com chave de desenvolvimento ligada em produção. Guia de deploy e modelo de env atualizados.
+- **Como foi conferido:** suíte do servidor inteira (158 arquivos, 2.290 testes) e da tela (111 arquivos, 809 testes); regressões novas em `revisaoSeguranca2026-12-21.test.ts`. Uma das execuções da suíte do servidor abortou por falta de memória do Node; as duas seguintes passaram inteiras — não sei a causa.
+- **Não conferido:** nada no celular (seis linhas novas em `docs/JORNADAS_A_PERCORRER.md`); o modo de produção (cookie) nunca rodou num servidor de verdade.
+- **Escolhas minhas esperando a confirmação dela:** a conta raiz é a exceção do "ninguém aprova a si mesma"; revogar a autorização pausa os anúncios (não cancela pedidos abertos); teto de 10.000 unidades por variante; 3 pedidos de recuperação de 2FA por conta em 24 h; a exportação `operacoes.csv` ficou no servidor, agora com a permissão da operadora.
+- **Continua aberto** (no relatório): as duas decisões dela (quem do grupo aparece ao público; comprovantes no SightEngine), reserva de estoque sem pagar, cifra da semente do 2FA, captcha no cadastro, senha para trocar a chave Pix, alertas que não saem da máquina, e quase todos os baixos. A devolução de anúncio pela moderação existe só como rota, sem botão. Os contêineres da segunda feirinha de teste não foram reconstruídos.
+
+## 2026-12-21 — terceira revisão de segurança (OWASP Top 10): só o relatório
+
+Dia de diagnóstico, sem código alterado. Varredura do sistema inteiro pelas dez categorias do OWASP: seis leituras independentes do código (login e sessão; administração e moderação; recursos de pessoa e de grupo; compras e pagamentos; injeção, SSRF e uploads; configuração, dependências e registros), um teste ao vivo de 241 rotas sem sessão na API local e o `pnpm audit`.
+
+- **Resultado:** nada crítico; 4 altos, 24 médios e uma lista de baixos. As 207 rotas protegidas testadas recusaram quem não tem sessão; não se achou SQL, comando, SSRF nem troca de id entre contas.
+- **Os quatro altos:** um pedido sem login que congela a API (expressão regular do sanitizador global); "Sair" que não encerra a sessão em produção; a vendedora que religa o anúncio retirado pela moderação; o servidor de desenvolvimento do Vite, vulnerável, publicado por túnel (o único que vale hoje).
+- **Dois defeitos só de produção**, invisíveis nas jornadas pelo telefone: o "Sair" e o login com 2FA que não grava o cookie de sessão.
+- **Onde está:** relatório com onde, como é abusado, o que fazer e como conferir, em `privado/seguranca_abertos/` (fora do repositório público por listar falhas abertas).
+- **Fica com ela:** derrubar os túneis sem uso, quatro decisões (quem do grupo aparece ao público; comprovantes no SightEngine; recuperação de 2FA obrigatório; quem aprova a identidade da moderadora) e a limpeza de arquivos locais.
+- **Próximo passo:** corrigir na ordem sugerida no relatório, começando pelos altos.
+
+## 2026-12-20 — fecho do dia: o que ficou por conferir e por decidir
+
+Dia longo, quase todo de pedidos dela durante o teste da venda com a conta nova. Nada do que entrou hoje (seções abaixo, até "ligar Público em Meu perfil") foi conferido no celular; as linhas estão em `docs/JORNADAS_A_PERCORRER.md`.
+
+- **Escolhas minhas esperando a confirmação dela:** cadastro antigo "só CPF" conta como não respondido (D161); seguro do despacho sempre ligado e lembrete de nota para todos (D158); título e rótulos da tela de aceite dos Termos; a página só recarrega ao ligar "Público", não ao desligar.
+- **Textos legais só no rascunho, sem publicar e sem advogada:** Termos 5.6 e 7.1 (despacho só com nota; não se vende só com CPF). Os outros trechos dos Termos e da Política que falam em vendedor informal não foram revistos.
+- **Para o teste com o Melhor Envio real:** se a etiqueta sai com a chave de uma nota de verdade; se a etiqueta abre para imprimir (no ambiente de testes a data de geração veio vazia); ida e volta da conexão pelo "Quero vender".
+- **Consequência para o plano, a conversar com a artesã em fevereiro:** ela precisa de MEI para vender (D161) e de nota para despachar (D158); em São Paulo o MEI pode emitir nota de produto pelo aplicativo Nota Fiscal Fácil, sem certificado (achado em busca, não conferido na fonte oficial).
+- **Ideias que ficaram fora, sem construir:** avisar o comprador empresa, antes de pagar, de que o vendedor não emite nota; tirar as etiquetas sugeridas também da tela de Produção; tirar o botão de comprovante dos Correios do card de Vendas feitas e da janela de registrar postagem.
+
+## 2026-12-20 — por que o pedido despachado não mostrava código de rastreio (diagnóstico)
+
+Ela perguntou por que a compra feita no NIP Artes não tinha código. Consultei o Melhor Envio pelo próprio servidor: a etiqueta (protocolo ORD-202612323668, Jadlog .Com, R$ 17,35) está "released" (paga), sem código de rastreio nem data de geração, de postagem ou de entrega. O servidor de desenvolvimento fala com o ambiente de testes do Melhor Envio, onde nenhum pacote é postado; o site só mostra o código que o Melhor Envio devolve. Sem mudança de código. Dois achados: o ambiente de testes aceitou a chave de nota inventada (não garante o ambiente real), e a data de geração veio vazia embora o site tenha pedido a geração sem erro no log. No mesmo dia gerei três chaves de nota de teste para ela (a chave precisa trazer o CNPJ e o estado de quem vendeu; uma chave de outro vendedor é recusada, como deve).
+
+## 2026-12-20 — a etiqueta escolhida ao anunciar não era gravada
+
+Ela notou que a etiqueta posta no cadastro do anúncio não aparecia antes da aprovação. Diagnóstico: a rota que cria o anúncio recebia as etiquetas e não as repassava para a gravação; no banco, das 9 etiquetas de anúncio existentes nenhuma tinha nascido junto com o anúncio (todas entraram depois, pela edição ou pela janela de etiquetas do card). Defeito antigo, não das mudanças de hoje. A mesma rota deixava de repassar a origem animal com o registro sanitário (D80) e a marca "do grupo"; os três passam a ir. Pedido junto: cada etiqueta posta ou tirada vira um evento no histórico do anúncio ("Etiqueta adicionada: Brincos", "Etiqueta removida: …"), com quem mexeu, valendo para cadastro, edição, janela do card e correção pela moderação. Dois testes novos, um deles passando pela rota; dez suítes do servidor passam (263). Falta o celular.
+
+## 2026-12-20 — anúncio de grupo avisa que vai para a aprovação
+
+Pedido dela. Ao publicar um anúncio pelo grupo, a mensagem deixou de ser "Anúncio publicado!" e passou a "Anúncio enviado para a aprovação do grupo. Ele aparece na feirinha depois de aprovado."; a janela "Publicar anúncio?" também diz isso antes de confirmar. Na conta pessoal a mensagem continua "Anúncio publicado!". Sem teste automático novo; os das telas passam.
+
+## 2026-12-20 — etiquetas do anúncio: escolher só dentro da janela
+
+Pedido dela. Em "Anunciar produto", em "Editar anúncio" e na janela de etiquetas do card do anúncio, a fileira de etiquetas sugeridas embaixo do campo saiu. Tocar no "+" abre a janela "Adicionar etiqueta", agora no desenho de cartão dos outros modais, com a contagem do limite ("3 de 4 etiquetas. Cabe mais 1."), o campo para escrever uma nova e a lista das que já existem. O limite também aparece nas etiquetas da Produção e de Finanças, que usam a mesma janela. Um teste novo; a suíte da tela passa (809).
+
+## 2026-12-20 — prévia do documento no pedido para vender
+
+Pedido dela. No "Quero vender" da pessoa, cada documento escolhido aparece como foto inteira (centrada, até 320px, toque para ampliar), no desenho da foto do pedido no card de Minhas compras, com o botão "Remover"; antes era uma miniatura de 64px. No "Vender pelo grupo", o documento de identidade enviado ali passa a aparecer do mesmo jeito logo abaixo do aviso de enviado (PDF mostra o nome do arquivo). Peça nova `PreviaDocumento.vue`. Um teste novo; os dos formulários passam. Falta o celular.
+
+## 2026-12-20 — não se vende mais só com CPF (D161)
+
+Decisão dela. O cadastro fiscal perdeu a opção "Nenhum — só CPF": ficam MEI, Inscrição Estadual e CNPJ, e o servidor recusa gravar sem um deles. Quem já tinha respondido "só CPF" volta a contar como não respondido (escolha minha para os antigos) e precisa escolher uma opção para pedir a venda, anunciar, cadastrar Pix ou ligar o despacho; anúncios no ar e pedidos antigos ficam como estão. No banco de desenvolvimento isso alcança 3 pessoas e 1 grupo de teste. Textos do "Quero vender", do Perfil e da ajuda de nota fiscal trocados. Consequência para o plano: a artesã precisa de MEI para vender. 13 testes reescritos; servidor e telas passam. Falta o celular.
+
+## 2026-12-20 — Histórico de entregas: nota fiscal no lugar do comprovante dos Correios
+
+Pedido dela. A gaveta de cada entrega no Histórico de entregas mostra a chave da nota fiscal (toque para copiar) e, na trilha, "Nota fiscal anexada por … · data". O botão "Anexar comprovante dos Correios" saiu; recibo de pedido antigo, já anexado, continua aparecendo. O código de rastreio com o link já existia; despacho ainda sem código agora diz que ele aparece quando a transportadora registrar a postagem. Um teste novo no servidor; 154 do servidor e 71 das telas passam. Falta o celular.
+
+## 2026-12-20 — Melhor Envio no "Quero vender", aceite dos termos enxuto, aviso que abre o cartão (D159, D160)
+
+Quatro pedidos dela de uma vez. (1) O formulário de vendedora individual conecta a conta do Melhor Envio dali mesmo, guardando o que foi digitado e reabrindo preenchido na volta, como o do grupo já fazia (D159). (2) A tela de aceitar os Termos e a Política perdeu a caixa âmbar e a frase embaixo do botão; ficou o título "Termos de Uso e Política de Privacidade", os dois documentos para ler e o botão "Aceitar Termos de Uso e Política de Privacidade" (o mesmo rótulo no Perfil). (3) Tocar no aviso de pedido de vendedora, de grupo ou de identidade abre a Moderação na fila certa com o cartão daquele pedido aberto (D160); a consulta fica registrada como sempre. (4) Conta de teste dela apagada de novo (2 pedidos junto, estoque devolvido). Suítes da tela (71 arquivos) e três do servidor passam. Falta o celular.
+
+## 2026-12-20 — etiqueta de despacho só com a nota fiscal (D158)
+
+Decisão dela, entre três opções: qualquer vendedor liga o despacho, mas a etiqueta de cada pedido só é gerada com a chave da nota anexada. O servidor recusa a etiqueta sem chave antes de falar com o Melhor Envio; a aba Entregas apaga o botão e diz "Falta a nota fiscal"; no despacho a nota aparece como exigida para todo perfil, inclusive só CPF; todo despacho passa a ser cotado com seguro (com nota o Melhor Envio exige), então a caixa de seguro fica travada. Textos de Configurações e Termos 5.6/7.1 trocados (Termos só no rascunho). Não há mais envio com declaração de conteúdo, o que tira do caminho a dúvida da DC-e. Consequência aceita por ela: quem não emite nota vende com despacho e depois tem de reembolsar. Sete suítes do servidor e a da tela passam. Falta o celular e o Melhor Envio real.
+
+## 2026-12-20 — nota fiscal da artesã: conversa, e uma regra feita e desfeita
+
+Conversa sobre como a artesã lida com nota fiscal (a nota de produto é sempre no nome dela; MEI é dispensado para pessoa física). Cheguei a pôr no ar uma regra que tirava a Jadlog da cotação de quem vende só com CPF no Paraná; ela notou que o site não confere com o Melhor Envio se a nota é exigida de fato (era uma regra copiada da central de ajuda) e mandou desfazer. Desfeito no mesmo dia, código e testes como estavam. Ficou a descoberta para o teste real: a declaração de conteúdo virou eletrônica (DC-e) em abril de 2026 e o site não manda chave de DC-e. No mesmo dia apaguei a conta de teste dela (grupo e 3 pedidos junto, estoque devolvido).
+
+## 2026-12-20 — ligar "Público" em Meu perfil recarrega a página
+
+Pedido dela. Ao ligar o interruptor "Público" na aba Meu perfil, a página recarrega sozinha e abre já com o perfil público, em vez de só encaixar a vitrine na tela que estava aberta (`AtualizarPerfil.vue`). Desligar continua como era (a vitrine some na hora), e o mesmo interruptor em Configurações não recarrega: as duas escolhas são minhas. Sem teste automático novo; falta conferir no celular.
+
+## 2026-12-20 — o @ do perfil é corrigido enquanto se digita
+
+Pedido dela: o @ do perfil corrige sozinho, como já fazia o campo de criar grupo. A correção (minúsculas, sem acento, espaço/ponto/sublinhado viram hífen, o resto sai) entrou no editor de @ do cabeçalho (`PerfilHeader.vue`), que serve ao perfil da pessoa e às Configurações do grupo, então os dois ganharam. O hífen que sobra no fim sai ao salvar. As mensagens que diziam "Slug" passaram a dizer "@". Falta conferir no celular.
+
+## 2026-12-20 — aviso de grupo aprovado abre o "Anunciar produto" pelo grupo
+
+Pedido dela. Tocar no aviso "venda do grupo aprovada" (sino ou push) agora abre o Mercado na lente do grupo, em Vender, com o "Anunciar produto" aberto (`/mercado?anunciar=novo`); antes caía na abertura do app. Se ainda faltar algo ao grupo (endereço, entrega, Pix, cadastro fiscal), abre o "Vender pelo grupo" mostrando o que falta, como o botão já fazia. O modal "Venda autorizada" (D151) continua, por cima, e ganhou a frase "Você já pode anunciar pelo grupo" (escolha minha). Vale também para avisos antigos, porque o destino é calculado na leitura. A aprovação da pessoa segue como estava. Falta conferir no celular.
+
+## 2026-12-20 — aprovar a identidade destrava o "Aprovar" do grupo na hora
+
+Pedido dela. Na Moderação, depois de aprovar a identidade de quem pediu a venda pelo grupo, a aba Grupos continuava mostrando "identidade em análise" e o botão "Aprovar" travado até recarregar a página. A causa: a aprovação (e a rejeição) da identidade relia só a lista de identidades; o cartão do grupo guardava a situação antiga do documento. Agora as duas ações releem também a fila de grupos, em silêncio (sem spinner, sem fechar cartão aberto). O servidor já estava certo; era só a tela. Teste novo em `Moderacao.test.ts` percorre o caminho dela. Falta conferir no celular.
+
+## 2026-12-20 — o campo de adicionar pessoa ao grupo volta vazio depois de adicionar
+
+Pedido dela. Em Configurações do grupo → Membros, depois de "Enviar convite" ou "Adicionar permissão" o campo de busca, a pessoa escolhida, a área e o nível voltam vazios. O aviso verde passou a dizer o nome de quem foi adicionada e fica até a próxima busca; o botão "Concluir" saiu, porque não há mais o que concluir. Consequência: para dar uma segunda permissão à mesma pessoa é preciso buscá-la de novo (antes ela ficava selecionada). Teste novo em `AtualizarGrupo.salvar.test.ts`. Falta conferir no celular.
+
+## 2026-12-20 — filtros de preço e de etiqueta na vitrine do perfil (pessoa e grupo)
+
+Pedido dela: os filtros de preço e de etiqueta no perfil de quem vende, seja grupo ou indivíduo.
+
+- Componente novo `FiltrosDoPerfil.vue`, usado em `UserProfile.vue` (/u/@) e `GrupoPublico.vue` (/g/@): preço mínimo e máximo numa linha, o botão "Etiquetas" (o mesmo `FiltroEtiquetas` da vitrine da feirinha) e "Limpar filtros" quando há filtro ligado.
+- O servidor não mudou: `/produtos` já aceitava `preco_min`, `preco_max` e `etiqueta` junto com o @ do perfil, e já devolvia as etiquetas daqueles anúncios.
+- Tocar numa etiqueta do card, dentro do perfil, filtra por ela (como na vitrine da feirinha). Filtro que esvazia a lista mostra "Nenhum anúncio com esses filtros" e os filtros continuam à vista. Trocar de perfil zera os filtros.
+- Escolhas minhas: sem os botões de ordenar e sem busca por texto (ela pediu só preço e etiqueta); o preço espera 0,4 s depois da digitação.
+- Visto no navegador, deslogada, em tela de computador: /u/ana-vendedora (preço máximo filtrou) e /g/nipartes (etiqueta "Brinco" filtrou). Perfil sem etiqueta nenhuma não mostra o botão "Etiquetas". Não visto: logada, e no celular.
+- Testes: `FiltrosDoPerfil.test.ts` (3) e um caso novo em `UserProfile.compartilhar.test.ts`.
+
+## 2026-12-20 — pedido sem pagamento cai em 24 horas (D157)
+
+Ela perguntou qual prazo eu sugeria para o pedido sem comprovante e sem pagamento pelo banco; sugeri 24 horas e ela mandou mudar.
+
+- Antes: 24 horas da cobrança mais 72 de tolerância, 4 dias com o estoque preso. Agora a tolerância é de 1 hora: 24 horas para pagar, e o cancelamento sai até 1h15 depois.
+- A hora de folga é escolha minha, para um Pix feito no último minuto pelo banco não encontrar o pedido já cancelado.
+- Pedido com comprovante anexado não entra. Nenhuma tela avisa o prazo a quem compra; ficou anotado na D157.
+- Mudança: padrão de `MARKETPLACE_PEDIDO_NAO_PAGO_HORAS` de 72 para 1 (`compraCancelamento.ts`, `exemplo.env.docker`). Teste ajustado; suíte `marketplaceService` passa (125).
+
+## 2026-12-20 — despacho só com etiqueta, sem exceção; rastreio sempre o do Melhor Envio (D156)
+
+Pedido dela, em duas frases: "use sempre o código do melhor envio e não permita despachar sem ter gerado a etiqueta".
+
+- **Sem etiqueta não há despacho, para pedido nenhum.** A D117 deixava duas exceções para a postagem digitada (rastreio, valor e recibo à mão): pedido anterior à D117 e compra em nome de grupo. As duas saíram. O servidor recusa a baixa com "Gere a etiqueta pelo Melhor Envio..." e o campo `balcao` vai sempre falso para a tela, que por isso já não oferece o formulário da postagem digitada.
+- **O código gravado é o do Melhor Envio** (`melhorenvio_tracking`); o da transportadora só entra se o Melhor Envio não mandar o dele. Código digitado na baixa é ignorado. Código com hífen passou a ser aceito.
+- **O link de rastreio de pedido com etiqueta é sempre o Melhor Rastreio**, no aviso do sino, no e-mail, no card da etiqueta, em Compras feitas, Vendas feitas e no Histórico de entregas. Pedido antigo sem etiqueta com código dos Correios continua indo ao site dos Correios.
+- **Consequências que ela precisa saber:** (1) compra em nome de grupo com despacho não tem saída além do reembolso, porque a etiqueta não a suporta (a compra por grupo está desligada, então hoje não acontece); (2) pedido de despacho pago antes disto e sem conta do Melhor Envio conectada fica parado até conectar; (3) a pergunta "quem pagou a postagem, você ou o grupo?" e o reembolso da postagem do bolso deixaram de ter caminho novo de entrada, porque só existiam na postagem digitada; o código e as telas deles ficaram, para o histórico.
+- Não confirmado numa conta de verdade: que o Melhor Envio devolve `melhorenvio_tracking` e em que momento.
+- Testes: 8 testes antigos da postagem digitada adaptados; servidor 237 passam nas 7 suítes tocadas; telas 796.
+
+## 2026-12-20 — e-mail quando o pedido é postado
+
+Pedido dela: mandar e-mail quando a compra for postada, com os dados do pedido, o código de rastreio e o link de rastreio.
+
+- Na baixa da postagem (despacho por transportadora), quem comprou recebe o e-mail "Seu pedido foi postado": código de rastreio, botão e link para acompanhar, itens com quantidade e valor, frete, total, endereço de entrega, quem vendeu e o link do pedido no aplicativo. Na compra em nome de grupo vai também para quem gerencia as compras do grupo (os mesmos do aviso do sino).
+- Etiqueta do Melhor Envio sem código na hora da postagem: o e-mail sai dizendo que o código ainda não está disponível. Um segundo e-mail ("Código de rastreio do seu pedido") sai quando o código é gravado no pedido.
+- Tarefa automática (pedido dela, em seguida): de hora em hora o servidor consulta o Melhor Envio pelos pedidos postados com etiqueta e ainda sem código, grava o código e manda o segundo e-mail. Procura por 15 dias depois da postagem, 50 pedidos por rodada (números meus). Arquivos: `rastreioPendenteService.ts` (relógio) e `CompraEtiqueta.buscarRastreiosPendentes`. Quem grava o código é quem manda o e-mail, para não sair em dobro se a vendedora abrir a etiqueta na mesma hora. Nunca rodou contra o Melhor Envio de verdade.
+- **Correção dela, no mesmo dia: o e-mail só sai quando há código de rastreio.** Sem código na baixa, nada é enviado; o e-mail "Seu pedido foi postado" sai uma vez só, quando o código é gravado (pela tarefa de hora em hora ou quando a vendedora abre a etiqueta). O e-mail "ainda não disponível" e o título "Código de rastreio do seu pedido" deixaram de existir; o que os itens acima dizem sobre eles não vale mais. Pedido cujo código nunca chegar em 15 dias fica sem e-mail (o aviso do sino continua saindo na baixa).
+- Categoria nova de descadastro, `postagem`, com o link "parar de receber" no rodapé, como nos e-mails de repasse e de identidade. Escolha minha; ela não pediu.
+- Arquivos: `compraEmailPostagem.ts` (novo), `emailService.ts` (`sendPedidoPostadoEmail`), `emailAvisoService.ts`, chamadas em `compraEntrega.ts` e `compraEtiqueta.ts`.
+- Testes: caso novo em `grupoLens.test.ts`; 57 passam nas duas suítes. Nenhum e-mail de verdade foi enviado nem visto numa caixa de entrada. Os textos legais (política de privacidade) não foram revistos para citar este e-mail.
+
+## 2026-12-20 — Reembolsar no card da entrega pendente
+
+Pedido dela: os botões de reembolsar e de conversar com o cliente no card de Entregas pendentes.
+
+- **Conversar com o cliente** já estava no card desde novembro; aparece só quando quem comprou tem WhatsApp cadastrado. Não mudou.
+- **Reembolsar** é novo: fica por último na gaveta, sozinho, em vermelho, e abre a mesma janela do card de Vendas feitas (no Pix manual pede o comprovante da transferência). Depois do reembolso a pessoa continua na fila, e o pedido sai dela.
+- Quem vê o botão: quem o servidor já deixava reembolsar (quem vende; no grupo, quem gerencia os anúncios ou tem item seu no pedido). Quem só entrega pelo grupo não vê. A fila (`listEntregas`) passou a mandar `pode_reembolsar`, `valor_pago` e `pagamento_modo`.
+- Testes: 2 casos novos na tela (9 passam no arquivo) e a checagem de permissão em `grupoLens.test.ts` (53 passam). Falta conferir no celular.
+
+## 2026-12-20 — todos os modais com o desenho das confirmações da Moderação
+
+Pedido dela. O desenho que já valia para as caixas de confirmação (cartão
+escuro, faixa colorida no topo, título na cor da faixa em letra de máquina,
+rodapé próprio) passou a valer para todas as janelas do sistema: as 95 feitas
+com `<n-modal preset="card">` e as 20 que têm um `<n-card>` dentro, em
+qualquer nível (janela aberta por cima de outra também). Um bloco só em
+`frontend/src/style.css` ("Janelas (modais)"), sem mexer em cada tela.
+
+A faixa é verde no perfil pessoal e âmbar sob a lente de um grupo.
+
+Não mudou: a posição dos botões. Nas confirmações da Moderação eles ficam num
+rodapé; na maioria das outras janelas eles ficam dentro do conteúdo, e
+movê-los pediria mexer em cada janela.
+
+Conferido no navegador só na janela "Recuperar senha" da tela de login (as
+outras pedem conta). Falta olhar as demais, em especial as que tinham
+desenho próprio: detalhe da atividade, pagamento por Pix e criar grupo.
+
+## 2026-12-20 — apagar um endereço não leva mais o pedido junto (D155)
+
+No banco, a ligação entre o pedido e o endereço dizia "se o endereço for
+apagado, apague o pedido também". Agora diz "se o endereço for apagado, o
+pedido fica, só sem o endereço". Era um dos 10 achados da revisão das chaves
+(D153); os outros 9 continuam como estavam.
+
+## 2026-12-20 — os dois arquivos gigantes divididos por assunto (D154)
+
+Uma avaliação externa apontou `Mercado.vue` (12.300 linhas) e
+`compraService.ts` (5.334) como o problema técnico mais evidente. Ela pediu a
+reescrita agora.
+
+- **API:** o serviço de pedidos virou 11 arquivos por assunto (pagamento,
+  cancelamento, reembolso, entrega, etiqueta, motoboy, nota fiscal…). O nome
+  `CompraService` continua sendo a porta de entrada, então nada mais mudou.
+- **Tela do Mercado:** virou a pasta `frontend/src/views/mercado/`, com 8
+  arquivos de lógica por assunto e 18 seções de tela (cada aba e cada grupo de
+  modais no seu arquivo). `Mercado.vue` agora só monta a tela.
+- **Nenhuma regra mudou e nenhum teste foi alterado.** API: 157 suítes, 2.266
+  testes. Frontend: 110 arquivos, 794 testes. Mesmos erros de tipo de antes.
+- **Conferência extra:** a tela original e a dividida foram renderizadas lado
+  a lado em 45 passos (abas, cartões abertos, todos os modais); o HTML saiu
+  idêntico e os estilos aplicados também.
+- **Custo:** o arquivo de estilos do Mercado dobrou (11 kB comprimido, eram
+  7,7) porque estilo compartilhado se repete em cada seção.
+- **Ainda não conferido no celular.** A conferência foi por teste e por
+  comparação de HTML, não por olho.
+
+## 2026-12-19 — envio por transportadora
+
+Em Entregas, quem vende vê separadamente como recebe o frete no Pix e como paga a etiqueta com o saldo do Melhor Envio. O cadastro de vendedor orienta como conectar a conta. As configurações explicam o seguro, a declaração de conteúdo e o CNPJ para a etiqueta do grupo. Quem só consulta o grupo vê quem pode ativar o envio.
+
+## 2026-12-19 — índice das configurações pessoais e do grupo
+
+O índice acima do cabeçalho segue a ordem das seções. O perfil pessoal usa verde e o grupo mantém o âmbar. Os botões e os títulos usam os mesmos nomes curtos, como “Entregas”, “Pix e vendas” e “Repasse”. A seta ao lado do título volta ao índice e devolve o foco ao botão de origem. “Conta anterior” e “Mensalidade” só entram quando a seção aparece. Conferi os atalhos nos dois sentidos no Chromium, com dados simulados, em larguras de 320 a 1024 px.
+
+## 2026-12-20 — jornadas percorridas por ela: F8, D4, D5 e D6
+
+Ela avisou que percorreu: convidar para o teste fechado (F8), enviar a identidade (D4), pedir a autorização de venda do grupo e a moderação autorizar (D5), e vender o primeiro produto pelo grupo (D6). Marcadas na lista de conferência (itens 5, 11, 13 e 14) e em `docs/JORNADAS_A_PERCORRER.md`. A C1 (virar vendedora), que a lista de conferência já tinha como percorrida em 13/12, estava em branco no arquivo das jornadas e foi acertada. Contagem nova: das 43 jornadas, 17 percorridas, 6 pela metade e 20 não começadas (era 12, 8 e 23). O README público acompanha.
+
+## 2026-12-20 — etiqueta numa janela; todas as confirmações com o desenho da Moderação
+
+Dois pedidos dela.
+
+**Etiquetas.** Tocar no "+" do campo de etiquetas abre uma janela "Adicionar etiqueta": um campo para escrever o nome e, embaixo, as etiquetas que já existem (as de quem anuncia primeiro, depois as mais usadas na feira). Tocar numa adiciona e fecha; "Adicionar" ou Enter adiciona o que foi escrito. Escrever filtra a lista. Escrita que só difere de uma existente por maiúscula ou acento usa a existente. Saiu o campo pequeno que abria no lugar do "+". O componente é o mesmo (`frontend/src/components/EtiquetaInput.vue`), então a janela vale nos cinco lugares onde ele é usado: anunciar, editar anúncio, etiquetas do anúncio, produto em Produção e etiquetas em Finanças.
+
+**Confirmações.** O desenho das confirmações da Moderação (cartão escuro, faixa colorida no topo, título na cor da faixa, botões largos num rodapé próprio) passou a valer para:
+- as caixas abertas por código (`dialog.warning` e companhia) e as janelas `<n-modal preset="dialog">`: um bloco só em `frontend/src/style.css` ("Caixas de confirmação"), sem mexer em cada tela;
+- os dez balõezinhos `<n-popconfirm>`, que viraram a mesma caixa pelo componente novo `frontend/src/components/ConfirmarAntes.vue` (tirar convite, tirar contato, trocar CPF, tirar feirinha da lista, remover imagem do perfil, sair do grupo, excluir pessoa do grupo, publicar Termos, e os dois "não recebi" do repasse). Cada um ganhou um título.
+A cor acompanha o tipo da caixa: âmbar no aviso, vermelho no que apaga, azul na informação, verde no sucesso.
+
+Ficou de fora: a faixa "MODERAÇÃO" com o escudo, que é só da Moderação; e as janelas grandes que não são `preset="dialog"` (formulários em cartão). Conferido no Chromium, no computador, com a conta de exemplo: "Sair da conta", "Remover este WhatsApp?" e a janela de etiquetas no formulário de anunciar. Falta conferir no celular.
+
+## 2026-12-19 — o campo de convidar um grupo formata o @ como o de criar grupo
+
+Pedido dela. Em Moderação → Convites, o campo "Convidar um grupo" passa a corrigir o texto enquanto se digita, igual ao campo do @ em "Criar grupo": minúsculas, sem acento, espaço vira hífen, e o que não é letra, número ou hífen sai. Ganhou o "@" na frente. Continua valendo colar o link da página do grupo: o campo fica só com o que vem depois de `/g/`. A regra saiu de `MeusGrupos.vue` para `frontend/src/utils/arroba.ts`, e os dois campos usam a mesma. Falta conferir no celular.
+
+## 2026-12-19 — vitrine deslogada abria na lente de um grupo
+
+Ela viu no celular: sem ninguém logado, o topo mostrava a aba do Mercado como "Feirinha Top", em laranja, que é o desenho da lente de grupo. A lente fica guardada no aparelho e só o "Sair" a apagava. Quando a sessão acabava por outro caminho (expirou, foi revogada, a conta foi apagada), ela sobrava e a vitrine deslogada abria "como" o último grupo usado. Agora a conferência de sessão (`checkAuth`, em `frontend/src/stores/AuthStore.ts`) derruba a lente nos dois casos em que conclui que não há sessão: não existe sessão guardada no aparelho, ou o servidor a recusou. Com o servidor fora do ar ou sem rede nada muda, porque aí não se sabe da sessão. Teste em `frontend/src/stores/__tests__/AuthStore.lenteSemSessao.test.ts`. Falta conferir no celular.
+
+## 2026-12-19 — o Voltar do celular reabre a sub-aba anterior na Moderação e na Segurança
+
+Pedido dela. Cada troca de sub-aba passa a ser um passo do Voltar: depois de ir de Vendedores para Identidades e para Repasses, o primeiro Voltar reabre Identidades, o segundo reabre Vendedores e o terceiro sai da tela. Vale para as nove sub-abas da Moderação, as doze abas da Segurança e as duas sub-abas de Alertas (atuais e histórico). Na Segurança a aba aberta passou a ficar escrita no endereço (`?aba=`), como já era na Moderação; a novidade nas duas é empilhar uma entrada do histórico a cada troca (`router.push` no lugar de `router.replace`). A regra ficou num lugar só, `frontend/src/utils/abaNoEndereco.ts`, com teste próprio. Ficaram de fora, por não serem sub-abas: o "Aprovar / Ver histórico" da barra de baixo da Moderação e a escolha de tabela dentro de "Dispositivo". Falta conferir no celular.
+
+## 2026-12-19 — confirmações da Moderação
+
+As aprovações, decisões com motivo e o corte de uma feirinha usam a mesma janela escura. Os títulos em verde e âmbar distinguem aprovações e alertas. O botão indica a ação e permanece à vista enquanto a pessoa lê as consequências. Na tela estreita, a tabela de suspensão passa a uma coluna. Conferidos no Chromium o foco, a digitação do motivo, o cancelamento e o envio simulado.
+
+## 2026-12-19 — convites, moderação e configuração do grupo
+
+Na moderação, a falha ao carregar convites deixou de aparecer como teste desligado. Quem confere uma solicitação de venda pode ocultar os dados e reabrir o cartão. Os formulários de conversa e visita são independentes, e a fila de correções de CPF permite tentar de novo quando a consulta falha.
+
+O grupo recém-criado conserva o nome na troca de perfil. As configurações ganharam atalhos em âmbar, inclusive para o repasse, que antes levava aos compradores bloqueados. O CEP mostra a prévia ao completar oito dígitos. A gestora pode somar permissões sem buscar a mesma pessoa a cada vez. A tela distingue convite pendente de acesso ativo e mostra quando retirar uma permissão mantém o resto do convite. O pedido de acesso acompanha o grupo e a área em uso.
+
+Conferência parcial de F8, F1, D1, D2 e D3 no Chromium em larguras de 320, 360 e 390 px, com respostas simuladas, e testes da API no banco de testes. Ficaram para a conferência no celular as duas contas conectadas de ponta a ponta, os avisos recebidos, a auditoria das consultas e a conexão com o sandbox do Melhor Envio. Os cinco itens continuam abertos no checklist.
+
+## 2026-12-20 — chaves estrangeiras que faltavam no banco (D153)
+
+Pedido dela, depois do achado da identidade: rever o banco inteiro. Comparei todas as relações do `schema.prisma` e todas as colunas de identificador com as chaves que existem no banco. Criadas 16 chaves (identidade, carrinho, cidades de entrega, quem aprovou ou recusou anúncio, quem pediu documento, quem cortou feirinha, e outras). Ficaram sem chave, pela regra dela de preservar registro financeiro, as tabelas de mensalidade e as colunas do repasse em lote; e as que já eram sem chave de propósito. No banco de desenvolvimento a migração apagou 17 linhas órfãs (3 de carrinho, 14 de cidades de entrega), todas de contas e grupos de teste que já não existiam. `criacao_das_tabelas.sql` confere com o banco; diagrama regenerado. Achado e não mexido: 10 chaves antigas com regra de apagamento diferente da do Prisma, entre elas `compra.endereco_id` em CASCADE.
+
+## 2026-12-20 — anunciar pelo grupo sem repetir o cadastro (D152)
+
+Relato dela: depois de pedir a venda e ser aprovada, ao anunciar o sistema pedia os dados de novo. Era o grupo aprovado caindo no "Quero vender" da pessoa, porque o anúncio de grupo exigia as duas aprovações. Agora, pelo grupo, valem a venda do grupo aprovada e a identidade de quem anuncia; o cadastro de vendedora da pessoa fica só para vender em nome próprio. Servidor e tela mudados, teste novo no servidor (41 passam nas quatro suítes ligadas), testes das telas passam (66). Ainda não visto no celular. Escolha minha a confirmar: integrante com permissão e identidade aprovada anuncia pelo grupo sem a conversa da D132.
+
+Conta de teste apagada mais uma vez para ela refazer o caminho (grupo "Área Gourmet", só ela de membro, sem anúncio nem compra); o convite de pessoa continua valendo. Achado ao apagar: a tabela `usuario_identidade` não tem chave estrangeira no banco (o `schema.prisma` declara, o `criacao_das_tabelas.sql` não), então apagar a conta direto no banco deixava a linha da identidade para trás. Sete linhas órfãs dessas, todas de contas de teste já apagadas, foram removidas do banco de desenvolvimento. O apagar conta do próprio app não tem o problema: ele apaga a identidade explicitamente. A diferença entre os dois arquivos ficou sem corrigir, para ela decidir.
+
+## 2026-12-20 — conta de teste apagada de novo
+
+No banco de desenvolvimento, a pedido dela, com backup novo feito antes
+(`ecde_db-20261220-085058.dump.gpg`). Saíram junto: o grupo "Área Gourmet"
+(só ela de membro), o anúncio do grupo com as 8 unidades, o convite que o
+grupo tinha enviado, as duas conexões do Melhor Envio (a dela e a do grupo)
+e 1 compra entregue que ela tinha feito de outro grupo; a unidade comprada
+voltou ao estoque do anúncio. O convite de pessoa para o e-mail dela (o de
+20/12) foi mantido, para criar a conta de novo sem convite novo. A etiqueta
+dessa compra, gerada no Melhor Envio, não foi cancelada lá: o banco não
+alcança o Melhor Envio.
+
 ## 2026-12-19 — testes da API que falhavam no GitHub Actions
 
 O job "API Tests" vinha vermelho havia dias. Eram defeitos nos testes, não no sistema. (1) `vitrineVisitaService.test.ts` cortava o "hoje" com `setHours()`, que usa o fuso da máquina; o serviço conta os dias em São Paulo. No computador dela (fuso de Brasília) batia; no GitHub (UTC) a janela pegava um pedaço do dia vizinho e vinham 4 dias em vez de 3. Agora o teste corta o dia em São Paulo; passa com a máquina em UTC, Tóquio e São Paulo. (2) `estoqueGrupo.test.ts`, teste 6, falhou em uma das rodadas: o grupo do teste nascia sem @, e abrir a página pública pelo @ vazio devolvia qualquer grupo sem @ do banco. O grupo do teste agora nasce com @ próprio. Nenhum arquivo de `src/` mudou.

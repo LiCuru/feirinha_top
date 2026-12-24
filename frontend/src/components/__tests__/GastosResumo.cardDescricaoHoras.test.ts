@@ -227,4 +227,50 @@ describe('GastosResumo — "+ hr trabalhada" embaixo do gráfico de horas (2026-
         expect(body).toMatchObject({ horas: 1, produto_artesanal_id: 'pa1' })
         expect(body).not.toHaveProperty('produto_venda_id')
     })
+
+    // 2026-12-23: o botão acompanha o gráfico de horas. Antes dependia de o
+    // resumo trazer um card "meu" — e sumia na face "Minhas finanças" de um
+    // grupo em que todos os anúncios são "Do grupo".
+    it('face "Minhas finanças" sem nenhum card meu: o botão aparece e oferece os anúncios do grupo', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            apiMock.get.mockImplementation(async (url: string) => {
+                if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+                if (url.startsWith('/auth/gastos/horas/cards')) return ok([{ tipo: 'anuncio', id: 'pv-do-grupo', nome: 'Colar de sementes' }])
+                if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok({ ...MINHA_PARTE, produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0 } })
+                if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, total_earned: 0, por_especie: [] })
+                return ok([])
+            })
+            const { wrapper, state } = await mountResumo()
+            await router.push({ name: 'minhas-financas' })
+            await flushPromises()
+            expect(wrapper.find('[data-test="horas-barras"]').exists()).toBe(true)
+            const btn = wrapper.find('[data-test="btn-horas-geral"]')
+            expect(btn.exists()).toBe(true)
+            await btn.trigger('click')
+            await flushPromises()
+            expect(state.opcoesCardHoras).toEqual([{ label: 'Colar de sementes · anúncio', value: 'pv:pv-do-grupo' }])
+            state.onEscolherCardHoras('pv:pv-do-grupo')
+            state.horasForm.horas = 1.5
+            await state.salvarHoras()
+            await flushPromises()
+            const body = apiMock.post.mock.calls.find((c) => c[0] === '/auth/gastos/horas')?.[1]
+            expect(body).toMatchObject({ horas: 1.5, produto_venda_id: 'pv-do-grupo' })
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
+    it('sem card nenhum para oferecer: o botão continua lá e o modal explica', async () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, total_earned: 0, por_especie: [] })
+            return ok([])
+        })
+        const { wrapper } = await mountResumo()
+        const btn = wrapper.find('[data-test="btn-horas-geral"]')
+        expect(btn.exists()).toBe(true)
+        await btn.trigger('click')
+        await flushPromises()
+        expect(document.querySelector('[data-test="horas-sem-card"]')?.textContent).toContain('ainda não tem produto cadastrado')
+    })
 })

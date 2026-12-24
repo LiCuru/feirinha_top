@@ -1,3 +1,4 @@
+import { esquecerExigenciaDe2FA } from '../middleware/sessionAuth';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { prisma } from '../prismaClient';
@@ -8,6 +9,7 @@ import { PasswordService } from '../services/auth/passwordService';
 import SecureSessionService from '../services/auth/sessionServiceSecure';
 import { whereSessaoAtiva } from '../services/auth/sessaoAtiva';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
+import { motivoDaRecusaSeOperador } from '../services/security/protecaoDeOperador';
 import { sendAdminPasswordResetAlertEmail } from '../services/infra/emailService';
 import { getClientIP } from '../utils/getClientIP';
 import { DeviceSecurityService } from '../services/security/deviceSecurityService';
@@ -642,6 +644,7 @@ export const lockUser = async (req: AuthenticatedRequest, res: Response): Promis
 
     const user = await prisma.usuario.findUnique({ where: { id: usuarioId } });
     if (!user) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
+    { const recusa = await motivoDaRecusaSeOperador(usuarioId, req.user!.id, 'bloquear'); if (recusa) { res.status(403).json({ error: recusa }); return; } }
 
     // Check if already locked
     const existing = await prisma.usuarioLockout.findFirst({
@@ -1087,6 +1090,7 @@ export const setTwoFactorRequired = async (req: AuthenticatedRequest, res: Respo
 
     const adminId = (req as AuthenticatedRequest).user!.id;
     await setMobileRequired(usuarioId, required, adminId);
+    esquecerExigenciaDe2FA(usuarioId); // A07-5: a exigência vale já na próxima requisição da conta
 
     res.json({ message: required ? '2FA marcado como obrigatório' : 'Obrigatoriedade de 2FA removida', usuarioId, required, method: 'mobile' });
   } catch (e) {
@@ -1105,6 +1109,7 @@ export const adminDisable2FA = async (req: AuthenticatedRequest, res: Response):
       select: { id: true },
     });
     if (!user) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
+    { const recusa = await motivoDaRecusaSeOperador(usuarioId, req.user!.id, 'desligar o 2FA de'); if (recusa) { res.status(403).json({ error: recusa }); return; } }
 
     const twoFactorEnabled = await getTwoFactorEnabled(usuarioId);
     if (!twoFactorEnabled) {
@@ -1176,9 +1181,19 @@ export const adminSetEmailTwoFactorEnabled = async (req: AuthenticatedRequest, r
     }
     const user = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { id: true } });
     if (!user) { res.status(404).json({ error: 'Usuário não encontrado' }); return; }
+    { const recusa = await motivoDaRecusaSeOperador(usuarioId, (req as AuthenticatedRequest).user!.id, 'mudar o 2FA de'); if (recusa) { res.status(403).json({ error: recusa }); return; } }
 
     const adminId = (req as AuthenticatedRequest).user!.id;
     await setEmailTwoFactorEnabled(usuarioId, enabled, adminId);
+    // Fica no registro de ações de administração (A09-2): mexer no segundo
+    // fator de outra conta não pode aparecer só no registro genérico.
+    await AdminActionLogService.record({
+      adminId,
+      action:     enabled ? 'ligar_2fa_email' : 'desligar_2fa_email',
+      targetType: 'usuario',
+      targetId:   usuarioId,
+      ipAddress:  getClientIP(req) ?? null,
+    });
 
     res.json({
       message: enabled ? '2FA por email ativado pelo administrador' : '2FA por email desativado pelo administrador',

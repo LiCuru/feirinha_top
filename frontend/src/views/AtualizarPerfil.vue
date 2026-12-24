@@ -18,35 +18,13 @@
           o watch abaixo redireciona para as telas do grupo.
         -->
         <Teleport v-if="!grupoContexto" to="#topmenu-actions-slot">
-            <n-tabs
+            <AbasMenu
                 :value="activeSubTab"
-                type="line"
-                justify-content="space-evenly"
+                :abas="abasPerfil"
+                :ordem="SUBABAS_PERFIL"
                 class="perfil-subtabs"
                 @update:value="onSubTabChange"
-            >
-                <n-tab-pane name="grupos">
-                    <template #tab>
-                        <n-icon :size="20" title="Meus grupos" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <n-tab-pane name="meu-perfil">
-                    <template #tab>
-                        <n-icon :size="20" title="Meu perfil" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <n-tab-pane name="perfil">
-                    <template #tab>
-                        <n-icon :size="20" title="Configurações do perfil" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-            </n-tabs>
+            />
         </Teleport>
 
         <!--
@@ -110,13 +88,18 @@
                     <span>{{ perfilPublico ? 'Qualquer pessoa vê seu perfil' : 'Só você vê seu perfil' }}</span>
                 </div>
             </div>
-            <!-- Aparece (e some) na hora em que o interruptor muda — sem recarregar a tela. -->
+            <!-- Ao ligar, a página recarrega e abre já com a vitrine; ao desligar, ela some na hora. -->
             <UserProfile v-if="!perfilVazio && slugDaVitrine && perfilPublico" :slug="slugDaVitrine" />
         </template>
         <template v-else>
         <div class='container'>
             <TituloSticky texto="Configurações do perfil" icone="configuracoes" />
         </div>
+        <IndiceConfiguracoes class="indice-pessoal" :secoes="[
+            'entregas', 'financeiro', 'fiscal', caixaMensalidade?.visivel ? 'mensalidade' : null,
+            'notificacoes', 'senha', 'duas-etapas', 'termos',
+            contaAnterior ? 'conta-anterior' : null, 'dados', 'apagar-conta',
+        ]" />
         <!--
           ── Identidade ──
           Same UserProfile-style header AtualizarGrupo now uses (avatar + nome
@@ -131,7 +114,7 @@
                 :bio="bioInput"
                 :editavel="true"
                 :salvando="identidadeSaving"
-                :slug-hint="`URL pública: ${ENDERECO_DO_SITE}/u/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres.`"
+                :slug-hint="`URL pública: ${ENDERECO_DO_SITE}/u/<seu-@>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres.`"
                 com-contatos
                 :whatsapps="whatsappsHeader"
                 :redes-sociais="sociaisHeader"
@@ -224,7 +207,7 @@
           PUT /auth/profile/entrega.
         -->
         <div class='container'>
-            <h2 class="subtitulo">Forma de entrega</h2>
+            <TituloSecaoPerfil secao="entregas" />
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
@@ -277,34 +260,32 @@
                          com ela conectada (desligar é sempre possível). -->
                     <!-- id: o aviso do card da venda (nota anexada num pedido
                          cotado sem seguro) traz a pessoa para cá, já rolado. -->
-                    <div id="melhor-envio" class="grupo-campo-titulo">Despacho por transportadora</div>
+                    <div id="melhor-envio" tabindex="-1" class="grupo-campo-titulo">Despacho por transportadora</div>
                     <MelhorEnvioConta @estado="onEstadoMelhorEnvio" />
                     <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado || (!melhorEnvio.conectada && !entregaForm.correios)" data-test="entrega-correios" @update:checked="onCorreios">
-                        Despacho por transportadora, com etiqueta do Melhor Envio (produtos não perecíveis)
+                        Oferecer envio de produtos não perecíveis
                     </n-checkbox>
                     <p v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" class="campo-explicacao" data-test="despacho-indisponivel">
-                        O despacho por transportadora não está disponível nesta feirinha.
+                        Esta feirinha ainda não oferece envio por transportadora.
                     </p>
                     <p v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" class="campo-explicacao" data-test="despacho-sem-conta">
-                        Conecte a conta do Melhor Envio acima para ligar o despacho.
+                        Conecte sua conta do Melhor Envio e depois marque esta opção.
                     </p>
                     <!-- D112: quem vende só com CPF pode despachar; a tela avisa do risco. -->
                     <p v-if="correiosBloqueado" class="campo-explicacao">
-                        Responda antes o bloco "Cadastro fiscal" (quais documentos você tem).
+                        Para ativar o envio, preencha o <strong>Cadastro fiscal</strong>.
                     </p>
                     <p v-else-if="despachoSemNota" class="campo-explicacao" data-test="despacho-sem-nota">
-                        Você vende só com CPF, sem nota fiscal. O pacote vai com
-                        declaração de conteúdo, em que você declara que não é
-                        obrigada a emitir nota. Quem vende com frequência em geral
-                        é obrigada (o MEI resolve: é gratuito e dispensa a nota na
-                        venda para pessoa física). A responsabilidade por essa
-                        declaração é sua, e a transportadora pode recusar o pacote
-                        ou o fisco pode retê-lo.
+                        <strong>Vende só com CPF?</strong> A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
+                        Sem nota, o pedido não pode ser despachado e precisa ser reembolsado.
+                    </p>
+                    <p v-else-if="!correiosBloqueado" class="campo-explicacao" data-test="despacho-com-nota">
+                        A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
                     </p>
 
-                    <!-- Seguro do despacho (2026-12-07). Quem emite nota não
-                         escolhe: o Melhor Envio exige valor segurado igual ao
-                         da nota. Quem vende só com CPF pode desligar. -->
+                    <!-- Seguro do despacho: sempre ligado desde a D158 (todo
+                         despacho sai com nota, e o Melhor Envio exige valor
+                         segurado igual ao da nota). -->
                     <template v-if="entregaForm.correios">
                         <n-checkbox
                             :checked="seguroObrigatorio || entregaForm.seguro"
@@ -312,29 +293,9 @@
                             data-test="entrega-seguro"
                             @update:checked="onSeguro"
                         >
-                            Despachar com seguro (no valor dos produtos do pedido)
+                            Incluir seguro no valor dos produtos
                         </n-checkbox>
-                        <p v-if="seguroObrigatorio" class="campo-explicacao" data-test="entrega-seguro-obrigatorio">
-                            Como você emite nota fiscal, o seguro vai em todo
-                            despacho: o Melhor Envio só gera a etiqueta de um
-                            pacote com nota se o valor segurado for o valor da
-                            nota. O frete que a pessoa paga já inclui o seguro.
-                        </p>
-                        <p v-else-if="entregaForm.seguro" class="campo-explicacao">
-                            O frete que a pessoa paga já inclui o seguro. Se o
-                            pacote sumir ou chegar quebrado, a transportadora
-                            indeniza o valor dos produtos.
-                        </p>
-                        <p v-else class="campo-explicacao" data-test="entrega-seguro-desligado">
-                            Sem seguro o frete fica mais barato e aparecem os
-                            serviços com limite de valor (como o Mini Envios dos
-                            Correios). Mas, se o pacote sumir ou chegar quebrado,
-                            a transportadora devolve só o frete: o prejuízo do
-                            produto é seu. E se você anexar uma nota fiscal a um
-                            pedido vendido assim, a etiqueta sai com seguro
-                            (exigência do Melhor Envio) e custa mais do que o
-                            frete que foi cobrado.
-                        </p>
+                        <AvisoSeguroEnvio :obrigatorio="seguroObrigatorio" :ativo="entregaForm.seguro" />
                     </template>
 
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
@@ -358,7 +319,7 @@
           por comissão é do grupo, não de uma pessoa.
         -->
         <div class='container'>
-            <h2 class="subtitulo">Dados financeiros</h2>
+            <TituloSecaoPerfil secao="financeiro" />
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
@@ -385,7 +346,8 @@
                             {{ vendedorSolicitacao?.status === 'revogada' ? 'revogado' : 'recusado' }}
                         </n-tag>
                     </div>
-                    <p class="campo-explicacao" style="text-align: center;">
+                    <AvisoVendaEmTeste v-if="vendedorInscricaoFechada" com-titulo />
+                    <p v-else class="campo-explicacao" style="text-align: center;">
                         {{ vendedorStatusTexto }}
                     </p>
 
@@ -448,7 +410,7 @@
           aprovado antes do cadastro existir.
         -->
         <div class='container'>
-            <h2 class="subtitulo">Cadastro fiscal</h2>
+            <TituloSecaoPerfil secao="fiscal" />
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
@@ -467,7 +429,7 @@
                         Seus anúncios atuais continuam no ar e você tem até <strong>{{ graceAteTexto }}</strong> para responder.
                     </template>
                     <template v-else>
-                        É só marcar uma das opções abaixo — "Nenhum" também vale.
+                        Marque uma das opções abaixo e informe o documento. Para vender é preciso ter MEI, Inscrição Estadual ou CNPJ.
                     </template>
                 </n-alert>
                 <div class="grupo-campo-titulo sem-topo">Qual destes você tem?</div>
@@ -485,11 +447,11 @@
           O que quem vende em nome próprio paga para usar a Feirinha: situação,
           Pix e envio do comprovante. Quem só compra vê só o aviso do mês de teste.
         -->
-        <div class='container'>
-            <h2 class="subtitulo">Mensalidade</h2>
+        <div v-if="caixaMensalidade?.visivel" class="container">
+            <TituloSecaoPerfil secao="mensalidade" />
         </div>
-        <div class='container'>
-            <MensalidadeCaixa class="perfil-card" />
+        <div v-show="caixaMensalidade?.visivel" class="container">
+            <MensalidadeCaixa ref="caixaMensalidade" class="perfil-card" />
         </div>
 
         <!--
@@ -497,14 +459,14 @@
           Liga e desliga os avisos (push) neste aparelho.
         -->
         <div class='container'>
-            <h2 class="subtitulo">Notificações</h2>
+            <TituloSecaoPerfil secao="notificacoes" />
         </div>
         <div class='container'>
             <NotificacoesConfig />
         </div>
 
         <div class='container'>
-            <h2 class="subtitulo">Alterar Senha</h2>
+            <TituloSecaoPerfil secao="senha" />
         </div>
         <div class='container'>
             <n-card class="senha-card" size="small">
@@ -562,7 +524,7 @@
 
         <!-- ── Autenticação em dois fatores ── -->
         <div class='container'>
-            <h2 class="subtitulo">Autenticação em dois fatores (2FA)</h2>
+            <TituloSecaoPerfil secao="duas-etapas" />
         </div>
 
         <!-- Mobile (celular) 2FA card -->
@@ -971,7 +933,7 @@
 
         <!-- ── Termos de Uso e Política de Privacidade ── -->
         <div class='container'>
-            <h2 class="subtitulo">Termos de Uso e Política de Privacidade</h2>
+            <TituloSecaoPerfil secao="termos" />
         </div>
 
         <div class='container'>
@@ -1004,7 +966,7 @@
              moderação vinculou, depois do documento de identidade. -->
         <template v-if="contaAnterior">
             <div class='container'>
-                <h2 class="subtitulo">Conta anterior</h2>
+                <TituloSecaoPerfil secao="conta-anterior" />
             </div>
             <div class='container'>
                 <n-card class="perfil-card" size="small" data-test="conta-anterior">
@@ -1018,7 +980,7 @@
                         <li>{{ contaAnterior.compras.length }} compra(s) e {{ contaAnterior.vendas.length }} venda(s)</li>
                     </ul>
                     <p style="margin: 0; font-size: 13px; line-height: 1.6;">
-                        O detalhe completo vem em "Baixar meus dados", logo abaixo.
+                        O detalhe completo está em “Meus dados”, logo abaixo.
                     </p>
                 </n-card>
             </div>
@@ -1026,7 +988,7 @@
 
         <!-- ── Meus dados: cópia dos dados pessoais (LGPD art. 18) ── -->
         <div class='container'>
-            <h2 class="subtitulo">Baixar meus dados</h2>
+            <TituloSecaoPerfil secao="dados" />
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
@@ -1048,7 +1010,7 @@
 
         <!-- ── Zona de perigo: apagar a própria conta (LGPD) ── -->
         <div class='container'>
-            <h2 class="subtitulo">Apagar minha conta</h2>
+            <TituloSecaoPerfil secao="apagar-conta" />
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
@@ -1117,11 +1079,14 @@
 
         <!-- Pedido de autorização de vendedor (Tier 0) — mesmo fluxo do Mercado. -->
         <VendedorOnboarding v-model:show="showVendedorAutorizacao" @liberado="carregarTierVendedor" />
+        <ConfirmarSenhaModal ref="senhaPix" texto="Trocar a chave Pix muda para onde vão os seus próximos pagamentos. Digite a sua senha para confirmar." />
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
+import AbasMenu from '../components/AbasMenu.vue'
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
+import AvisoVendaEmTeste from '../components/AvisoVendaEmTeste.vue'
 import { ENDERECO_DO_SITE } from '../utils/enderecoDoSite'
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -1144,9 +1109,14 @@ import MeusGrupos from './MeusGrupos.vue'
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
+import ConfirmarSenhaModal from '../components/ConfirmarSenhaModal.vue'
+import AvisoSeguroEnvio from '../components/AvisoSeguroEnvio.vue'
 import DocumentoLegalBotao from '../components/DocumentoLegalBotao.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import NotificacoesConfig from '../components/NotificacoesConfig.vue'
+import IndiceConfiguracoes from '../components/IndiceConfiguracoes.vue'
+import TituloSecaoPerfil from '../components/TituloSecaoPerfil.vue'
+import { irParaSecao } from '../utils/secoesPerfil'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
@@ -1162,6 +1132,7 @@ import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { SUBABAS_PERFIL, type SubabaPerfil } from '../utils/subabas'
 import { comprimirParaUpload } from '../utils/imageCompression'
 
+const caixaMensalidade = ref<InstanceType<typeof MensalidadeCaixa> | null>(null)
 const authStore = useAuthStore()
 const message = useMessage()
 const router = useRouter()
@@ -1238,6 +1209,11 @@ async function apagarMinhaConta() {
 // tab @update:value handler below. Direct deep-links open with the correct
 // sub-tab pre-selected because the computed reads from `route` reactively,
 // same way MinhasPlantas's activeSubTab works.
+const abasPerfil = {
+    grupos: { icone: 'grupos', rotulo: 'Meus grupos' },
+    'meu-perfil': { icone: 'perfil', rotulo: 'Meu perfil' },
+    perfil: { icone: 'configuracoes', rotulo: 'Configurações', titulo: 'Configurações do perfil' },
+} as const
 const activeSubTab = computed<SubabaPerfil>(() => {
     // Lens: the personal cluster is redirected to the grupo (watch below);
     // while that happens, 'grupos' is the neutral answer.
@@ -1320,7 +1296,7 @@ function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; 
     const v = valor.trim().toLowerCase()
     if (v === originalSlug.value) return
     if (v.length < 2 || !/^[a-z0-9-]+$/.test(v)) {
-      message.error('Slug inválido — apenas letras minúsculas, números e hifens (mínimo 2)')
+      message.error('O @ precisa ter pelo menos 2 letras ou números')
       return
     }
     slugInput.value = v
@@ -1398,12 +1374,13 @@ const entregaForm = ref({
 // ── Cadastro fiscal ──────────────────────────────────────────────────────────
 // Vem em /auth/profile/full (`cadastro_fiscal`); o form grava e devolve o
 // DTO novo. O despacho só pede o cadastro respondido; quem vende só com CPF
-// (nao_contribuinte) despacha com declaração de conteúdo e vê um aviso (D112).
+// (nao_contribuinte) pode ligar o despacho (D112), mas a etiqueta de cada
+// pedido só sai com a nota fiscal anexada (D158); a tela avisa.
 const cadastroFiscal = ref<CadastroFiscalDto | null>(null)
 const correiosBloqueado = computed(() => !cadastroFiscal.value || !cadastroFiscal.value.respondido)
 const despachoSemNota = computed(() => cadastroFiscal.value?.perfil_fiscal === 'nao_contribuinte')
-// Quem emite nota despacha sempre com seguro (regra do servidor: despachoLevaSeguro).
-const seguroObrigatorio = computed(() => !!cadastroFiscal.value?.respondido && !despachoSemNota.value)
+// Todo despacho sai com nota, logo com seguro (regra do servidor: despachoLevaSeguro, D158).
+const seguroObrigatorio = computed(() => true)
 const graceAteTexto = computed(() => {
   const g = cadastroFiscal.value?.grace_ate
   return g ? new Date(g).toLocaleDateString('pt-BR') : null
@@ -1446,7 +1423,6 @@ const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection
 /** Frase de estado sob o switch — o que está acontecendo e o que fazer. */
 const vendedorStatusTexto = computed(() => {
   if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
-  if (vendedorInscricaoFechada.value) return `A ${NOME_DA_FEIRINHA} está em fase de teste: por enquanto só vende quem foi convidado. As inscrições para todo mundo ainda estão sem data marcada.`
   if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
   if (vendedorFaltaDocumento.value) return `A moderação pediu um documento: ${vendedorSolicitacao.value?.documento_pedido ?? 'veja a mensagem'}. Ligue para ler a mensagem e enviar a foto.`
   if (vendedorRecusado.value) {
@@ -1487,6 +1463,7 @@ function onToggleVendedor(v: boolean) {
 // refs para o botão saber se há algo a gravar.
 const cpfSalvo = ref('')
 const pixKeySalva = ref('')
+const senhaPix = ref<InstanceType<typeof ConfirmarSenhaModal> | null>(null)
 const cpfErro = ref<string | null>(null)
 /** D106: quem vende (em análise ou aprovada) não troca o CPF direto. */
 const cpfTravado = ref(false)
@@ -1494,6 +1471,20 @@ async function gravarRecebimento(patch: Record<string, unknown>, reverter: () =>
   try {
     const r = await api.put('/auth/profile/recebimento', patch)
     const data = await r.json().catch(() => ({}))
+    // A04-1: trocar uma chave Pix que já recebe pede a senha. A janela repete
+    // o pedido com a senha e só fecha quando o servidor aceita ou a pessoa desiste.
+    if (!r.ok && data?.code === 'SENHA_EXIGIDA' && senhaPix.value) {
+      return await new Promise<boolean>((resolve) => {
+        senhaPix.value!.pedir(async (senha) => {
+          const r2 = await api.put('/auth/profile/recebimento', { ...patch, senhaAtual: senha })
+          const d2 = await r2.json().catch(() => ({}))
+          if (!r2.ok) return { ok: false, erro: d2?.error ?? 'Falha ao salvar dados financeiros' }
+          message.success(okMsg)
+          resolve(true)
+          return { ok: true }
+        }, () => { reverter(); resolve(false) })
+      })
+    }
     if (!r.ok) { reverter(); message.error(data?.error ?? 'Falha ao salvar dados financeiros'); return false }
     message.success(okMsg)
     return true
@@ -1627,11 +1618,11 @@ function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
   if (!v.conectada) entregaForm.value.correios = false
 }
 function onCorreios(v: boolean) {
-  void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Despacho por transportadora ligado' : 'Despacho por transportadora desligado')
+  void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Envio por transportadora ativado' : 'Envio por transportadora desativado')
 }
 function onSeguro(v: boolean) {
   entregaForm.value.seguro = v
-  void gravarEntrega({ despacho_com_seguro: v }, () => { entregaForm.value.seguro = !v }, v ? 'Despacho com seguro ligado' : 'Despacho com seguro desligado')
+  void gravarEntrega({ despacho_com_seguro: v }, () => { entregaForm.value.seguro = !v }, v ? 'Seguro incluído no frete' : 'Seguro desativado')
 }
 function onRetirada(v: boolean) {
   void gravarEntrega({ retirada_local: v }, () => { entregaForm.value.retirada = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')
@@ -1700,6 +1691,10 @@ async function togglePerfilPublico(v: boolean) {
     const r = await api.patch('/usuarios/me/perfil-publico', { publico: v })
     if (r.ok) {
       perfilPublico.value = v
+      // Ligado na aba "Meu perfil": recarrega a página para ela abrir já com o
+      // perfil público de verdade (pedido de 2026-12-20), em vez de só encaixar
+      // a vitrine na tela que estava aberta.
+      if (v && activeSubTab.value === 'meu-perfil') { window.location.reload(); return }
       message.success(v ? 'Perfil público' : 'Perfil privado')
     } else {
       message.error('Não foi possível alterar a privacidade')
@@ -1750,8 +1745,9 @@ async function handleSaveAvatar() {
     const deviceInfo = getDeviceInfo()
     const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
       method: 'POST',
+      credentials: CREDENCIAIS_DA_SESSAO,
       headers: {
-        'Authorization': `Bearer ${authStore.sessionToken}`,
+        ...cabecalhoDeSessao(),
         'x-device-info': JSON.stringify({
           user_agent:         deviceInfo.user_agent,
           device_type:        deviceInfo.device_type,
@@ -1880,12 +1876,12 @@ async function handleSaveSlug() {
     const res = await api.put('/auth/profile/slug', { slug: slugInput.value.trim().toLowerCase() })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao salvar slug')
+      message.error(data?.error ?? 'Erro ao salvar o @')
       return
     }
     originalSlug.value = data.username_slug
     slugInput.value    = data.username_slug
-    message.success('Slug atualizado')
+    message.success('@ atualizado')
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -2359,7 +2355,7 @@ onMounted(async () => {
   // a página rola até o despacho, já carregado.
   if (route.hash === '#melhor-envio') {
     await nextTick()
-    document.getElementById('melhor-envio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    irParaSecao('melhor-envio')
   }
 })
 
@@ -2592,9 +2588,9 @@ const rotuloAceitePerfil = computed(() => {
   const cs = authStore.consentStatus
   const t = !!cs?.termos.required && !!termos.value
   const p = !!cs?.politica.required && !!politica.value
-  if (t && p) return 'Li e aceito os dois: Política de Privacidade e Termos de Uso'
-  if (t) return 'Li e aceito a nova versão dos Termos de Uso'
-  return 'Li e aceito a nova versão da Política de Privacidade'
+  if (t && p) return 'Aceitar Termos de Uso e Política de Privacidade'
+  if (t) return 'Aceitar Termos de Uso'
+  return 'Aceitar Política de Privacidade'
 })
 
 async function handleAceitarDocumentos() {
@@ -2639,6 +2635,14 @@ useBackButtonClose(showBackupConfirmModal)
 </script>
 
 <style scoped lang="sass">
+// Verde no perfil pessoal. O grupo mantém o âmbar dos componentes compartilhados.
+.indice-pessoal, .container
+    --secao-cor: #85e9af
+    --secao-fundo: #14231c
+    --secao-borda: #397b59
+    --secao-realce: #214730
+
+
 // Campo digitado + botão "Salvar" embaixo, centralizado (2026-10-25).
 .campo-com-salvar
     display: flex
@@ -2649,34 +2653,8 @@ useBackButtonClose(showBackupConfirmModal)
     > .n-input
         width: 100%
 
-// Inline icon (e.g. the WhatsApp glyph next to its h1) sits on the title's
-// Section titles carry the divider mark themselves: a horizontal rule on each
-// side of the heading (── Título ──) — same rule AtualizarGrupo uses, so the
-// two settings screens read identically. The 16px side padding makes the lines
-// end where an n-card's content does (paddingSmall: 12px 16px 12px).
-.subtitulo
-    display: flex
-    align-items: center
-    justify-content: center
-    gap: 12px
-    width: 100%
-    max-width: 600px
-    box-sizing: border-box
-    padding: 0 16px
-    // Título longo quebra em duas linhas no celular ("Autenticação em dois
-    // fatores (2FA)"): sem isto a segunda linha encosta à esquerda da caixa.
-    text-align: center
-    color: white
-    font-weight: bold
-    font-size: 1.45rem
-    margin-top: 2rem
-
-    &::before,
-    &::after
-        content: ''
-        flex: 1
-        height: 1px
-        background-color: rgba(255, 255, 255, 0.2)
+#melhor-envio
+    scroll-margin-top: 2rem
 
 // Cards read as plain panels — no outline box (mirrors AtualizarGrupo).
 :deep(.n-card.n-card--bordered)
@@ -2749,29 +2727,11 @@ $desktop: 900px
         margin: auto
         margin-bottom: 3rem
 
-// Teleported sub-tab strip — same shape Mercado / MinhasPlantas use for
-// their sub-tabs. Lives in scoped CSS but applies through the Teleport
-// because Vue stamps the scope attribute on the element before teleport.
-// Trim the n-tabs internal padding so the strip fits inside the iconsRow's
-// height; hide the empty `n-tab-pane` content area the component injects
-// below the nav — only the nav strip belongs here, the actual pane
-// content is rendered further down via the perfil/grupos v-if.
-.perfil-subtabs
-    flex: 1
-    min-width: 0
-    :deep(.n-tabs-nav)
-        padding-bottom: 0
-    :deep(.n-tabs-tab)
-        padding-left: 6px
-        padding-right: 6px
-        font-size: 0.82rem
-    :deep(.n-tab-pane)
-        display: none
-
 // ── Seções "Entregas e/ou retiradas" e "Dados financeiros" ──────────────────
 // Mesmas classes (e mesmos valores) da tela do grupo, para as duas telas
 // lerem igual. Escopo é por arquivo, então precisam existir aqui também.
 .grupo-campo-titulo
+    color: var(--secao-cor)
     margin-top: 50px
     font-size: 1.2rem
     font-weight: 700
@@ -2823,7 +2783,7 @@ $desktop: 900px
     font-size: 0.82rem
 
 .meu-perfil-vazio
-    margin-bottom: 12px
+    margin-block: 16px 12px
 
 .meu-perfil-cta
     background-color: rgb(24, 24, 28)

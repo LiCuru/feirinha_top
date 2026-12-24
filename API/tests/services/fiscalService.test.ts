@@ -96,8 +96,10 @@ describe('FiscalService.motivoNota — matriz perfil × frete × comprador × pe
 
     it('informal nunca (salvo comprador CNPJ); perfil desconhecido trata como informal', () => {
         expect(m('nao_contribuinte', 'local')).toBeNull();
-        expect(m('nao_contribuinte', 'correios', false, true)).toBeNull();
-        expect(m('qualquer', 'correios', false, true)).toBeNull();
+        // D158: no despacho a nota é exigida de todos (a etiqueta só sai com ela).
+        expect(m('nao_contribuinte', 'correios', false, true)).toBe('correios');
+        expect(m('qualquer', 'correios', false, true)).toBe('correios');
+        expect(m('qualquer', 'local', false, true)).toBeNull();
     });
 
     it('comprador CNPJ: nota obrigatória sempre, vença o que vencer (até o atalho do informal)', () => {
@@ -140,7 +142,7 @@ describe('FiscalService.motivoNota — matriz perfil × frete × comprador × pe
     it('modelo exigido e mensagens', () => {
         expect(FiscalService.modeloExigido(true)).toBe('55');
         expect(FiscalService.modeloExigido(false)).toBeNull();
-        expect(FiscalService.mensagemNota('correios')).toMatch(/Correios/);
+        expect(FiscalService.mensagemNota('correios')).toMatch(/etiqueta só é gerada com a nota fiscal/);
         expect(FiscalService.mensagemNota(null)).toBe('');
         expect(FiscalService.notaObrigatoria({ vendedorPerfil: 'obrigado_sempre', freteMetodo: 'local', compradorCnpj: false, solicitada: false })).toBe(true);
     });

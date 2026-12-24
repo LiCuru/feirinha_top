@@ -86,10 +86,10 @@ describe('MinhasPlantas — sub-abas de finanças sob a lente', () => {
             expect(wrapper.findComponent(GastosResumo).exists()).toBe(true)
             expect(wrapper.find('.titulo-sticky-texto').text()).toBe('Minhas finanças')
             expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/resumo-minha-parte/))
-            // 2026-10-14: a face própria também tem o ledger (dono=eu) e, com
-            // ele, a barra "+ produção" — o membro cadastra o que é dele.
+            // 2026-10-14: a face própria também tem o ledger (dono=eu).
+            // 2026-12-23: sem a barra "+ adicionar produção" (cadastro de produção solta saiu).
             expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/resumo\?.*dono=eu/))
-            expect(document.querySelector('#app-bottom-slot .bottom-action-bar')?.textContent).toContain('+ adicionar produção')
+            expect(document.querySelector('#app-bottom-slot .bottom-action-bar')).toBeNull()
 
             wrapper.unmount()
         } finally {

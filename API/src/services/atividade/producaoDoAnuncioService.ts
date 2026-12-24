@@ -4,6 +4,7 @@ import { AtividadeService, CreateAtividadeInput } from './atividadeService';
 import { ProdutoArtesanalService } from '../produtoArtesanal/produtoArtesanalService';
 import { ProdutoVendaService } from '../marketplace/produtoVendaService';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
+import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { TagProdutoService, chaveDaTag, DonoTag } from '../marketplace/tagProdutoService';
 
 /**
@@ -39,7 +40,13 @@ export class ProducaoDoAnuncioService {
         const rows = await prisma.produtoVenda.findMany({
             where: {
                 ...(grupoId
-                    ? { grupo_vendedor_id: grupoId, aprovado_em: { not: null } }
+                    // 2026-12-22: vincular uma produção a um anúncio de grupo já
+                    // aprovado devolve o anúncio à fila de aprovação. Só com o
+                    // filtro de aprovado, o card sumia desta tela junto com a
+                    // produção recém-cadastrada (o produto por trás também não
+                    // aparece: produto com anúncio vive no card do anúncio).
+                    // Anúncio que já tem produção continua aqui, com o aviso.
+                    ? { grupo_vendedor_id: grupoId, OR: [{ aprovado_em: { not: null } }, { atividades: { some: { atividade: { deleted: false } } } }] }
                     : { usuario_vendedor_id: userId, grupo_vendedor_id: null }),
                 excluido_em: null,
             },
@@ -48,6 +55,8 @@ export class ProducaoDoAnuncioService {
                 id: true,
                 ativo: true,
                 created_at: true,
+                aprovado_em: true,
+                usuario_vendedor_id: true,
                 do_grupo: true,
                 grupo_vendedor_id: true,
                 responsavel: { select: responsavelEmbedSelect },
@@ -85,6 +94,14 @@ export class ProducaoDoAnuncioService {
         }
         const todas = await AtividadeService.listByIds([...new Set([...idsPorAnuncio.values()].flat())]);
         const porId = new Map(todas.map((a) => [a.id, a]));
+        // Quem publicou cada anúncio (2026-12-22): o filtro "Quem cadastrou" da
+        // tela de Produção só olhava os cards de produto, e quase tudo vive em
+        // card de anúncio. Sem relação no Prisma: busca à parte.
+        const publicadores = [...new Set(rows.map((r) => r.usuario_vendedor_id).filter((x): x is string => !!x))];
+        const perfis = publicadores.length
+            ? await prisma.usuario.findMany({ where: { id: { in: publicadores } }, select: userProfileSelect })
+            : [];
+        const perfilPorId = new Map(perfis.map((u) => [u.id, toUserProfile(u)]));
         return rows.map((r) => ({
             id: r.id,
             titulo: r.titulos[0]?.titulo ?? null,
@@ -97,6 +114,9 @@ export class ProducaoDoAnuncioService {
             // 2026-10-23: o card decide por aqui o "De quem é" (do grupo × pessoa) e o "migrar para o grupo".
             do_grupo: r.do_grupo,
             grupo_vendedor_id: r.grupo_vendedor_id,
+            /** Anúncio de grupo fora do Mercado até ser aprovado (de novo). */
+            aprovacao_pendente: !!r.grupo_vendedor_id && !r.aprovado_em,
+            publicado_por: (r.usuario_vendedor_id && perfilPorId.get(r.usuario_vendedor_id)) || null,
             atividades: (idsPorAnuncio.get(r.id) ?? []).map((id) => porId.get(id)).filter((a): a is NonNullable<typeof a> => !!a),
         }));
     }

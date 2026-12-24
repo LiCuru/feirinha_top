@@ -23,6 +23,9 @@ services:
     image: caddy:2-alpine
     container_name: caddy
     restart: unless-stopped
+    # O processo não ganha privilégio novo depois de iniciado (setuid etc.).
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "80:80"
       - "443:443"
@@ -45,8 +48,16 @@ services:
     image: ghcr.io/SEU-USUARIO/feirinha-api:${IMAGE_TAG:-latest}
     container_name: api
     restart: unless-stopped
+    # O processo não ganha privilégio novo depois de iniciado (setuid etc.).
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - .env
+    # Vale MAIS que o .env (`environment` ganha de `env_file`): um NODE_ENV
+    # esquecido ou digitado errado no .env não põe o servidor em modo de
+    # desenvolvimento. A API também se recusa a subir com valor desconhecido.
+    environment:
+      - NODE_ENV=production
     secrets:
       - db-password
     # Pix conferido pelo banco (opcional, docs/COMO_LIGAR_O_PIX_PELO_BANCO.md):
@@ -71,12 +82,18 @@ services:
     image: ghcr.io/SEU-USUARIO/feirinha-frontend:${IMAGE_TAG:-latest}
     container_name: frontend
     restart: unless-stopped
+    # O processo não ganha privilégio novo depois de iniciado (setuid etc.).
+    security_opt:
+      - no-new-privileges:true
     logging: *logging
 
   database:
     image: postgres:18
     container_name: database
     restart: unless-stopped
+    # O processo não ganha privilégio novo depois de iniciado (setuid etc.).
+    security_opt:
+      - no-new-privileges:true
     user: postgres
     secrets:
       - db-password
@@ -84,8 +101,11 @@ services:
       - POSTGRES_USER=ecde_user
       - POSTGRES_DB=ecde_db
       - POSTGRES_PASSWORD_FILE=/run/secrets/db-password
-      - POSTGRES_HOST_AUTH_METHOD=md5
-      - POSTGRES_INITDB_ARGS=--auth-host=md5 --auth-local=md5
+      # scram-sha-256 no lugar de md5 (2026-12-21): vale para banco NOVO (o
+      # initdb só roda com o volume vazio). Num volume criado com md5, deixe
+      # md5 aqui ou troque a senha do usuário antes de mudar.
+      - POSTGRES_HOST_AUTH_METHOD=scram-sha-256
+      - POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=scram-sha-256
     volumes:
       - db-data:/var/lib/postgresql
       # Só roda quando o volume está vazio (primeiro boot). Com dados reais

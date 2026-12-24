@@ -18,31 +18,13 @@
       storefront reads as nested inside that sub-menu (Produtos active).
     -->
     <Teleport v-if="authStore.isAuthenticated && !isOwner" to="#topmenu-actions-slot">
-      <n-tabs value="produtos" type="line" justify-content="space-evenly" class="perfil-mercado-subtabs" @update:value="onMercadoSubtab">
-        <n-tab-pane name="produtos">
-          <template #tab>
-            <!-- "produtos" já é a sub-aba ativa aqui, e o n-tabs não emite
-                 nada ao tocar na aba ativa — o logo não levava a lugar nenhum.
-                 O click direto manda à feirinha geral. -->
-            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;" @click="onMercadoSubtab('produtos')">
-              <!-- Icon version of /favicon.png — same brand mark Mercado's
-                   "Produtos" sub-tab uses, so this teleported strip matches. -->
-              <svg viewBox="0 0 24 24">
-                <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
-              </svg>
-            </n-icon>
-          </template>
-        </n-tab-pane>
-        <n-tab-pane name="compras">
-          <template #tab>
-            <n-icon :size="20" title="Minhas Compras" style="vertical-align: middle;">
-              <!-- Stacked-cash glyph — same one Mercado's "Compras"/"Minhas
-                   vendas" sub-tabs use. -->
-              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
-            </n-icon>
-          </template>
-        </n-tab-pane>
-      </n-tabs>
+      <AbasMenu
+        value="produtos"
+        :abas="abasCompra"
+        class="perfil-mercado-subtabs"
+        @update:value="onMercadoSubtab"
+        @repetir="onMercadoSubtab"
+      />
     </Teleport>
 
     <div class="container seller-identidade">
@@ -164,9 +146,21 @@
     </div>
 
     <div class="container">
+      <!-- Filtros de preço e de etiqueta (2026-12-20), os mesmos da vitrine
+           da feirinha. Ficam à vista enquanto há anúncios ou um filtro
+           ligado, para o filtro que esvaziou a lista poder ser desfeito. -->
+      <FiltrosDoPerfil
+        v-if="podeVer && (temAnuncios || temFiltroAtivo(filtros))"
+        v-model="filtros"
+        :etiquetas="etiquetasDoPerfil"
+        @mudou="loadProdutos"
+      />
       <n-spin v-if="loading" />
       <n-empty v-else-if="!podeVer" description="Este perfil é privado." />
-      <n-empty v-else-if="produtos.length === 0" description="Nenhum produto à venda neste perfil" />
+      <n-empty
+        v-else-if="produtos.length === 0"
+        :description="temFiltroAtivo(filtros) ? 'Nenhum anúncio com esses filtros' : 'Nenhum produto à venda neste perfil'"
+      />
       <div v-else class="grid">
         <ProdutoCard
           v-for="p in produtos"
@@ -176,6 +170,8 @@
           :is-own="p.vendedor?.id === authStore.user?.id"
           show-compartilhar
           :compartilhar-pagina="!authStore.isAuthenticated"
+          etiquetas-filtram
+          @filtrar-etiqueta="filtrarPelaEtiquetaDoCard"
           @ver-produto="abrirNoMercado"
           @ver-provenancia="onVerProvenancia"
           @go-grupo="goToGrupo"
@@ -193,6 +189,7 @@
 </template>
 
 <script setup lang="ts">
+import AbasMenu, { abasCompra } from '../components/AbasMenu.vue'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -200,6 +197,8 @@ import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import FiltrosDoPerfil, { paramsDosFiltros, temFiltroAtivo, type FiltrosDoPerfilValor } from '../components/FiltrosDoPerfil.vue'
+import type { EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import NavVisitante from '../components/NavVisitante.vue'
 import API_BASE from '../environment/environment'
@@ -268,6 +267,15 @@ const slug = computed(() => {
 })
 
 const produtos = ref<Produto[]>([])
+// Filtros da vitrine do perfil (2026-12-20): preço e etiqueta. `temAnuncios`
+// lembra que o perfil TEM anúncios mesmo quando o filtro esvazia a lista.
+const filtros = ref<FiltrosDoPerfilValor>({ precoMin: null, precoMax: null, etiqueta: null })
+const etiquetasDoPerfil = ref<EtiquetaDaFeira[]>([])
+const temAnuncios = ref(false)
+function filtrarPelaEtiquetaDoCard(nome: string) {
+  filtros.value = { ...filtros.value, etiqueta: nome.trim().replace(/\s+/g, ' ').toLowerCase() }
+  void loadProdutos()
+}
 const loading  = ref(true)
 
 // `vendedor` carries the *display* identity (id, slug, nome). It's lifted off
@@ -368,7 +376,8 @@ async function loadProdutos() {
   if (!slug.value) return
   loading.value = true
   try {
-    const qs = `vendedor_slug=${encodeURIComponent(slug.value)}&page_size=60`
+    const filtrando = temFiltroAtivo(filtros.value)
+    const qs = `vendedor_slug=${encodeURIComponent(slug.value)}&page_size=60${paramsDosFiltros(filtros.value)}`
     // Authed viewers use the authed listing endpoint (per-viewer rating etc.);
     // logged-out viewers use the public storefront endpoint.
     let data: any = { items: [] }
@@ -380,7 +389,12 @@ async function loadProdutos() {
       if (r.ok) data = await r.json()
     }
     produtos.value = data.items ?? []
-    vendedor.value = produtos.value[0]?.vendedor ?? null
+    etiquetasDoPerfil.value = Array.isArray(data.etiquetas) ? data.etiquetas : []
+    if (filtros.value.etiqueta && typeof data.etiqueta_chave === 'string') filtros.value = { ...filtros.value, etiqueta: data.etiqueta_chave }
+    // Com filtro ligado a lista vazia não diz nada sobre o perfil: o nome de
+    // quem vende e o "tem anúncios" só mudam numa busca sem filtro.
+    if (!filtrando) { temAnuncios.value = produtos.value.length > 0; vendedor.value = produtos.value[0]?.vendedor ?? null }
+    else if (produtos.value[0]?.vendedor) vendedor.value = produtos.value[0].vendedor
   } catch {
     produtos.value = []
   } finally {
@@ -427,6 +441,8 @@ function goToGrupo(g: GrupoRef | null) {
 }
 
 async function init() {
+  // Outro perfil (troca de @): os filtros do anterior não valem aqui.
+  filtros.value = { precoMin: null, precoMax: null, etiqueta: null }
   // A dona abrindo o próprio /u/<@> (toque no nome num card, link antigo):
   // a casa dela é a subaba "Meu perfil", onde a faixa do topo existe.
   // replace, para o Voltar não quicar aqui. A query (?produto=) vai junto.
@@ -748,19 +764,6 @@ $tablet: 640px
 
   :deep(.n-input__input-el)
     text-align: center
-
-// Teleported into the TopMenu — mirrors Mercado's `.mercado-subtabs` so the
-// "Sementes & Produtos" strip sits right in the icons row.
-.perfil-mercado-subtabs
-  flex: 1
-  min-width: 0
-
-  :deep(.n-tabs-nav)
-    padding-bottom: 0
-
-  :deep(.n-tabs-tab)
-    padding-left: 6px
-    padding-right: 6px
 
 // One grupo per line. They used to sit inline and wrap, which read as a single
 // run-on list once someone belonged to more than one — the names are free text

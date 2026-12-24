@@ -388,6 +388,7 @@ todas as linhas da mesma conta levam o mesmo número.
 # Conta 1: grupo Tal, conta no Efí, ligada em DD/MM/AAAA
 PIX_BANCO_1_GRUPO_ID=id-que-o-comando-devolveu
 PIX_BANCO_1_CHAVE=chave-aleatoria-do-passo-2
+PIX_BANCO_1_TARIFA_PERCENTUAL=1,19
 PIX_BANCO_1_URL_API=https://pix.api.efipay.com.br/v2
 PIX_BANCO_1_URL_TOKEN=https://pix.api.efipay.com.br/oauth/token
 PIX_BANCO_1_TOKEN_FORMATO=json
@@ -494,6 +495,7 @@ Ligue as que você consegue cuidar.
 |---|---|
 | `PIX_BANCO_<n>_GRUPO_ID` **ou** `PIX_BANCO_<n>_USUARIO_ID` | O dono da conta no site. É o que liga o bloco. |
 | `PIX_BANCO_<n>_CHAVE` | A chave Pix da conta neste banco (a cobrança nasce nela). |
+| `PIX_BANCO_<n>_TARIFA_PERCENTUAL` | Opcional. A tarifa que o banco cobra por Pix recebido pela API, em % (ex.: `1,19`). Com ela, Finanças mostra num card a tarifa **estimada** de cada pedido pago pelo banco, calculada pelo sistema (valor do Pix × percentual); o extrato do banco é que vale. A tarifa fica por conta do dono da conta: em venda de grupo, não mexe no quinhão de ninguém. Mudar o percentual só vale para os próximos pedidos. |
 | `PIX_BANCO_<n>_URL_API` | Endereço da API Pix, até a versão (`.../v2`). Sempre `https`. |
 | `PIX_BANCO_<n>_URL_TOKEN` | Endereço onde se pede o acesso. Sempre `https`. |
 | `PIX_BANCO_<n>_CLIENT_ID` | Identificador da aplicação. |

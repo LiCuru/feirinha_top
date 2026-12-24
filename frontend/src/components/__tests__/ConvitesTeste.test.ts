@@ -27,9 +27,21 @@ describe('ConvitesTeste — histórico de convites retirados', () => {
     expect(w.findAll('[data-test="convite-item"]')).toHaveLength(1)
     const r = w.findAll('[data-test="convite-retirado"]')
     expect(r).toHaveLength(1)
-    expect(r[0].text()).toContain('saiu@exemplo.test')
-    expect(r[0].text()).toContain('Retirado em 20/04/2027 por Outra Moderadora')
-    expect(r[0].find('[data-test="convite-remover"]').exists()).toBe(false)
+    expect(r[0]!.text()).toContain('saiu@exemplo.test')
+    expect(r[0]!.text()).toContain('Retirado em 20/04/2027 por Outra Moderadora')
+    expect(r[0]!.find('[data-test="convite-remover"]').exists()).toBe(false)
+  })
+
+  it('falha de rede não indica teste desligado e permite tentar novamente', async () => {
+    get.mockRejectedValueOnce(new Error('offline'))
+    responder({ ativo: true, convites: [], retirados: [] })
+    const w = mount(ConvitesTeste)
+    await flushPromises()
+    expect(w.find('[data-test="convites-modo-desligado"]').exists()).toBe(false)
+    await w.get('n-button').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="convites-modo-ligado"]').exists()).toBe(true)
+    w.unmount()
   })
 
   it('sem retirados, a lista de histórico não aparece', async () => {

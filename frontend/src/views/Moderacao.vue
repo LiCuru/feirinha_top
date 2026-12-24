@@ -35,15 +35,15 @@
         justify-content="space-evenly"
         class="moderacao-subtabs"
       >
-        <n-tab-pane name="vendedores"   :tab="vendedoresTabLabel" />
-        <n-tab-pane name="identidades"  :tab="identidadesTabLabel" />
-        <n-tab-pane name="grupos"       :tab="gruposTabLabel" />
-        <n-tab-pane name="autorizacoes" :tab="autorizacoesTabLabel" />
-        <n-tab-pane name="denuncias"    :tab="denunciasTabLabel" />
-        <n-tab-pane name="usuarios"     :tab="usuariosTabLabel" />
-        <n-tab-pane name="repasses"     :tab="repassesTabLabel" />
-        <n-tab-pane name="convites"     tab="Convites" />
-        <n-tab-pane name="feirinhas"    tab="Feirinhas" />
+        <n-tab-pane name="vendedores"><template #tab>{{ vendedoresTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="identidades"><template #tab>{{ identidadesTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="grupos"><template #tab>{{ gruposTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="autorizacoes"><template #tab>{{ autorizacoesTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="denuncias"><template #tab>{{ denunciasTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="usuarios"><template #tab>{{ usuariosTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="repasses"><template #tab>{{ repassesTabLabel }}</template></n-tab-pane>
+        <n-tab-pane name="convites"><template #tab>Convites</template></n-tab-pane>
+        <n-tab-pane name="feirinhas"><template #tab>Feirinhas</template></n-tab-pane>
       </n-tabs>
       <!--
         Celular (2026-12-18, pedido dela): a faixa acima passava muito da
@@ -82,6 +82,7 @@
           <n-card
             v-for="a in vendedoresFiltrados"
             :key="a.id"
+            :data-pedido="'vendedor:' + a.id"
             class="item-card"
             size="small"
             :bordered="true"
@@ -100,9 +101,13 @@
             <!-- D140: a fila traz só nome e @. Os dados vêm do servidor quando o
                  cartão é aberto, e é essa abertura que fica registrada. -->
             <div v-if="!podeVer(a)" class="ver-dados" data-test="ver-dados">
-              <n-button type="info" ghost size="small" :loading="abrindoDados === 'vendedor:' + a.id" @click="abrirDados('vendedor', a.id)">Ver dados</n-button>
+              <span>A consulta fica registrada em Segurança.</span>
+              <n-button type="success" ghost :loading="abrindoDados === 'vendedor:' + a.id" @click="abrirDados('vendedor', a.id)">Ver dados</n-button>
             </div>
             <template v-else>
+            <div v-if="dadosAbertos['vendedor:' + a.id]" class="ver-dados">
+              <n-button ghost type="success" data-test="ocultar-vendedor" @click="ocultarVendedor(a.id)">Ocultar dados</n-button>
+            </div>
             <!-- Dados de quem pede (2026-12-13): com eles a moderação confere o
                  documento e decide; o botão abre a conversa no WhatsApp. -->
             <div v-if="a.cadastro" class="cadastro-pedido" data-test="vend-cadastro">
@@ -175,7 +180,7 @@
                 </n-button>
               </div>
               <div class="acoes-pedir-doc">
-                <PedirDocumentoVendedor :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadVendedores()" />
+                <PedirDocumentoVendedor :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadVendedores(true)" />
               </div>
             </template>
             <template v-else>
@@ -250,7 +255,7 @@
           :description="identBuscaAplicada ? `Ninguém encontrado com “${identBuscaAplicada}”` : modo === 'pendente' ? 'Nenhum documento aguardando revisão' : 'Nenhum histórico ainda'"
         />
         <div v-else class="lista">
-          <n-card v-for="i in identidadesFiltradas" :key="i.id" class="item-card" size="small" :bordered="true">
+          <n-card v-for="i in identidadesFiltradas" :key="i.id" :data-pedido="'identidade:' + i.id" class="item-card" size="small" :bordered="true">
             <div class="item-header">
               <div>
                 <div class="item-titulo">
@@ -279,7 +284,7 @@
             </n-alert>
             <n-alert v-else-if="i.conta_anterior_candidata" type="info" :show-icon="false" class="conta-anterior" data-test="ident-conta-anterior">
               O {{ i.conta_anterior_candidata.documento.toUpperCase() }} desta conta bate com uma conta
-              apagada em {{ formatDate(i.conta_anterior_candidata.apagada_em) }}. Confira o documento:
+              apagada{{ i.conta_anterior_candidata.apagada_em ? ` em ${formatDate(i.conta_anterior_candidata.apagada_em)}` : '' }}. Confira o documento:
               o histórico (cadastro fiscal e pedidos) só é recuperado se você vincular depois de aprovar.
             </n-alert>
             <!-- 2026-12-18: a foto aberta, no meio, como no cartão de grupo.
@@ -345,6 +350,7 @@
           <n-card
             v-for="a in gruposFiltrados"
             :key="a.id"
+            :data-pedido="'grupo:' + a.id"
             class="item-card"
             size="small"
             :bordered="true"
@@ -394,32 +400,32 @@
                    e as conferências com quem pediu. Informação, não trava. -->
               <template v-if="a.grupo_fiscal?.cnpj">
                 <div>
-                  <n-button type="info" ghost size="small" :loading="cnpjConsultas[a.id]?.carregando" data-test="grupo-cnpj-consultar" @click="consultarCnpj(a)">
-                    {{ cnpjConsultas[a.id]?.dados ? 'Consultar de novo' : 'Consultar CNPJ na Receita' }}
+                  <n-button type="info" ghost size="small" :loading="a.consultaCnpj?.carregando" data-test="grupo-cnpj-consultar" @click="consultarCnpj(a)">
+                    {{ a.consultaCnpj?.dados ? 'Consultar de novo' : 'Consultar CNPJ na Receita' }}
                   </n-button>
                 </div>
-                <div v-if="cnpjConsultas[a.id]?.erro" class="rejection" data-test="grupo-cnpj-erro">{{ cnpjConsultas[a.id].erro }}</div>
-                <div v-if="cnpjConsultas[a.id]?.dados" class="cnpj-consulta" data-test="grupo-cnpj-consulta">
+                <div v-if="a.consultaCnpj?.erro" class="rejection" data-test="grupo-cnpj-erro">{{ a.consultaCnpj.erro }}</div>
+                <div v-if="a.consultaCnpj?.dados" class="cnpj-consulta" data-test="grupo-cnpj-consulta">
                   <div class="cnpj-linha">
-                    <strong>{{ cnpjConsultas[a.id].dados!.consulta.razao_social ?? '—' }}</strong>
-                    <span v-if="cnpjConsultas[a.id].dados!.consulta.nome_fantasia"> ({{ cnpjConsultas[a.id].dados!.consulta.nome_fantasia }})</span>
-                    <n-tag size="tiny" :type="cnpjConsultas[a.id].dados!.conferencias.situacao_ativa ? 'success' : 'error'">{{ cnpjConsultas[a.id].dados!.consulta.situacao ?? 'situação ?' }}</n-tag>
+                    <strong>{{ a.consultaCnpj.dados.consulta.razao_social ?? '—' }}</strong>
+                    <span v-if="a.consultaCnpj.dados.consulta.nome_fantasia"> ({{ a.consultaCnpj.dados.consulta.nome_fantasia }})</span>
+                    <n-tag size="tiny" :type="a.consultaCnpj.dados.conferencias.situacao_ativa ? 'success' : 'error'">{{ a.consultaCnpj.dados.consulta.situacao ?? 'situação ?' }}</n-tag>
                   </div>
                   <div class="item-sub">
-                    {{ cnpjConsultas[a.id].dados!.consulta.natureza_juridica ?? '—' }}{{ cnpjConsultas[a.id].dados!.consulta.mei ? ' · MEI' : '' }}
-                    · {{ cnpjConsultas[a.id].dados!.consulta.municipio ?? '—' }}/{{ cnpjConsultas[a.id].dados!.consulta.uf ?? '—' }}
-                    <span v-if="cnpjConsultas[a.id].dados!.consulta.atividade_principal"> · {{ cnpjConsultas[a.id].dados!.consulta.atividade_principal }}</span>
+                    {{ a.consultaCnpj.dados.consulta.natureza_juridica ?? '—' }}{{ a.consultaCnpj.dados.consulta.mei ? ' · MEI' : '' }}
+                    · {{ a.consultaCnpj.dados.consulta.municipio ?? '—' }}/{{ a.consultaCnpj.dados.consulta.uf ?? '—' }}
+                    <span v-if="a.consultaCnpj.dados.consulta.atividade_principal"> · {{ a.consultaCnpj.dados.consulta.atividade_principal }}</span>
                   </div>
-                  <div v-if="cnpjConsultas[a.id].dados!.consulta.qsa.length" class="item-sub">
+                  <div v-if="a.consultaCnpj.dados.consulta.qsa.length" class="item-sub">
                     Quadro de sócios:
-                    <span v-for="(socio, i) in cnpjConsultas[a.id].dados!.consulta.qsa" :key="i">{{ i ? '; ' : '' }}{{ socio.nome }}<template v-if="socio.qualificacao"> ({{ socio.qualificacao }})</template><template v-if="socio.cpf_mascarado"> CPF {{ socio.cpf_mascarado }}</template></span>
+                    <span v-for="(socio, i) in a.consultaCnpj.dados.consulta.qsa" :key="i">{{ i ? '; ' : '' }}{{ socio.nome }}<template v-if="socio.qualificacao"> ({{ socio.qualificacao }})</template><template v-if="socio.cpf_mascarado"> CPF {{ socio.cpf_mascarado }}</template></span>
                   </div>
                   <div class="grupo-solicitante-tags">
-                    <n-tag v-for="c in conferenciasLista(cnpjConsultas[a.id].dados!.conferencias)" :key="c.rotulo" size="small" :type="c.ok === null ? 'default' : c.ok ? 'success' : 'error'" :data-test="'grupo-cnpj-' + c.chave">
+                    <n-tag v-for="c in conferenciasLista(a.consultaCnpj.dados.conferencias)" :key="c.rotulo" size="small" :type="c.ok === null ? 'default' : c.ok ? 'success' : 'error'" :data-test="'grupo-cnpj-' + c.chave">
                       {{ c.ok === null ? '?' : c.ok ? '✓' : '✗' }} {{ c.rotulo }}
                     </n-tag>
                   </div>
-                  <div class="item-sub">Consultado em {{ formatDate(cnpjConsultas[a.id].dados!.consulta.consultado_em) }} · {{ cnpjConsultas[a.id].dados!.consulta.fonte }}</div>
+                  <div class="item-sub">Consultado em {{ formatDate(a.consultaCnpj.dados.consulta.consultado_em) }} · {{ a.consultaCnpj.dados.consulta.fonte }}</div>
                 </div>
               </template>
             </div>
@@ -509,7 +515,7 @@
               </div>
               <!-- D136: falta um documento do grupo? Pede em vez de rejeitar. -->
               <div class="acoes-pedir-doc">
-                <PedirDocumentoVendedor alvo="grupo" :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadGrupos()" />
+                <PedirDocumentoVendedor alvo="grupo" :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadGrupos(true)" />
               </div>
             </template>
             <template v-else>
@@ -974,7 +980,7 @@
       crioulas / Denúncias) is active — the `modo` toggle applies to both.
     -->
     <Teleport to="#app-bottom-slot">
-    <div class="bottom-action-bar">
+    <div v-if="aba !== 'convites'" class="bottom-action-bar">
       <button
         class="bottom-action-btn"
         :class="{ active: modo === 'pendente' }"
@@ -1002,44 +1008,39 @@
     </div>
     </Teleport>
 
-    <!-- Reject / revoke reason modal -->
-    <n-modal :mask-closable="false" v-model:show="showReasonModal" preset="card" :title="reasonTitle" :style="{ width: '92vw', maxWidth: tabelaSuspensao ? '560px' : '460px' }">
-      <!-- Resumo do que vai acontecer e com quem: o modal de motivo é também a
-           confirmação da ação, então deixa explícito antes de pedir o texto. -->
-      <p class="reason-resumo" data-test="reason-resumo">{{ reasonResumo }}</p>
-      <!-- D103: antes de suspender, a tabela do que a suspensão alcança. -->
+    <ConfirmacaoModeracao
+      v-model:show="showReasonModal"
+      v-model:motivo="reasonText"
+      rotulo-motivo="Motivo da decisão (obrigatório)"
+      :limite="2000"
+      :titulo="reasonTitle"
+      :acao="reasonAcao"
+      :tipo="reasonCoresTrocadas ? 'info' : reasonPositivo ? 'success' : 'error'"
+      :cancelar-vermelho="reasonCoresTrocadas"
+      :ampla="!!tabelaSuspensao"
+      :ocupado="busy === reasonTarget?.id"
+      :bloqueado="!reasonText.trim()"
+      teste="reason"
+      @confirmar="confirmReason"
+    >
+      <template #resumo><p data-test="reason-resumo">{{ reasonResumo }}</p></template>
       <OQueASuspensaoFaz v-if="tabelaSuspensao" :alvo="tabelaSuspensao" />
-      <n-input
-        v-model:value="reasonText"
-        type="textarea"
-        :rows="4"
-        :maxlength="2000"
-        show-count
-        placeholder="Explique o motivo (visível para o usuário)"
-      />
-      <n-space justify="end" style="margin-top: 16px;">
-        <n-button :type="reasonCoresTrocadas ? 'error' : 'info'" ghost size="small" data-test="reason-cancelar" @click="showReasonModal = false">Cancelar</n-button>
-        <n-button :type="(reasonPositivo || reasonCoresTrocadas) ? 'info' : 'error'" ghost size="small" data-test="reason-confirmar" :loading="busy === reasonTarget?.id" :disabled="!reasonText.trim()" @click="confirmReason">
-          {{ reasonMode === 'reativar' ? 'Reverter revogação' : (reasonMode === 'reativar_usuario' || reasonMode === 'reativar_grupo') ? 'Reverter suspensão' : 'Confirmar' }}
-        </n-button>
-      </n-space>
-    </n-modal>
+    </ConfirmacaoModeracao>
 
-    <!-- Confirmação das aprovações (não pedem motivo) — ref-driven n-modal
-         (não dialog.warning) para o Voltar do celular fechar via useBackButtonClose. -->
-    <n-modal :mask-closable="false"
+    <ConfirmacaoModeracao
       v-model:show="showConfirmModal"
-      preset="dialog"
-      type="info"
-      :title="confirmAcao?.titulo ?? 'Confirmar'"
-      :content="confirmAcao?.texto ?? ''"
-      :positive-text="confirmAcao?.rotulo ?? 'Confirmar'"
-      negative-text="Cancelar"
-      :negative-button-props="{ type: 'info', ghost: true }"
-      :positive-button-props="{ type: 'info', ghost: true, loading: busy !== null && busy === confirmAcao?.id }"
-      style="width: 92vw; max-width: 460px;"
-      @positive-click="executarConfirmacao"
-    />
+      :titulo="confirmAcao?.titulo ?? 'Confirmar'"
+      :acao="confirmAcao?.rotulo ?? 'Confirmar'"
+      tipo="success"
+      teste="aprovacao"
+      :ocupado="busy === confirmAcao?.id"
+      @confirmar="executarConfirmacao"
+    >
+      <template #resumo>
+        <p><strong>{{ confirmAcao?.pergunta }}</strong></p>
+        <p>{{ confirmAcao?.efeito }}</p>
+      </template>
+    </ConfirmacaoModeracao>
 
     <!-- Image preview modal -->
     <n-modal :mask-closable="false" v-model:show="showHistExclusao" preset="card" :title="`Exclusão e recuperação — ${histExclusaoNome}`" style="width: 92vw; max-width: 640px;">
@@ -1099,9 +1100,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { on as onRealtime } from '../utils/realtime'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useAbaNoEndereco } from '../utils/abaNoEndereco'
 import { useAdminNoCelular } from '../utils/adminNoCelular'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
@@ -1117,6 +1119,7 @@ import ConvitesTeste from '../components/ConvitesTeste.vue'
 import FeirinhasConfiadas from '../components/FeirinhasConfiadas.vue'
 import ContatosVendedor, { type ContatoVendedor } from '../components/ContatosVendedor.vue'
 import CpfCorrecoesModeracao from '../components/CpfCorrecoesModeracao.vue'
+import ConfirmacaoModeracao from '../components/ConfirmacaoModeracao.vue'
 import OQueASuspensaoFaz from '../components/OQueASuspensaoFaz.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
@@ -1272,11 +1275,12 @@ const route = useRoute()
 // `?aba=` abre a fila certa a partir de uma notificação (ex.: repasse atrasado).
 const abaInicial = ABAS.find((a) => a === String(route.query.aba ?? '')) ?? 'vendedores'
 const aba = ref<Aba>(abaInicial)
-// Com a tela já aberta, tocar num aviso do sino troca o `?aba=` sem remontar a página.
-watch(() => route.query.aba, (q) => {
-  const nova = ABAS.find((a) => a === String(q ?? ''))
-  if (nova) aba.value = nova
-})
+// A subaba aberta fica escrita no endereço (`?aba=`) e cada troca empilha uma
+// entrada no histórico: o Voltar do celular reabre a subaba anterior
+// (2026-12-19; ver utils/abaNoEndereco.ts). O mesmo vale para um aviso do sino
+// tocado com a tela já aberta, e para voltar da página de um grupo aberta pelo
+// @: a Moderação reabre na mesma fila. Trocar de subaba não busca nada no servidor.
+useAbaNoEndereco(aba, { rota: 'moderacao', chave: 'aba', validas: ABAS, padrao: 'vendedores' })
 // Bottom-bar mode — Aprovar (pending queue) vs. Ver histórico (decided rows).
 const modo = ref<'pendente' | 'historico'>('pendente')
 
@@ -1327,7 +1331,7 @@ const denunciasUsuariosFiltradas = computed(() =>
 )
 const usuariosTabLabel = computed(() => {
   const n = modo.value === 'pendente'
-    ? denunciasUsuarios.value.filter((d) => d.status === 'pendente').length
+    ? denunciasUsuarios.value.filter((d) => d.status === 'pendente').length + vendasSemNota.value.length
     : denunciasUsuarios.value.filter((d) => d.status !== 'pendente').length + suspensos.value.length
   return `Usuários (${n})`
 })
@@ -1357,7 +1361,10 @@ function comDados<T extends { id: string }>(tipo: TipoDeDados, itens: T[]): T[] 
     return d ? { ...i, ...d, _aberto: true } : i
   })
 }
-async function buscarDados(tipo: TipoDeDados, id: string): Promise<boolean> {
+function ocultarVendedor(id: string) {
+  delete dadosAbertos.value[`vendedor:${id}`]
+}
+async function buscarDados(tipo: TipoDeDados, id: string, atualizando = false): Promise<boolean> {
   const r = await api.get(ROTA_DE_DADOS[tipo](id))
   if (!r.ok) {
     const b = await r.json().catch(() => ({}))
@@ -1365,6 +1372,7 @@ async function buscarDados(tipo: TipoDeDados, id: string): Promise<boolean> {
     return false
   }
   const d = await r.json()
+  if (atualizando && !dadosAbertos.value[`${tipo}:${id}`]) return false
   dadosAbertos.value = { ...dadosAbertos.value, [`${tipo}:${id}`]: d }
   const arquivos: Array<string | null> = tipo === 'vendedor' ? (d.documentos ?? []).map((x: any) => x.imagem_url)
     : tipo === 'identidade' ? [d.arquivo_url ?? null]
@@ -1384,7 +1392,7 @@ async function atualizarAbertos(tipo: TipoDeDados, idsNaFila: string[]) {
     const [t, id] = chave.split(':') as [TipoDeDados, string]
     if (t !== tipo) continue
     if (!naFila.has(id)) { const { [chave]: _, ...resto } = dadosAbertos.value; dadosAbertos.value = resto; continue }
-    try { await buscarDados(tipo, id) } catch { /* fica o que já estava na tela */ }
+    try { await buscarDados(tipo, id, true) } catch { /* fica o que já estava na tela */ }
   }
 }
 
@@ -1399,7 +1407,8 @@ function acaoRotulo(acao: string): string {
   return acao === 'documento_pedido' ? 'documento pedido' : acao === 'documento_enviado' ? 'documento enviado' : acao
 }
 const emAnaliseGrupo = (a: GrupoAutorizacao) => a.status === 'pendente' || a.status === 'aguardando_documento'
-const gruposFiltrados = computed(() => comDados('grupo', gruposDaFila.value))
+const gruposFiltrados = computed(() => comDados('grupo', gruposDaFila.value)
+  .map(a => ({ ...a, consultaCnpj: cnpjConsultas.value[a.id] })))
 const gruposDaFila = computed(() =>
   modo.value === 'pendente'
     // D136: aguardando documento continua em análise (fica depois dos pendentes).
@@ -1480,7 +1489,8 @@ const pendentesPorAba = computed<Record<Aba, number>>(() => ({
   grupos: gruposAut.value.filter(emAnaliseGrupo).length,
   autorizacoes: autorizacoes.value.filter((a) => a.status === 'pendente').length,
   denuncias: denuncias.value.filter((d) => d.status === 'pendente').length,
-  usuarios: denunciasUsuarios.value.filter((d) => d.status === 'pendente').length,
+  // 2026-12-22: cada vendedor ou grupo com entrega sem a nota exigida conta como pendência.
+  usuarios: denunciasUsuarios.value.filter((d) => d.status === 'pendente').length + vendasSemNota.value.length,
   repasses: atrasos.value.length,
   convites: 0,
   feirinhas: 0,
@@ -1526,11 +1536,17 @@ async function loadIdentidades(silencioso = false, buscar: Buscar = buscarEGuard
   finally { loadingIdent.value = false }
 }
 
+// O cartão do grupo (aba Grupos) mostra a situação do documento de quem pediu
+// e só libera "Aprovar" com a identidade aprovada. Decidida a identidade, a
+// fila de grupos é relida em silêncio, senão o botão fica travado até recarregar a página.
+async function recarregarDepoisDaIdentidade() {
+  await Promise.all([loadIdentidades(), loadGrupos(true)])
+}
 async function aprovarIdentidade(id: string) {
   busy.value = id
   try {
     const r = await api.post(`/auth/moderacao/identidades/${id}/aprovar`)
-    if (r.ok) { message.success('Identidade aprovada — a pessoa foi avisada'); await loadIdentidades() }
+    if (r.ok) { message.success('Identidade aprovada — a pessoa foi avisada'); await recarregarDepoisDaIdentidade() }
     else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha ao aprovar') }
   } catch { message.error('Erro de conexão') }
   finally { busy.value = null }
@@ -1687,21 +1703,18 @@ async function aprovar(id: string) {
 // ── Confirmação das aprovações ──────────────────────────────────────────────
 // Aprovar não pede motivo, então antes disparava no clique. Agora cada botão
 // abre este modal, que nomeia quem/o que será aprovado e só executa no "Sim".
-interface ConfirmAcao { id: string; titulo: string; texto: string; rotulo: string; executar: () => Promise<void> }
+interface ConfirmAcao { id: string; titulo: string; pergunta: string; efeito: string; rotulo: string; executar: () => Promise<void> }
 const showConfirmModal = ref(false)
 const confirmAcao = ref<ConfirmAcao | null>(null)
 function pedirConfirmacao(acao: ConfirmAcao) {
   confirmAcao.value = acao
   showConfirmModal.value = true
 }
-// Retornar false mantém o modal aberto (contrato do Naive) enquanto a
-// requisição corre; fecha ao terminar, com sucesso ou erro já avisado por message.
-async function executarConfirmacao(): Promise<boolean> {
+async function executarConfirmacao() {
   const acao = confirmAcao.value
-  if (!acao || busy.value === acao.id) return false
+  if (!acao || busy.value === acao.id) return
   await acao.executar()
-  showConfirmModal.value = false
-  return false
+  if (acao === confirmAcao.value) showConfirmModal.value = false
 }
 /** Nome exibível de um usuário (nome, senão @slug, senão travessão). */
 function nomeDe(u: UserRef | null | undefined): string {
@@ -1712,7 +1725,8 @@ function confirmarAprovacaoVendedor(a: VendedorAutorizacao) {
   pedirConfirmacao({
     id: a.id,
     titulo: 'Aprovar vendedor',
-    texto: `Aprovar ${nomeDe(a.usuario)} como vendedor? A pessoa passa a poder anunciar produtos e é avisada da aprovação.`,
+    pergunta: `Aprovar ${nomeDe(a.usuario)} como vendedor?`,
+    efeito: 'A pessoa poderá anunciar produtos e receberá um aviso da aprovação.',
     rotulo: 'Aprovar',
     executar: () => aprovarVendedor(a.id),
   })
@@ -1752,7 +1766,8 @@ function confirmarVinculoContaAnterior(i: Identidade) {
   pedirConfirmacao({
     id: i.id,
     titulo: 'Vincular histórico da conta anterior',
-    texto: `Ligar a conta de ${nomeDe(i.usuario)} à conta apagada com o mesmo ${i.conta_anterior_candidata?.documento.toUpperCase() ?? 'documento'}? O cadastro fiscal e os pedidos antigos passam a ser vistos por esta conta. Faça isso só se o documento aprovado é mesmo dessa pessoa.`,
+    pergunta: `Ligar a conta de ${nomeDe(i.usuario)} à conta apagada com o mesmo ${i.conta_anterior_candidata?.documento.toUpperCase() ?? 'documento'}?`,
+    efeito: 'O cadastro fiscal e os pedidos antigos passam a ser vistos por esta conta. Faça isso só se o documento aprovado é mesmo dessa pessoa.',
     rotulo: 'Vincular',
     executar: () => vincularContaAnterior(i.id),
   })
@@ -1761,7 +1776,8 @@ function confirmarAprovacaoIdentidade(i: Identidade) {
   pedirConfirmacao({
     id: i.id,
     titulo: 'Aprovar identidade',
-    texto: `Aprovar o documento de identidade de ${nomeDe(i.usuario)}? A conta fica com identidade verificada e a pessoa é avisada.`,
+    pergunta: `Aprovar o documento de identidade de ${nomeDe(i.usuario)}?`,
+    efeito: 'A conta fica com identidade verificada e a pessoa é avisada.',
     rotulo: 'Aprovar',
     executar: () => aprovarIdentidade(i.id),
   })
@@ -1822,7 +1838,8 @@ function confirmarAprovacaoGrupo(a: GrupoAutorizacao) {
   pedirConfirmacao({
     id: a.id,
     titulo: 'Aprovar venda pelo grupo',
-    texto: `Aprovar a venda pelo grupo ${a.grupo?.nome ?? '—'}, solicitada por ${nomeDe(a.solicitante)} (CPF ${a.solicitante_dados?.cpf_mascarado ?? '—'}, identidade ${identidadeLabel(a.solicitante_dados?.identidade.status)})? O grupo passa a poder anunciar produtos.`,
+    pergunta: `Aprovar a venda pelo grupo ${a.grupo?.nome ?? '—'}, solicitada por ${nomeDe(a.solicitante)} (CPF ${a.solicitante_dados?.cpf_mascarado ?? '—'}, identidade ${identidadeLabel(a.solicitante_dados?.identidade.status)})?`,
+    efeito: 'O grupo poderá anunciar produtos.',
     rotulo: 'Aprovar',
     executar: () => aprovarGrupo(a.id),
   })
@@ -1831,7 +1848,8 @@ function confirmarAprovacao(a: Autorizacao) {
   pedirConfirmacao({
     id: a.id,
     titulo: 'Aprovar sementes crioulas',
-    texto: `Aprovar ${nomeDe(a.usuario)} (${categoriaLabel(a.categoria)}) para anunciar sementes crioulas? Confira os documentos antes: a autorização vale a partir de agora.`,
+    pergunta: `Aprovar ${nomeDe(a.usuario)} (${categoriaLabel(a.categoria)}) para anunciar sementes crioulas?`,
+    efeito: 'Confira os documentos antes de aprovar. A autorização terá efeito imediato.',
     rotulo: 'Aprovar',
     executar: () => aprovar(a.id),
   })
@@ -1848,9 +1866,9 @@ const reasonAlvo = ref('')
 /** Decisão de denúncia aguardando o motivo no modal (A3). */
 const denunciaPendente = ref<{ status: 'procedente' | 'improcedente'; action: string; fila: 'produto' | 'usuario' } | null>(null)
 const reasonMode = ref<'rejeitar' | 'revogar' | 'reativar' | 'denuncia' | 'reativar_usuario' | 'suspender_usuario' | 'suspender_grupo' | 'reativar_grupo' | 'quarentena_usuario' | 'liberar_quarentena'>('rejeitar')
-/** Cor do botão do modal de motivo: vermelho quando tira algo de alguém; azul quando devolve, só avisa ou arquiva a denúncia. */
+/** Cor do botão do modal de motivo: vermelho quando tira algo de alguém, verde quando devolve, só avisa ou arquiva a denúncia. */
 const reasonPositivo = computed(() => reasonMode.value === 'denuncia'
-  ? !['remover_produto', 'suspender_usuario'].includes(denunciaPendente.value?.action ?? '')
+  ? !['remover_produto', 'suspender_usuario', 'banir_usuario'].includes(denunciaPendente.value?.action ?? '')
   : ['reativar', 'reativar_usuario', 'reativar_grupo', 'liberar_quarentena'].includes(reasonMode.value))
 /** Pedido dela (2026-12-18): ao rejeitar documento de identidade, "Confirmar" é azul e "Cancelar" vermelho. */
 const reasonCoresTrocadas = computed(() => reasonMode.value === 'rejeitar' && reasonQueue.value === 'identidade')
@@ -1877,6 +1895,25 @@ const reasonTitle = computed(() =>
       ? (denunciaPendente.value?.status === 'improcedente' ? 'Marcar como improcedente' : `Procedente — ${actionLabel(denunciaPendente.value?.action ?? '')}`)
     : 'Revogar autorização',
 )
+const reasonAcao = computed(() => {
+  switch (reasonMode.value) {
+    case 'rejeitar': return 'Rejeitar'
+    case 'revogar': return 'Revogar'
+    case 'reativar': return 'Reverter revogação'
+    case 'reativar_usuario':
+    case 'reativar_grupo': return 'Reverter suspensão'
+    case 'quarentena_usuario': return 'Aplicar quarentena'
+    case 'liberar_quarentena': return 'Liberar compras'
+    case 'suspender_grupo': return 'Suspender grupo'
+    case 'suspender_usuario': return 'Suspender conta'
+    case 'denuncia':
+      if (denunciaPendente.value?.status === 'improcedente') return 'Arquivar'
+      if (tabelaSuspensao.value) return 'Suspender conta'
+      if (denunciaPendente.value?.action === 'remover_produto') return 'Remover anúncio'
+      if (denunciaPendente.value?.action?.startsWith('avisar_')) return 'Enviar aviso'
+      return 'Confirmar'
+  }
+})
 /** Frase que explica, antes do motivo, o que exatamente vai acontecer e com quem. */
 const reasonResumo = computed(() => {
   const alvo = reasonAlvo.value || '—'
@@ -1887,22 +1924,22 @@ const reasonResumo = computed(() => {
     if (denunciaPendente.value?.status === 'improcedente') return `A denúncia contra ${quem} será arquivada como improcedente. Nada acontece com a conta ou o anúncio; a nota abaixo fica registrada.`
     if (action === 'remover_produto') return `O produto ${alvo} será removido do mercado e o vendedor receberá a nota abaixo.`
     if (action === 'avisar_vendedor') return `O vendedor do produto ${alvo} receberá um aviso da moderação com a nota abaixo. O anúncio continua no ar.`
-    if (action === 'suspender_usuario' || action === 'banir_usuario') return `A conta de ${alvo} será suspensa. A tabela abaixo diz o que isso alcança. A nota é mostrada à dona da conta.`
+    if (action === 'suspender_usuario' || action === 'banir_usuario') return `A conta de ${alvo} será suspensa. Confira os efeitos abaixo. A nota é mostrada à dona da conta.`
     if (action === 'avisar_usuario') return `${alvo} receberá um aviso da moderação com a nota abaixo. A conta continua ativa.`
     return `A denúncia contra ${quem} será marcada como procedente.`
   }
   if (m === 'quarentena_usuario') return `${alvo} entra em quarentena de compra: não fecha pedidos novos e pedidos presos aguardando comprovante são cancelados. Reversível em "Liberar compras".`
   if (m === 'liberar_quarentena') return `${alvo} sai da quarentena e volta a poder comprar. A pessoa é avisada.`
   if (m === 'reativar_usuario') return `A suspensão de ${alvo} será revertida: a pessoa volta a poder entrar na conta.`
-  if (m === 'suspender_usuario') return `A conta de ${alvo} será suspensa. A tabela abaixo diz o que isso alcança. O motivo é mostrado à dona da conta.`
-  if (m === 'suspender_grupo') return `O grupo ${alvo} será suspenso. A tabela abaixo diz o que isso alcança. O motivo é mostrado a quem responde pelo grupo.`
+  if (m === 'suspender_usuario') return `A conta de ${alvo} será suspensa. Confira os efeitos abaixo. O motivo é mostrado à dona da conta.`
+  if (m === 'suspender_grupo') return `O grupo ${alvo} será suspenso. Confira os efeitos abaixo. O motivo é mostrado a quem responde pelo grupo.`
   if (m === 'reativar_grupo') return `A suspensão do grupo ${alvo} será revertida: a página e os anúncios voltam ao ar. Os pedidos cancelados não voltam.`
   const q = reasonQueue.value
   if (m === 'rejeitar') {
     if (q === 'identidade') return `O documento de identidade de ${alvo} será rejeitado e a pessoa avisada com o motivo abaixo. Ela pode enviar outro.`
-    if (q === 'grupo') return `A solicitação de venda pelo grupo ${alvo} será rejeitada; o grupo é avisado com o motivo abaixo.`
-    if (q === 'vendedor') return `A solicitação de ${alvo} para vender será rejeitada; a pessoa é avisada com o motivo abaixo.`
-    return `A solicitação de ${alvo} para anunciar sementes crioulas será rejeitada; a pessoa é avisada com o motivo abaixo.`
+    if (q === 'grupo') return `A solicitação de venda pelo grupo ${alvo} será rejeitada. O grupo receberá o motivo abaixo.`
+    if (q === 'vendedor') return `A solicitação de ${alvo} para vender será rejeitada. A pessoa receberá o motivo abaixo.`
+    return `A solicitação de ${alvo} para anunciar sementes crioulas será rejeitada. A pessoa receberá o motivo abaixo.`
   }
   if (m === 'revogar') {
     if (q === 'grupo') return `A autorização do grupo ${alvo} será revogada: deixa de poder anunciar a partir de agora.`
@@ -2071,7 +2108,7 @@ function abrirReativacaoGrupo(a: GrupoAutorizacao) {
   showReasonModal.value = true
 }
 async function confirmReason() {
-  if (!reasonTarget.value) return
+  if (!reasonTarget.value || !reasonText.value.trim() || busy.value === reasonTarget.value.id) return
   const id = reasonTarget.value.id
   const path = reasonMode.value === 'rejeitar' ? 'rejeitar' : reasonMode.value === 'reativar' ? 'reativar' : 'revogar'
   if (reasonMode.value === 'denuncia' && denunciaPendente.value) {
@@ -2150,7 +2187,7 @@ async function confirmReason() {
     busy.value = id
     try {
       const r = await api.post(`/auth/moderacao/identidades/${id}/rejeitar`, { motivo: reasonText.value.trim() })
-      if (r.ok) { message.success('Documento rejeitado — a pessoa foi avisada'); showReasonModal.value = false; await loadIdentidades() }
+      if (r.ok) { message.success('Documento rejeitado — a pessoa foi avisada'); showReasonModal.value = false; await recarregarDepoisDaIdentidade() }
       else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha na operação') }
     } catch { message.error('Erro de conexão') }
     finally { busy.value = null }
@@ -2193,7 +2230,7 @@ const imgCaption = ref<string | null>(null)
 function abrirImagem(url: string | null, caption: string | null) {
   if (!url) return
   // Documento privado em PDF: o visor de imagem não renderiza — abre o blob.
-  if (privadasPdf.value[url]) { window.open(privadasPdf.value[url], '_blank'); return }
+  if (privadasPdf.value[url]) { window.open(privadasPdf.value[url], '_blank', 'noopener'); return }
   imgUrl.value = url
   imgCaption.value = caption
   showImgModal.value = true
@@ -2252,14 +2289,6 @@ function actionLabel(a: string): string {
   return a
 }
 
-// 2026-12-18: a subaba aberta fica escrita no endereço (`?aba=`), trocando a
-// entrada atual do histórico (não cria uma nova). Assim, ao abrir a página de
-// um grupo pelo @ e apertar Voltar, a Moderação reabre na mesma fila, e não em
-// "Vendedores". Trocar de subaba continua sem buscar nada no servidor.
-watch(aba, (a) => {
-  if (route.name === 'moderacao' && String(route.query.aba ?? '') !== a) void router.replace({ query: { ...route.query, aba: a } }).catch(() => undefined)
-})
-
 watch(modo, () => { void loadIdentidades() })
 
 
@@ -2277,6 +2306,37 @@ async function carregarMinhaIdentidade() {
     moderadorIdentificado.value = d?.exigida === false || d?.status === 'aprovada'
   } catch { /* sem rede: o servidor continua travando a consulta */ }
 }
+
+// ── D160 (2026-12-20): aviso tocado → o cartão daquele pedido já aberto ─────
+// O endereço do aviso traz `pedido=<id>` (notificacaoService, comPedido). A
+// tela espera a fila chegar, abre os dados do cartão (a consulta fica
+// registrada como em qualquer "Ver dados"), rola até ele e tira o `pedido`
+// do endereço, para o Voltar e o recarregar não abrirem de novo.
+const TIPO_DA_ABA: Partial<Record<Aba, TipoDeDados>> = { vendedores: 'vendedor', identidades: 'identidade', grupos: 'grupo' }
+const pedidoDoAviso = ref<string | null>(typeof route.query.pedido === 'string' && route.query.pedido ? route.query.pedido : null)
+async function abrirPedidoDoAviso() {
+  const id = pedidoDoAviso.value
+  const tipo = TIPO_DA_ABA[aba.value]
+  if (!id || !tipo) return
+  // Pedido novo está sempre entre os pendentes.
+  if (modo.value !== 'pendente') { modo.value = 'pendente'; return }
+  const fila: Array<{ id: string; resumo?: boolean; _aberto?: boolean }> =
+    tipo === 'vendedor' ? vendedoresFiltrados.value : tipo === 'identidade' ? identidadesFiltradas.value : gruposFiltrados.value
+  const item = fila.find((i) => i.id === id)
+  if (!item) return // a fila ainda não chegou (ou o pedido já saiu dela): tenta de novo quando ela mudar
+  pedidoDoAviso.value = null
+  void router.replace({ query: { ...route.query, pedido: undefined } }).catch(() => undefined)
+  if (!podeVer(item)) await abrirDados(tipo, id)
+  await nextTick()
+  document.querySelector(`[data-pedido="${tipo}:${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
+// Aviso tocado com a tela já aberta: o endereço muda e traz outro pedido.
+watch(() => route.query.pedido, (v) => {
+  if (typeof v !== 'string' || !v) return
+  pedidoDoAviso.value = v
+  void abrirPedidoDoAviso()
+})
+watch([vendedoresFiltrados, identidadesFiltradas, gruposFiltrados, aba, modo], () => { if (pedidoDoAviso.value) void abrirPedidoDoAviso() })
 
 onMounted(() => {
   void carregarMinhaIdentidade()
@@ -2314,6 +2374,7 @@ const FILA_DO_AVISO: Record<string, () => void> = {
   moderacao_sementes_pedido: () => { void loadAutorizacoes(true) },
   moderacao_denuncia: () => { void loadDenuncias(true) },
   moderacao_denuncia_usuario: () => { void loadDenunciasUsuarios(true) },
+  moderacao_entrega_sem_nota: () => { void loadVendasSemNota(true) },
   repasse_atraso_moderacao: () => { void loadAtrasos() },
 }
 let offRealtime: (() => void) | null = null
@@ -2344,16 +2405,15 @@ useBackButtonClose(showHistExclusao)
 
 .ver-dados
   display: flex
+  flex-direction: column
+  align-items: center
+  gap: 8px
+  font-size: .85rem
+  color: #cedbd2
   justify-content: center
   margin-top: 10px
 
 $tablet: 640px
-
-.reason-resumo
-  margin: 0 0 12px
-  font-size: 0.92rem
-  line-height: 1.45
-  opacity: 0.88
 
 .moderacao-page
   // Same top padding Mercado uses to clear TopMenu's iconsRow chrome.
@@ -2472,11 +2532,17 @@ $tablet: 640px
   max-width: 720px
   margin: 12px auto 0
 
+// D160: o cartão aberto por um aviso rola até o topo sem ficar debaixo do menu.
+[data-pedido]
+  scroll-margin-top: 120px
+
 .item-card
   background-color: rgba(255, 255, 255, 0.04)
 
 .item-header
   display: flex
+  flex-wrap: wrap
+  overflow-wrap: anywhere
   justify-content: space-between
   align-items: flex-start
   gap: 12px
@@ -2489,6 +2555,8 @@ $tablet: 640px
   gap: 4px
 
 .item-titulo
+  color: #8eeab6
+  font-family: "IBM Plex Mono", monospace
   font-weight: 600
   font-size: 0.95rem
 
@@ -2583,13 +2651,17 @@ $tablet: 640px
   display: flex
   justify-content: space-around
   gap: 8px
-  margin-top: 35px
+  margin-top: 18px
 
 .acoes-pedir-doc
   display: flex
   flex-direction: column
   align-items: center
-  margin-top: 35px
+  margin-top: 14px
+
+.acoes-pedir-doc, .acoes-decisao
+  :deep(.n-button)
+    min-height: 40px
 
 .item-observacao
   font-size: 0.85rem

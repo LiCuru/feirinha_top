@@ -9,10 +9,12 @@
   -->
   <div class="etq" data-test="etiqueta-frete">
     <template v-if="!temEtiqueta">
-      <n-button size="small" type="info" ghost :disabled="disabled" :loading="ocupado" data-test="etiqueta-gerar" @click="confirmar = 'gerar'">
+      <n-button size="small" type="info" ghost :disabled="disabled || !temNota" :loading="ocupado" data-test="etiqueta-gerar" @click="confirmar = 'gerar'">
         Gerar etiqueta
       </n-button>
       <span class="etq-dica">{{ servico && servico !== 'estimado' ? servico : 'Melhor Envio' }}</span>
+      <!-- D158: sem a chave da nota no pedido não há etiqueta. -->
+      <span v-if="!temNota" class="etq-coleta sem" data-test="etiqueta-sem-nota">Falta a nota fiscal: anexe a chave de 44 dígitos no pedido, na aba Vendas, para gerar a etiqueta.</span>
       <!-- Coleta ou não, dito sempre (2026-12-13): antes só aparecia quando
            tinha. `null` = pedido antigo, sem essa informação: não diz nada. -->
       <span v-if="coleta === true" class="etq-coleta com" data-test="etiqueta-coleta">Com coleta: a transportadora busca o pacote no seu endereço.</span>
@@ -71,12 +73,9 @@ import { api } from '../utils/api'
 
 /** Mapa dos pontos de postagem parceiros do Melhor Envio (2026-12-13, endereço passado pela operadora). */
 const PONTOS_DE_POSTAGEM = 'https://lp.melhorenvio.com.br/ponto-parceiro/'
-/** Onde acompanhar: Correios para o código deles; Melhor Rastreio para os outros. */
+/** Onde acompanhar: sempre o Melhor Rastreio — o código da etiqueta é o do Melhor Envio (2026-12-20). */
 function linkDoRastreio(codigo: string): string {
-  const c = codigo.trim().toUpperCase()
-  return /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c)
-    ? `https://rastreamento.correios.com.br/app/index.php?objetos=${encodeURIComponent(c)}`
-    : `https://www.melhorrastreio.com.br/rastreio/${encodeURIComponent(c)}`
+  return `https://www.melhorrastreio.com.br/rastreio/${encodeURIComponent(codigo.trim().toUpperCase())}`
 }
 
 const props = withDefaults(defineProps<{
@@ -88,8 +87,10 @@ const props = withDefaults(defineProps<{
   coleta?: boolean | null
   /** Código de rastreio já guardado no pedido (aparece sem precisar abrir a etiqueta). */
   rastreioInicial?: string | null
+  /** O pedido já tem a chave da nota fiscal? Sem ela o servidor recusa a etiqueta (D158). */
+  temNota?: boolean
   disabled?: boolean
-}>(), { servico: null, coleta: null, rastreioInicial: null, disabled: false })
+}>(), { servico: null, coleta: null, rastreioInicial: null, temNota: true, disabled: false })
 
 const emit = defineEmits<{ (e: 'mudou', temEtiqueta: boolean): void }>()
 

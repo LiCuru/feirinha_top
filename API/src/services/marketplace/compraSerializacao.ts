@@ -23,6 +23,7 @@ import { AdminActionLogService } from '../security/adminActionLogService';
 import { CompraService } from './compraService';
 import { devolucaoCompletaOPedido, restanteDevolvivel } from './compraDevolucao';
 import type { LinhaDevolucao } from './compraDevolucao';
+import { reais } from '../../utils/dinheiro';
 
 // ── Como um pedido é montado para a tela ────────────────────────────────────
 // Saiu de compraService.ts em 2026-11-13 (o arquivo passava de 4.500 linhas),
@@ -519,7 +520,7 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
         pendente: devItens.filter((d) => d.compra_produto_id === i.id && !d.reembolsada_em).reduce((s, d) => s + d.quantidade, 0),
     }));
     const linhaDev = new Map(linhasDev.map((l) => [l.compra_produto_id, l]));
-    const devPendenteValor = Math.round(devItens.filter((d) => !d.reembolsada_em).reduce((s, d) => s + (decToNum(d.valor as any) ?? 0), 0) * 100) / 100;
+    const devPendenteValor = reais(devItens.filter((d) => !d.reembolsada_em).reduce((s, d) => s + (decToNum(d.valor as any) ?? 0), 0));
     const devolvidoValor = decToNum(c.devolvido_valor) ?? 0;
     // Divisão por produtor congelada em splits.produtores (compras novas);
     // compras antigas caem no `produtor` único.
@@ -582,7 +583,7 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
     const divisao = sp && sp.subtotal_produtos != null
         ? {
               // Depois de uma devolução parcial a divisão é a do que ficou.
-              total: devolvidoValor > 0 && c.status !== 'reembolsado' ? Math.round(((decToNum(c.total_amount) ?? 0) - devolvidoValor) * 100) / 100 : decToNum(c.total_amount),
+              total: devolvidoValor > 0 && c.status !== 'reembolsado' ? reais((decToNum(c.total_amount) ?? 0) - devolvidoValor) : decToNum(c.total_amount),
               subtotal_produtos: sp.subtotal_produtos,
               grupo: sp.grupo
                   ? {
@@ -604,7 +605,7 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
               impostos: sp.impostos ?? { pct: 0, valor: 0, retido: false },
               produtor: {
                   valor: sp.produtor?.amount
-                      ?? Math.round(produtoresSplit.reduce((s, p) => s + (p.amount ?? 0), 0) * 100) / 100,
+                      ?? reais(produtoresSplit.reduce((s, p) => s + (p.amount ?? 0), 0)),
               },
               // Um por produtor, com nome resolvido — é o "para onde vai o seu
               // dinheiro" discriminado numa compra de grupo multi-produtor.
@@ -681,7 +682,9 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   // vale para pedido antigo, cotado antes da etiqueta
                   // obrigatória, e para compra em nome de grupo. Nos demais a
                   // tela oferece só "Gerar etiqueta".
-                  balcao: c.frete_metodo === 'correios' && (c.frete_me_servico_id == null || !!c.grupo_comprador_id),
+                  // 2026-12-20: a postagem digitada acabou para todos os pedidos
+                  // (ver CompraBase.postagemDeBalcaoPermitida). Sempre falso.
+                  balcao: false,
                   // Delivery por km: a distância de rota que entrou na conta.
                   distancia_km: decToNum(c.frete_distancia_km),
                   // Motoboy que aceitou a corrida: quem comprou vê só o nome.
@@ -739,7 +742,7 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
             // `devolvido_valor`: o que já voltou em devoluções parciais.
             parcial: c.status === 'devolucao_solicitada' && devItens.some((d) => !d.reembolsada_em) && !devPedidoInteiro,
             valor_pendente: c.status === 'devolucao_solicitada'
-                ? (devItens.some((d) => !d.reembolsada_em) && !devPedidoInteiro ? devPendenteValor : Math.round((pixPago - devolvidoValor) * 100) / 100)
+                ? (devItens.some((d) => !d.reembolsada_em) && !devPedidoInteiro ? devPendenteValor : reais(pixPago - devolvidoValor))
                 : null,
             devolvido_valor: devolvidoValor > 0 ? devolvidoValor : null,
         },
@@ -865,7 +868,11 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   split: {
                       modo: c.pagamento.split_mode ?? null,
                       vendedor: decToNum(c.pagamento.seller_amount),
-                      detalhe: c.pagamento.splits ?? null,
+                      // O JSON congelado da divisão traz a chave Pix e o id de
+                      // cada produtora do grupo; não sai mais na resposta
+                      // (A01-9, 2026-12-21: quem comprava lia a chave — CPF,
+                      // telefone ou e-mail — de cada uma). A tela usa `divisao`.
+                      detalhe: null,
                   },
               }
             : null,

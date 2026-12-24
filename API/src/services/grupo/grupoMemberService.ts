@@ -238,6 +238,12 @@ export class GrupoMemberService {
             select: { id: true, email: true, username_slug: true, deleted: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } },
         });
         const mapa = new Map(perfis.map((p) => [p.id, { usuario_id: p.id, nome: p.usuario_nomes[0]?.nome ?? null, username_slug: p.username_slug, email: p.email, conta_apagada: p.deleted }]));
+        // E-mail só de quem chegou a fazer parte (A01-3): convite cancelado ou
+        // recusado, e conta apagada, saem sem ele.
+        const fezParte = ehCriador || rows.some((r) => r.accepted_at !== null);
+        for (const p of mapa.values()) {
+            if (p.conta_apagada || (p.usuario_id === usuarioId && !fezParte)) (p as { email: string | null }).email = null;
+        }
         const pessoa = (id: string | null) => (id ? mapa.get(id) ?? { usuario_id: id, nome: null, username_slug: null, email: null, conta_apagada: true } : null);
         const rotulo = (f: string, a: string) => this.rotulo(f, a);
 
@@ -497,7 +503,9 @@ export class GrupoMemberService {
 
         // Accepted members first (creator on top by construction), then invites.
         const lista = [...Array.from(byUserId.values()).sort((a, b) => Number(a.pending) - Number(b.pending)), ...semConta];
-        if (gerente) return lista;
+        // Convite ainda não aceito: nem a gestora vê e-mail e bio (A01-3) —
+        // a pessoa não escolheu estar neste grupo.
+        if (gerente) return lista.map((m) => (m.pending ? { ...m, email: '', bio: null } : m));
         return lista
             .filter((m) => !m.pending)
             .map((m) => ({ ...m, email: '', grants: m.grants.filter((g) => !g.pending) }));
@@ -738,7 +746,9 @@ export class GrupoMemberService {
                     accepted_at: true,
                     funcionalidade: { select: { id: true, funcionalidade: true } },
                     acesso: { select: { id: true, acesso: true } },
-                    usuario: { select: { id: true, email: true } },
+                    // Sem e-mail (A01-3): convidar um id qualquer não pode
+                    // devolver o e-mail da pessoa convidada.
+                    usuario: { select: { id: true } },
                 },
             });
         } catch (e: any) {

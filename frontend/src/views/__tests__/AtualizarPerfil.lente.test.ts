@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -40,8 +40,10 @@ const Host = defineComponent({
 let pinia = createPinia()
 beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok({ text: 'Documento' })))
     pinia = createPinia(); setActivePinia(pinia)
     apiMock.get.mockImplementation(async (url: string) => {
+        if (url === '/terms/consent-status') return ok({ termos: {}, politica: {} })
         if (url === '/auth/grupos') return ok([{ id: 'g1', nome: 'Feirinha Top', username_slug: 'feirinha-top', is_creator: true }])
         return ok({})
     })
@@ -50,6 +52,8 @@ beforeEach(() => {
         const el = document.createElement('div'); el.id = id; document.body.appendChild(el)
     }
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('AtualizarPerfil sob a lente do grupo', () => {
     it("chegar em 'grupos' pelo swipe (vindo de outra aba) redireciona para as Configurações do grupo da lente", async () => {
@@ -81,5 +85,36 @@ describe('AtualizarPerfil sob a lente do grupo', () => {
         expect(router.currentRoute.value.name).toBe('grupo-perfil')
         w.unmount()
         setGrupoContexto(null)
+    })
+})
+
+describe('Índice das configurações pessoais', () => {
+    it.each([true, false])('corresponde aos títulos na ordem da tela, com seções opcionais = %s', async opcionais => {
+        setGrupoContexto(null)
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url === '/auth/mensalidade') return ok({
+                situacao: opcionais ? 'fase_teste' : 'isenta', periodos: [], comprovantes: [],
+            })
+            if (url === '/auth/perfil/conta-anterior') return ok(opcionais
+                ? { compras: [], vendas: [], cadastro_fiscal_historico: [] } : null)
+            if (['/auth/profile/enderecos', '/auth/profile/social-profiles', '/auth/profile/whatsapp'].includes(url)) return ok([])
+            return { ok: false, json: async () => ({}) }
+        })
+        await router.push({ name: 'perfil' })
+        const w = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
+        try {
+            await flushPromises()
+            const botoes = w.findAll('nav.indice button')
+            expect(botoes.map(b => b.text())).toEqual([
+                'Entregas', 'Pix e vendas', 'Cadastro fiscal', ...(opcionais ? ['Mensalidade'] : []),
+                'Avisos', 'Senha', 'Duas etapas', 'Termos e privacidade',
+                ...(opcionais ? ['Conta anterior'] : []), 'Meus dados', 'Exclusão da conta',
+            ])
+            expect(botoes.map(b => [b.attributes('aria-controls'), b.text()])).toEqual(
+                w.findAll('h2.subtitulo').map(h => [h.attributes('id'), h.text()]),
+            )
+        } finally {
+            w.unmount()
+        }
     })
 })

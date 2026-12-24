@@ -50,6 +50,26 @@ describe('EnviarIdentidade: confirmar a foto antes de enviar', () => {
     expect(w.emitted('mudou')?.[0]).toEqual(['pendente'])
   })
 
+  // 2026-12-20: o documento enviado aparece na tela (foto) e é avisado à tela de fora.
+  it('depois de enviar, mostra a prévia da foto e emite `enviado`; PDF mostra o nome', async () => {
+    const criar = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:previa-do-rg')
+    const w = mount(EnviarIdentidade, { props: { statusInicial: 'nenhum' } })
+    confirmar.mockResolvedValue(true)
+    postForm.mockResolvedValue(resp(true, { status: 'pendente', enviado_em: '2026-12-20T18:00:00Z', motivo: null }))
+    await escolher(w, foto('rg.jpg'))
+    const img = w.find('[data-test="previa-documento"] img')
+    expect(img.attributes('src')).toBe('blob:previa-do-rg')
+    expect(img.attributes('data-lightbox')).toBeDefined()
+    expect(w.emitted('enviado')?.[0]?.[0]).toEqual({ url: 'blob:previa-do-rg', nome: 'rg.jpg' })
+    w.unmount()
+
+    const w2 = mount(EnviarIdentidade, { props: { statusInicial: 'nenhum' } })
+    await escolher(w2, new File(['x'], 'cnh.pdf', { type: 'application/pdf' }))
+    expect(w2.find('[data-test="previa-documento"]').text()).toContain('cnh.pdf')
+    expect(w2.find('[data-test="previa-documento"] img').exists()).toBe(false)
+    criar.mockRestore()
+  })
+
   it('documento recusado: enviar outro também passa pela confirmação', async () => {
     const w = mount(EnviarIdentidade, { props: { statusInicial: 'rejeitada', motivoInicial: 'foto ilegível' } })
     confirmar.mockResolvedValueOnce(false)

@@ -1,3 +1,4 @@
+import { recusarDecisaoSobreSiMesma } from '../security/protecaoDeOperador';
 import { ImageService } from '../content/imageService';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
@@ -354,6 +355,7 @@ export class VendedorAutorizacaoService {
             select: { id: true, usuario_id: true, status: true },
         });
         if (!existing) throw new NotFoundError('Solicitação');
+        await recusarDecisaoSobreSiMesma(existing.usuario_id, moderatorId, 'aprovar o seu próprio pedido de venda');
         // Aguardando documento também pode ser decidida: a moderação pode
         // dispensar o documento (aprovar) ou desistir de esperar (rejeitar).
         if (!EM_ANALISE.includes(existing.status)) {
@@ -537,6 +539,20 @@ export class VendedorAutorizacaoService {
             },
         });
         await registrarEvento(id, 'revogada', moderatorId, trimmed);
+        // A01-5 (2026-12-21): revogar tira os anúncios da pessoa do ar. Antes
+        // só a linha da autorização mudava e os anúncios seguiam à venda,
+        // recebendo Pix. Ficam pausados (não apagados); voltam pela mão da
+        // dona depois de uma nova aprovação.
+        const pausados = await prisma.produtoVenda.findMany({
+            where: { usuario_vendedor_id: existing.usuario_id, grupo_vendedor_id: null, ativo: true },
+            select: { id: true },
+        });
+        if (pausados.length > 0) {
+            await prisma.produtoVenda.updateMany({ where: { id: { in: pausados.map((p) => p.id) } }, data: { ativo: false, updated_at: new Date() } });
+            await prisma.produtoEvento.createMany({
+                data: pausados.map((p) => ({ produto_id: p.id, tipo: 'desativado', detalhe: 'autorização de venda revogada', created_by: moderatorId })),
+            });
+        }
         await NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_autorizado',
@@ -666,11 +682,12 @@ export class VendedorAutorizacaoService {
             anunciar: {
                 // 2026-12-13: sem forma de entrega valendo também não anuncia.
                 liberado: (exigido ? aprovado : true) && enderecoDefinido && (entregaConfigurada || !formaDeEntregaExigida()),
-                // Anunciar PELO GRUPO pede só a aprovação da pessoa: o endereço e
-                // a forma de entrega que valem são os do grupo, conferidos na
-                // publicação (produtoVendaService). Sem isto, quem vende só pelo
-                // grupo ficaria travada por não ter entrega pessoal.
-                liberado_pelo_grupo: exigido ? aprovado : true,
+                // Anunciar PELO GRUPO não depende do cadastro de vendedora da
+                // pessoa (D152, 2026-12-20): valem a venda do grupo aprovada e a
+                // identidade de quem anuncia, conferidas na publicação
+                // (produtoVendaService). O campo fica, sempre true, para a
+                // tela antiga não abrir o "Quero vender" sob a lente.
+                liberado_pelo_grupo: true,
                 aprovacao_exigida: exigido,
                 // Teste fechado (D100): com o modo ligado, só convidados pedem a
                 // autorização. A tela troca o formulário pela mensagem de teste.
@@ -684,7 +701,7 @@ export class VendedorAutorizacaoService {
                     whatsapp_cadastrado: usuario.usuario_whatsapps.length > 0,
                     aprovado_como_vendedor: aprovado,
                     // Cadastro fiscal respondido (exigido na solicitação quando o gate está ligado).
-                    cadastro_fiscal_respondido: usuario.perfil_fiscal_em != null,
+                    cadastro_fiscal_respondido: FiscalService.respondido(usuario),
                     endereco_definido: enderecoDefinido,
                     entrega_configurada: entregaConfigurada,
                     // Despacho ligado sem a conta do Melhor Envio conectada: não vale.
@@ -711,7 +728,7 @@ export class VendedorAutorizacaoService {
             // Cadastro fiscal: perfil derivado + grace (banner do perfil).
             fiscal: {
                 perfil_fiscal: usuario.perfil_fiscal,
-                respondido: usuario.perfil_fiscal_em != null,
+                respondido: FiscalService.respondido(usuario),
                 exigido: FiscalService.cadastroExigido(),
                 grace_ate: FiscalService.graceAte(),
             },

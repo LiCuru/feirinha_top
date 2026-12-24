@@ -60,7 +60,7 @@ const linhas = computed(() => (props.alvo === 'grupo' ? GRUPO : USUARIO))
 
 <style scoped lang="sass">
 .suspensao-efeitos
-  margin: 0 0 12px
+  margin: 18px 0 12px
 
 .titulo
   font-weight: 700
@@ -71,7 +71,7 @@ table
   width: 100%
   border-collapse: collapse
   font-size: 0.84rem
-  line-height: 1.4
+  line-height: 1.55
 
 th, td
   text-align: left
@@ -85,4 +85,23 @@ th
 
 tr.nao-muda td, tr.nao-muda th
   background: rgba(128, 128, 128, 0.1)
+
+@media (max-width: 520px)
+  table, tbody, tr, th, td
+    display: block
+  tr
+    border-top: 1px solid #ffffff26
+    padding: 10px 0
+  th, td
+    padding: 0
+    border: 0
+    width: auto
+  th
+    color: #ffce87
+    margin-bottom: 3px
+  tr.nao-muda
+    th
+      color: #83e7ae
+    td, th
+      background: transparent
 </style>

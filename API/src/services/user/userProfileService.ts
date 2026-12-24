@@ -1,3 +1,4 @@
+import { NotificacaoService } from '../marketplace/notificacaoService';
 import { Prisma } from '@prisma/client';
 import { CpfCorrecaoService } from './cpfCorrecaoService';
 import { normalizarChavePix } from '../../utils/chavePix';
@@ -5,6 +6,7 @@ import { prisma } from '../../prismaClient';
 import { MelhorEnvioService } from '../marketplace/melhorEnvioService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { exigirSenhaAtual } from '../security/confirmacaoDeSenha';
 import { RotaService } from '../marketplace/rotaService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
@@ -222,7 +224,7 @@ export class UserProfileService {
      */
     static async updateRecebimento(
         usuarioId: string,
-        input: { cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null },
+        input: { cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null; senhaAtual?: string | null },
     ) {
         const data: Record<string, string | null> = {};
         if (input.cpf !== undefined) {
@@ -270,16 +272,38 @@ export class UserProfileService {
             const chave = input.pix_key !== undefined ? (data.pix_key as string | null) : atual?.pix_key ?? null;
             const tipo = input.pix_key_type !== undefined ? (data.pix_key_type as string | null) : atual?.pix_key_type ?? null;
             data.pix_key = normalizarChavePix(chave, tipo);
+            // A04-1: trocar ou tirar uma chave que JÁ recebe pede a senha de
+            // novo. A primeira chave (cadastro de quem começa a vender) não.
+            if (atual?.pix_key && atual.pix_key !== data.pix_key) {
+                await exigirSenhaAtual(usuarioId, input.senhaAtual, 'trocar a chave Pix');
+            }
         }
         if (Object.keys(data).length === 0) {
             throw new ValidationError('Ao menos um campo deve ser informado');
         }
         try {
-            return await prisma.usuario.update({
+            const antes = data.pix_key !== undefined
+                ? (await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { pix_key: true } }))?.pix_key ?? null
+                : undefined;
+            const gravado = await prisma.usuario.update({
                 where: { id: usuarioId },
                 data,
                 select: { cpf: true, pix_key: true, pix_key_type: true },
             });
+            // A04-1 (revisão de 2026-12-21): trocar a chave de recebimento
+            // desvia todo pagamento novo. A dona da conta é avisada — se não
+            // foi ela (sessão alheia), descobre na hora, e não quando o
+            // dinheiro faltar. A chave em si não vai no aviso.
+            if (antes !== undefined && antes !== gravado.pix_key) {
+                await NotificacaoService.emit({
+                    usuarioId,
+                    tipo: 'chave_pix_alterada',
+                    titulo: 'Sua chave Pix de recebimento foi alterada',
+                    corpo: 'Os próximos pagamentos irão para a chave nova. Se não foi você, troque a senha e confira a chave em Configurações.',
+                    refTipo: 'usuario', refId: usuarioId, createdBy: usuarioId,
+                });
+            }
+            return gravado;
         } catch (e) {
             // Corrida entre a checagem acima e o UPDATE: o índice único fala.
             if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /cpf/.test(String((e.meta as any)?.target ?? ''))) {

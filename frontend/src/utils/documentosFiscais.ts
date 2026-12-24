@@ -106,7 +106,3 @@ export const PERFIL_FISCAL_LABEL: Record<PerfilFiscal, string> = {
   produtor_ie: 'Produtor rural com Inscrição Estadual — nota de produtor',
   obrigado_sempre: 'CNPJ — nota fiscal em toda venda',
 }
-
-/** Texto fixo D30, abaixo da pergunta "Qual destes você tem?". */
-export const TEXTO_D30 =
-  'Você é responsável pelos seus tributos e pela emissão da nota fiscal. A plataforma não emite nota de produto, não recolhe e não calcula imposto. Se você tem CNPJ ou Inscrição Estadual, vai precisar anexar a nota nos pedidos.'

@@ -32,19 +32,7 @@
       <div ref="abasEl" class="nav-visitante-abas-inner">
         <n-config-provider :theme="darkTheme">
           <div class="nav-visitante-abas">
-            <n-tabs :value="aba" type="line" justify-content="space-evenly" @update:value="irParaAba">
-              <n-tab-pane name="entrar" tab="Entrar" />
-              <n-tab-pane name="produtos">
-                <template #tab>
-                  <!-- Marca do app (a mesma da aba Mercado do TopMenu logado)
-                       ao lado do nome — a vitrine é a cara da Feirinha Top. -->
-                  <!-- Num perfil de pessoa ou de grupo esta aba já é a ativa, e o
-                       n-tabs não emite nada ao tocar na aba ativa — o toque não
-                       levava a lugar nenhum. O click direto manda à feirinha geral. -->
-                  <span class="aba-marca" @click="irParaAba('produtos')"><IconeAba nome="mercado" /> {{ NOME_DA_FEIRINHA }}</span>
-                </template>
-              </n-tab-pane>
-            </n-tabs>
+            <AbasMenu :value="aba" :abas="abasVisitante" sempre-mostrar-texto @update:value="irParaAba" @repetir="irParaAba" />
           </div>
         </n-config-provider>
       </div>
@@ -62,8 +50,7 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { darkTheme } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
-import IconeAba from './IconeAba.vue'
-import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
+import AbasMenu, { abasVisitante } from './AbasMenu.vue'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 
 const props = defineProps<{
@@ -218,23 +205,9 @@ $tablet: 640px
   overflow: hidden
 
 .nav-visitante-abas
-  width: 100%
-  max-width: 400px
+  width: min(100%, 440px)
   margin: 0 auto
-  padding: 0.75rem 1rem
-  box-sizing: content-box
-
-  :deep(.n-tabs-tab)
-    padding-left: 18px
-    padding-right: 18px
-
-  // Ícone da marca ao lado de "Feirinha Top": segue a cor e o tamanho do rótulo.
-  .aba-marca
-    display: inline-flex
-    align-items: center
-    gap: 0.35em
-    .icone-aba
-      font-size: 1.25em
+  padding: 12px
 
 // Compact identity strip, glued to the bottom edge of the sticky block — no
 // measured offset, so no seam. Full-bleed on phones, capped to the app's
@@ -251,17 +224,16 @@ $tablet: 640px
   justify-content: center
   gap: 8px
   padding: 6px 14px
-  background-color: rgb(24, 24, 28)
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1)
+  background: var(--janela-fundo)
+  border-bottom: 2px solid var(--janela-destaque)
   cursor: pointer
   @media (min-width: $tablet)
-    width: 45rem
+    width: min(100vw, 45rem)
 
 // Name inside the strip — slotted from the parent, hence :deep.
 :deep(.nav-visitante-nome)
-  font-weight: 600
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.85)
+  font: 600 .9rem/1.3 var(--janela-fonte)
+  color: var(--janela-destaque)
   white-space: nowrap
   overflow: hidden
   text-overflow: ellipsis

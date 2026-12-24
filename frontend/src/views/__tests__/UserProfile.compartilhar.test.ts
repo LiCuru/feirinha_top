@@ -53,4 +53,34 @@ describe('UserProfile — link de compartilhar', () => {
         expect(url).toBe(`${window.location.origin}/u/maria-vendedora`)
         expect(url).not.toContain('meu-perfil')
     })
+
+    // 2026-12-20: filtros de preço e de etiqueta na vitrine do perfil.
+    it('com anúncios, os filtros aparecem; trocar o filtro busca de novo com preco_min e etiqueta, e a lista vazia não some com os filtros', async () => {
+        const item = { id: 'p1', titulo: 'Brinco', vendedor: { id: 'u2', username_slug: 'maria-vendedora', nome: 'Maria Vendedora', avatar_url: null }, tags: [] }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/produtos')) {
+                return url.includes('preco_min')
+                    ? ok({ items: [], total: 0, etiquetas: [{ chave: 'brinco', nome: 'Brinco', anuncios: 1 }], etiqueta_chave: 'brinco' })
+                    : ok({ items: [item], total: 1, etiquetas: [{ chave: 'brinco', nome: 'Brinco', anuncios: 1 }] })
+            }
+            return ok({})
+        })
+        const w = montar({ slug: 'maria-vendedora' })
+        await flushPromises()
+        const filtros = w.findComponent({ name: 'FiltrosDoPerfil' })
+        expect(filtros.exists()).toBe(true)
+        expect(filtros.props('etiquetas')).toEqual([{ chave: 'brinco', nome: 'Brinco', anuncios: 1 }])
+
+        filtros.vm.$emit('update:modelValue', { precoMin: 50, precoMax: null, etiqueta: 'brinco' })
+        filtros.vm.$emit('mudou')
+        await flushPromises()
+        const chamadas = apiMock.get.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/produtos'))
+        const chamada = chamadas[chamadas.length - 1]!
+        expect(chamada).toContain('vendedor_slug=maria-vendedora')
+        expect(chamada).toContain('preco_min=50')
+        expect(chamada).toContain('etiqueta=brinco')
+        // Nada passou no filtro: a mensagem é a do filtro, e os filtros continuam à vista.
+        expect(w.text()).toContain('Nenhum anúncio com esses filtros')
+        expect(w.findComponent({ name: 'FiltrosDoPerfil' }).exists()).toBe(true)
+    })
 })

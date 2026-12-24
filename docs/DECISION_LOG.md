@@ -3501,3 +3501,305 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   mostrados (`sessionStorage`), para um F5 não repetir. Sem mudança no banco.
   Código: `notificacaoService.ts` (`comAviso`, `urlDe`), os dois services de
   autorização de venda, `frontend/src/components/AvisoDeAprovacao.vue`.
+- **D152 — Anunciar pelo grupo não pede o cadastro de vendedora da pessoa
+  (2026-12-20, pedido da operadora).** No teste dela: pediu a venda do grupo,
+  foi aprovada, tocou em "Anunciar" e o sistema abriu o "Quero vender",
+  pedindo endereço, WhatsApp, Pix, cadastro fiscal e forma de entrega de
+  novo, agora os da pessoa, e mais uma aprovação da moderação.
+  **Causa:** a regra somava duas filas para o anúncio de grupo (pessoa
+  aprovada como vendedora + grupo aprovado), embora o anúncio de grupo use só
+  o endereço, o Pix, o cadastro fiscal e a entrega do grupo.
+  **Agora:** pelo grupo valem a venda do grupo aprovada e a identidade
+  aprovada de quem anuncia (a trava da lente, D137). O cadastro de vendedora
+  da pessoa só é pedido para anunciar em nome próprio. Muda a frase "as duas
+  filas se compõem" da regra anterior.
+  **Consequência, escolha minha a confirmar:** qualquer integrante com
+  permissão de anunciar no grupo e identidade aprovada anuncia pelo grupo sem
+  passar pela conversa da D132; a conversa continua exigida só para vender
+  como pessoa. O anúncio de grupo segue dependendo da aprovação interna do
+  grupo para ir à vitrine.
+  Sem mudança no banco. Código: `produtoVendaService.ts` (`create`),
+  `vendedorAutorizacaoService.ts` (`liberado_pelo_grupo` sempre `true`),
+  `frontend/src/views/Mercado.vue` (`abrirNovoProduto`). Teste novo em
+  `vendedorAutorizacaoService.test.ts`.
+- **D153 — Chaves estrangeiras que faltavam no banco (2026-12-20, pedido da
+  operadora).** Ao apagar uma conta de teste direto no banco, a linha da
+  identidade ficou para trás: o `schema.prisma` declarava a relação, o
+  `criacao_das_tabelas.sql` não. Revisão do banco inteiro: 38 colunas de
+  identificador sem chave estrangeira.
+  **Criadas (16):** `usuario_identidade` (dona, imagem, quem revisou),
+  `atividade_financeira.grupo_id`, `carrinho_item.usuario_id`,
+  `entrega_local_cidade` (pessoa e grupo), `feirinha_confiada` (quem criou,
+  quem cortou), `anuncio_federado.oculto_por`,
+  `compra_bloqueio_comprador.revogado_por`, `documento_pedido_por` nos dois
+  pedidos de venda, `produto_venda.aprovado_por` e `.reprovado_por`,
+  `usuario.compra_bloqueada_por`. `CASCADE` onde a linha só existe por causa
+  do dono (identidade, carrinho, cidades de entrega); `SET NULL` onde a
+  coluna diz quem fez algo.
+  **Ficam sem chave, por decisão dela (registro financeiro sobrevive a
+  qualquer apagamento de conta), 13 colunas:** `mensalidade`,
+  `mensalidade_comprovante`, `mensalidade_preco`,
+  `grupo_repasse_lote.pago_por`, `grupo_repasse_comprovante.imagem_id` e
+  `.rejeitado_por`. Que o repasse entra nessa lista é leitura minha do
+  pedido.
+  **Ficam sem chave por já serem assim de propósito (9):**
+  `vitrine_visita.produto_id` e as colunas que apontam para qualquer tabela
+  ou para fora do sistema (`notificacao.ref_id`, `moderacao_evento.alvo_id`,
+  `card_historico.entidade_id`, `tabela_modificada.id_na_tabela_modificada`,
+  `anuncio_federado.id_origem`, `compra.frete_me_ordem_id`, as duas
+  `chave_envio`).
+  **Contexto:** o "apagar conta" do app anonimiza a linha de `usuario` e
+  grupo nunca é apagado, então nenhuma chave dispara no uso normal.
+  **Achado e não mexido:** em 10 chaves que já existiam, a regra de
+  apagamento do banco difere da declarada no Prisma. A que mais importa:
+  `compra.endereco_id` está `CASCADE` no banco (apagar o endereço apagaria o
+  pedido) e `SetNull` no Prisma.
+  Migração `migracao_2026-12-20_chaves_estrangeiras_que_faltavam.sql`
+  (acerta as linhas órfãs antes de criar cada chave);
+  `criacao_das_tabelas.sql` conferido com `check-schema-sql.sh`; diagrama
+  regenerado.
+
+- **D154 — Os dois arquivos grandes divididos por assunto (2026-12-20, pedido
+  dela, depois de uma avaliação externa apontar o tamanho deles).** Nenhuma
+  regra mudou; só mudou onde o código mora.
+  **API:** `compraService.ts` (5.334 linhas) virou 11 arquivos em
+  `API/src/services/marketplace/`, um por assunto: `compraBase` (quem pode o
+  quê, avisos, história do pedido), `compraConsulta`, `compraCheckout`,
+  `compraRateio`, `compraPagamento`, `compraCancelamento`, `compraEntrega`,
+  `compraEtiqueta`, `compraMotoboy`, `compraNotaFiscal` e `compraReembolso`.
+  `compraService.ts` ficou como porta de entrada (123 linhas): o resto do
+  sistema e os testes continuam chamando `CompraService.x`. As partes só
+  dependem das que vêm antes (sem ciclo entre elas) e não devem ser
+  importadas direto de fora.
+  **Frontend:** `Mercado.vue` (12.300 linhas) virou a pasta
+  `frontend/src/views/mercado/`: `tipos.ts`; 8 arquivos de lógica
+  `useMercado*.ts` (base, vitrine, carrinho, compras, vendas, entregas,
+  anúncios, navegação), juntados por `useMercado.ts`; e 18 seções de tela
+  (`Comprar*.vue`, `Vender*.vue`, `Modal*.vue`, `Modais*.vue`), cada uma com o
+  seu pedaço do template e dos estilos. `Mercado.vue` só monta a tela. As
+  seções leem a lógica por `useMercadoCtx()` e não guardam estado próprio, de
+  propósito: assim trocar de aba não zera nada que antes não zerava.
+  **Como foi conferido:** suíte inteira da API (157 suítes, 2.266 testes) e
+  do frontend (110 arquivos, 794 testes) passando sem alterar nenhum teste;
+  checagem de tipos com os mesmos erros de antes (nenhum novo); build de
+  produção; e uma comparação lado a lado da tela original com a dividida em
+  45 passos (abas, cartões abertos e todos os modais), com HTML idêntico e os
+  mesmos estilos aplicados em cada elemento.
+  **Custo conhecido:** os estilos compartilhados entre seções ficam repetidos
+  em cada uma (o CSS do Mercado foi de 41 kB para 82 kB; comprimido, de 7,7
+  para 11 kB) e o JavaScript da tela cresceu de 316 kB para 344 kB
+  (comprimido, de 88 para 102 kB).
+  **Fica para depois:** uns 60 blocos de estilo que nenhum template usa
+  continuam em `Mercado.vue` (já estavam sem uso antes da divisão; não foram
+  apagados); os arquivos maiores que restaram são `VenderVendas.vue` (1.461
+  linhas, 660 delas de estilo) e `useMercadoCompras.ts` (1.198).
+
+- **D155 — Apagar um endereço não apaga mais o pedido (2026-12-20, pedido
+  dela, saído do achado da D153).** A chave `compra.endereco_id` estava
+  `ON DELETE CASCADE` no banco: apagar a linha do endereço levaria o pedido
+  junto, e com ele o registro da venda. Passou a `SET NULL`, que é o que o
+  `schema.prisma` já declarava: o pedido fica, só sem o endereço. Nenhuma
+  linha foi alterada. Migração
+  `migracao_2026-12-20_compra_endereco_set_null.sql`;
+  `criacao_das_tabelas.sql` conferido com `check-schema-sql.sh`.
+  **Continuam como estavam** as outras 9 chaves em que a regra do banco
+  difere da declarada no Prisma (lista na D153).
+
+
+- **D156 — Despacho só com a etiqueta gerada, sem exceção; o rastreio é
+  sempre o código do Melhor Envio; e-mail a quem comprou quando há código
+  (2026-12-20, pedido dela).** Três decisões do mesmo dia, sobre o despacho
+  por transportadora.
+  **(1) Sem etiqueta não há despacho.** A D117 deixava a postagem digitada
+  (rastreio, valor e recibo à mão) para dois casos: pedido anterior à D117 e
+  compra em nome de grupo. As duas exceções saíram. O servidor recusa a baixa
+  com "Gere a etiqueta pelo Melhor Envio antes de registrar o despacho deste
+  pedido", `CompraBase.postagemDeBalcaoPermitida` devolve sempre falso e o
+  campo `balcao` vai sempre falso para a tela, que por isso não oferece mais
+  o formulário da postagem digitada.
+  **(2) O código gravado é o do Melhor Envio** (`melhorenvio_tracking`); o
+  da transportadora só entra se o Melhor Envio não mandar o dele. Código
+  digitado na baixa é ignorado. Código com hífen é aceito. Em pedido com
+  etiqueta, o link de rastreio é sempre o Melhor Rastreio (aviso do sino,
+  e-mail, card da etiqueta, Compras feitas, Vendas feitas, Histórico de
+  entregas); pedido antigo sem etiqueta e com código dos Correios continua
+  indo ao site dos Correios.
+  **(3) E-mail "Seu pedido foi postado"** a quem comprou (e, na compra em
+  nome de grupo, a quem gerencia as compras do grupo), com os dados do
+  pedido, o código e o link de rastreio. Só sai quando o pedido já tem
+  código: na baixa, se ele existe; senão, quando for gravado. Uma tarefa de
+  hora em hora (`rastreioPendenteService`,
+  `CompraEtiqueta.buscarRastreiosPendentes`) consulta o Melhor Envio pelos
+  pedidos postados e ainda sem código, por até 15 dias depois da postagem,
+  50 por rodada; quem grava o código é quem manda o e-mail, para não sair em
+  dobro. Categoria de descadastro nova, `postagem`, com o link "parar de
+  receber" no rodapé.
+  **Escolhas minhas, a confirmar:** os 15 dias, os 50 por rodada e o
+  intervalo de uma hora; a categoria de descadastro (ela não pediu); o
+  código da transportadora como reserva quando o do Melhor Envio não vem.
+  **Consequências conhecidas:** compra em nome de grupo com despacho só sai
+  por reembolso, porque a etiqueta não a suporta (a compra por grupo está
+  desligada, então hoje não acontece); pedido de despacho pago por quem não
+  tem a conta do Melhor Envio conectada fica parado até conectar; a pergunta
+  "quem pagou a postagem" e o reembolso da postagem do bolso (2026-10-12)
+  não têm mais caminho novo de entrada, e o código e as telas deles ficaram
+  para o histórico; pedido cujo código nunca chegar em 15 dias fica sem
+  e-mail (o aviso do sino sai na baixa, como antes).
+  **Não confirmado:** nada disto rodou contra uma conta real do Melhor
+  Envio. Que a API devolve `melhorenvio_tracking`, e em que momento, vem de
+  leitura do blog deles, não de teste. Nenhum e-mail de verdade foi enviado.
+  A política de privacidade não foi revista para citar o e-mail.
+  **Como foi conferido:** 8 testes antigos da postagem digitada adaptados;
+  237 testes passando nas 7 suítes do servidor tocadas; frontend com 796.
+
+- **D157 — Pedido sem pagamento e sem comprovante cai em 24 horas
+  (2026-12-20, decisão dela; a sugestão do prazo foi minha).** Antes o
+  pedido não pago ficava de pé por 4 dias: 24 horas da cobrança Pix e mais
+  72 de tolerância, com o estoque reservado o tempo todo. A tolerância caiu
+  para 1 hora. Na prática: 24 horas para pagar, e o cancelamento automático
+  sai entre 1 hora e 1 hora e 15 minutos depois (a varredura roda a cada 15
+  minutos), com o estoque de volta à vitrine. A hora de folga é a mesma que a
+  confirmação pelo banco já dá a um Pix feito no último minuto; sem ela, um
+  pagamento feito às 23h59 poderia encontrar o pedido já cancelado.
+  **Não muda:** pedido com comprovante anexado não entra nesta regra (espera
+  a vendedora conferir; o recusado tem prazo próprio de 48 horas); a cobrança
+  continua valendo 24 horas; `MARKETPLACE_PEDIDO_NAO_PAGO_HORAS` continua
+  sendo a tolerância depois do vencimento, com zero ou menos desligando,
+  agora com padrão 1.
+  **Fica para depois:** nenhuma tela diz a quem compra que o pedido cai em
+  24 horas; o aviso de cancelamento chega pelo sino, como antes.
+  **Como foi conferido:** teste da expiração ajustado (com 24 h e meia não
+  cai, com 25 h e meia cai); a suíte `marketplaceService` passa (125). No
+  banco de desenvolvimento nenhum pedido pendente entrou na faixa nova.
+
+- **D158 — Etiqueta de despacho só com a nota fiscal anexada (2026-12-20,
+  decisão dela, escolhida entre três opções).** Qualquer vendedor continua
+  podendo ligar o despacho (a D112 fica), mas em cada pedido despachado a
+  etiqueta do Melhor Envio só é gerada depois que a chave da nota (44
+  dígitos) estiver anexada. Como sem etiqueta não há despacho (D156), todo
+  pacote sai com nota; o envio com declaração de conteúdo deixou de existir.
+  **O que mudou junto:** no despacho a nota passa a aparecer como exigida
+  para qualquer perfil fiscal, inclusive só CPF (`motivoNota`); a tela de
+  Entregas apaga o botão "Gerar etiqueta" e diz o que falta; todo despacho é
+  cotado com seguro, porque com nota o Melhor Envio exige (a chave "Incluir
+  seguro" fica marcada e travada, e a D122 deixa de dar escolha a quem vende
+  só com CPF: consequência minha, não pedida por ela); o lembrete diário de
+  nota pendente passa a alcançar também quem vende só com CPF.
+  **Consequência que ela escolheu sabendo:** quem não emite nota anuncia com
+  despacho, vende, e depois não consegue despachar; a saída é reembolsar. O
+  comprador não é avisado antes. A chave anexada precisa ter como emitente o
+  documento cadastrado na venda, então vendedor só com CPF na prática não
+  despacha. Grupo já precisava de CNPJ para a etiqueta.
+  **Não muda:** entrega em mãos e retirada (aviso sem trava, D51).
+  **Ainda não conferido:** no celular; com o Melhor Envio real (se aceita a
+  chave e o seguro como o site manda). Termos 5.6 e 7.1 reescritos no
+  rascunho, sem publicar e sem advogada.
+  **Como foi conferido:** suítes `melhorEnvio`, `freteService`,
+  `notaFiscalPedido`, `fiscalService`, `vendasSemNota`, `marketplaceService`
+  e `grupoRepassePostagem` passam; na tela, `MelhorEnvio.test.ts` com um
+  teste novo.
+
+- **D159 — Conectar o Melhor Envio dentro do "Quero vender" da pessoa
+  (2026-12-20, pedido dela).** O formulário de quem pede para vender em nome
+  próprio ganhou o botão "Conectar conta do Melhor Envio" na forma de
+  entrega, igual ao do formulário do grupo (D145). Antes ele mandava a
+  pessoa a Configurações → Entregas depois de confirmar. O que já foi
+  digitado fica guardado na aba do navegador por até uma hora
+  (`rascunhoVendaPessoa.ts`), a autorização acontece no site do Melhor Envio
+  e a volta reabre o formulário preenchido, na tela de onde ela saiu (Perfil
+  ou Mercado), com o envio por transportadora marcado.
+  **Não muda:** o servidor (a mesma rota de conexão); quem começa a conexão
+  pelas Configurações volta para as Configurações.
+  **Ainda não conferido:** no celular, com o Melhor Envio real (ida e volta).
+  **Como foi conferido:** dois testes novos em
+  `VendedorOnboardingFormulario.test.ts`; a suíte da tela passa.
+
+- **D160 — Aviso da moderação abre o cartão do pedido (2026-12-20, pedido
+  dela).** Os avisos "Novo pedido para vender", "Novo pedido de venda por
+  grupo" e "Documento de identidade para conferir" passam a levar o id do
+  pedido no endereço (`/moderacao?aba=…&pedido=<id>`). A tela da Moderação
+  abre na fila certa, abre os dados daquele cartão e rola até ele; o
+  `pedido` sai do endereço em seguida, para o Voltar não reabrir.
+  **Consequência:** abrir o cartão é uma consulta aos dados da pessoa, e
+  fica registrada em Segurança como qualquer "Ver dados" (D138/D140); agora
+  ela acontece ao tocar no aviso, sem o toque em "Ver dados". Moderadora
+  sem identidade aprovada continua barrada pelo servidor.
+  **Não muda:** avisos de sementes, denúncias e documento pedido continuam
+  abrindo só a fila. Aviso antigo, já na lista, passa a abrir o cartão
+  também (o endereço é calculado na hora do toque).
+  **Ainda não conferido:** no celular.
+  **Como foi conferido:** `avisoModeracao`, `notificacaoDestino` e
+  `vendedorDocumentoPedido` passam (22); na tela, só checagem de tipos, sem
+  teste automático do cartão abrindo.
+
+- **D161 — Não se vende mais só com CPF (2026-12-20, decisão dela).** A
+  opção "Nenhum — só CPF" saiu do cadastro fiscal, na pessoa e no grupo.
+  Ficam MEI, Inscrição Estadual de produtor rural e CNPJ. O servidor recusa
+  gravar um cadastro sem nenhum desses documentos.
+  **Quem já tinha respondido "só CPF":** passa a contar como quem ainda não
+  respondeu (`FiscalService.respondido`). Com o cadastro exigido ligado, não
+  pede a venda, não publica anúncio novo, não cadastra chave Pix e não liga
+  o despacho até escolher uma das três opções. Isso foi escolha minha de
+  como tratar os antigos; a alternativa seria deixá-los como estavam. Os
+  anúncios que já estão no ar não são retirados, e os pedidos antigos
+  guardam o perfil da época.
+  **Não muda:** comprar não pede cadastro fiscal; o CPF continua sendo
+  pedido para identificar quem vende; `FISCAL_EXIGIR_CADASTRO=false`
+  continua desligando a exigência em desenvolvimento.
+  **Consequência para o plano:** a artesã do primeiro teste precisa de MEI
+  para vender, e não só para despachar. As agricultoras precisam de
+  Inscrição Estadual de produtor ou MEI.
+  **Fica por fazer:** Termos 7.1 ajustado só no rascunho; a Política e os
+  outros itens dos Termos que falam em vendedor informal não foram
+  revistos; advogada.
+  **Como foi conferido:** `fiscalCadastro`, `notaFiscalPedido`,
+  `semRepasseProdutora` e mais cinco suítes do servidor passam; na tela,
+  `CadastroFiscalForm.test.ts` (18) e a suíte inteira.
+- **D162 — Correções da revisão de segurança de 2026-12-21 (OWASP Top 10): o
+  que muda no comportamento.** Pedido dela: resolver o que a revisão achou e
+  atualizar as dependências. O relatório, item a item, fica fora do
+  repositório público. Aqui só o que muda para quem usa ou instala.
+  **Moderação.** Anúncio retirado pela moderação não é mais religado pela
+  dona (nem anúncio na lixeira: só "restaurar"); a moderação devolve com
+  `POST /auth/moderacao/produtos/:id/devolver` — **sem botão na tela ainda**.
+  Revogar a autorização de venda (da pessoa ou do grupo) pausa os anúncios,
+  e religar exige a autorização valendo. Ninguém decide sobre si mesma:
+  identidade, pedido de venda, correção de CPF, pedido de venda do próprio
+  grupo, a própria mensalidade — exceto a conta raiz
+  (`seguranca / gerenciar`), que é a âncora de uma instalação com uma só
+  operadora (**escolha minha, a confirmar**). Quem tem só a moderação não
+  suspende nem põe em quarentena uma conta de operação; uma conta raiz não
+  bloqueia nem mexe no 2FA de outra raiz.
+  **Login.** Em produção a sessão viaja só no cookie: o servidor deixa de
+  devolver o código da sessão no corpo do login (`SESSAO_TOKEN_NO_CORPO=true`
+  volta ao antigo); a segunda etapa do 2FA passou a gravar o cookie; "Sair"
+  encerra a sessão de verdade. Conta com 2FA de aplicativo obrigatório e
+  ainda não configurado só alcança as rotas de configurar. O link de
+  recuperação do 2FA mudou de formato, queima na terceira senha errada e tem
+  teto de três pedidos por conta em 24 h. O código do aplicativo aceita um
+  passo de folga (±30 s), não dois. Os limites por IP contam o IPv6 pelo
+  bloco /64.
+  **Dinheiro.** Na baixa de um pedido com etiqueta, o custo do frete e
+  "quem pagou" vêm só da compra da etiqueta. O pedido não devolve mais a
+  divisão crua (que trazia a chave Pix de cada produtora). Trocar a chave
+  Pix de recebimento avisa a dona da conta; no grupo, todas as gestoras e o
+  financeiro. Estoque por variante tem teto de 10.000 unidades.
+  **Dados de outras pessoas.** A lista de bloqueados e a resposta de um
+  convite de grupo não trazem mais e-mail; convite pendente não mostra e-mail
+  nem bio; quem saiu de um grupo não mexe mais no que criou lá dentro.
+  **Instalação.** A API não sobe com `NODE_ENV` vazio ou desconhecido; em
+  produção exige `PASSWORD_PEPPER` e um pepper de sessão, recusa segredo de
+  exemplo ou com menos de 32 caracteres e recusa chaves de desenvolvimento
+  ligadas. O `compose.yaml` do servidor fixa `NODE_ENV=production`. O backup
+  não envia dump em claro para fora da máquina. O banco novo nasce com
+  `scram-sha-256`. O banco de mentira do Pix só existe em development e test.
+  A exportação `operacoes.csv` passou a exigir a permissão da operadora
+  (`mensalidades / gerenciar`).
+  **Dependências.** `pnpm audit` sem avisos (produção e desenvolvimento);
+  saíram da API cinco pacotes sem uso (`dompurify`, `jsdom`, `helmet`,
+  `express-session`, `node-fetch`); o job de auditoria do CI passou a
+  reprovar.
+  **Como foi conferido:** suíte do servidor e da tela inteiras; regressões em
+  `revisaoSeguranca2026-12-21.test.ts`. **Não conferido:** nada disto no
+  celular; o modo cookie (produção) só por leitura e testes, nunca num
+  servidor de verdade.

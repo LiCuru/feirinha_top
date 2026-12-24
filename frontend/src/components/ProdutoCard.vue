@@ -21,6 +21,7 @@ import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
 import BotaoCompartilhar from './BotaoCompartilhar.vue'
 import IconeAba from './IconeAba.vue'
+import ChamadaProducao from './ChamadaProducao.vue'
 import StepperCarrinho from './StepperCarrinho.vue'
 import { compartilharLink } from '../utils/compartilhar'
 import { linkWhatsapp } from '../utils/contatoFormat'
@@ -99,6 +100,8 @@ const props = withDefaults(defineProps<{
   showSeller?: boolean
   /** "Nossos anúncios" (2026-10-26): mostra o lápis das etiquetas e emite `editar-tags`. */
   tagsEditaveis?: boolean
+  /** "Meus/Nossos anúncios" (2026-12-22): cada etiqueta ganha o ✕, que emite `tirar-tag`; com 4 etiquetas o "+ adicionar etiqueta" some. */
+  tagsTiraveis?: boolean
   /** Feed com filtro por etiqueta (2026-11-28): tocar na etiqueta pergunta se
    *  quer ver só os anúncios dela e, no sim, emite `filtrar-etiqueta`. */
   etiquetasFiltram?: boolean
@@ -142,6 +145,7 @@ const props = withDefaults(defineProps<{
   minhaNota: 0,
   showSeller: true,
   tagsEditaveis: false,
+  tagsTiraveis: false,
   etiquetasFiltram: false,
   showDenounce: true,
   showFalar: true,
@@ -158,6 +162,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'editar-tags', produto: Produto): void
+  (e: 'tirar-tag', produto: Produto, tag: { id: string; nome: string }): void
   (e: 'filtrar-etiqueta', nome: string): void
   (e: 'ver-produto', id: string): void
   (e: 'ver-provenancia', payload: { kind: ProvSlide['kind']; id: string }): void
@@ -701,17 +706,7 @@ async function confirmarAvaliacao() {
       >
         <img v-if="s.imagem_url" :src="fotoInteira ? s.imagem_url : miniaturaDe(s.imagem_url)" :alt="s.label" loading="lazy" decoding="async" @error="aoFalharMiniatura($event, s.imagem_url)" />
         <div v-else class="produto-prov-noimg" />
-        <div class="produto-prov-overlay">
-          <!-- Ícone e rótulo no MESMO azul `info` do botão Compartilhar,
-               lido do tema: é um toque que leva a outra tela. O n-icon não
-               repassa `style` (inheritAttrs: false), por isso a prop `color`. -->
-          <n-icon :size="52" :color="themeVars.infoColor" class="produto-prov-icon">
-            <!-- O glifo de "Minha produção" (planta no solo), o mesmo da aba e do
-                 card da produção: o toque leva para lá (2026-10-31). -->
-            <IconeAba nome="plantas" />
-          </n-icon>
-          <span class="produto-prov-label" :style="estiloLink">{{ s.label }}</span>
-        </div>
+        <ChamadaProducao :rotulo="s.label" />
       </div>
     </n-carousel>
     <div v-else class="produto-carousel produto-carousel-empty" @click="onVerProduto">
@@ -814,13 +809,15 @@ async function confirmarAvaliacao() {
             :role="etiquetasFiltram ? 'button' : undefined" :tabindex="etiquetasFiltram ? 0 : undefined"
             :title="etiquetasFiltram ? `Ver só os anúncios de ${t.nome}` : undefined"
             data-test="produto-tag"
+            :closable="tagsTiraveis"
+            @close.stop="emit('tirar-tag', produto, t)"
             @click.stop="perguntarFiltroDaEtiqueta(t.nome)"
             @keydown.enter.stop="perguntarFiltroDaEtiqueta(t.nome)"
           >{{ t.nome }}</n-tag>
         </div>
         <!-- 2026-11-28: no lugar do lápis, um botão com a cara da etiqueta. -->
         <n-tag
-          v-if="tagsEditaveis" size="small" round :bordered="false"
+          v-if="tagsEditaveis && !(tagsTiraveis && (produto.tags?.length ?? 0) >= 4)" size="small" round :bordered="false"
           class="etiqueta etiqueta-adicionar" role="button" tabindex="0"
           title="Adicionar ou tirar etiquetas" data-test="produto-tags-editar"
           @click.stop="emit('editar-tags', produto)"
@@ -1093,6 +1090,8 @@ async function confirmarAvaliacao() {
 </template>
 
 <style scoped lang="sass">
+@use "./cartaoProduto"
+
 // Etiquetas (2026-10-26)
 // Duas por linha, até duas linhas (máximo 4), encostadas à direita (pedido de
 // 2026-11-28). Nome comprido encolhe com reticências em vez de quebrar a
@@ -1109,61 +1108,12 @@ async function confirmarAvaliacao() {
   justify-content: flex-end
   gap: 6px
   max-width: 100%
-.produto-tag
-  flex: 0 1 auto
-  min-width: 0
-  :deep(.n-tag__content)
-    overflow: hidden
-    text-overflow: ellipsis
-    white-space: nowrap
-.produto-tag-filtra
-  cursor: pointer
-
-// O card não tem cor própria: fica na cor do fundo do feed. Quem separa um
-// anúncio do outro é o espaço (maior que os de dentro do card) e a linha fina
-// embaixo. Sem canto arredondado, para a linha sair reta.
-.produto-card
-  position: relative
-  background-color: transparent
-  overflow: hidden
-  padding-bottom: 20px
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12)
-  &:last-child
-    border-bottom: none
-  // No celular (uma coluna) o espaço cresce: 45px, linha, 45px. Os 25px que
-  // faltam para a grade chegar a 45 vêm da margem, para valer nas quatro telas.
-  @media (max-width: 640px)
-    padding-bottom: 45px
-    margin-bottom: 25px
-
 // Seller header row on top of the card.
 .produto-seller-fiscal
   display: block
   font-size: 0.72rem
   color: #777
   line-height: 1.2
-.produto-seller
-  display: flex
-  align-items: center
-  gap: 10px
-  padding: 8px 10px
-  background-color: rgba(255, 255, 255, 0.03)
-
-  &.is-link
-    cursor: pointer
-    &:hover
-      background-color: rgba(255, 255, 255, 0.06)
-
-// O avatar nunca encolhe: num card estreito (ou com o canto de ações
-// ocupando a direita) o flex espremia a foto na horizontal.
-.seller-avatar
-  flex-shrink: 0
-
-.produto-seller-textos
-  display: flex
-  flex-direction: column
-  min-width: 0    // let both lines ellipsis instead of stretching the row
-
 // Linha de ações acima do título: Falar à esquerda, Compartilhar à direita.
 .produto-acoes-row
   display: flex
@@ -1177,17 +1127,6 @@ async function confirmarAvaliacao() {
   align-items: center
   gap: 4px
   margin-left: auto
-
-// Branco, como o título: o cabeçalho inteiro é o alvo do toque e o avatar já
-// diz que é uma pessoa — o azul fica para o nome do grupo logo abaixo. Na
-// vitrine do próprio grupo é o contrário (estiloNomeVendedor, inline).
-.produto-seller-nome
-  font-size: 0.85rem
-  color: rgba(255, 255, 255, 0.82)
-  font-weight: 500
-  white-space: nowrap
-  overflow: hidden
-  text-overflow: ellipsis
 
 // Grupo credit under the seller. Clicável → azul `info` (inline, via
 // estiloLink: o mesmo tom do botão Compartilhar, lido do tema); sem vitrine
@@ -1205,104 +1144,17 @@ async function confirmarAvaliacao() {
     &:hover
       text-decoration: underline
 
-// Photo carousel. The frame used to be a hard 200px landscape box with
-// `object-fit: cover`, which cropped the top and bottom off any portrait photo.
-// The photo now sizes itself via the global `.carousel-fit*` rules in
-// style.css, so all that's left here is the backdrop, the 200px resting height
-// for a card whose photo hasn't loaded yet, and the two per-surface knobs
-// below.
-:deep(.produto-carousel)
-  width: 100%
-  min-height: 200px
-  // Shelf cards live in a scrollable list, so the photo has to leave room for
-  // the title, price and buy controls beneath it — an uncapped portrait shot
-  // pushed them off the bottom of the card. Bounded by both the viewport and an
-  // absolute ceiling so it behaves on a tall desktop window too.
-  --carousel-fit-max-h: min(48vh, 360px)
-  // Fill the frame rather than letterboxing: a portrait photo tall enough to
-  // hit the ceiling above gets its top and bottom cropped instead of showing
-  // bars, so the shelf reads as a solid grid. Photos shorter than the ceiling
-  // are untouched either way.
-  --carousel-fit-fit: cover
-  background-color: rgba(255, 255, 255, 0.05)
-
-.produto-carousel-slide
-  cursor: pointer
-
-.produto-carousel-empty
-  display: flex
-  align-items: center
-  justify-content: center
-  height: 200px
-  background-color: rgba(255, 255, 255, 0.05)
-  cursor: pointer
-
-  .produto-emoji
-    font-size: 3rem
-
 // Provenance slide overlay.
 .produto-prov-noimg
   width: 100%
   height: 200px
   background-color: rgba(255, 255, 255, 0.06)
 
-.produto-prov-overlay
-  position: absolute
-  inset: 0
-  display: flex
-  flex-direction: column
-  align-items: center
-  justify-content: center
-  gap: 10px
-  text-align: center
-  background: rgba(0, 0, 0, 0.5)
-
-// Cor (azul `info`, o mesmo do Compartilhar) vem inline via estiloLink;
-// aqui só a sombra, que mantém a leitura sobre a foto da produção.
-.produto-prov-icon
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6))
-
-.produto-prov-label
-  font-weight: 800
-  font-size: 1.7rem
-  line-height: 1.1
-  letter-spacing: 0.3px
-  // "Clique para ver a produção" quebra em 2 linhas: folga das bordas.
-  padding: 0 16px
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7)
-
-.produto-info
-  padding: 8px 10px
-
 .produto-titulo-row
   display: flex
   align-items: flex-start
   justify-content: space-between
   gap: 8px
-
-.produto-titulo
-  font-weight: 600
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.82)
-
-.produto-titulo.clickable
-  cursor: pointer
-  &:hover
-    color: rgba(255, 255, 255, 1)
-
-// Preço e estoque na mesma linha: preço à esquerda (pode quebrar se a
-// unidade for comprida), estoque encostado à direita, sem quebrar.
-.produto-preco-row
-  display: flex
-  align-items: baseline
-  justify-content: space-between
-  gap: 10px
-  margin-top: 2px
-
-.produto-preco
-  color: #36ad6a
-  font-weight: 700
-  min-width: 0
 
 .produto-estoque
   font-size: 0.78rem
@@ -1385,68 +1237,6 @@ async function confirmarAvaliacao() {
   gap: 12px
   font-size: 0.85rem
   opacity: 0.8
-
-.produto-unidade
-  color: rgba(255, 255, 255, 0.5)
-  font-weight: 400
-  font-size: 0.8rem
-
-.produto-preco-desde
-  font-size: 0.7rem
-  color: rgba(255, 255, 255, 0.5)
-  font-weight: 400
-  margin-right: 4px
-  text-transform: uppercase
-  letter-spacing: 0.5px
-
-// Selo de entrega — sempre o mesmo verde, seja Correios, entrega ou retirada
-// (o tipo está no texto; a cor só diz "é o selo de entrega"). Discreto: uma
-// linha, mesma escala da descrição. Fica abaixo da descrição, antes das
-// etiquetas (2026-11-28), na própria linha.
-.produto-entrega
-  display: inline-flex
-  align-items: center
-  gap: 5px
-  margin: 2px 0 4px
-  padding: 2px 8px
-  border-radius: 999px
-  font-size: 0.74rem
-  line-height: 1.5
-  color: #63e2b7
-  background: rgba(99, 226, 183, 0.10)
-  border: 1px solid rgba(99, 226, 183, 0.28)
-
-// O selo do tipo de envio fica encostado à direita, como as etiquetas
-// (2026-11-28). Vira bloco do tamanho do texto, empurrado pela margem; frase
-// comprida quebra dentro do selo, alinhada à direita.
-.produto-entrega-envio
-  display: flex
-  width: fit-content
-  max-width: 100%
-  margin-left: auto
-  text-align: right
-  // 2026-11-29: mesma letra das etiquetas (15,75px — o `.etiqueta` de
-  // style.css); se uma mudar, mudar a outra.
-  font-size: 15.75px
-  // 15px entre a pílula de envio e as etiquetas logo abaixo (antes ficavam
-  // coladas). A margem é toda das etiquetas, para as duas não se somarem.
-  &:has(+ .produto-tags)
-    margin-bottom: 0
-  & + .produto-tags
-    margin-top: 15px
-
-.produto-entrega-nota
-  opacity: 0.75
-
-.produto-descricao
-  font-size: 0.82rem
-  color: rgba(255, 255, 255, 0.65)
-  margin: 6px 0 4px
-  white-space: pre-wrap
-  display: -webkit-box
-  -webkit-line-clamp: 4
-  -webkit-box-orient: vertical
-  overflow: hidden
 
 .falar-vendedor
   margin: 0

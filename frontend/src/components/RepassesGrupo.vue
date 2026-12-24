@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConfirmarAntes from './ConfirmarAntes.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -739,8 +740,8 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
            o que acontece no atraso e quando o app avisa). Para todo membro que
            entra nesta tela, nas duas faces. -->
       <div v-if="podeVerLenteGrupo" class="info-linha">
-        <n-button size="tiny" round secondary class="info-btn" title="Como funciona o repasse neste grupo" data-test="repasse-info" @click="infoShow = true">
-          <span class="info-i">i</span> Como funciona o repasse
+        <n-button size="tiny" round secondary class="info-btn" title="Regras do repasse" data-test="repasse-info" @click="infoShow = true">
+          <span class="info-i" aria-hidden="true">i</span> Regras do repasse
         </n-button>
       </div>
       <RepassePoliticaInfo v-if="grupoContexto?.id" v-model:show="infoShow" :grupo-id="grupoContexto.id" />
@@ -1194,7 +1195,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                   ✓ Confirmar recebimento
                 </n-button>
 
-                <n-popconfirm
+                <ConfirmarAntes titulo="Marcar o comprovante como inválido?"
                   v-if="comprovanteAtivo(l)"
                   @positive-click="rejeitarComprovante(l, comprovanteAtivo(l)!)"
                 >
@@ -1204,18 +1205,18 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                     </n-button>
                   </template>
                   Marcar este comprovante como inválido? O repasse deixa de contar como pago e o grupo será avisado para anexar um comprovante correto ou pagar de novo.
-                </n-popconfirm>
+                </ConfirmarAntes>
 
                 <!-- Sem comprovante próprio não há o que recusar: a outra saída
                      é dizer que o dinheiro não caiu. -->
-                <n-popconfirm v-else-if="podeDizerNaoRecebi(l)" @positive-click="contestarLote(l)">
+                <ConfirmarAntes titulo="Registrar que não recebeu?" v-else-if="podeDizerNaoRecebi(l)" @positive-click="contestarLote(l)">
                   <template #trigger>
                     <n-button size="small" type="error" class="btn-acao" :loading="contestando === l.id" data-test="btn-nao-recebi">
                       ✕ Não recebi
                     </n-button>
                   </template>
                   Registrar que você não recebeu este repasse? A dívida volta a contar e o grupo será avisado para anexar o comprovante ou pagar de novo.
-                </n-popconfirm>
+                </ConfirmarAntes>
               </div>
               <div v-if="l.contestado && comprovantesProprios(l).length === 0" class="repasse-sub repasse-sub-centro">
                 Você disse que não recebeu — o grupo foi avisado. Se o dinheiro cair, confirme aqui; se chegar um

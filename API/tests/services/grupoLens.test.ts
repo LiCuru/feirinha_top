@@ -1,5 +1,9 @@
 import { comFoto } from '../helpers/testHelpers';
-import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
+import * as emailService from '../../src/services/infra/emailService';
+import { MelhorEnvioService } from '../../src/services/marketplace/melhorEnvioService';
+import { CompraEmailPostagem } from '../../src/services/marketplace/compraEmailPostagem';
+import { EmailAvisoService } from '../../src/services/infra/emailAvisoService';
 import { randomUUID } from 'crypto';
 import { Request } from 'express';
 import { prisma } from '../../src/prismaClient';
@@ -748,6 +752,78 @@ describe('lens entregas — hand-off por grant de método', () => {
         await expect(CompraService.marcarSeparado(outra.id, entregadorLocalId)).rejects.toThrow();
     });
 
+    it('2026-12-20: a postagem manda e-mail a quem comprou com os dados do pedido, o código e o link de rastreio', async () => {
+        process.env.EMAIL_VERIFY_SECRET = process.env.EMAIL_VERIFY_SECRET || 'segredo-de-teste';
+        const send = jest.spyOn(emailService, 'sendPedidoPostadoEmail').mockResolvedValue(undefined);
+        try {
+            const c = await compraGrupoPaga('correios', 20);
+            // Sem código ainda (etiqueta do Melhor Envio): nada sai.
+            expect(await CompraEmailPostagem.avisar(c.id)).toBe(0);
+            expect(send).not.toHaveBeenCalled();
+
+            await prisma.compra.update({ where: { id: c.id }, data: { frete_rastreio: 'AA123456789BR' } });
+            expect(await CompraEmailPostagem.avisar(c.id)).toBe(1);
+            const [to, p] = send.mock.calls[0] as any[];
+            expect(to).toMatch(/comprador-entrega/);
+            expect(p.rastreio).toBe('AA123456789BR');
+            expect(p.linkRastreio).toBe('https://rastreamento.correios.com.br/app/index.php?objetos=AA123456789BR');
+            expect(p.itens).toEqual([{ titulo: 'Farinha da Associação', quantidade: 1, rotulo: null, subtotal: 12 }]);
+            expect(p.frete).toBe(20);
+            expect(p.total).toBe(32);
+            expect(p.url).toMatch(new RegExp(`/mercado\\?compra=${c.id}$`));
+            expect(p.descadastroUrl).toMatch(/\/avisos\/descadastrar\?token=/);
+
+            // Quem se descadastrou da categoria não recebe; pedido que não é de despacho também não.
+            await EmailAvisoService.definir(compradorId, 'postagem', false);
+            expect(await CompraEmailPostagem.avisar(c.id)).toBe(0);
+            await EmailAvisoService.definir(compradorId, 'postagem', true);
+            const local = await compraGrupoPaga('local', 6);
+            expect(await CompraEmailPostagem.avisar(local.id)).toBe(0);
+            expect(send).toHaveBeenCalledTimes(1);
+        } finally { send.mockRestore(); }
+    });
+
+    it('2026-12-20: a varredura acha o código dos pedidos postados com etiqueta, grava e manda o e-mail uma vez só', async () => {
+        process.env.EMAIL_VERIFY_SECRET = process.env.EMAIL_VERIFY_SECRET || 'segredo-de-teste';
+        const send = jest.spyOn(emailService, 'sendPedidoPostadoEmail').mockResolvedValue(undefined);
+        const rastrear = jest.spyOn(MelhorEnvioService, 'rastrear');
+        const O = { sem: randomUUID(), com: randomUUID(), antiga: randomUUID(), quebrada: randomUUID() };
+        const postado = async (ordem: string, diasAtras: number) => {
+            const c = await compraGrupoPaga('correios', 20);
+            await prisma.compra.update({ where: { id: c.id }, data: { status: 'entregue', frete_me_ordem_id: ordem } });
+            await prisma.compraStatusEvento.create({ data: { compra_id: c.id, de_status: 'pago', para_status: 'entregue', acao: 'entregar', ator_id: criadorId, criado_em: new Date(Date.now() - diasAtras * 86400000) } });
+            return c;
+        };
+        try {
+            const semCodigo = await postado(O.sem, 1);
+            const comCodigo = await postado(O.com, 2);
+            const antigo = await postado(O.antiga, 40);
+            const quebrado = await postado(O.quebrada, 1);
+            rastrear.mockImplementation(async (_dono: any, ordem: string) => {
+                if (ordem === O.quebrada) throw new Error('Melhor Envio fora do ar');
+                return ordem === O.com ? { status: 'posted', rastreio: 'ME123456789BR' } : { status: 'released', rastreio: null };
+            });
+            const r = await CompraService.buscarRastreiosPendentes();
+            expect(r.encontrados).toBe(1);
+            const ordens = rastrear.mock.calls.map((c) => c[1]);
+            expect(ordens).toEqual(expect.arrayContaining([O.sem, O.com, O.quebrada]));
+            // Postado há mais de 15 dias: a varredura desiste.
+            expect(ordens).not.toContain(O.antiga);
+            const gravado = await prisma.compra.findUnique({ where: { id: comCodigo.id }, select: { frete_rastreio: true, frete_me_status: true } });
+            expect(gravado).toEqual({ frete_rastreio: 'ME123456789BR', frete_me_status: 'posted' });
+            expect((await prisma.compra.findUnique({ where: { id: semCodigo.id }, select: { frete_rastreio: true } }))?.frete_rastreio).toBeNull();
+            expect(send).toHaveBeenCalledTimes(1);
+            const [, p] = send.mock.calls[0] as any[];
+            expect(p.rastreio).toBe('ME123456789BR');
+            // Segunda rodada: o pedido já tem código, não é consultado nem avisado de novo.
+            rastrear.mockClear();
+            expect((await CompraService.buscarRastreiosPendentes()).encontrados).toBe(0);
+            expect(rastrear.mock.calls.map((c) => c[1])).not.toContain(O.com);
+            expect(send).toHaveBeenCalledTimes(1);
+            await prisma.compra.deleteMany({ where: { id: { in: [semCodigo.id, comCodigo.id, antigo.id, quebrado.id] } } });
+        } finally { send.mockRestore(); rastrear.mockRestore(); }
+    });
+
     it('a fila lista pendentes por método e o histórico credita o entregador', async () => {
         const local = await compraGrupoPaga('local', 6);
         const retirada = await compraGrupoPaga('retirada', 0);
@@ -762,6 +838,11 @@ describe('lens entregas — hand-off por grant de método', () => {
         expect(soLocal.some((e) => e.id === retirada.id)).toBe(false);
         // Enxuta: comprador + endereço, sem pagamento/auditoria.
         expect(fila.find((e) => e.id === local.id)?.comprador?.id).toBe(compradorId);
+        // Reembolsar pela fila (2026-12-20): quem gerencia os anúncios do
+        // grupo pode; quem só entrega vê a fila sem essa permissão.
+        expect(fila.find((e) => e.id === local.id)?.pode_reembolsar).toBe(true);
+        const filaDeQuemEntrega = await CompraService.listEntregas(entregadorLocalId, grupoId);
+        expect(filaDeQuemEntrega.find((e) => e.id === local.id)?.pode_reembolsar).toBe(false);
 
         await CompraService.marcarEntregue(local.id, entregadorLocalId);
         const hist = await CompraService.historicoEntregas(criadorId, grupoId);

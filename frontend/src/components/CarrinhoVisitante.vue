@@ -11,7 +11,7 @@
  *    linhas guardadas — a conta nova pode passar pelos Termos antes de o
  *    carrinho responder.
  */
-import { watch } from 'vue'
+import { watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, darkTheme } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
@@ -42,6 +42,29 @@ function quemVende(i: CartItem): string | null {
 }
 function mudar(i: CartItem, v: number | null) { void cartStore.setQuantity(i.produto, i.variante, v) }
 function tirar(i: CartItem) { void cartStore.removeByVariantId(i.variante.id) }
+// Título do produto: fecha a prévia e abre a página pública do anúncio.
+//
+// Voltar dali reabre a prévia (pedido dela, 2026-12-22). Com a prévia aberta,
+// o topo do histórico é a entrada sem endereço que o useBackButtonClose
+// empilhou; é nela que o Voltar da página do produto cai. Marcamos essa
+// entrada antes de sair, e o popstate que a encontra marcada reabre a prévia.
+// A marca sai na hora de reabrir: se a pessoa fechar no X e voltar a esta
+// entrada mais tarde, por outro caminho, a prévia não abre sozinha.
+const MARCA_VOLTAR = 'previaCarrinhoAoVoltar'
+function verProduto(i: CartItem) {
+  history.replaceState({ ...history.state, [MARCA_VOLTAR]: true }, '')
+  showPrevia.value = false
+  void router.push({ name: 'produto', params: { id: i.produto.id } })
+}
+function aoVoltar(e: PopStateEvent) {
+  const estado = e.state as Record<string, unknown> | null
+  if (!estado?.[MARCA_VOLTAR]) return
+  history.replaceState({ ...history.state, [MARCA_VOLTAR]: undefined }, '')
+  if (authStore.isAuthenticated || cartStore.items.length === 0) return
+  showPrevia.value = true
+}
+onMounted(() => window.addEventListener('popstate', aoVoltar))
+onBeforeUnmount(() => window.removeEventListener('popstate', aoVoltar))
 function entrar() {
   showPrevia.value = false
   void router.push({ name: 'login', query: { tab: 'entrar' } })
@@ -87,7 +110,15 @@ watch(() => [authStore.isAuthenticated, route.fullPath] as const, () => {
         <div v-for="i in cartStore.items" :key="i.variante.id" class="previa-linha" data-test="previa-linha">
           <div class="previa-linha-topo">
             <div class="previa-linha-nome">
-              <strong>{{ i.produto.titulo ?? 'Item' }}</strong>
+              <!-- Azul = clicável (convenção do app): leva à página do produto. -->
+              <a
+                class="previa-produto-link"
+                data-test="previa-produto"
+                role="link"
+                tabindex="0"
+                @click="verProduto(i)"
+                @keydown.enter="verProduto(i)"
+              >{{ i.produto.titulo ?? 'Item' }}</a>
               <span class="muted">
                 {{ embalagem(i) }} · {{ formatBRL(i.variante.preco) }}<template v-if="quemVende(i)"> · {{ quemVende(i) }}</template>
               </span>
@@ -95,24 +126,19 @@ watch(() => [authStore.isAuthenticated, route.fullPath] as const, () => {
             <n-button size="tiny" type="error" quaternary data-test="previa-tirar" @click="tirar(i)">Tirar</n-button>
           </div>
           <StepperCarrinho :value="i.quantidade" :max="Math.max(i.quantidade, i.variante.disponivel)" @update:value="(v) => mudar(i, v)" />
-          <div class="previa-subtotal">{{ formatBRL((i.variante.preco ?? 0) * i.quantidade) }}</div>
         </div>
 
         <div class="previa-total" data-test="previa-total">
-          <span>Produtos</span>
+          <span>Total sem frete</span>
           <strong>{{ formatBRL(cartStore.cartTotal) }}</strong>
         </div>
-        <p class="muted previa-nota">
-          Esta é uma prévia guardada neste aparelho: nada está reservado ainda. Frete, entrega e
-          pagamento por Pix aparecem depois que você entra — e os produtos vão juntos para o seu carrinho.
-        </p>
       </template>
 
       <template #footer>
         <div class="previa-acoes">
-          <n-button ghost @click="showPrevia = false">Continuar escolhendo</n-button>
-          <n-button v-if="cartStore.items.length > 0" type="info" ghost class="previa-entrar" data-test="previa-entrar" @click="entrar">
-            Entrar para concluir a compra
+          <n-button type="info" ghost class="previa-botao" data-test="previa-continuar" @click="showPrevia = false">Continuar escolhendo</n-button>
+          <n-button v-if="cartStore.items.length > 0" type="info" ghost class="previa-botao" data-test="previa-entrar" @click="entrar">
+            Concluir compra
           </n-button>
         </div>
       </template>
@@ -148,10 +174,13 @@ watch(() => [authStore.isAuthenticated, route.fullPath] as const, () => {
   flex-direction: column
   min-width: 0
 
-.previa-subtotal
-  text-align: right
-  margin-top: 6px
+.previa-produto-link
+  color: #70c0e8
   font-weight: 600
+  cursor: pointer
+  overflow-wrap: anywhere
+  &:hover, &:focus-visible
+    text-decoration: underline
 
 .previa-total
   display: flex
@@ -159,15 +188,15 @@ watch(() => [authStore.isAuthenticated, route.fullPath] as const, () => {
   padding: 12px 0 4px
   font-size: 1.05rem
 
-.previa-nota
-  margin: 6px 0 0
-
+// Os dois botões do rodapé: azuis, no centro, com 30px entre eles (pedido dela,
+// 2026-12-22). Se não couberem lado a lado, quebram e continuam centralizados.
 .previa-acoes
   display: flex
   flex-wrap: wrap
-  justify-content: flex-end
-  gap: 8px
+  justify-content: center
+  align-items: center
+  gap: 30px
 
-.previa-entrar
+.previa-botao
   background-color: rgb(24, 24, 28)
 </style>

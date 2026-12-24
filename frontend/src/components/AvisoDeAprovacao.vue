@@ -38,8 +38,8 @@ function avisoDe(n: Notificacao): Aviso | null {
     return {
       titulo: 'Venda autorizada',
       texto: nome
-        ? `A moderação autorizou o grupo ${nome} a vender na feirinha.`
-        : 'A moderação autorizou o grupo a vender na feirinha.',
+        ? `A moderação autorizou o grupo ${nome} a vender na feirinha. Você já pode anunciar pelo grupo.`
+        : 'A moderação autorizou o grupo a vender na feirinha. Você já pode anunciar pelo grupo.',
     }
   }
   return null
@@ -86,11 +86,14 @@ watch(
 </script>
 
 <template>
+  <!-- z-index fixo: no aviso do grupo o "Anunciar produto" abre junto
+       (?anunciar=novo); este fica sempre por cima, seja qual abrir primeiro. -->
   <n-modal
     v-model:show="aberto"
     preset="card"
     :title="aviso?.titulo"
     style="width: 92vw; max-width: 400px;"
+    :z-index="5000"
     data-test="aviso-de-aprovacao"
   >
     <p style="margin: 0; line-height: 1.5;" data-test="aviso-de-aprovacao-texto">{{ aviso?.texto }}</p>

@@ -1,3 +1,4 @@
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment'
@@ -140,6 +141,9 @@ export const useAuthStore = defineStore('auth', () => {
 
       const response = await fetch(`${ENDERECO_DE_REDE_DA_API}${endpoint}`, {
         method: 'POST',
+        // Produção: a sessão chega como cookie nesta resposta; com a API em
+        // outro subdomínio o navegador só o guarda com 'include' (A07-1/A07-2).
+        credentials: CREDENCIAIS_DA_SESSAO,
         headers: {
           'Content-Type': 'application/json',
           'x-device-info': JSON.stringify({
@@ -178,10 +182,16 @@ export const useAuthStore = defineStore('auth', () => {
         return { success: true, requiresTwoFactor: true };
       }
 
-      if (response.ok && data.sessionToken) {
+      // Produção (cookie): o servidor não devolve mais o token no corpo
+      // (A02-2) — a sessão já veio no cookie httpOnly, e aqui fica só a marca
+      // "logada". Desenvolvimento: o token vem no corpo, como sempre.
+      const tokenDoLogin: string | null = AUTENTICA_POR_COOKIE
+        ? (data.user ? SENTINELA_COOKIE : null)
+        : (data.sessionToken ?? null);
+      if (response.ok && tokenDoLogin) {
         if (data.requiresPasswordChange === true) {
           // Hold token without authenticating — App.vue must stay on the login screen
-          pendingSessionToken.value = data.sessionToken;
+          pendingSessionToken.value = tokenDoLogin;
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
@@ -193,7 +203,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (data.requiresTwoFactorSetup === true) {
           // User must set up 2FA before gaining full access — hold the session
           // as pending so the setup modal can make authenticated API calls.
-          pendingSessionToken.value = data.sessionToken;
+          pendingSessionToken.value = tokenDoLogin;
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
@@ -201,7 +211,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingHasMensalidadesAccess.value = data.hasMensalidadesAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
-        sessionToken.value = data.sessionToken;
+        sessionToken.value = tokenDoLogin;
         if (data.user) {
           user.value = data.user as User;
         }
@@ -214,7 +224,7 @@ export const useAuthStore = defineStore('auth', () => {
         requiresPasswordChange.value = false;
         // Cookie-only (prod): não persiste o token; a sessão vive no cookie
         // httpOnly. Dev: mantém no localStorage (auth cross-site por Bearer).
-        if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', data.sessionToken);
+        if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', tokenDoLogin);
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
         // Push já autorizado neste aparelho: a assinatura passa a seguir a
         // conta que acabou de entrar. Sem isto, num celular compartilhado
@@ -338,9 +348,10 @@ export const useAuthStore = defineStore('auth', () => {
 
         const resp = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/logout`, {
           method: 'POST',
+          credentials: CREDENCIAIS_DA_SESSAO,
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${sessionToken.value}`,
+            ...cabecalhoDeSessao(),
             'x-device-info': JSON.stringify({
               user_agent:         deviceInfo.user_agent,
               device_type:        deviceInfo.device_type,
@@ -398,6 +409,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (!AUTENTICA_POR_COOKIE && !token) {
       sessionToken.value = null;
       user.value = null;
+      // Sem sessão não há lente (2026-12-19): ela fica guardada no aparelho e,
+      // sem isto, a vitrine deslogada abria "como" o último grupo usado.
+      setGrupoContexto(null);
       return true;
     }
 
@@ -456,6 +470,9 @@ export const useAuthStore = defineStore('auth', () => {
         consentStatus.value = null;
       exclusaoPendente.value = null;
         localStorage.removeItem('sessionToken');
+        // A sessão acabou sem passar pelo "Sair" (expirou, foi revogada, a
+        // conta foi apagada): a lente do grupo cai junto, como no logout.
+        setGrupoContexto(null);
       } else {
         // 5xx / 429: the server is unwell, not the session. Keep the token —
         // the next request re-validates it — and just report we know nothing
@@ -530,7 +547,7 @@ export const useAuthStore = defineStore('auth', () => {
     ok: boolean; secret?: string; qrCodeUrl?: string; backupCodes?: string[]; error?: string
   }> => {
     try {
-      const headers: Record<string, string> = overrideToken
+      const headers: Record<string, string> = overrideToken && !AUTENTICA_POR_COOKIE
         ? { 'Authorization': `Bearer ${overrideToken}` }
         : {};
       const res = await api.post('/auth/2fa/setup', { senha }, { headers });
@@ -542,7 +559,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const verifySetup2FA = async (token: string, overrideToken?: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const headers: Record<string, string> = overrideToken
+      const headers: Record<string, string> = overrideToken && !AUTENTICA_POR_COOKIE
         ? { 'Authorization': `Bearer ${overrideToken}` }
         : {};
       const res = await api.post('/auth/2fa/verify-setup', { token }, { headers });
@@ -631,6 +648,9 @@ export const useAuthStore = defineStore('auth', () => {
       const deviceInfo = getDeviceInfo();
       const res = await fetch(`${apiBase}/auth/2fa/verify-login`, {
         method: 'POST',
+        // O cookie da sessão é gravado nesta resposta (A07-2): sem 'include' o
+        // navegador o descartaria quando a API está em outro subdomínio.
+        credentials: CREDENCIAIS_DA_SESSAO,
         headers: {
           'Content-Type': 'application/json',
           'x-device-info': JSON.stringify({
@@ -652,7 +672,7 @@ export const useAuthStore = defineStore('auth', () => {
       pendingTwoFactorEmail.value = null;
       pendingTwoFactorToken.value = null;
       // Hold in pending state — Login.vue will commit after the trust prompt
-      pendingSessionToken.value = data.sessionToken;
+      pendingSessionToken.value = AUTENTICA_POR_COOKIE ? SENTINELA_COOKIE : data.sessionToken;
       pendingUser.value  = (data.user as User) ?? null;
       pendingIsAdmin.value = data.isAdmin === true;
       pendingHasLegalAccess.value = data.hasLegalAccess === true;

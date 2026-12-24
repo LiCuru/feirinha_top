@@ -69,7 +69,8 @@ describe('Aviso à moderação do que chega para conferir (D143)', () => {
         const [aviso] = await avisos(moderadora.id, 'moderacao_identidade_enviada');
         expect(aviso.titulo).toBe('Documento de identidade para conferir');
         expect(aviso.corpo).toContain('Pessoa de Teste enviou o documento de identidade');
-        expect((await destinoDe(aviso)).url).toBe('/moderacao?aba=identidades');
+        // D160: o endereço leva o id do pedido, e a tela abre o cartão dele.
+        expect((await destinoDe(aviso)).url).toBe(`/moderacao?aba=identidades&pedido=${aviso.ref_id}`);
         // Quem enviou não recebe aviso do próprio envio.
         expect(await avisos(pessoa.id, 'moderacao_identidade_enviada')).toHaveLength(0);
     });
@@ -80,7 +81,7 @@ describe('Aviso à moderação do que chega para conferir (D143)', () => {
         expect(aviso.corpo).toContain('O grupo Grupo do Aviso pediu para vender');
         expect(aviso.ref_id).toBe(req.id);
         const destino = await destinoDe(aviso);
-        expect(destino.url).toBe('/moderacao?aba=grupos');
+        expect(destino.url).toBe(`/moderacao?aba=grupos&pedido=${req.id}`);
         // A referência é de um grupo, mas a Moderação não existe sob a lente dele.
         expect(destino.lente).toBe('eu');
         expect(destino.grupo).toBeNull();

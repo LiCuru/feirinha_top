@@ -50,30 +50,46 @@ async function escolher(wrapper: ReturnType<typeof mount>, value: string) {
 beforeEach(() => { vi.clearAllMocks(); apiMock.get.mockResolvedValue(ok(VAZIO)) })
 
 describe('CadastroFiscalForm', () => {
-    it('sem resposta: nenhuma opção marcada, nada gravado, orientação para marcar; marcar "Nenhum" grava na hora', async () => {
-        apiMock.put.mockResolvedValue(ok({ ...VAZIO, respondido: true, perfil_fiscal_em: '2026-10-10T12:00:00Z' }))
+    // 2026-12-23: a ajuda abre numa janela por cima; sair para a página de
+    // ajuda apagava o que a pessoa já tinha digitado no "Quero vender".
+    it('"O que é isso?" abre a ajuda numa janela, sem sair da tela nem desmarcar a opção', async () => {
         const w = await mountForm()
-        expect(w.findAll('input[type="radio"]').some((r) => (r.element as HTMLInputElement).checked)).toBe(false)
-        expect(w.text()).toContain('Marque uma opção')
+        await escolher(w, 'mei')
+        expect(document.body.textContent).not.toContain('Como anexo a nota da venda?')
+        await w.find('[data-test="fiscal-ajuda"]').trigger('click')
+        await flushPromises()
+        const ajuda = document.querySelector('[data-test="fiscal-ajuda-janela"]')?.textContent
+        expect(ajuda).toContain('Como emitir minha nota?')
+        expect(ajuda).toContain('Nota Fiscal Fácil')
+        expect(ajuda).toContain('Operadores')
+        expect(ajuda).not.toContain('Como peço minha nota?')
+        expect(ajuda).toContain('Como anexo a nota da venda?')
+        const mei = w.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'mei')!
+        expect((mei.element as HTMLInputElement).checked).toBe(true)
+        w.unmount()
+    })
+
+    // D161 (2026-12-20): a opção "Nenhum — só CPF" saiu do cadastro.
+    it('sem resposta: nenhuma opção marcada, nada gravado, orientação para marcar; "Nenhum" não existe mais', async () => {
+        const w = await mountForm()
+        const radios = w.findAll('input[type="radio"]')
+        expect(radios.map((r) => (r.element as HTMLInputElement).value)).toEqual(['mei', 'ie', 'cnpj'])
+        expect(radios.some((r) => (r.element as HTMLInputElement).checked)).toBe(false)
+        expect(w.find('[data-test="fiscal-sem-opcao"]').text()).toContain('é preciso ter um destes documentos')
+        expect(w.text()).not.toContain('só CPF')
         expect(w.text()).not.toContain('No site você fica como')
         expect(w.findAll('button').some((b) => /cadastro fiscal/.test(b.text()))).toBe(false)
         expect(apiMock.put).not.toHaveBeenCalled()
-        await escolher(w, 'nenhum')
-        await nextTick()
-        expect(w.text()).toContain('Sem nota fiscal (só CPF)')
-        await esperar(50)
-        expect(apiMock.put).toHaveBeenCalledTimes(1)
-        expect(apiMock.put).toHaveBeenCalledWith('/auth/perfil/cadastro-fiscal', {
-            cnpj: null, razao_social: null, mei: null, inscricao_estadual: null, inscricao_estadual_uf: null,
-        })
-        expect(w.text()).toContain('Respondido em')
+    })
+
+    it('cadastro antigo "só CPF" volta como não respondido: nenhuma opção marcada', async () => {
+        const w = await mountForm({ ...VAZIO, perfil_fiscal_em: '2026-10-10T12:00:00Z' })
+        expect(w.findAll('input[type="radio"]').some((r) => (r.element as HTMLInputElement).checked)).toBe(false)
+        expect(w.text()).toContain('Marque uma opção')
     })
 
     it('deriva o perfil ao vivo conforme a opção e os documentos', async () => {
         const w = await mountForm()
-        await escolher(w, 'nenhum')
-        await nextTick()
-        expect(w.text()).toContain('Sem nota fiscal (só CPF)')
         await escolher(w, 'mei')
         await nextTick()
         expect(w.text()).toContain('MEI — nota quando o comprador pedir')
@@ -237,38 +253,6 @@ describe('CadastroFiscalForm', () => {
         await flushPromises()
         expect(w.find('[data-test="fiscal-cnpj-aviso"]').text()).toContain('Não encontramos este CNPJ')
         expect(apiMock.put).not.toHaveBeenCalled()
-    })
-
-    it('"Nenhum — só CPF": mostra o CPF dos Dados financeiros; sem CPF, manda preencher lá; no grupo o bloco não existe', async () => {
-        apiMock.put.mockResolvedValue(ok({ ...VAZIO, respondido: true, perfil_fiscal_em: '2026-11-27T12:00:00Z' }))
-        const montar = (attrs: string) => mount(defineComponent({
-            components: { NMessageProvider, CadastroFiscalForm },
-            data: () => ({ inicial: VAZIO }),
-            template: `<n-message-provider><cadastro-fiscal-form endpoint="/auth/perfil/cadastro-fiscal" :inicial="inicial" ${attrs} /></n-message-provider>`,
-        }), { global: { plugins: [naive], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
-
-        const comCpf = montar('cpf="52998224725"')
-        await flushPromises()
-        expect(comCpf.find('[data-test="fiscal-cpf-info"]').exists()).toBe(false) // só depois de responder
-        await escolher(comCpf, 'nenhum')
-        await flushPromises()
-        expect(comCpf.find('[data-test="fiscal-cpf-valor"]').text()).toBe('529.982.247-25')
-        expect(comCpf.find('[data-test="fiscal-cpf-info"]').text()).toContain('Dados financeiros')
-        await escolher(comCpf, 'mei')
-        await nextTick()
-        expect(comCpf.find('[data-test="fiscal-cpf-info"]').exists()).toBe(false)
-
-        const semCpf = montar('cpf=""')
-        await flushPromises()
-        await escolher(semCpf, 'nenhum')
-        await flushPromises()
-        expect(semCpf.find('[data-test="fiscal-cpf-falta"]').text()).toContain('Preencha em Dados financeiros')
-
-        const grupo = montar('')
-        await flushPromises()
-        await escolher(grupo, 'nenhum')
-        await flushPromises()
-        expect(grupo.find('[data-test="fiscal-cpf-info"]').exists()).toBe(false)
     })
 
     it('razão social não grava a cada pausa, só no Enter', async () => {

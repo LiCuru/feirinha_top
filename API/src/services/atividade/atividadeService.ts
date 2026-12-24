@@ -1,3 +1,4 @@
+import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
@@ -466,8 +467,12 @@ export class AtividadeService {
     static async restore(atividadeId: string, userId: string) {
         // canManage filtra por existência "viva"; a excluída ainda existe —
         // olha direto e confere a autoria.
-        const a = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { created_by: true, deleted: true } });
+        const a = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { created_by: true, deleted: true, grupo_id: true } });
         if (!a || !a.deleted) throw new NotFoundError('Atividade');
+        // A01-4: a autora de um registro de grupo só o restaura enquanto faz parte.
+        if (a.created_by === userId && a.grupo_id && !(await GrupoAuthService.isMembro(userId, a.grupo_id))) {
+            throw new ForbiddenError('Você não tem permissão para restaurar esta atividade');
+        }
         if (a.created_by !== userId) throw new ForbiddenError('Você não tem permissão para restaurar esta atividade');
         await prisma.atividade.update({ where: { id: atividadeId }, data: { deleted: false, deleted_by: null, deleted_at: null } });
         await this.hist(userId, atividadeId, 'producao_recuperada', `${await this.rotuloHist(atividadeId)} recuperada`);

@@ -224,20 +224,34 @@ Confira estas, uma por uma:
 | `FRONTEND_BASE_URL` | `https://SEU-DOMINIO`. Os links dos e-mails saem daqui, e o endereço entra sozinho na lista de sites aceitos pela API. |
 | `TURNSTILE_SECRET_KEY` | A chave secreta do Turnstile. |
 | `EMAIL_VERIFY_SECRET`, `PASSWORD_PEPPER`, `SESSION_TOKEN_PEPPER`, `ARGON2_PEPPER` | Um `openssl rand -base64 48` para cada. |
+| `TWO_FACTOR_SECRET_KEY` | `openssl rand -hex 32` (64 caracteres hexadecimais). Cifra no banco a semente do 2FA de aplicativo. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Par novo: `npx web-push generate-vapid-keys`. |
 | `SPACES_*` | O acervo de arquivos. Com Cloudflare R2, `SPACES_PRIVATE_BUCKET` é obrigatória. |
 | `SIGHTENGINE_API_USER`, `SIGHTENGINE_API_SECRET` | Preenchidas. Sem elas as fotos entram **sem conferência**. |
 | `NOME_DA_FEIRINHA` | O mesmo nome dado na imagem das telas. |
 | `MOTOBOY`, `ZARC_E_CLIMA` | **Sem a linha**, se a sua feirinha não vai usar o motoboy pelo WhatsApp ou as telas do risco ZARC. Num servidor as duas vêm desligadas: as rotas dessas partes não existem (respondem 404) e o app esconde as telas. `=true` liga cada uma. |
 
-Com `NODE_ENV=production` a API **se recusa a subir** se faltar
-`TURNSTILE_SECRET_KEY`, `FRONTEND_BASE_URL`, `EMAIL_VERIFY_SECRET` ou, com
-R2, `SPACES_PRIVATE_BUCKET`. O registro diz o que falta
+Com `NODE_ENV=production` a API **se recusa a subir** se:
+
+- faltar `TURNSTILE_SECRET_KEY`, `FRONTEND_BASE_URL`, `EMAIL_VERIFY_SECRET`,
+  `PASSWORD_PEPPER`, um entre `SESSION_TOKEN_PEPPER` e `ARGON2_PEPPER`,
+  `TWO_FACTOR_SECRET_KEY` (64 hexadecimais) ou, com R2,
+  `SPACES_PRIVATE_BUCKET`;
+- um desses segredos estiver com o texto de exemplo do repositório ou tiver
+  menos de 32 caracteres;
+- alguma chave de desenvolvimento estiver ligada (a tabela de "o que nunca
+  pode estar no servidor", mais abaixo).
+
+Ela também não sobe com `NODE_ENV` vazio ou com um valor que não seja
+`production`, `staging`, `development` ou `test` — um `prod` digitado errado
+poria o servidor em modo de desenvolvimento. O `compose.yaml` do servidor fixa
+`NODE_ENV=production` por cima do `.env`. O registro diz o que falta
 (`docker compose logs api`).
 
 **Guarde uma cópia do `.env` fora do servidor**, num cofre de senhas. Perder
 o `PASSWORD_PEPPER` significa que nenhuma conta consegue mais entrar; trocar
-o `SESSION_TOKEN_PEPPER` desloga todo mundo.
+o `SESSION_TOKEN_PEPPER` desloga todo mundo; perder a `TWO_FACTOR_SECRET_KEY`
+obriga quem usa o 2FA de aplicativo a configurá-lo de novo.
 
 Use chaves de serviço separadas quando o serviço permitir: a chave do acervo
 de fotos só alcança os buckets do site; a do backup, só o bucket de backup.
@@ -456,6 +470,10 @@ valor "para depois".
 | `PERMISSIVE_DEV_CORS=true`, `DEV_CORS_ALLOW_ORIGINS` | Qualquer site falaria com a API pelo navegador de quem está logada. |
 | Chaves de teste (Turnstile de teste, `TEST-…` do Mercado Pago, `MELHOR_ENVIO_SANDBOX=true`) | Captcha que aprova tudo, pagamento ou etiqueta de mentira. |
 | `PIX_BANCO_SIMULADOR=true` | Banco de mentira no lugar do banco do grupo. O código recusa com `NODE_ENV=production`, mas a segunda trava é não ter a linha. |
+| `CORS_DEBUG=true`, `ENABLE_DEBUG_ROUTES=true`, `DEBUG_HTTP=true`, `DEBUG_FORCE_PERMISSIVE=true` | Páginas e registros de depuração (cabeçalhos, endereços completos dos pedidos). |
+| `IDENTIDADE_EXIGIR=false` | A moderação abriria documentos de outras pessoas sem ter a própria identidade conferida. |
+
+Desde 2026-12-21 a API **não sobe** em produção com `PERMISSIVE_DEV_CORS`, `DEBUG_FORCE_PERMISSIVE`, `DEV_DISABLE_RATE_LIMIT`, `DEV_CORS_ALLOW_ORIGINS`, `FEDERACAO_DEV_INSEGURO`, `PIX_BANCO_SIMULADOR` (ou `PIX_BANCO_<n>_SIMULADOR`), `CORS_DEBUG`, `ENABLE_DEBUG_ROUTES`, `DEBUG_HTTP` ligadas, nem com `IDENTIDADE_EXIGIR=false`.
 
 Também nunca no servidor: `scripts/federacao-dev.sh`,
 `scripts/subir.sh`, os `seed-*.ts` (criam contas com senha escrita no
@@ -559,6 +577,20 @@ E de fora:
 | A cada atualização grande do Node | `npx jest tests/services/federacao`, no seu computador. |
 | Ao trocar qualquer chave | Atualizar também a cópia do `.env` guardada fora do servidor. |
 | Quando o sistema avisar reinício pendente | Reiniciar a máquina, fora do horário de feira. |
+
+**Sozinha, toda madrugada:** às 4h (horário de Brasília) o servidor confere se
+as contas de venda, repasse e as telas de Finanças fecham. Tudo fechando, só
+escreve `[ConferenciaFinancas] tudo fecha` no log; se algum número não fecha,
+quem tem a permissão de moderação recebe um aviso no sino e a lista completa
+vai para o log (`docker compose logs api | grep -A30 ConferenciaFinancas`).
+Ela só lê. `CONFERENCIA_FINANCAS=false` no `.env` desliga. Para rodar na hora,
+de dentro do servidor:
+
+```sh
+docker compose exec api node -e "require('./dist/services/gasto/conferenciaFinancasService').conferirFinancas().then(r=>{console.log(require('./dist/services/gasto/conferenciaFinancasService').textoDaConferencia(r));process.exit(r.problemas.length?1:0)})"
+```
+
+O que cada prova quer dizer: `docs/COMO_CONFERIR_AS_CONTAS.md`.
 
 ## 15. O que falta
 

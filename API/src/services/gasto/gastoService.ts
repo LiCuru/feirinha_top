@@ -12,6 +12,12 @@ import { fetchUserProfiles, fetchGrupoRefs } from '../marketplace/marketplaceUti
 import { rotuloAtividade, isAtividadeTipo } from '../atividade/atividadeRotulo';
 import { CardHistoricoService, type CardRef } from '../historico/cardHistoricoService';
 import { ImageService } from '../content/imageService';
+import { EARNING_STATUS, periodoDeVendaWhere, itemVendidoSelect, itemLiquido } from './vendasDoResumo';
+import { resumoComissao } from './resumoComissao';
+import { resumoMinhaParte } from './resumoMinhaParte';
+import { mascararParaConsulta } from './resumoConsulta';
+import { resumoFreteETarifa } from './resumoFrete';
+import { comFotosEDescricao } from './resumoFotos';
 
 /**
  * Fotos de lançamento no cofre (2026-12-12). A foto de um gasto ou de um
@@ -66,17 +72,6 @@ export interface RecorteProprio { pessoaIds: string[] }
 
 /** Filtro "de quem é" do resumo: nada, só o grupo (sem responsável), ou um conjunto de pessoas. */
 type DonoFiltro = { modo: 'nenhum' } | { modo: 'grupo' } | { modo: 'pessoas'; ids: Set<string> };
-
-/**
- * Pré-filtro de período para consultas de VENDAS: a data da venda é o
- * pagamento (ou o pedido, enquanto não pago). O intervalo é folgado de
- * propósito; o dia exato é decidido depois, em memória, por `contemInstante`.
- * Sem período = sem filtro (lê tudo, como antes).
- */
-function periodoDeVendaWhere(janela: { de: string | null; ate: string | null }): Prisma.CompraWhereInput {
-    const r = intervaloFolgadoDaJanela(janela);
-    return r ? { OR: [{ paid_at: r }, { paid_at: null, timestamp: r }] } : {};
-}
 
 export class GastoService {
     // ── Histórico do card (2026-10-23) ──────────────────────────────────────────
@@ -1234,6 +1229,41 @@ export class GastoService {
         return { produtoArtesanalId, produtoVendaId: null as string | null };
     }
 
+    /**
+     * Os cards em que EU posso registrar horas nesta lente (2026-12-23): os
+     * anúncios e os produtos que `resolveHorasAlvo` aceita. Fora da lente, os
+     * meus; na lente, todos os do grupo — a hora é da pessoa, e ela pode ter
+     * trabalhado num anúncio que não é dela ("Do grupo" ou de outra pessoa).
+     *
+     * Existe porque a face "Minhas finanças" só traz os cards de que sou dona:
+     * num grupo em que tudo é "Do grupo" o resumo vinha sem card nenhum, e o
+     * "+ Registrar horas" ao lado do gráfico não tinha o que oferecer.
+     * Só nomes e ids: nada de valor, venda ou dono.
+     */
+    static async cardsParaHoras(userId: string, grupoId: string | null = null) {
+        const anuncios = await prisma.produtoVenda.findMany({
+            where: { excluido_em: null, ...(grupoId ? { grupo_vendedor_id: grupoId } : { usuario_vendedor_id: userId, grupo_vendedor_id: null }) },
+            orderBy: { created_at: 'asc' },
+            select: {
+                id: true,
+                titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
+                atividades: { select: { atividade: { select: { deleted: true, produto_artesanal_id: true } } } },
+            },
+        });
+        // Produto com anúncio vive no card do anúncio (D67): só os soltos entram.
+        const comAnuncio = new Set<string>();
+        for (const pv of anuncios) for (const { atividade: a } of pv.atividades) if (!a.deleted && a.produto_artesanal_id) comAnuncio.add(a.produto_artesanal_id);
+        const produtos = await prisma.produtoArtesanal.findMany({
+            where: { deleted_at: null, ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }) },
+            orderBy: { created_at: 'asc' },
+            select: { id: true, produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } },
+        });
+        return [
+            ...anuncios.map((pv) => ({ tipo: 'anuncio' as const, id: pv.id, nome: pv.titulos[0]?.titulo ?? 'Produto do mercado' })),
+            ...produtos.filter((pa) => !comAnuncio.has(pa.id)).map((pa) => ({ tipo: 'produto' as const, id: pa.id, nome: pa.produto_nomes[0]?.nome ?? 'Produto artesanal' })),
+        ];
+    }
+
     private static parseHoras(v: unknown): number {
         const n = typeof v === 'number' ? v : Number(v);
         if (!Number.isFinite(n) || n <= 0) throw new ValidationError('Horas deve ser maior que zero');
@@ -1292,7 +1322,8 @@ export class GastoService {
         if (!existing) throw new NotFoundError('Registro de horas');
         // As horas são da pessoa: quem registrou sempre edita/apaga as suas
         // (2026-10-23, também na lente); no grupo, quem gere o financeiro também.
-        if (existing.created_by === userId) return;
+        // A01-4: no grupo, só enquanto ainda faz parte dele.
+        if (existing.created_by === userId && (!existing.grupo_id || (await GrupoAuthService.isMembro(userId, existing.grupo_id)))) return;
         if (existing.grupo_id) {
             if (!(await GrupoAuthService.hasGrupoGrant(userId, existing.grupo_id, 'financeiro', 'gerenciar'))) throw new NotFoundError('Registro de horas');
         } else {
@@ -1534,7 +1565,8 @@ export class GastoService {
         /** `status` (2026-10-17): a etapa do pedido — a tela marca o que foi pago mas ainda não entregue. */
         /** `cliente` (2026-10-19): nome de quem comprou — pessoa (perfil público) ou
          *  grupo comprador (razão social / nome). É o rótulo da venda no card. */
-        type VendaCompraLinha = { compra_id: string; data: Date; quantidade: number; receita: number; status: string; cliente: string | null };
+        /** `devolvidas` (2026-12-23): unidades que voltaram em devolução — já fora de `quantidade` e `receita`. */
+        type VendaCompraLinha = { compra_id: string; data: Date; quantidade: number; receita: number; status: string; cliente: string | null; devolvidas: number };
         /** `responsavel`: a dona do anúncio (2026-10-14) — o "trocar dono" do card
          *  troca nela quando a linha não tem produção por trás. */
         type VendaGroup = { produto_id: string; titulo: string; unidades: number; receita: number; compras: VendaCompraLinha[]; responsavel: ResponsavelEmbed | null; do_grupo: boolean };
@@ -1690,7 +1722,6 @@ export class GastoService {
         // A sale counts as earned once it's paid and not refunded/cancelled. Each
         // sold product is mapped to its card (anúncio, or the produto behind
         // its provenance link).
-        const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
         // Grupo mode earns through the grupo's listings (grupo_vendedor_id);
         // personal mode through the user's own sales.
         let grupoPostIds: string[] | null = null;
@@ -1713,8 +1744,8 @@ export class GastoService {
                 : { compra: { usuario_vendedor_id: userId, grupo_vendedor_id: null, status: { in: EARNING_STATUS }, ...periodoVenda } },
             select: {
                 post_id: true,
-                quantidade: true,
-                preco_unitario_snapshot: true,
+                // Quantidade, preço e o que já voltou em devolução (./vendasDoResumo.ts).
+                ...itemVendidoSelect,
                 titulo_snapshot: true,
                 compra: { select: { id: true, paid_at: true, timestamp: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true, comprador_razao_social: true } },
             },
@@ -1733,152 +1764,36 @@ export class GastoService {
         // venda das 22:00 é do dia em que foi feita, não do seguinte.
         const inRangeSale = (c: { paid_at: Date | null; timestamp: Date }): boolean =>
             janela.contemInstante(c.paid_at ?? c.timestamp);
-        // ── Frete — card PRÓPRIO, fora dos totais ─────────────────────────
-        // O que entrou de frete nas vendas (correios ou entrega na cidade,
-        // pago pelo comprador) e o que saiu no balcão dos Correios
-        // (frete_custo_real, informado na baixa da entrega). Não soma em
-        // total_geral/total_earned: os totais são de produção e produto —
-        // frete é repasse de custo, não receita nem gasto de produção.
-        // Filtrando por dono, o frete fica de fora: ele é do grupo, não de
-        // uma pessoa — e a face "Minhas finanças" tem as entregas próprias.
-        const freteRows = filtrando ? [] : await prisma.compra.findMany({
-            where: grupoId
-                ? { grupo_vendedor_id: grupoId, status: { in: EARNING_STATUS }, ...periodoVenda }
-                : { usuario_vendedor_id: userId, grupo_vendedor_id: null, status: { in: EARNING_STATUS }, ...periodoVenda },
-            select: {
-                id: true,
-                status: true,
-                total_amount: true,
-                frete_metodo: true,
-                frete_valor: true,
-                frete_custo_real: true,
-                paid_at: true,
-                timestamp: true,
-                itens: { select: { titulo_snapshot: true, quantidade: true, preco_unitario_snapshot: true } },
-                // O que já foi PAGO ao membro que fez a entrega (repasse com
-                // papel 'entrega') — a saída que espelha o recebido local, como
-                // o custo_real espelha o recebido Correios. Só existe no fluxo
-                // de grupo; em vendas pessoais a lista vem vazia — a lente
-                // pessoal fica limpa por construção, não por filtro no front.
-                // `usuario_id` vira NOME público adiante; o snapshot de
-                // pix_key do repasse NUNCA entra neste payload.
-                repasses: { where: { papel: 'entrega' }, select: { valor: true, usuario_id: true } },
-            },
-        });
-        // Extrato do frete: uma linha por movimento (recebido na venda, pago na
-        // postagem), referenciando o pedido — nunca o comprador. A linha de
-        // recebido Correios sem custo_real ainda é "postagem pendente": é
-        // exatamente onde o saldo do card está temporariamente inflado.
-        interface FreteMovimento { compra_id: string; data: Date; metodo: string; tipo: 'recebido' | 'pago'; valor: number; pendente: boolean }
-        // Resumo FINANCEIRO do pedido para o modal do extrato — itens, total,
-        // status e números do frete. Deliberadamente sem comprador/endereço:
-        // acesso a finanças não é acesso operacional; a visão completa vive em
-        // Entregas/Vendas, onde os grants certos são checados.
-        interface FretePedidoItem { titulo: string; quantidade: number; valor_unitario: number }
-        // `entregador` é identidade PÚBLICA (nome + slug do perfil /u/:slug) —
-        // nunca a chave Pix do repasse.
-        interface FreteEntregador { nome: string | null; username_slug: string | null }
-        interface FretePedido { compra_id: string; data: Date; status: string; metodo: string; total: number; frete_recebido: number; frete_pago: number | null; frete_pago_entregador: number | null; entregador: FreteEntregador | null; itens: FretePedidoItem[] }
-        const freteExtrato: FreteMovimento[] = [];
-        const fretePedidos: FretePedido[] = [];
-        // compra_id → id de quem recebeu o repasse de entrega (UM por compra —
-        // invariante de uq_repasse_entrega_unica); hidratado em lote para o
-        // nome público depois do loop.
-        const entregadorIdPorPedido = new Map<string, string>();
-        const frete = { recebido_correios: 0, recebido_local: 0, pago_correios: 0, pago_entregador: 0, extrato: [] as FreteMovimento[], pedidos: [] as FretePedido[] };
-        for (const f of freteRows) {
-            if (!inRangeSale(f)) continue;
-            const data = f.paid_at ?? f.timestamp;
-            const valor = Number(f.frete_valor ?? 0);
-            // Repasses de papel 'entrega' já pagos deste pedido (regime de
-            // caixa, como o custo_real). Atribuídos à data do pedido para as
-            // linhas do mesmo pedido ficarem juntas no extrato.
-            const pagoEntregador = f.repasses.reduce((s, r) => s + Number(r.valor), 0);
-            if (valor > 0 && f.frete_metodo === 'correios') frete.recebido_correios += valor;
-            else if (valor > 0 && f.frete_metodo === 'local') frete.recebido_local += valor;
-            const temMovimento = (valor > 0 && (f.frete_metodo === 'correios' || f.frete_metodo === 'local')) || f.frete_custo_real != null || pagoEntregador > 0;
-            if (valor > 0 && (f.frete_metodo === 'correios' || f.frete_metodo === 'local')) {
-                freteExtrato.push({
-                    compra_id: f.id, data, metodo: f.frete_metodo, tipo: 'recebido', valor: round(valor),
-                    pendente: f.frete_metodo === 'correios' && f.frete_custo_real == null,
-                });
-            }
-            if (f.frete_custo_real != null) {
-                frete.pago_correios += Number(f.frete_custo_real);
-                freteExtrato.push({
-                    compra_id: f.id, data, metodo: 'correios', tipo: 'pago',
-                    valor: round(Number(f.frete_custo_real)), pendente: false,
-                });
-            }
-            if (pagoEntregador > 0) {
-                frete.pago_entregador += pagoEntregador;
-                freteExtrato.push({
-                    compra_id: f.id, data, metodo: 'entregador', tipo: 'pago',
-                    valor: round(pagoEntregador), pendente: false,
-                });
-                const entregadorId = f.repasses.find((r) => r.usuario_id)?.usuario_id;
-                if (entregadorId) entregadorIdPorPedido.set(f.id, entregadorId);
-            }
-            if (temMovimento) {
-                fretePedidos.push({
-                    compra_id: f.id, data, status: f.status, metodo: f.frete_metodo ?? 'local',
-                    total: round(Number(f.total_amount ?? 0)),
-                    frete_recebido: round(valor),
-                    frete_pago: f.frete_custo_real != null ? round(Number(f.frete_custo_real)) : null,
-                    frete_pago_entregador: pagoEntregador > 0 ? round(pagoEntregador) : null,
-                    entregador: null,
-                    itens: f.itens.map((i) => ({
-                        titulo: i.titulo_snapshot ?? 'Produto',
-                        quantidade: i.quantidade,
-                        valor_unitario: round(Number(i.preco_unitario_snapshot)),
-                    })),
-                });
-            }
-        }
-        frete.recebido_correios = round(frete.recebido_correios);
-        frete.recebido_local = round(frete.recebido_local);
-        frete.pago_correios = round(frete.pago_correios);
-        frete.pago_entregador = round(frete.pago_entregador);
-        // Nome público de quem entregou, para o modal do pedido. Quem vê o
-        // resumo do grupo tem financeiro/visualizar — o MESMO grant das telas
-        // de repasse, que já mostram os favorecidos; nada de exposição nova.
-        const todosEntregadorIds = [...new Set(entregadorIdPorPedido.values())];
-        if (todosEntregadorIds.length) {
-            const perfis = await fetchUserProfiles(todosEntregadorIds);
-            for (const p of fretePedidos) {
-                const id = entregadorIdPorPedido.get(p.compra_id);
-                const perfil = id ? perfis.get(id) : undefined;
-                if (perfil) p.entregador = { nome: perfil.nome, username_slug: perfil.username_slug };
-            }
-        }
-        // Mais recente primeiro; dentro do mesmo pedido, recebido antes de pago.
-        frete.extrato = freteExtrato.sort((a, b) =>
-            b.data.getTime() - a.data.getTime()
-            || a.compra_id.localeCompare(b.compra_id)
-            || (a.tipo === 'recebido' ? -1 : 1));
-        frete.pedidos = fretePedidos;
+        // Frete e tarifa do banco: cards próprios, fora dos totais (./resumoFrete.ts).
+        const { frete, tarifa_banco } = await resumoFreteETarifa({ filtrando, grupoId, userId, periodoVenda, inRangeSale });
 
         const salesByProduct = new Map<string, VendaGroup>();
         for (const v of vendaRows) {
             if (!inRangeSale(v.compra)) continue;
-            const receita = Number(v.preco_unitario_snapshot) * v.quantidade;
+            // Líquido de devolução: o que voltou e foi reembolsado não é venda.
+            // Item devolvido inteiro some da linha.
+            const liquido = itemLiquido(v);
+            if (liquido.quantidade <= 0) continue;
+            const receita = liquido.valor;
             const agg = salesByProduct.get(v.post_id)
                 ?? { produto_id: v.post_id, titulo: v.titulo_snapshot ?? 'Produto', unidades: 0, receita: 0, compras: [], responsavel: null, do_grupo: false };
-            agg.unidades += v.quantidade;
+            agg.unidades += liquido.quantidade;
             agg.receita += receita;
             // Variantes do mesmo produto na mesma compra fundem numa linha.
             const linha = agg.compras.find((l) => l.compra_id === v.compra.id);
             if (linha) {
-                linha.quantidade += v.quantidade;
+                linha.quantidade += liquido.quantidade;
                 linha.receita = round(linha.receita + receita);
+                linha.devolvidas += liquido.devolvidas;
             } else {
                 agg.compras.push({
                     compra_id: v.compra.id,
                     data: v.compra.paid_at ?? v.compra.timestamp,
-                    quantidade: v.quantidade,
+                    quantidade: liquido.quantidade,
                     receita: round(receita),
                     status: v.compra.status,
                     cliente: clienteDe(v.compra),
+                    devolvidas: liquido.devolvidas,
                 });
             }
             salesByProduct.set(v.post_id, agg);
@@ -2135,120 +2050,7 @@ export class GastoService {
             // Order by overall financial footprint (gastos + ganhos) per species.
             .sort((a, b) => (b.total + b.earned) - (a.total + a.earned));
 
-        // ── Row thumbnails ───────────────────────────────────────────────────
-        // A picture per row: the produto artesanal's own photo (a species row
-        // only has the photos of the anúncios sold under it). Batch-resolved,
-        // best-effort: rows without photos just render without a thumb.
-        const MAX_FOTOS_POR_LINHA = 8;
-        const paIdsComFoto = por_especie.filter((e) => e.produto_artesanal_id).map((e) => e.produto_artesanal_id as string);
-        const fotosPorPa = new Map<string, string[]>();
-        // 2026-10-23: o card de Finanças mostra e edita a descrição e as fotos da
-        // ENTIDADE da linha (produto artesanal ou anúncio) — por isso, além das
-        // urls do carrossel, as fotos próprias com id (para excluir) e a descrição.
-        const descricaoPorPa = new Map<string, string | null>();
-        const fotosEditaveisPorPa = new Map<string, { id: string; url: string }[]>();
-        const descricaoPorAnuncio = new Map<string, string | null>();
-        const fotosEditaveisPorAnuncio = new Map<string, { id: string; url: string }[]>();
-        if (paIdsComFoto.length) {
-            const pas = await prisma.produtoArtesanal.findMany({
-                where: { id: { in: paIdsComFoto } },
-                select: {
-                    id: true,
-                    produto_descricoes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { descricao: true } },
-                    produto_imagens: {
-                        where: { deleted: false },
-                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
-                        take: MAX_FOTOS_POR_LINHA,
-                        select: { id: true, imagem: { select: { imagem_url: true } } },
-                    },
-                },
-            });
-            for (const pa of pas) {
-                const lista = pa.produto_imagens.map((pi) => pi.imagem?.imagem_url).filter((u): u is string => !!u);
-                if (lista.length) fotosPorPa.set(pa.id, lista);
-                descricaoPorPa.set(pa.id, pa.produto_descricoes[0]?.descricao ?? null);
-                fotosEditaveisPorPa.set(pa.id, pa.produto_imagens.flatMap((pi) => pi.imagem?.imagem_url ? [{ id: pi.id, url: pi.imagem.imagem_url }] : []));
-            }
-        }
-        // Fotos dos ANÚNCIOS vendidos na linha entram no carrossel DEPOIS das
-        // fotos de produção (produto artesanal): a farinha vendida sob a
-        // mandioca aparece no card da mandioca. Para a linha sem produção
-        // fotografável (espécie, ou linha por-produto — produto_row_id) elas
-        // são as únicas fotos.
-        const MAX_FOTOS_COM_ANUNCIOS = 12;
-        const fotosPorProduto = new Map<string, string[]>();
-        const produtoIdsFoto = [...new Set(por_especie.flatMap((e) => [...e.vendas.map((v) => v.produto_id), ...(e.produto_row_id ? [e.produto_row_id] : [])]))];
-        if (produtoIdsFoto.length) {
-            const prods = await prisma.produtoVenda.findMany({
-                where: { id: { in: produtoIdsFoto } },
-                select: {
-                    id: true,
-                    descricoes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { descricao: true } },
-                    imagens: {
-                        where: { deleted: false },
-                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
-                        take: MAX_FOTOS_POR_LINHA,
-                        select: { id: true, imagem: { select: { imagem_url: true } } },
-                    },
-                },
-            });
-            for (const p of prods) {
-                const lista = p.imagens.map((pi) => pi.imagem?.imagem_url).filter((u): u is string => !!u);
-                if (lista.length) fotosPorProduto.set(p.id, lista);
-                descricaoPorAnuncio.set(p.id, p.descricoes[0]?.descricao ?? null);
-                fotosEditaveisPorAnuncio.set(p.id, p.imagens.flatMap((pi) => pi.imagem?.imagem_url ? [{ id: pi.id, url: pi.imagem.imagem_url }] : []));
-            }
-        }
-        // Anúncios ligados à linha pela PROVENIÊNCIA (produto_venda_atividade),
-        // vendidos ou não no período (2026-10-16): o produto criado pelo
-        // "+ produção" do anúncio (D65) não tem foto própria, mas o anúncio tem.
-        const ativIdsLinha = [...new Set(por_especie.flatMap((e) => e.atividades_producao.map((a) => a.id)))];
-        const fotosPorAtividade = new Map<string, string[]>();
-        if (ativIdsLinha.length) {
-            const vinculos = await prisma.produtoVendaAtividade.findMany({
-                where: { atividade_id: { in: ativIdsLinha }, produto: { excluido_em: null } },
-                select: {
-                    atividade_id: true,
-                    produto: {
-                        select: {
-                            imagens: {
-                                where: { deleted: false },
-                                orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
-                                take: MAX_FOTOS_POR_LINHA,
-                                select: { imagem: { select: { imagem_url: true } } },
-                            },
-                        },
-                    },
-                },
-            });
-            for (const v of vinculos) {
-                const lista = fotosPorAtividade.get(v.atividade_id) ?? [];
-                for (const pi of v.produto.imagens) {
-                    const url = pi.imagem?.imagem_url;
-                    if (url && !lista.includes(url)) lista.push(url);
-                }
-                if (lista.length) fotosPorAtividade.set(v.atividade_id, lista);
-            }
-        }
-        const por_especie_com_foto = por_especie.map((e) => {
-            const producao = e.produto_artesanal_id ? fotosPorPa.get(e.produto_artesanal_id) ?? [] : [];
-            const imagens = [...producao];
-            const addAnuncio = (urls: string[]) => {
-                for (const url of urls) {
-                    if (imagens.length < MAX_FOTOS_COM_ANUNCIOS && !imagens.includes(url)) imagens.push(url);
-                }
-            };
-            // D67: na linha do anúncio, as fotos do anúncio vêm primeiro.
-            if (e.produto_row_id) addAnuncio(fotosPorProduto.get(e.produto_row_id) ?? []);
-            for (const v of e.vendas) addAnuncio(fotosPorProduto.get(v.produto_id) ?? []);
-            for (const a of e.atividades_producao) addAnuncio(fotosPorAtividade.get(a.id) ?? []);
-            // Entidade editável da linha (2026-10-23): anúncio ou produto artesanal.
-            const descricao = e.produto_row_id ? descricaoPorAnuncio.get(e.produto_row_id) ?? null
-                : e.produto_artesanal_id ? descricaoPorPa.get(e.produto_artesanal_id) ?? null : null;
-            const fotos_editaveis = e.produto_row_id ? fotosEditaveisPorAnuncio.get(e.produto_row_id) ?? []
-                : e.produto_artesanal_id ? fotosEditaveisPorPa.get(e.produto_artesanal_id) ?? [] : [];
-            return { ...e, imagens, imagem_url: imagens[0] ?? null, descricao, fotos_editaveis };
-        });
+        const por_especie_com_foto = await comFotosEDescricao(por_especie);
 
         const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
         const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0) + atividadesGanho);
@@ -2267,7 +2069,7 @@ export class GastoService {
             : null;
 
         return {
-            total_geral, total_earned, frete,
+            total_geral, total_earned, frete, tarifa_banco,
             from: opts.from ?? null, to: opts.to ?? null, dono: donoParam, minha_pessoa_id: minhaPessoaId,
 
             por_especie: por_especie_com_foto, atividades,
@@ -2283,467 +2085,12 @@ export class GastoService {
     }
 
 
-    /**
-     * Visão "Comissão" de Finanças do grupo (2026-10-13): quanto o GRUPO
-     * ganhou de comissão nas vendas dos membros no período — por produto e
-     * por pessoa, com as compras discriminadas. A parte do grupo é a mesma
-     * que a face "Minhas finanças" mostra a cada membro, só que somada para
-     * todos: bruto da compra × grupo_commission_pct congelado no split.
-     * Autorização é do controller (financeiro/visualizar via lente), como o
-     * ledger do grupo.
-     */
-    /**
-     * Prestação de contas (D79, 2026-11-01): o resumo do grupo da plataforma
-     * como QUALQUER pessoa logada o vê. Mesma forma do resumo da gestora, para
-     * a tela de Finanças desenhar igual, mas sem o que identifica pessoas ou
-     * prova pagamento:
-     *  - "de quem é" some: `responsavel`/`responsaveis`/`responsavel_pessoa_id`
-     *    viram vazios — o gasto de uma pessoa do grupo aparece como gasto do
-     *    grupo (pedido da operadora: "mostre os gastos individuais marcados
-     *    como gastos do grupo");
-     *  - quem comprou (`cliente`), quem lançou (`creator`, `created_by`,
-     *    `registrado_por`) e `minha_pessoa_id` somem;
-     *  - as fotos dos cards ficam (são as dos anúncios e da produção, as
-     *    mesmas da vitrine — pedido da operadora em 2026-11-01); comprovantes
-     *    de pagamento nunca estiveram no resumo (vivem no bucket privado);
-     *  - as fotos dos LANÇAMENTOS (gasto ou ganho) somem (pedido da operadora
-     *    em 2026-12-12): são nota, recibo ou comprovante, e comprovante só vê
-     *    quem é do grupo com acesso a finanças;
-     *  - as HORAS não saem (D89, 2026-11-09): `horas` vira 0, `valor_hora`
-     *    vira null e `registros_horas` vira lista vazia. Hora é anotação da
-     *    própria pessoa e só existe em "Minhas finanças"; a prestação de
-     *    contas é do dinheiro (o que entrou e o que foi gasto);
-     *  - a lista de pedidos do frete (`pedidos`, `extrato`) some — ficam os totais.
-     *  - quem pagou cada mensalidade some (D107, 2026-11-27): o lançamento
-     *    "Mensalidade de <nome>" aparece só como "Mensalidade".
-     * Lista fechada de chaves, aplicada em profundidade: um campo novo no
-     * resumo que caia numa dessas chaves já nasce mascarado; um campo novo
-     * sensível com outro nome precisa entrar aqui (ver tests/services/
-     * consultaFinancas.test.ts).
-     */
-    static mascararParaConsulta<T>(resumo: T): T {
-        const NULOS = new Set(['responsavel', 'responsavel_pessoa_id', 'minha_pessoa_id', 'dono', 'cliente', 'creator', 'created_by', 'registrado_por', 'nota', 'valor_hora']);
-        const VAZIOS = new Set(['responsaveis', 'pedidos', 'extrato', 'registros_horas']);
-        const ZEROS = new Set<string>(['horas']);
-        const walk = (v: unknown): unknown => {
-            if (Array.isArray(v)) return v.map((x) => walk(x));
-            if (v && typeof v === 'object' && !(v instanceof Date)) {
-                const out: Record<string, unknown> = {};
-                for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-                    if (NULOS.has(k)) out[k] = null;
-                    // D107: o lançamento de cada mensalidade paga nasce como
-                    // "Mensalidade de <quem pagou>" (MensalidadeService.
-                    // contabilizar). Quem consulta vê o valor e o dia, não quem.
-                    else if (k === 'nome' && typeof val === 'string' && /^Mensalidade de /i.test(val)) out[k] = 'Mensalidade';
-                    else if (VAZIOS.has(k)) out[k] = [];
-                    else if (ZEROS.has(k)) out[k] = 0;
-                    else out[k] = walk(val);
-                }
-                // 2026-12-12: comprovante é de quem tem acesso às finanças do
-                // grupo. A foto de um lançamento (gasto ou ganho) é nota,
-                // recibo ou comprovante de Pix: em consulta sai vazia. As
-                // fotos dos cards (anúncio, produção) não têm `tipo` e ficam.
-                if ((out.tipo === 'gasto' || out.tipo === 'ganho') && Array.isArray(out.imagens)) out.imagens = [];
-                return out;
-            }
-            return v;
-        };
-        return walk(resumo) as T;
-    }
+    /** Visão "Comissão" de Finanças do grupo — ver ./resumoComissao.ts. */
+    static resumoComissao = resumoComissao;
 
-    static async resumoComissao(grupoId: string, opts: { from?: string | null; to?: string | null } = {}) {
-        const round = (n: number) => Math.round(n * 1e4) / 1e4;
-        // Recorte em dias do calendário do Brasil (utils/diaBrasilia.ts, 2026-10-27).
-        const janela = janelaDeDias(opts.from, opts.to);
-        const inRange = (d: Date) => janela.contemInstante(d);
-        const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
-        const rateio = (total: number, brutos: number[]): number[] => {
-            const soma = brutos.reduce((a, b) => a + b, 0);
-            const out: number[] = [];
-            let acc = 0;
-            for (let i = 0; i < brutos.length; i++) {
-                const v = i === brutos.length - 1
-                    ? round(total - acc)
-                    : round(total * (soma > 0 ? brutos[i] / soma : 1 / brutos.length));
-                out.push(v);
-                acc = round(acc + v);
-            }
-            return out;
-        };
+    /** Prestação de contas: o resumo mascarado — ver ./resumoConsulta.ts. */
+    static mascararParaConsulta = mascararParaConsulta;
 
-        interface CompraLinha { compra_id: string; data: Date; quantidade: number; vendido: number; parte_grupo: number | null; quinhao: number | null; status: string }
-        interface ProdutoLinha { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; quinhao: number | null; imagens: string[]; responsavel: ResponsavelEmbed | null; do_grupo: boolean; compras: CompraLinha[] }
-        interface PessoaLinha { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
-
-        const compras = await prisma.compra.findMany({
-            where: { grupo_vendedor_id: grupoId, status: { in: EARNING_STATUS }, ...periodoDeVendaWhere(janela) },
-            orderBy: { timestamp: 'desc' },
-            select: {
-                id: true, status: true, paid_at: true, timestamp: true,
-                pagamento: { select: { splits: true } },
-                itens: { select: { post_id: true, quantidade: true, preco_unitario_snapshot: true, titulo_snapshot: true } },
-            },
-        });
-
-        const porProduto = new Map<string, ProdutoLinha>();
-        const porPessoa = new Map<string, PessoaLinha>();
-        const totais = { vendido: 0, grupo: 0, quinhoes: 0, compras: 0, sem_divisao: 0 };
-        for (const c of compras) {
-            const data = c.paid_at ?? c.timestamp;
-            if (!inRange(data)) continue;
-            const porPost = new Map<string, { titulo: string; quantidade: number; bruto: number }>();
-            for (const i of c.itens) {
-                const agg = porPost.get(i.post_id) ?? { titulo: i.titulo_snapshot ?? 'Produto', quantidade: 0, bruto: 0 };
-                agg.quantidade += i.quantidade;
-                agg.bruto = round(agg.bruto + Number(i.preco_unitario_snapshot) * i.quantidade);
-                porPost.set(i.post_id, agg);
-            }
-            if (!porPost.size) continue;
-            const entradas = [...porPost.entries()];
-            const vendidoCompra = round(entradas.reduce((a, [, e]) => a + e.bruto, 0));
-            // Compras antigas sem o shape novo: só o bruto, sem inventar divisão.
-            const sp: any = c.pagamento?.splits ?? null;
-            const temShape = sp != null && sp.subtotal_produtos != null;
-            // Anúncios DO GRUPO na compra (2026-10-20): o bruto deles é todo do
-            // grupo, fora da porcentagem e do rateio — não vira quinhão.
-            const propriosIds = new Set<string>((Array.isArray(sp?.grupo?.proprios) ? sp.grupo.proprios : []).map((x: any) => x?.post_id).filter(Boolean));
-            const ehProprio = ([postId]: [string, unknown]) => propriosIds.has(postId);
-            const comProdutor = entradas.filter((e) => !ehProprio(e));
-            const brutos = comProdutor.map(([, e]) => e.bruto);
-            const vendidoProdutores = round(brutos.reduce((a, b) => a + b, 0));
-            const vendidoProprio = round(vendidoCompra - vendidoProdutores);
-            const grupoCompra = temShape ? round(vendidoProdutores * ((Number(sp.grupo_commission_pct ?? 0) || 0) / 100)) : null;
-            const quinhaoCompra = grupoCompra != null ? round(vendidoProdutores - grupoCompra) : null;
-            const grupos = grupoCompra != null ? rateio(grupoCompra, brutos) : null;
-            const quinhoes = quinhaoCompra != null ? rateio(quinhaoCompra, brutos) : null;
-            const linhaDe = (postId: string, e: { titulo: string }) => porProduto.get(postId)
-                ?? { post_id: postId, titulo: e.titulo, unidades: 0, vendido: 0, parte_grupo: null, quinhao: null, imagens: [], responsavel: null, do_grupo: false, compras: [] };
-            comProdutor.forEach(([postId, e], i) => {
-                const prod = linhaDe(postId, e);
-                prod.unidades += e.quantidade;
-                prod.vendido = round(prod.vendido + e.bruto);
-                if (grupos) prod.parte_grupo = round((prod.parte_grupo ?? 0) + grupos[i]);
-                if (quinhoes) prod.quinhao = round((prod.quinhao ?? 0) + quinhoes[i]);
-                prod.compras.push({
-                    compra_id: c.id, data, quantidade: e.quantidade, vendido: e.bruto,
-                    parte_grupo: grupos ? grupos[i] : null,
-                    quinhao: quinhoes ? quinhoes[i] : null,
-                    status: c.status,
-                });
-                porProduto.set(postId, prod);
-            });
-            for (const [postId, e] of entradas.filter(ehProprio)) {
-                const prod = linhaDe(postId, e);
-                prod.do_grupo = true;
-                prod.unidades += e.quantidade;
-                prod.vendido = round(prod.vendido + e.bruto);
-                prod.parte_grupo = round((prod.parte_grupo ?? 0) + e.bruto);
-                prod.quinhao = round(prod.quinhao ?? 0);
-                prod.compras.push({ compra_id: c.id, data, quantidade: e.quantidade, vendido: e.bruto, parte_grupo: e.bruto, quinhao: 0, status: c.status });
-                porProduto.set(postId, prod);
-            }
-            if (vendidoProprio > 0) {
-                const linha = porPessoa.get('grupo') ?? { chave: 'grupo', nome: 'Do grupo', vendido: 0, parte_grupo: 0, quinhao: 0, compras: 0 };
-                linha.vendido = round(linha.vendido + vendidoProprio);
-                linha.parte_grupo = round(linha.parte_grupo + vendidoProprio);
-                linha.compras += 1;
-                porPessoa.set('grupo', linha);
-            }
-            // Por pessoa: a lista de produtores congelada no split (D42) —
-            // nome e subtotal de cada; a parte do grupo de cada uma é
-            // proporcional ao seu subtotal na compra.
-            const produtores: any[] = temShape
-                ? (Array.isArray(sp.produtores) ? sp.produtores : sp.produtor ? [{ ...sp.produtor, subtotal: vendidoCompra }] : [])
-                : [];
-            if (produtores.length && grupoCompra != null) {
-                const subs = produtores.map((p) => round(Number(p.subtotal ?? 0)));
-                const partes = rateio(grupoCompra, subs);
-                produtores.forEach((p, i) => {
-                    const chave = p.pessoa_id ? `pessoa:${p.pessoa_id}` : p.id ? `usuario:${p.id}` : 'desconhecido';
-                    const linha = porPessoa.get(chave) ?? { chave, nome: p.nome ?? 'Membro', vendido: 0, parte_grupo: 0, quinhao: 0, compras: 0 };
-                    linha.vendido = round(linha.vendido + subs[i]);
-                    linha.parte_grupo = round(linha.parte_grupo + partes[i]);
-                    linha.quinhao = round(linha.quinhao + (Number(p.amount ?? 0) || 0));
-                    linha.compras += 1;
-                    porPessoa.set(chave, linha);
-                });
-            }
-            totais.vendido += vendidoCompra;
-            totais.compras += 1;
-            if (grupoCompra != null) totais.grupo += round(grupoCompra + vendidoProprio); else totais.sem_divisao += 1;
-            if (quinhaoCompra != null) totais.quinhoes += quinhaoCompra;
-        }
-
-        const produtos = [...porProduto.values()].sort((a, b) => (b.parte_grupo ?? 0) - (a.parte_grupo ?? 0) || b.vendido - a.vendido);
-        if (produtos.length) {
-            const posts = await prisma.produtoVenda.findMany({
-                where: { id: { in: produtos.map((p) => p.post_id) } },
-                select: {
-                    id: true, usuario_vendedor_id: true, do_grupo: true,
-                    responsavel: { select: responsavelEmbedSelect },
-                    imagens: {
-                        where: { deleted: false },
-                        orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                        take: 8,
-                        select: { imagem: { select: { imagem_url: true } } },
-                    },
-                },
-            });
-            const porPost = new Map(posts.map((p) => [p.id, p]));
-            // Anúncio sem responsável gravado: dona = quem publicou (2026-10-20).
-            const donaPorPublicador = await GrupoPessoaService.embedsPorUsuario(grupoId, posts.filter((p) => !p.responsavel && !p.do_grupo).map((p) => p.usuario_vendedor_id));
-            for (const p of produtos) {
-                const post = porPost.get(p.post_id);
-                p.imagens = post?.imagens.map((pi) => pi.imagem?.imagem_url).filter((u): u is string => !!u) ?? [];
-                p.responsavel = post?.do_grupo ? null : toResponsavelEmbed(post?.responsavel) ?? (post?.usuario_vendedor_id ? donaPorPublicador.get(post.usuario_vendedor_id) ?? null : null);
-                if (post?.do_grupo) p.do_grupo = true;
-            }
-        }
-        // Nome atual da pessoa quando o split não congelou nenhum (legado).
-        const pessoas = [...porPessoa.values()].sort((a, b) => b.parte_grupo - a.parte_grupo || b.vendido - a.vendido);
-        const semNome = pessoas.filter((p) => p.nome === 'Membro' && p.chave.startsWith('usuario:'));
-        if (semNome.length) {
-            const nomes = await prisma.usuarioNome.findMany({
-                where: { usuario_id: { in: semNome.map((p) => p.chave.slice('usuario:'.length)) } },
-                orderBy: { timestamp: 'desc' },
-                select: { usuario_id: true, nome: true },
-            });
-            const nomePor = new Map<string, string>();
-            for (const n of nomes) if (!nomePor.has(n.usuario_id)) nomePor.set(n.usuario_id, n.nome);
-            for (const p of semNome) p.nome = nomePor.get(p.chave.slice('usuario:'.length)) ?? p.nome;
-        }
-
-        return {
-            produtos,
-            pessoas,
-            totais: {
-                vendido: round(totais.vendido),
-                grupo: round(totais.grupo),
-                quinhoes: round(totais.quinhoes),
-                compras: totais.compras,
-                sem_divisao: totais.sem_divisao,
-            },
-            from: opts.from ?? null,
-            to: opts.to ?? null,
-        };
-    }
-
-    /**
-     * A PARTE do membro nas finanças do grupo — a face "Minhas finanças" da
-     * lente de grupo: o que ELE vendeu sob a marca do grupo (bruto, quinhão
-     * congelado no split da compra e o que ficou separado para o grupo /
-     * plataforma) e as entregas na cidade que ELE fez (frete recebido ou a
-     * receber via repasse papel 'entrega').
-     *
-     * Dono-só POR CONSTRUÇÃO: tudo deriva do userId autenticado — nenhum id
-     * de membro vem do cliente, então não há como pedir a fatia de outra
-     * pessoa. Autorização: basta ser membro do grupo (canView) — o dado é do
-     * próprio usuário, não exige o grant financeiro do ledger compartilhado.
-     */
-    static async resumoMinhaParte(userId: string, grupoId: string, opts: { from?: string | null; to?: string | null } = {}) {
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grupoId)) {
-            throw new ValidationError('Contexto de grupo inválido');
-        }
-        const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
-        if (!grupo) throw new NotFoundError('Grupo');
-        if (!(await GrupoAuthService.canView(userId, grupoId))) {
-            throw new ForbiddenError('Você não faz parte deste grupo');
-        }
-
-        const round = (n: number) => Math.round(n * 1e4) / 1e4;
-        // Recorte em dias do calendário do Brasil (utils/diaBrasilia.ts, 2026-10-27).
-        const janela = janelaDeDias(opts.from, opts.to);
-        const inRange = (d: Date) => janela.contemInstante(d);
-        const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
-
-        // ── Minhas vendas sob o grupo ────────────────────────────────────
-        // CompraProduto.post_id é scalar (snapshot) — a ponte item→dono passa
-        // pelos MEUS anúncios no grupo, como o listSales faz.
-        // D42: "meus" anúncios = os de que sou responsável (pessoa vinculada à
-        // minha conta) OU, sem responsável, os que eu publiquei (regra antiga).
-        const minhasPessoas = await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, userId);
-        const meusPosts = await prisma.produtoVenda.findMany({
-            where: {
-                grupo_vendedor_id: grupoId,
-                OR: [
-                    ...(minhasPessoas.length ? [{ responsavel_pessoa_id: { in: minhasPessoas } }] : []),
-                    // Anúncio DO GRUPO não é de ninguém (2026-10-20).
-                    { responsavel_pessoa_id: null, usuario_vendedor_id: userId, do_grupo: false },
-                ],
-            },
-            select: { id: true },
-        });
-        const meusPostIds = new Set(meusPosts.map((p) => p.id));
-
-        // Uma LINHA por produto (como as linhas de espécie da lente pessoal),
-        // com as compras discriminadas dentro. O quinhão AUTORITATIVO é o da
-        // compra (congelado no split); ele é rateado entre os meus produtos da
-        // compra na proporção do bruto, residual no último — a mesma regra do
-        // computeSplit, então as linhas somam exatamente o que foi pago.
-        interface MinhaCompraLinha { compra_id: string; data: Date; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; status: string }
-        interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; imagens: string[]; compras: MinhaCompraLinha[] }
-        const porProduto = new Map<string, MinhaVendaProduto>();
-        const totais = { vendido: 0, quinhao: 0, grupo: 0 };
-        // Rateio proporcional com residual no último — partes somam o total.
-        const rateio = (total: number, brutos: number[]): number[] => {
-            const soma = brutos.reduce((s, b) => s + b, 0);
-            const out: number[] = [];
-            let acc = 0;
-            for (let i = 0; i < brutos.length; i++) {
-                const v = i === brutos.length - 1
-                    ? round(total - acc)
-                    : round(total * (soma > 0 ? brutos[i] / soma : 1 / brutos.length));
-                out.push(v);
-                acc = round(acc + v);
-            }
-            return out;
-        };
-        if (meusPostIds.size) {
-            const compras = await prisma.compra.findMany({
-                where: {
-                    grupo_vendedor_id: grupoId,
-                    status: { in: EARNING_STATUS },
-                    itens: { some: { post_id: { in: [...meusPostIds] } } },
-                    ...periodoDeVendaWhere(janela),
-                },
-                orderBy: { timestamp: 'desc' },
-                select: {
-                    id: true, status: true, paid_at: true, timestamp: true,
-                    pagamento: { select: { splits: true } },
-                    itens: { select: { post_id: true, quantidade: true, preco_unitario_snapshot: true, titulo_snapshot: true } },
-                },
-            });
-            for (const c of compras) {
-                if (!inRange(c.paid_at ?? c.timestamp)) continue;
-                // Meus itens agrupados por produto (variantes do mesmo anúncio
-                // fundem numa entrada só).
-                const porPost = new Map<string, { titulo: string; quantidade: number; bruto: number }>();
-                for (const i of c.itens) {
-                    if (!meusPostIds.has(i.post_id)) continue;
-                    const agg = porPost.get(i.post_id) ?? { titulo: i.titulo_snapshot ?? 'Produto', quantidade: 0, bruto: 0 };
-                    agg.quantidade += i.quantidade;
-                    agg.bruto = round(agg.bruto + Number(i.preco_unitario_snapshot) * i.quantidade);
-                    porPost.set(i.post_id, agg);
-                }
-                if (!porPost.size) continue;
-                const entradas = [...porPost.entries()];
-                const brutos = entradas.map(([, e]) => e.bruto);
-                const vendidoCompra = round(brutos.reduce((s, b) => s + b, 0));
-                // Compras antigas sem o shape novo devolvem null — o front
-                // mostra só o bruto, sem inventar divisão.
-                const sp: any = c.pagamento?.splits ?? null;
-                const spProdutores: any[] = Array.isArray(sp?.produtores) ? sp.produtores : sp?.produtor ? [sp.produtor] : [];
-                const meuSplit = spProdutores.find((p) => p?.pessoa_id ? minhasPessoas.includes(p.pessoa_id) : p?.id === userId);
-                const temShape = sp != null && sp.subtotal_produtos != null;
-                const grupoCompra = temShape ? round(vendidoCompra * ((Number(sp.grupo_commission_pct ?? 0) || 0) / 100)) : null;
-                const quinhaoCompra = meuSplit != null && meuSplit.amount != null
-                    ? round(Number(meuSplit.amount))
-                    : grupoCompra != null
-                        ? round(vendidoCompra - grupoCompra)
-                        : null;
-                const quinhoes = quinhaoCompra != null ? rateio(quinhaoCompra, brutos) : null;
-                const grupos = grupoCompra != null ? rateio(grupoCompra, brutos) : null;
-                const data = c.paid_at ?? c.timestamp;
-                entradas.forEach(([postId, e], i) => {
-                    const prod = porProduto.get(postId)
-                        ?? { post_id: postId, titulo: e.titulo, unidades: 0, vendido: 0, quinhao: null, parte_grupo: null, imagens: [], compras: [] };
-                    prod.unidades += e.quantidade;
-                    prod.vendido = round(prod.vendido + e.bruto);
-                    if (quinhoes) prod.quinhao = round((prod.quinhao ?? 0) + quinhoes[i]);
-                    if (grupos) prod.parte_grupo = round((prod.parte_grupo ?? 0) + grupos[i]);
-                    prod.compras.push({
-                        compra_id: c.id, data, quantidade: e.quantidade, vendido: e.bruto,
-                        quinhao: quinhoes ? quinhoes[i] : null,
-                        parte_grupo: grupos ? grupos[i] : null,
-                        status: c.status,
-                    });
-                    porProduto.set(postId, prod);
-                });
-                totais.vendido += vendidoCompra;
-                if (quinhaoCompra != null) totais.quinhao += quinhaoCompra;
-                if (grupoCompra != null) totais.grupo += grupoCompra;
-            }
-        }
-        // Maior venda primeiro — mesma ideia da ordenação padrão por peso
-        // financeiro das linhas de espécie.
-        const produtos = [...porProduto.values()].sort((a, b) => b.vendido - a.vendido);
-
-        // ── Fotos dos anúncios ───────────────────────────────────────────
-        // O card do produto na face "minhas" é o produto à venda, então a
-        // foto é a dele. (D75, 2026-10-31: os "gastos da produção de origem"
-        // saíram daqui junto com o gasto por produção; o quinhão é o saldo.)
-        if (produtos.length) {
-            const posts = await prisma.produtoVenda.findMany({
-                where: { id: { in: produtos.map((p) => p.post_id) } },
-                select: {
-                    id: true,
-                    imagens: {
-                        where: { deleted: false },
-                        orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                        take: 8,
-                        select: { imagem: { select: { imagem_url: true } } },
-                    },
-                },
-            });
-            const fotosPorPost = new Map(posts.map((p) => [
-                p.id,
-                p.imagens.map((pi) => pi.imagem?.imagem_url).filter((u): u is string => !!u),
-            ]));
-            for (const p of produtos) {
-                p.imagens = fotosPorPost.get(p.post_id) ?? [];
-            }
-        }
-
-        // ── Minhas entregas na cidade ────────────────────────────────────
-        // Entregas que EU fiz (ator do último evento 'entregar') ou cujo
-        // repasse de entrega já foi pago A MIM. Datadas pela ENTREGA, não
-        // pela venda. `pago` = repasse papel 'entrega' existe para mim
-        // (regime de caixa); "a receber" exige pedido ainda entregue e
-        // NENHUM repasse de entrega (invariante: um por compra).
-        const entregasRows = await prisma.compra.findMany({
-            where: {
-                grupo_vendedor_id: grupoId,
-                frete_metodo: 'local',
-                frete_valor: { gt: 0 },
-                eventos: { some: { acao: 'entregar', ator_id: userId } },
-            },
-            orderBy: { timestamp: 'desc' },
-            select: {
-                id: true, status: true, frete_valor: true,
-                repasses: { where: { papel: 'entrega' }, select: { usuario_id: true, valor: true } },
-                eventos: { where: { acao: 'entregar' }, orderBy: { criado_em: 'desc' }, take: 1, select: { ator_id: true, criado_em: true } },
-            },
-        });
-        interface MinhaEntrega { compra_id: string; data: Date | null; valor: number; pago: boolean }
-        const entregas: MinhaEntrega[] = [];
-        const totaisEntregas = { recebido: 0, a_receber: 0 };
-        for (const c of entregasRows) {
-            const ev = c.eventos[0];
-            const meuRepasse = c.repasses.find((r) => r.usuario_id === userId);
-            const souEntregadorAtual = ev?.ator_id === userId;
-            if (!souEntregadorAtual && !meuRepasse) continue;
-            const data = ev?.criado_em ?? null;
-            if (data && !inRange(data)) continue;
-            const pago = !!meuRepasse;
-            const aReceber = !pago && c.status === 'entregue' && c.repasses.length === 0;
-            if (!pago && !aReceber) continue;
-            const valor = meuRepasse ? round(Number(meuRepasse.valor)) : round(Number(c.frete_valor ?? 0));
-            entregas.push({ compra_id: c.id, data, valor, pago });
-            if (pago) totaisEntregas.recebido += valor;
-            else totaisEntregas.a_receber += valor;
-        }
-
-        return {
-            produtos,
-            totais: {
-                vendido: round(totais.vendido),
-                quinhao: round(totais.quinhao),
-                grupo: round(totais.grupo),
-            },
-            entregas,
-            totais_entregas: { recebido: round(totaisEntregas.recebido), a_receber: round(totaisEntregas.a_receber) },
-            from: opts.from ?? null,
-            to: opts.to ?? null,
-        };
-    }
+    /** A parte do membro nas finanças do grupo — ver ./resumoMinhaParte.ts. */
+    static resumoMinhaParte = resumoMinhaParte;
 }

@@ -9,8 +9,12 @@
   -->
   <div class="convites-teste">
     <n-spin v-if="loading" />
+    <n-alert v-else-if="falha" type="warning" :show-icon="false" role="alert">
+      Não foi possível atualizar os convites.
+      <n-button ghost type="warning" @click="carregar()">Tentar de novo</n-button>
+    </n-alert>
     <template v-else>
-      <n-alert v-if="ativo" type="info" :show-icon="false" data-test="convites-modo-ligado">
+      <n-alert v-if="ativo" type="success" :show-icon="false" data-test="convites-modo-ligado">
         <strong>Teste fechado ligado.</strong> Só quem está nesta lista consegue
         pedir autorização para vender. Comprar e criar grupo continuam abertos.
       </n-alert>
@@ -24,15 +28,17 @@
         <p class="sub">O e-mail da conta dela na Feirinha (ou o que ela vai usar para criar a conta).</p>
         <div class="linha">
           <n-input v-model:value="email" placeholder="email@exemplo.com" :input-props="{ type: 'email', autocomplete: 'off' }" :disabled="salvando === 'pessoa'" data-test="convite-email" @keyup.enter="convidar('pessoa')" />
-          <n-button type="info" ghost size="small" :loading="salvando === 'pessoa'" :disabled="!email.trim()" data-test="convite-pessoa-salvar" @click="convidar('pessoa')">Convidar</n-button>
+          <n-button type="success" ghost size="medium" :loading="salvando === 'pessoa'" :disabled="salvando !== null || removendo !== null || !email.trim()" data-test="convite-pessoa-salvar" @click="convidar('pessoa')">Convidar</n-button>
         </div>
       </n-card>
 
       <n-card size="small" class="convite-form" title="Convidar um grupo">
-        <p class="sub">O endereço do grupo: o que vem depois de <code>/g/</code> na página dele (pode colar o link inteiro). O grupo precisa já existir.</p>
+        <p class="sub">O @ do grupo: o que vem depois de <code>/g/</code> na página dele. Pode colar o link inteiro, que o campo fica só com o @. O grupo precisa já existir.</p>
         <div class="linha">
-          <n-input v-model:value="grupo" placeholder="feirinha-da-esquina" :disabled="salvando === 'grupo'" data-test="convite-grupo" @keyup.enter="convidar('grupo')" />
-          <n-button type="info" ghost size="small" :loading="salvando === 'grupo'" :disabled="!grupo.trim()" data-test="convite-grupo-salvar" @click="convidar('grupo')">Convidar</n-button>
+          <n-input :value="grupo" placeholder="feirinha-da-esquina" :disabled="salvando === 'grupo'" maxlength="300" :input-props="{ 'aria-label': '@ do grupo', autocapitalize: 'none', autocomplete: 'off', spellcheck: false }" data-test="convite-grupo" @update:value="onGrupo" @keyup.enter="convidar('grupo')">
+            <template #prefix>@</template>
+          </n-input>
+          <n-button type="success" ghost size="medium" :loading="salvando === 'grupo'" :disabled="salvando !== null || removendo !== null || !arrobaPronto(grupo)" data-test="convite-grupo-salvar" @click="convidar('grupo')">Convidar</n-button>
         </div>
         <p class="sub">Quem anuncia pelo grupo também precisa do próprio convite de pessoa.</p>
       </n-card>
@@ -58,14 +64,14 @@
                 Convidado em {{ data(c.created_at) }}{{ c.convidado_por_nome ? ` por ${c.convidado_por_nome}` : '' }}
               </div>
             </div>
-            <n-popconfirm positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(c.id)">
+            <ConfirmarAntes titulo="Tirar o convite?" positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(c.id)">
               <template #trigger>
-                <n-button type="error" ghost size="small" :loading="removendo === c.id" data-test="convite-remover">Tirar convite</n-button>
+                <n-button type="error" ghost size="small" :disabled="salvando !== null || removendo !== null" :loading="removendo === c.id" data-test="convite-remover">Tirar convite</n-button>
               </template>
               Tirar o convite fecha a porta para um pedido novo. Quem já foi
               aprovado continua aprovado — para isso use "revogar" na fila.
               Se a pessoa ainda não criou a conta, o e-mail dela é apagado.
-            </n-popconfirm>
+            </ConfirmarAntes>
           </div>
         </n-card>
       </div>
@@ -103,7 +109,9 @@
 </template>
 
 <script setup lang="ts">
+import ConfirmarAntes from './ConfirmarAntes.vue'
 import { ref, onMounted } from 'vue'
+import { arrobaDeLinkOuTexto, arrobaPronto } from '../utils/arroba'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 
@@ -122,6 +130,7 @@ interface Convite {
 
 const message = useMessage()
 const loading = ref(true)
+const falha = ref(false)
 const ativo = ref(false)
 const convites = ref<Convite[]>([])
 const retirados = ref<Convite[]>([])
@@ -140,17 +149,23 @@ async function carregar(silencioso = false) {
     const r = await api.get('/auth/moderacao/teste-fechado')
     if (r.ok) {
       const d = await r.json()
+      falha.value = false
       ativo.value = d?.ativo === true
       convites.value = Array.isArray(d?.convites) ? d.convites : []
       retirados.value = Array.isArray(d?.retirados) ? d.retirados : []
-    } else message.error('Falha ao carregar os convites')
-  } catch { message.error('Erro de conexão') }
+    } else falha.value = true
+  } catch { falha.value = true }
   finally { loading.value = false }
 }
 
+/** O @ do grupo é corrigido enquanto se digita, igual ao campo de criar grupo; de um link colado fica só o @. */
+function onGrupo(texto: string) {
+  grupo.value = arrobaDeLinkOuTexto(texto)
+}
+
 async function convidar(tipo: 'pessoa' | 'grupo') {
-  const valor = (tipo === 'pessoa' ? email.value : grupo.value).trim()
-  if (!valor || salvando.value) return
+  const valor = tipo === 'pessoa' ? email.value.trim() : arrobaPronto(grupo.value)
+  if (!valor || salvando.value || removendo.value || falha.value) return
   salvando.value = tipo
   try {
     const r = await api.post('/auth/moderacao/teste-fechado/convites', tipo === 'pessoa' ? { tipo, email: valor } : { tipo, grupo: valor })
@@ -165,6 +180,7 @@ async function convidar(tipo: 'pessoa' | 'grupo') {
 }
 
 async function remover(id: string) {
+  if (removendo.value || salvando.value || falha.value) return
   removendo.value = id
   try {
     const r = await api.delete(`/auth/moderacao/teste-fechado/convites/${id}`)
@@ -185,6 +201,7 @@ onMounted(() => carregar())
   flex-direction: column
   gap: 10px
   width: 100%
+  overflow-wrap: anywhere
 
 .linha
   display: flex
@@ -197,8 +214,13 @@ onMounted(() => carregar())
 
 .sub
   font-size: 0.82rem
-  opacity: 0.75
+  color: #c2cec6
+  line-height: 1.5
   margin: 4px 0
+
+.convite-form :deep(.n-card-header__main), .lista-titulo
+  color: #85e6af
+  font-family: "IBM Plex Mono", monospace
 
 .lista-titulo
   font-weight: 700
@@ -221,9 +243,20 @@ onMounted(() => carregar())
   flex: 1 1 200px
 
 .retirado
-  opacity: 0.8
+  border-left: 3px solid #edb963
 
 .item-nome
   font-weight: 600
   overflow-wrap: anywhere
+
+@media (max-width: 480px)
+  .linha
+    align-items: stretch
+    flex-direction: column
+
+  .linha > .n-input
+    flex: none
+
+  .linha :deep(.n-button)
+    width: 100%
 </style>

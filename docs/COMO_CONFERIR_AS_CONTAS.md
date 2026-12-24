@@ -3,6 +3,10 @@
 > Escrito em 2026-10-20, depois de uma conferência completa do banco de
 > desenvolvimento. Serve para a operadora repetir a prova sozinha, antes de
 > um repasse ou quando algum número parecer estranho.
+>
+> Atualizado em 2026-12-23: a conferência passou a rodar sozinha toda
+> madrugada, aprendeu a devolução parcial e a conta passou a ser feita em
+> centavos inteiros.
 
 ## A regra que vale para tudo
 
@@ -13,8 +17,9 @@ Toda venda paga tem a divisão **congelada no momento do pagamento**
 - a parte do grupo (Finanças do grupo → visão Comissão);
 - a parte de cada pessoa em "Minhas finanças" sob a lente.
 
-Nada é recalculado depois. Trocar a dona de um anúncio, mudar a porcentagem
-do grupo ou editar o preço só muda as **vendas seguintes**.
+Trocar a dona de um anúncio, mudar a porcentagem do grupo ou editar o preço
+só muda as **vendas seguintes**. A divisão de uma venda só muda num caso: a
+**devolução parcial** (ver abaixo).
 
 A conta de uma venda, em palavras:
 
@@ -22,16 +27,53 @@ A conta de uma venda, em palavras:
 2. `parte do grupo` = `subtotal dos anúncios com produtor` × `% do grupo`
    **+** `subtotal dos anúncios "do grupo"` (sem produtor) **+** o frete,
    quando a venda é do grupo.
-3. A feirinha não fica com nada (D40: sem comissão; D78: sem mensalidade).
+3. A feirinha não fica com nada da venda (D40: sem comissão). A mensalidade
+   de quem vende (D93) é paga por fora, por Pix à plataforma, e não entra na
+   divisão de nenhuma venda.
 4. `bolo dos produtores` = `total − parte do grupo`, rateado
    entre os produtores na proporção do subtotal de cada um; o último leva o
    resíduo de arredondamento, para fechar o centavo.
 5. `total` = `subtotal` + `frete` = o valor do Pix.
 
-Os números são arredondados a 2 casas em cada passo, então uma soma pode
-divergir em **1 centavo por venda** — isso é arredondamento, não erro.
+Desde 2026-12-23 a conta é feita em **centavos inteiros**
+(`API/src/utils/dinheiro.ts`): o valor em reais vira centavos na entrada,
+soma e subtrai como número inteiro, e só volta para reais no fim. Só dois
+passos arredondam: a porcentagem do grupo e o rateio entre produtores (o
+último leva o centavo que sobrar). Por isso as partes de uma venda somam
+exatamente o total. A conferência ainda aceita **1 centavo por venda** de
+diferença nas somas das telas, por causa das vendas antigas.
 
-## Prova automática: `conferir:financas`
+## Devolução parcial
+
+Quando a compradora devolve parte do pedido e quem vende reembolsa, o pedido
+continua de pé (`entregue`), o Pix pago não muda, e três coisas mudam juntas:
+
+- cada unidade devolvida ganha uma linha em `compra_devolucao_item`;
+- `compra.devolvido_valor` soma o que voltou;
+- a divisão em `pagamento_pix.splits` **encolhe**: o item sai do subtotal de
+  quem o produziu, a parte do grupo é recalculada sobre o que sobrou e o
+  frete fica. A divisão original fica guardada dentro dela, em
+  `antes_da_devolucao`.
+
+Daí em diante vale `subtotal + frete = Pix pago − devolvido`. As telas
+(Finanças, Comissão, Minha parte) mostram só o que ficou; na linha da venda
+aparece "1 devolvida" ao lado das unidades.
+
+## Prova automática: toda madrugada, sozinha
+
+O servidor roda a conferência todo dia às 4h (horário de Brasília). Se tudo
+fecha, não avisa ninguém e escreve uma linha no log
+(`[ConferenciaFinancas] tudo fecha`). Se algum número não fecha, quem modera
+recebe um aviso no sino com as três primeiras diferenças; a lista completa
+fica no log do servidor. A conferência só lê: não corrige nem move nada.
+
+Para desligar numa instalação: `CONFERENCIA_FINANCAS=false` no arquivo env.
+
+A conta mora em `API/src/services/gasto/conferenciaFinancasService.ts`.
+
+## Prova na hora: `conferir:financas`
+
+É a mesma conferência, chamada do terminal:
 
 ```bash
 cd API
@@ -43,18 +85,19 @@ nele. Em produção, troque a URL pela do banco de lá.)
 
 O script passa por **todas as vendas pagas** e confere três camadas:
 
-- **A. O split fecha sozinho.** Itens = subtotal; subtotal + frete = Pix =
-  total da compra; grupo + produtores = total; parte do grupo =
-  % × produtores + próprios + frete; cada quinhão proporcional; a coluna
-  `seller_amount` igual ao split.
+- **A. O split fecha sozinho.** Itens = subtotal; subtotal + frete = Pix
+  pago menos o que foi devolvido; grupo + produtores = esse mesmo valor;
+  parte do grupo = % × produtores + próprios + frete; cada quinhão
+  proporcional; a coluna `seller_amount` igual ao split; `devolvido_valor`
+  igual à soma das devoluções dos itens.
 - **B. Repasses contra o split.** Ninguém recebeu mais que o quinhão
   congelado; quem recebeu, recebeu o quinhão inteiro; só recebe quem está no
   split; o valor de cada lote é a soma das linhas (lotes **substituídos** após
   comprovante recusado ficam sem linhas de propósito — elas migram para o
   lote novo).
 - **C. Telas contra o banco.** "Repasses por pessoa" (vendido, quinhão,
-  repassado, pendente), a lista de pendências e a visão Comissão somam o que o
-  banco diz, grupo a grupo. Pendências inclui também o **frete devido a quem
+  repassado, pendente), a lista de pendências, a visão Comissão e as vendas
+  de Finanças do grupo somam o que o banco diz, grupo a grupo. Pendências inclui também o **frete devido a quem
   entregou** (papel "entrega"); "por pessoa" é só quinhão de produtor — o
   script separa os dois.
 
@@ -82,7 +125,13 @@ por três telas:
 Se os três lugares mostram o mesmo centavo, a conta está certa. Se não,
 rode o script: ele aponta qual regra quebrou e em qual venda.
 
-## O que o script NÃO prova
+## O que a conferência NÃO prova
+
+- As vendas de **quem vende em nome próprio** (sem grupo) passam pela camada
+  A, mas a tela "Minhas finanças" dessas pessoas não é comparada: as camadas
+  B e C são por grupo.
+- A **tarifa do banco** mostrada em Finanças é uma estimativa (Pix × o
+  percentual informado na instalação). O extrato do banco é que vale.
 
 - Se o **percentual do grupo** era o combinado no dia da venda (ele usa o que
   foi congelado; a decisão humana fica no histórico de `grupo_commission`).

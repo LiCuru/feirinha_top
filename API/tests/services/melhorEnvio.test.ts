@@ -85,11 +85,17 @@ async function novoProduto() {
     return (created as any).variantes[0].id as string;
 }
 
-/** Pedido pelo método correios, já pago. */
-async function pedidoPago(): Promise<any> {
+const CHAVE_NOTA = '3'.repeat(44);
+
+/**
+ * Pedido pelo método correios, já pago. Por padrão já com a chave da nota
+ * fiscal gravada (D158: sem ela não há etiqueta); `comNota: false` deixa sem.
+ */
+async function pedidoPago(opts: { comNota?: boolean } = {}): Promise<any> {
     const tipoId = await novoProduto();
     const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: destinoId, frete_metodo: 'correios' });
     await (CompraService as any).markPaidByTxid(compra.pix.txid, 'E2E-TEST', {});
+    if (opts.comNota !== false) await prisma.compra.update({ where: { id: compra.id }, data: { nota_fiscal_chave: CHAVE_NOTA } });
     return compra;
 }
 
@@ -140,7 +146,7 @@ beforeEach(async () => {
         }
         if (caminho === '/api/v2/me/shipment/generate') return { data: { [ORDEM]: { status: true } } };
         if (caminho === '/api/v2/me/shipment/print') return { data: { url: 'https://sandbox.melhorenvio.com.br/imprimir/abc' } };
-        if (caminho === '/api/v2/me/shipment/tracking') return { data: { [ORDEM]: { status: 'posted', tracking: 'aa123456789br' } } };
+        if (caminho === '/api/v2/me/shipment/tracking') return { data: { [ORDEM]: { status: 'posted', tracking: 'aa123456789br', melhorenvio_tracking: 'me26abc12de' } } };
         if (caminho === '/api/v2/me/shipment/cancellable') return { data: { [ORDEM]: { cancellable: true } } };
         if (caminho === '/api/v2/me/shipment/cancel') return { data: { [ORDEM]: { canceled: true } } };
         if (caminho === `/api/v2/me/cart/${ORDEM}`) return { data: {} };
@@ -321,14 +327,12 @@ describe('Melhor Envio — cotação', () => {
 });
 
 describe('Melhor Envio — quem despacha com seguro', () => {
-    it('quem emite nota: sempre, qualquer que seja a chave; quem vende só com CPF: a chave decide', () => {
-        for (const perfil of ['mei_dispensado_pf', 'obrigado_sempre', 'produtor_ie']) {
+    // D158: todo despacho sai com nota, e com nota o seguro é obrigatório.
+    it('todo despacho leva seguro, qualquer que seja o perfil e a chave de quem vende', () => {
+        for (const perfil of ['mei_dispensado_pf', 'obrigado_sempre', 'produtor_ie', 'nao_contribuinte', null]) {
             expect(despachoLevaSeguro(perfil, false)).toBe(true);
             expect(despachoLevaSeguro(perfil, true)).toBe(true);
         }
-        expect(despachoLevaSeguro('nao_contribuinte', true)).toBe(true);
-        expect(despachoLevaSeguro('nao_contribuinte', false)).toBe(false);
-        expect(despachoLevaSeguro(null, false)).toBe(false);
     });
     it('aviso "seguro fora da cotação": despacho sem etiqueta, com chave de nota, cotado sem seguro', () => {
         const base = { frete_metodo: 'correios', frete_me_ordem_id: null, frete_seguro: false, nota_fiscal_chave: '1'.repeat(44) };
@@ -354,25 +358,25 @@ describe('Melhor Envio — valor segurado do despacho', () => {
 });
 
 describe('Melhor Envio — etiqueta do pedido', () => {
-    it('seguro desligado por quem vende sem nota: cotação e etiqueta sem seguro; com a chave de uma nota, a etiqueta leva o seguro e o pedido avisa', async () => {
+    // D158 (2026-12-20): a etiqueta só é gerada com a chave da nota no pedido.
+    it('sem a chave da nota não há etiqueta e nada vai ao Melhor Envio; com a chave, envio comercial com seguro', async () => {
         await conectar(vendedor.id);
+        // A chave antiga de "despachar sem seguro" não tem mais efeito: a cotação vai com seguro.
         await prisma.usuario.update({ where: { id: vendedor.id }, data: { despacho_com_seguro: false } });
         try {
-            const semNota = await pedidoPago();
+            const compra = await pedidoPago({ comNota: false });
             const cotacao = (ax.request.mock.calls as any[][]).map((c) => c[0]).filter((c) => String(c.url).endsWith('/shipment/calculate')).pop();
-            expect(cotacao.data.options).toMatchObject({ insurance_value: 0 });
-            expect(semNota.frete).toMatchObject({ seguro: false, seguro_fora_da_cotacao: false });
-            await CompraService.gerarEtiqueta(semNota.id, vendedor.id);
-            expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: true, insurance_value: 0 });
+            expect(cotacao.data.options).toMatchObject({ insurance_value: 40 });
+            expect(compra.frete).toMatchObject({ seguro: true, seguro_fora_da_cotacao: false });
+            // Vende só com CPF: no despacho a nota é exigida do mesmo jeito.
+            expect(compra.nota_fiscal).toMatchObject({ exigida: true, motivo: 'correios' });
+            chamadas = [];
+            await expect(CompraService.gerarEtiqueta(compra.id, vendedor.id)).rejects.toThrow(/Anexe a chave da nota fiscal/);
+            expect(chamadas).toEqual([]);
 
-            // Outro pedido, cotado sem seguro, que ganha a chave de uma nota.
-            const comNota = await pedidoPago();
-            await prisma.compra.update({ where: { id: comNota.id }, data: { nota_fiscal_chave: '3'.repeat(44) } });
-            const linha = await prisma.compra.findUniqueOrThrow({ where: { id: comNota.id }, select: { frete_metodo: true, frete_me_ordem_id: true, frete_seguro: true, nota_fiscal_chave: true } });
-            expect(linha.frete_seguro).toBe(false);
-            expect(seguroForaDaCotacao(linha)).toBe(true);
-            await CompraService.gerarEtiqueta(comNota.id, vendedor.id);
-            expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: false, insurance_value: 40, invoice: { key: '3'.repeat(44) } });
+            await prisma.compra.update({ where: { id: compra.id }, data: { nota_fiscal_chave: CHAVE_NOTA } });
+            await CompraService.gerarEtiqueta(compra.id, vendedor.id);
+            expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: false, insurance_value: 40, invoice: { key: CHAVE_NOTA } });
         } finally {
             await prisma.usuario.update({ where: { id: vendedor.id }, data: { despacho_com_seguro: true } });
         }
@@ -389,16 +393,15 @@ describe('Melhor Envio — etiqueta do pedido', () => {
         expect(chamadas).toEqual(['POST /api/v2/me/cart', 'POST /api/v2/me/shipment/checkout', 'POST /api/v2/me/shipment/generate']);
         expect(depois.frete.etiqueta).toMatchObject({ status: 'generated' });
         expect(depois.frete.custo_real).toBe(28.9);
-        // O que foi para o Melhor Envio: serviço do checkout, documentos, declaração de conteúdo.
+        // O que foi para o Melhor Envio: serviço do checkout, documentos, nota fiscal.
         expect(corpoDoCarrinho.service).toBe(3);
         expect(corpoDoCarrinho.from).toMatchObject({ postal_code: CEP_BH, city: 'Belo Horizonte', state_abbr: 'MG', number: 'S/N', complement: 'nº 10, casa 2' });
         expect(corpoDoCarrinho.from.document).toMatch(/^\d{11}$/);
         expect(corpoDoCarrinho.to.document).toMatch(/^\d{11}$/);
         expect(corpoDoCarrinho.to.postal_code).toBe(CEP_SP);
         expect(corpoDoCarrinho.products).toEqual([{ name: 'Colar de Sementes', quantity: '1', unitary_value: '40.00' }]);
-        // Sem nota: declaração de conteúdo, e ainda assim com o seguro do valor dos produtos.
-        expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: true, insurance_value: 40 });
-        expect(corpoDoCarrinho.options.invoice).toBeUndefined();
+        // Com a nota: envio comercial, com o seguro do valor dos produtos.
+        expect(corpoDoCarrinho.options).toMatchObject({ non_commercial: false, insurance_value: 40, invoice: { key: CHAVE_NOTA } });
         const linha = await prisma.compra.findUniqueOrThrow({ where: { id: compra.id }, select: { frete_me_ordem_id: true, frete_me_protocolo: true } });
         expect(linha).toEqual({ frete_me_ordem_id: ORDEM, frete_me_protocolo: 'ORD-20261129' });
         const evento = await prisma.compraStatusEvento.findFirst({ where: { compra_id: compra.id, acao: 'gerar_etiqueta' } });
@@ -438,22 +441,31 @@ describe('Melhor Envio — etiqueta do pedido', () => {
         const compra = await pedidoPago();
         await CompraService.gerarEtiqueta(compra.id, vendedor.id);
         const imp = await CompraService.imprimirEtiqueta(compra.id, vendedor.id);
-        expect(imp).toEqual({ url: 'https://sandbox.melhorenvio.com.br/imprimir/abc', status: 'posted', rastreio: 'AA123456789BR' });
+        expect(imp).toEqual({ url: 'https://sandbox.melhorenvio.com.br/imprimir/abc', status: 'posted', rastreio: 'ME26ABC12DE' });
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
         // Sem código digitado, sem valor, sem recibo: tudo veio da etiqueta.
         const entregue: any = await CompraService.marcarEntregue(compra.id, vendedor.id);
         expect(entregue.status).toBe('entregue');
-        expect(entregue.frete).toMatchObject({ rastreio: 'AA123456789BR', custo_real: 28.9 });
+        expect(entregue.frete).toMatchObject({ rastreio: 'ME26ABC12DE', custo_real: 28.9 });
         // 2026-12-13: no despacho o aviso a quem comprou diz POSTADO, com o rastreio.
         const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: comprador.id, tipo: 'pedido_entregue', ref_id: compra.id }, orderBy: { created_at: 'desc' } });
         expect(aviso?.titulo).toBe('Pedido postado');
         expect(aviso?.corpo).toContain('postado na transportadora');
-        expect(aviso?.corpo).toContain('AA123456789BR');
-        // Com o link para acompanhar: código no formato dos Correios vai ao site deles; os outros, ao Melhor Rastreio.
-        expect(aviso?.corpo).toContain('https://rastreamento.correios.com.br/app/index.php?objetos=AA123456789BR');
+        expect(aviso?.corpo).toContain('ME26ABC12DE');
+        // 2026-12-20: o código gravado é o DO MELHOR ENVIO (não o da transportadora),
+        // e o link do pedido com etiqueta é sempre o Melhor Rastreio — mesmo para
+        // um código com cara de Correios. Sem etiqueta (pedido antigo), o formato decide.
+        expect(aviso?.corpo).toContain('https://www.melhorrastreio.com.br/rastreio/ME26ABC12DE');
+        expect(CompraService.linkDeRastreio('AA123456789BR', true)).toBe('https://www.melhorrastreio.com.br/rastreio/AA123456789BR');
+        expect(CompraService.linkDeRastreio('AA123456789BR')).toBe('https://rastreamento.correios.com.br/app/index.php?objetos=AA123456789BR');
         expect(CompraService.linkDeRastreio(' 604802117 ')).toBe('https://www.melhorrastreio.com.br/rastreio/604802117');
         expect(aviso?.corpo).not.toContain('entregue');
+        // 2026-12-20: o Histórico de entregas mostra a nota fiscal e o rastreio do pedido.
+        const hist: any = await CompraService.historicoEntregas(vendedor.id);
+        const linha = (hist.entregas ?? hist).find((e: any) => e.id === compra.id);
+        expect(linha.nota_fiscal).toMatchObject({ chave: CHAVE_NOTA });
+        expect(linha).toMatchObject({ frete_rastreio: 'ME26ABC12DE', etiqueta: true });
         // Despachado: a etiqueta não se cancela mais por aqui.
         await expect(CompraService.cancelarEtiqueta(compra.id, vendedor.id)).rejects.toThrow();
     });
@@ -479,8 +491,9 @@ describe('Melhor Envio — etiqueta do pedido', () => {
     });
 
     // Pedido ANTIGO: feito antes da D117, cotado pela estimativa que existia
-    // (sem serviço do Melhor Envio gravado). Não pode ficar preso.
-    it('pedido antigo, cotado pela estimativa: ainda aceita a postagem digitada, e também pode ganhar etiqueta', async () => {
+    // (sem serviço do Melhor Envio gravado). Desde 2026-12-20 também ele só
+    // despacha com etiqueta; a etiqueta escolhe o serviço na hora.
+    it('pedido antigo, cotado pela estimativa: não aceita mais a postagem digitada, mas pode ganhar etiqueta', async () => {
         await conectar(vendedor.id);
         const antigo = async () => {
             const c = await pedidoPago();
@@ -488,10 +501,9 @@ describe('Melhor Envio — etiqueta do pedido', () => {
             return c.id as string;
         };
         const balcao = await antigo();
-        expect(((await CompraService.getById(balcao, vendedor.id)) as any).frete.balcao).toBe(true);
-        // As regras da postagem digitada continuam as de antes: rastreio, valor e recibo.
-        await expect(CompraService.marcarEntregue(balcao, vendedor.id)).rejects.toThrow(/rastreio/);
-        await expect(CompraService.marcarEntregue(balcao, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/comprovante dos Correios/);
+        expect(((await CompraService.getById(balcao, vendedor.id)) as any).frete.balcao).toBe(false);
+        await expect(CompraService.marcarEntregue(balcao, vendedor.id)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
+        await expect(CompraService.marcarEntregue(balcao, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
 
         const comEtiqueta = await antigo();
         chamadas = [];

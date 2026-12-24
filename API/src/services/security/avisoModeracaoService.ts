@@ -24,7 +24,9 @@ export type TipoAvisoModeracao =
     | 'moderacao_identidade_enviada'
     | 'moderacao_sementes_pedido'
     | 'moderacao_denuncia'
-    | 'moderacao_denuncia_usuario';
+    | 'moderacao_denuncia_usuario'
+    // 2026-12-22: um pedido foi marcado como entregue sem a nota exigida.
+    | 'moderacao_entrega_sem_nota';
 
 /** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
 export async function moderadores(): Promise<string[]> {

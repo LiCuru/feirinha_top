@@ -69,7 +69,9 @@ export class UsuarioBlockService {
                 id: true,
                 reason: true,
                 created_at: true,
-                blocked: { select: { id: true, username_slug: true, email: true } },
+                // Sem e-mail (A01-2, 2026-12-21): bloquear alguém e ler esta
+                // lista era um jeito de obter o e-mail de qualquer conta.
+                blocked: { select: { id: true, username_slug: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
             },
         });
     }

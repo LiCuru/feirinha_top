@@ -2,178 +2,41 @@
   <n-config-provider :theme="darkTheme">
     <div class="containerDoContainer">
       <div class="container">
-        <n-card title="" style="border-style: none; position: relative;" :content-style="{ padding: '0' }">
-          <!--
-            Logout stays absolutely positioned in the top-right corner. The chat
-            and notification icons moved into the tab strip's `#prefix` slot so
-            they live as part of the menu itself rather than floating next to
-            logout. Clicking logout opens a confirmation modal instead of
-            triggering the logout immediately.
-          -->
-          <!--
-            Lens switcher — top-LEFT corner, symmetric with logout on the
-            right. The avatar shows who the user is acting as (themselves or
-            a grupo); tapping opens the drawer with the bigger avatar, the
-            name, and the list of identities to switch between. Group context
-            also tints the whole app (see App.vue's theme-overrides).
-          -->
-          <div style="position: absolute; top: 4px; left: 8px; z-index: 1;">
-            <n-button text :title="grupoContexto ? `Atuando como ${grupoContexto.nome}` : 'Seu perfil'" @click="abrirContextoDrawer">
-              <n-avatar
-                round
-                :size="30"
-                :src="contextoAvatarUrl ?? undefined"
-                object-fit="cover"
-                :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'"
-              >
-                <!-- Slot só sem imagem: no Naive o slot de texto vence o src. -->
-                <template v-if="!contextoAvatarUrl">{{ contextoInicial }}</template>
-              </n-avatar>
-            </n-button>
-          </div>
-          <div style="position: absolute; top: 6px; right: 8px; z-index: 1;">
-            <n-button
-              text
-              style="color: #fff;"
-              title="Sair"
-              @click="showLogoutConfirm = true"
-              :loading="authStore.isLoading"
+        <div class="menu-principal">
+          <n-button text :title="rotuloSeletor" :aria-label="rotuloSeletor" @click="abrirContextoDrawer">
+            <n-avatar
+              round
+              :size="30"
+              :src="contextoAvatarUrl ?? undefined"
+              object-fit="cover"
+              :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'"
             >
-              <template #icon>
-                <n-icon>
-                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 17v-3H9v-4h7V7l5 5-5 5M14 2a2 2 0 0 1 2 2v2h-2V4H4v16h10v-2h2v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10Z"/></svg>
-                </n-icon>
-              </template>
-            </n-button>
-          </div>
-          <n-tabs
+              <!-- Slot só sem imagem: no Naive o slot de texto vence o src. -->
+              <template v-if="!contextoAvatarUrl">{{ contextoInicial }}</template>
+            </n-avatar>
+          </n-button>
+          <AbasMenu
             ref="abasPrincipaisRef"
             :value="activeTab"
-            justify-content="space-evenly"
-            type="line"
+            :ordem="visibleTabs"
+            :abas="abasPrincipais"
             @update:value="handleTabChange"
+            @repetir="irParaFeirinhaGeral"
+          />
+          <n-button
+            text
+            style="color: #fff;"
+            title="Sair"
+            @click="showLogoutConfirm = true"
+            :loading="authStore.isLoading"
           >
-            <!-- D79: na lente de CONSULTA (prestação de contas do grupo da
-                 plataforma) só a aba de Finanças existe — Perfil e Mercado
-                 abririam telas do grupo que a pessoa não pode ver. -->
-            <n-tab-pane v-if="!emConsultaLente" name="perfil">
-              <template #tab>
-                <!--
-                  Lens: in grupo context the leftmost tab IS the grupo — the
-                  two-people glyph (same one the Meus-grupos sub-tab uses) and
-                  it routes to the grupo's settings/perfil instead of the
-                  personal /perfil (see handleTabChange).
-                -->
-                <n-icon :size="20" :title="grupoContexto ? grupoContexto.nome : 'Perfil'" style="vertical-align: middle;">
-                  <svg v-if="grupoContexto" viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z" />
-                  </svg>
-                  <svg v-else viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <!--
-              Grupos no longer lives as a top-level tab — it's now a
-              sub-tab inside AtualizarPerfil (see AtualizarPerfil.vue's
-              Teleport into #topmenu-actions-slot). Deep-links to `/grupos`
-              and `/grupos/:grupoId` still work; they open the Perfil
-              top-tab with the *grupos* sub-tab pre-selected.
-            -->
-            <n-tab-pane name="plantas">
-              <template #tab>
-                <n-icon :size="20" title="Minha produção" style="vertical-align: middle;">
-                  <span class="planta-solo-icon" />
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <n-tab-pane v-if="!emConsultaLente" name="mercado">
-              <template #tab>
-                <!-- Numa vitrine (/u/:slug, /g/:slug) ou na página do anúncio
-                     a aba Mercado já está ativa, e o n-tabs não emite nada ao
-                     tocar na aba ativa — o logo parecia morto. Este click leva
-                     à feirinha geral nesses casos (ver irParaFeirinhaGeral). -->
-                <n-icon :size="20" title="Mercado" style="vertical-align: middle;" @click="irParaFeirinhaGeral">
-                  <!--
-                    Icon version of /favicon.png (the app's thumbs-up-in-a-
-                    circle brand mark): one evenodd path — circle subpath +
-                    thumb subpath as a hole — so active/inactive tab colors
-                    keep working. NOT an SVG <mask>: aggressive mobile
-                    force-dark (Samsung Internet) rewrites the mask's
-                    black fill and the mark collapses into a solid circle.
-                  -->
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <n-tab-pane v-if="administracaoVisivel && authStore.hasLegalAccess" name="admin-termos">
-              <template #tab>
-                <n-icon :size="20" title="Termos (Admin)" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20M10,19L12,15H9V10H15V15L13,19H10Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <n-tab-pane v-if="administracaoVisivel && authStore.isAdmin" name="seguranca">
-              <template #tab>
-                <n-icon :size="20" title="Segurança" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <!--
-              Moderação tab — visible only to users with the `moderacao /
-              gerenciar` grant (mirrors how `seguranca` gates the security
-              dashboard tab above). Same gavel/justice-scale glyph that
-              signals "judging/review queue" in moderation UIs.
-            -->
-            <n-tab-pane v-if="administracaoVisivel && authStore.hasModerationAccess" name="moderacao">
-              <template #tab>
-                <n-icon :size="20" title="Moderação" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M12,3L2,12H5V20H10V14H14V20H19V12H22L12,3Z" style="display:none" />
-                    <path fill="currentColor" d="M12,1L9,9L12,8L15,9L12,1M3.5,11L1,21H8L5.5,11H3.5M18.5,11L16,21H23L20.5,11H18.5M11,9V22H13V9H11Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <!--
-              Mensalidades (2026-11-23) — só para quem tem `mensalidades /
-              gerenciar`: conferir os comprovantes das mensalidades, preços e
-              cortesias. Glyph de cédula, para não confundir com o das
-              Finanças do grupo.
-            -->
-            <n-tab-pane v-if="administracaoVisivel && authStore.hasMensalidadesAccess" name="mensalidades">
-              <template #tab>
-                <n-icon :size="20" title="Mensalidades" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-          </n-tabs>
-        </n-card>
-        <!--
-          Chat + notification icons live in their own row directly under the tab
-          strip, inside `.containerDoContainer` — which is the in-flow top of the
-          App.vue flex shell, so the whole menu stays at the top of the viewport
-          without scrolling away. They are *not* tab-panes — clicking just opens
-          their popover.
-
-          The leading `#topmenu-actions-slot` is a Teleport target. Per-view
-          components (Mercado.vue at the moment) teleport their own sub-tab
-          strip into it, so view-specific navigation lands in the *remaining
-          space to the left of the icons* instead of taking its own row
-          beneath the bar. Empty target is fine: it just consumes no width
-          when no view is teleporting.
-        -->
+            <template #icon>
+              <n-icon>
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 17v-3H9v-4h7V7l5 5-5 5M14 2a2 2 0 0 1 2 2v2h-2V4H4v16h10v-2h2v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10Z"/></svg>
+              </n-icon>
+            </template>
+          </n-button>
+        </div>
         <div v-if="authStore.isAuthenticated" class="iconsRow">
           <div id="topmenu-actions-slot" class="topmenu-actions-slot"></div>
           <CartIcon />
@@ -216,7 +79,7 @@
             <template v-if="!contextoAvatarUrl">{{ contextoInicial }}</template>
           </n-avatar>
           <div class="contexto-atual-nome">{{ grupoContexto?.nome ?? nomePessoa }}</div>
-          <div class="contexto-atual-tipo">{{ grupoContexto ? 'atuando como grupo' : 'seu perfil pessoal' }}</div>
+          <div class="contexto-atual-tipo">{{ grupoContexto ? 'Perfil do grupo' : 'Seu perfil pessoal' }}</div>
         </div>
 
         <n-divider style="margin: 12px 0;" />
@@ -288,6 +151,7 @@ import { useCartStore } from '../stores/CartStore'
 import { ensureConnection, disconnect } from '../utils/realtime'
 import NotificacoesIcon from './NotificacoesIcon.vue'
 import CartIcon from './CartIcon.vue'
+import AbasMenu from './AbasMenu.vue'
 
 // Phase 11 UX — confirm-before-logout. The dialog is gated by this ref; the
 // icon now opens the dialog, and the dialog's positive button calls performLogout.
@@ -314,6 +178,9 @@ const contextoInicial = computed(() =>
 /** Nome da pessoa no seletor: o nome cadastrado; sem nome, o @slug; sem slug, o e-mail. Nunca "Meu perfil". */
 const nomePessoa = computed(() =>
   authStore.user?.nome?.trim() || (authStore.user?.username_slug ? `@${authStore.user.username_slug}` : authStore.user?.email) || 'Você',
+)
+const rotuloSeletor = computed(() =>
+  grupoContexto.value ? `Trocar perfil (grupo ${grupoContexto.value.nome})` : 'Trocar perfil (perfil pessoal)',
 )
 /** Imagem do avatar do contexto atual: logo do grupo (da lista carregada ou do contexto) ou foto da pessoa. */
 const contextoAvatarUrl = computed(() => {
@@ -433,6 +300,16 @@ const activeTab = computed(() => {
  * (middleware/adminAuth.ts); aqui é só para não mostrar o que não abre.
  */
 const administracaoVisivel = computed(() => !grupoContexto.value)
+
+const abasPrincipais = computed(() => ({
+  perfil: { icone: grupoContexto.value ? 'grupos' : 'perfil', rotulo: 'Perfil', titulo: grupoContexto.value ? 'Perfil do grupo' : 'Perfil' },
+  plantas: { icone: 'plantas', rotulo: emConsultaLente.value ? 'Finanças' : 'Produção', titulo: emConsultaLente.value ? 'Finanças do grupo' : 'Produção e finanças' },
+  mercado: { icone: 'mercado', rotulo: 'Mercado' },
+  'admin-termos': { icone: 'termos', rotulo: 'Termos' },
+  seguranca: { icone: 'seguranca', rotulo: 'Segurança' },
+  moderacao: { icone: 'moderacao', rotulo: 'Moderação' },
+  mensalidades: { icone: 'compras', rotulo: 'Mensalidades' },
+} as const))
 
 const visibleTabs = computed(() => {
   // D79: lente de consulta — só Finanças (dentro de "plantas").
@@ -608,8 +485,6 @@ useBackButtonClose(showLogoutConfirm)
 </script>
 
 <style scoped lang="sass">
-$tablet: 640px
-$desktop: 900px
 
 // ── Lens switcher ────────────────────────────────────────────────────────────
 // Personal context: brand-green initial avatar. Group context: the same warm
@@ -705,26 +580,15 @@ $desktop: 900px
   opacity: 0.6
   text-align: center
 
-// clipboard.svg rendered as a mask so it picks up the tab's currentColor,
-// matching the other top-menu icons (including the active/inactive states).
-.clipboard-icon
-  display: inline-block
-  width: 100%
-  height: 100%
-  background-color: currentColor
-  -webkit-mask: url('/clipboard.svg') no-repeat center / contain
-  mask: url('/clipboard.svg') no-repeat center / contain
-
-// Ícone da aba Produção — desde 2026-11-29 o mesmo glifo do botão
-// "+ adicionar produção" do rodapé (handmade.png), no lugar da planta no solo.
-// Mesma técnica de máscara: a cor acompanha a aba ativa/inativa.
-.planta-solo-icon
-  display: inline-block
-  width: 100%
-  height: 100%
-  background-color: currentColor
-  -webkit-mask: url('/handmade.png') no-repeat center / contain
-  mask: url('/handmade.png') no-repeat center / contain
+.menu-principal
+  display: flex
+  align-items: center
+  gap: 8px
+  padding: 6px 8px 0
+  > .n-button
+    flex: none
+    min-width: 30px
+    min-height: 40px
 
 .containerDoContainer
   // A normal in-flow block at the top of the App.vue flex shell (NOT fixed) —
@@ -735,16 +599,9 @@ $desktop: 900px
   background-color: rgb(24, 24, 28)
 
 .container
-  width: 50%
+  width: min(100%, 45rem)
   margin: auto
 
-// Phase 11 — cart + bell live in a fixed bar directly under the tab strip.
-// Hosted by `.containerDoContainer` (already fixed, full-width, dark), so the
-// row inherits the menu's geometry and pins to the top of the viewport. No
-// separator — visually flows straight from the tab strip into this row. The
-// SVG icons fill with `currentColor`, so setting a color here propagates to
-// them; rgba(255, 255, 255, 0.82) is the Naive UI dark-theme inactive-tab
-// text color, matching the look of the icons in `<n-tabs>` above.
 .iconsRow
   display: flex
   align-items: center
@@ -765,18 +622,4 @@ $desktop: 900px
   align-items: center
   overflow: hidden
 
-@media (max-width: $tablet)
-  .container
-    width: 100vw
-    margin: auto
-
-@media (min-width: $tablet)
-  .container
-    width: 45rem
-    margin: auto
-
-@media (min-width: $desktop)
-  .container
-    width: 45rem
-    margin: auto
 </style>

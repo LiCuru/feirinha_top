@@ -26,56 +26,64 @@
              casca de visitante), fica no lugar. -->
         <Teleport :to="alvoFiltro ?? 'body'" :disabled="!alvoFiltro">
             <div v-if="!(modo === 'grupo' && semAcessoFinanceiro)" class="gastos-filtro" :class="{ 'gastos-filtro--faixa': !!alvoFiltro }" data-test="gastos-filtro">
-                <div class="filtro-presets">
-                    <n-button size="small" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
-                    <n-button size="small" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
-                    <n-button size="small" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
+                <div class="filtro-presets" role="group" aria-label="Período">
+                    <n-button size="small" :aria-pressed="preset === '7'" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
+                    <n-button size="small" :aria-pressed="preset === '30'" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
+                    <n-button size="small" :aria-pressed="preset === 'all'" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
                 </div>
                 <div class="filtro-datas">
-                    <n-date-picker
-                        v-model:value="fromDate"
-                        type="date"
-                        size="small"
-                        clearable
-                        input-readonly
-                        format="dd/MM/yyyy"
-                        placeholder="Início"
-                        style="flex: 1;"
-                        @update:value="onDateChange"
-                    />
+                    <label class="filtro-data">
+                        <span class="sr-only">Início do período</span>
+                        <n-date-picker
+                            v-model:value="fromDate"
+                            type="date"
+                            size="small"
+                            clearable
+                            input-readonly
+                            format="dd/MM/yyyy"
+                            placeholder="Início"
+                            @update:value="onDateChange"
+                        />
+                    </label>
                     <span class="filtro-sep">→</span>
-                    <n-date-picker
-                        v-model:value="toDate"
-                        type="date"
-                        size="small"
-                        clearable
-                        input-readonly
-                        format="dd/MM/yyyy"
-                        placeholder="Fim"
-                        style="flex: 1;"
-                        @update:value="onDateChange"
-                    />
+                    <label class="filtro-data">
+                        <span class="sr-only">Fim do período</span>
+                        <n-date-picker
+                            v-model:value="toDate"
+                            type="date"
+                            size="small"
+                            clearable
+                            input-readonly
+                            format="dd/MM/yyyy"
+                            placeholder="Fim"
+                            @update:value="onDateChange"
+                        />
+                    </label>
                 </div>
             </div>
         </Teleport>
-        <!-- "De quem é" (2026-10-14): filtra o ledger do grupo pelo dono do
-             produto / da atividade — ou "do grupo" (sem dono). O
-             servidor recorta por item e recalcula os totais. Só na face
-             do grupo: a face "Minhas finanças" já é o filtro "eu". Fica na
-             página (não na faixa fixa), para a faixa não crescer demais. -->
-        <n-select
-            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro && !somenteConsulta"
-            v-model:value="donoFiltro"
-            :options="donoOptions"
-            :loading="pessoasLoading"
-            clearable
-            filterable
-            size="small"
-            placeholder="De quem é"
-            class="filtro-dono"
-            data-test="filtro-dono"
-            @update:value="onDonoChange"
-        />
+        <div v-if="mostrarVisoes" class="visoes-grupo">
+            <div class="visao-linha filtro-presets" role="group" aria-label="Finanças do grupo">
+                <n-button
+                    v-for="op in VISOES" :key="op.valor" size="small"
+                    :type="visao === op.valor ? 'primary' : 'default'"
+                    :aria-pressed="visao === op.valor"
+                    @click="setVisao(op.valor)"
+                >{{ op.rotulo }}</n-button>
+            </div>
+            <n-select
+                v-if="visao === 'producao'"
+                v-model:value="donoFiltro"
+                :options="donoOptions"
+                :loading="pessoasLoading"
+                clearable filterable
+                placeholder="De quem é? Todos"
+                :input-props="{ 'aria-label': 'Filtrar produção por responsável' }"
+                class="filtro-dono"
+                data-test="filtro-dono"
+                @update:value="onDonoChange"
+            />
+        </div>
 
         <!-- D107 (2026-11-27): a prestação de contas voltou. Quem consulta as
              contas do grupo da plataforma (sem ser de lá, ou sem acesso a
@@ -88,37 +96,16 @@
             </p>
         </div>
 
-        <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
-             preenchida nos horários trabalhados. Segue o filtro de período;
-             só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
-        <HorasDoDiaBarras v-if="horasVisiveis" :de="fromDate" :ate="toDate" :versao="horasVersao" editavel @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)" @dia="onDiaDoGrafico" @semana="onSemanaDoGrafico" />
-        <!-- 2026-10-24: o mesmo "+ hr trabalhada" dos cards, centralizado embaixo do
-             gráfico; o modal pergunta de qual card de Finanças são as horas. -->
-        <div v-if="horasPermitidas && opcoesCardHoras.length" class="horas-add-geral">
-            <n-button size="small" secondary class="atv-add-btn" data-test="btn-horas-geral" @click="abrirNovoHorasGeral">
-                <span class="atv-add-btn-inner">
-                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
-                    <span>+ hr trabalhada</span>
-                </span>
-            </n-button>
-        </div>
-
-        <!-- Visões de Finanças do grupo (2026-10-13), no desenho dos presets:
-             Produção (gastos e ganhos do ledger, sem comissão), Comissão (a
-             parte do grupo nas vendas dos membros) e Frete (o card de frete).
-             Só sob a lente, na face do grupo, com acesso ao financeiro. -->
-        <div v-if="mostrarVisoes" class="visao-linha">
-            <n-button size="small" :type="visao === 'producao' ? 'primary' : 'default'" @click="setVisao('producao')">Produção</n-button>
-            <n-button size="small" :type="visao === 'comissao' ? 'primary' : 'default'" @click="setVisao('comissao')">Comissão</n-button>
-            <n-button size="small" :type="visao === 'frete' ? 'primary' : 'default'" @click="setVisao('frete')">Frete</n-button>
-        </div>
-
         <!-- ═════ MINHA PARTE (lente de grupo, face "Minhas finanças") ═════
              O que EU vendi sob o grupo e as entregas que EU fiz — o endpoint
              valida no backend que só o dono vê a própria fatia. Mesmos
              padrões visuais do resto da tela (resumo-total, cards, linhas). -->
         <template v-if="grupoContexto && modo === 'minhas'">
             <n-spin v-if="loadingMinha" style="display: block; margin: 40px auto;" />
+            <n-alert v-else-if="!minhaParte" type="error">
+                Não foi possível carregar suas vendas e entregas.
+                <n-button text type="info" @click="loadMinhaParte">Tentar de novo</n-button>
+            </n-alert>
             <template v-else-if="minhaParte">
                 <n-empty
                     v-if="!minhaParte.produtos.length && !minhaParte.entregas.length"
@@ -128,21 +115,11 @@
                     style="margin-top: 30px;"
                 />
                 <template v-else>
-                    <div class="resumo-total">
-                        <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
-                        <span class="resumo-col">
-                            <span class="resumo-cap">Vendido</span>
-                            <strong>{{ brl(minhaParte.totais.vendido) }}</strong>
-                        </span>
-                        <span class="resumo-col resumo-col-center">
-                            <span class="resumo-cap">Para o grupo</span>
-                            <strong class="val-gasto">{{ brl(minhaParte.totais.grupo) }}</strong>
-                        </span>
-                        <span class="resumo-col resumo-col-right">
-                            <span class="resumo-cap">Meu quinhão</span>
-                            <strong class="val-earn">{{ brl(minhaParte.totais.quinhao) }}</strong>
-                        </span>
-                    </div>
+                    <FinancasTotais titulo="Minhas vendas" :periodo="periodo" :colunas="[
+                        { rotulo: 'Vendido', valor: minhaParte.totais.vendido },
+                        { rotulo: 'Para o grupo', valor: minhaParte.totais.grupo, cor: 'val-gasto' },
+                        { rotulo: 'Meu quinhão', valor: minhaParte.totais.quinhao, cor: 'val-earn', principal: true },
+                    ]" />
 
                     <!-- 2026-10-17: a venda de cada produto vive no CARD DO PRODUTO
                          do ledger próprio (abaixo) — um card por produto, com as
@@ -231,7 +208,7 @@
                     </div>
 
                     <div v-if="minhaParte.entregas.length" class="frete-card">
-                        <div class="frete-titulo">🚚 Minhas entregas por Delivery</div>
+                        <div class="frete-titulo"><IconeAba nome="entregas" /> Minhas entregas por Delivery</div>
                         <div v-for="e in minhaParte.entregas" :key="e.compra_id" class="frete-linha">
                             <span>
                                 {{ e.data ? fmtDate(e.data) : '—' }} — Pedido #{{ e.compra_id.slice(0, 8) }}
@@ -262,114 +239,64 @@
         <div v-if="grupoContexto && modo === 'minhas'" class="secao-titulo minhas-ledger-titulo" data-test="minhas-ledger-titulo">
             Minha produção e atividades no grupo
         </div>
-        <template v-if="modo === 'grupo' || grupoContexto">
+        <!-- O gráfico permanece montado quando um toque no dia recarrega os totais. -->
+        <FinancasTotais
+            v-if="!loading && data && temLinhas && (!mostrarVisoes || visao === 'producao') && !(modo === 'grupo' && semAcessoFinanceiro)"
+            :titulo="grupoContexto ? 'Resultado da produção' : 'Resumo financeiro'"
+            :periodo="periodo"
+            :colunas="[
+                { rotulo: 'Gastos', valor: data.total_geral, cor: 'val-gasto' },
+                { rotulo: 'Saldo', valor: saldoTotal, cor: saldoTotal < 0 ? 'val-gasto' : 'val-earn', principal: true },
+                { rotulo: 'Ganhos', valor: data.total_earned, cor: 'val-earn' },
+            ]"
+        />
+        <HorasDoDiaBarras
+            v-if="horasVisiveis" :de="fromDate" :ate="toDate" :versao="horasVersao" editavel
+            @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)"
+            @dia="onDiaDoGrafico" @semana="onSemanaDoGrafico"
+        >
+            <!-- 2026-12-23: sempre que o gráfico de horas aparece, o botão
+                 aparece. Antes dependia de a tela ter um card "meu", e sumia
+                 no grupo em que todos os anúncios são "Do grupo". -->
+            <n-button size="small" text type="info" data-test="btn-horas-geral" @click="abrirNovoHorasGeral">
+                + Registrar horas
+            </n-button>
+        </HorasDoDiaBarras>
         <!-- Locked door, explained in place (no financeiro grant under the lens). -->
         <GrupoAcessoPainel v-if="modo === 'grupo' && semAcessoFinanceiro" funcionalidade="financeiro" titulo="Finanças do grupo" />
         <n-spin v-else-if="loading" style="display: block; margin: 40px auto;" />
+        <n-alert v-else-if="erroAoCarregar" type="error">
+            Não foi possível carregar as finanças.
+            <n-button text type="info" @click="load()">Tentar de novo</n-button>
+        </n-alert>
 
         <template v-else>
             <!-- ═════ Visão Comissão: a parte do grupo nas vendas dos membros ═════ -->
             <template v-if="mostrarVisoes && visao === 'comissao'">
-                <n-spin v-if="loadingComissao" style="display: block; margin: 40px auto;" />
-                <template v-else-if="comissao">
-                    <n-empty
-                        v-if="comissao.totais.compras === 0"
-                        :description="preset === 'all'
-                            ? 'O grupo ainda não tem vendas pagas. A comissão nasce das vendas dos membros no Mercado.'
-                            : 'Nenhuma venda do grupo neste período.'"
-                        style="margin-top: 30px;"
-                    />
-                    <template v-else>
-                        <div class="resumo-total">
-                            <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
-                            <span class="resumo-col">
-                                <span class="resumo-cap">Vendido</span>
-                                <strong>{{ brl(comissao.totais.vendido) }}</strong>
-                            </span>
-                            <span class="resumo-col resumo-col-center">
-                                <span class="resumo-cap">Para o grupo</span>
-                                <strong class="val-earn">{{ brl(comissao.totais.grupo) }}</strong>
-                            </span>
-                            <span class="resumo-col resumo-col-right">
-                                <span class="resumo-cap">Quinhões</span>
-                                <strong>{{ brl(comissao.totais.quinhoes) }}</strong>
-                            </span>
-                        </div>
-                        <div class="minha-producao-sub minha-parte-aviso">
-                            {{ comissao.totais.compras }} {{ comissao.totais.compras === 1 ? 'venda paga' : 'vendas pagas' }}<template v-if="comissao.totais.sem_divisao > 0"> · {{ comissao.totais.sem_divisao }} sem divisão registrada (só o bruto conta)</template>
-                        </div>
-
-                        <div v-if="comissao.pessoas.length" class="frete-card">
-                            <div class="frete-titulo">👥 Por pessoa</div>
-                            <div v-for="p in comissao.pessoas" :key="p.chave" class="frete-linha comissao-linha">
-                                <span>{{ p.nome }} <em class="comissao-sub">vendeu {{ brl(p.vendido) }}</em></span>
-                                <strong class="val-earn">{{ brl(p.parte_grupo) }}</strong>
-                            </div>
-                        </div>
-
-                        <div v-if="comissao.produtos.length" class="frete-card">
-                            <div class="frete-titulo">🧺 Por produto</div>
-                            <div v-for="p in comissao.produtos" :key="p.post_id" class="frete-linha comissao-linha">
-                                <PessoaAvatar v-if="p.responsavel" :pessoa="p.responsavel" :size="24" class="comissao-dono" />
-                                <span>{{ p.titulo }} <em class="comissao-sub">{{ p.unidades }} un. · {{ brl(p.vendido) }}</em></span>
-                                <strong class="val-earn">{{ p.parte_grupo == null ? '—' : brl(p.parte_grupo) }}</strong>
-                            </div>
-                        </div>
-                        <div class="frete-nota">
-                            A comissão é a porcentagem do grupo em cada venda, congelada no momento do pagamento.
-                            O que fica para cada pessoa aparece em Repasses do grupo.
-                        </div>
-                    </template>
-                </template>
+                <FinancasComissao :comissao="comissao" :loading="loadingComissao" :periodo="periodo" />
             </template>
 
             <template v-else>
             <n-empty
-                v-if="!(mostrarVisoes && visao === 'frete') && (!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0))"
-                :description="modoProprio
+                v-if="!(mostrarVisoes && visao === 'frete') && !temLinhas"
+                :description="somenteConsulta
+                    ? 'Nenhum lançamento para mostrar neste período.'
+                    : modoProprio
                     ? (minhaPessoaId
-                        ? 'Nada é seu ainda neste grupo. Peça a quem gerencia o grupo para marcar uma produção como sua (“de quem é”), ou cadastre uma produção sua no botão “+ adicionar produção” abaixo.'
+                        ? 'Nada é seu ainda neste grupo. Peça a quem gerencia o grupo para marcar uma produção como sua (“de quem é”), ou registre a produção de um produto seu pelo “+ produção” do card dele, em Produção.'
                         : 'Sua conta ainda não está no quadro de pessoas deste grupo — peça a quem gerencia o grupo para vincular.')
+                    : donoFiltro && mostrarVisoes
+                        ? 'Nenhum lançamento para esse responsável. Limpe o filtro para ver todos.'
                     : preset === 'all'
-                        ? 'Você ainda não registrou nenhum gasto. Cadastre uma produção com o botão “+ adicionar produção” abaixo e use o “+ gasto” no card dela.'
+                        ? 'Você ainda não registrou nenhum gasto. Os seus produtos cadastrados aparecem aqui: use o “+ gasto” no card de cada um.'
                         : 'Nenhum gasto neste período.'"
                 style="margin-top: 30px;"
             />
 
             <template v-else>
-                <!--
-                  Gasto · saldo · ganho, in that order — the same reading order
-                  every produto/atividade row below uses (.especie-valores), so
-                  the header totals and the list scan identically. The saldo
-                  takes its colour from its sign, red in the red and green in
-                  the black, matching those rows too.
-                -->
-                <template v-if="!(mostrarVisoes && visao === 'frete')">
-                <div class="resumo-total">
-                    <!--
-                      The period qualifier used to be repeated inside each
-                      caption ("Gastos (período)"). With three columns that
-                      suffix, not the amounts, is what makes them too wide to
-                      share a phone row — and saying it three times about one
-                      filter was noise anyway. It gets one centred line.
-                    -->
-                    <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
-                    <span class="resumo-col">
-                        <span class="resumo-cap">Gastos</span>
-                        <strong class="val-gasto">{{ brl(data?.total_geral ?? 0) }}</strong>
-                    </span>
-                    <span class="resumo-col resumo-col-center">
-                        <span class="resumo-cap">Saldo</span>
-                        <strong :class="saldoTotal < 0 ? 'val-gasto' : 'val-earn'">{{ brl(saldoTotal) }}</strong>
-                    </span>
-                    <span class="resumo-col resumo-col-right">
-                        <span class="resumo-cap">Ganhos</span>
-                        <strong class="val-earn">{{ brl(data?.total_earned ?? 0) }}</strong>
-                    </span>
-                </div>
                 <!-- Conferência simples (2026-10-13): quantos gastos do período
                      estão sem foto, e um toque para ver só esses. -->
-                <div v-if="grupoContexto && !somenteConsulta" class="sem-comprovante-resumo" :class="{ ok: !gastosSemComprovante.length }" data-test="sem-comprovante-resumo">
+                <div v-if="grupoContexto && !somenteConsulta && !(mostrarVisoes && visao === 'frete')" class="sem-comprovante-resumo" :class="{ ok: !gastosSemComprovante.length }" data-test="sem-comprovante-resumo">
                     <span v-if="gastosSemComprovante.length">
                         ⚠ {{ gastosSemComprovante.length }} {{ gastosSemComprovante.length === 1 ? 'gasto sem comprovante' : 'gastos sem comprovante' }} · {{ brl(gastosSemComprovante.reduce((t, g) => t + g.valor, 0)) }}
                     </span>
@@ -377,81 +304,20 @@
                     <!-- O botão fica enquanto o recorte estiver ligado, mesmo quando a
                          lista esvazia (outro período, outro dono): sem isto a saída
                          sumia e os cards não voltavam (2026-10-16). -->
-                    <n-button v-if="gastosSemComprovante.length || soSemComprovante" text size="small" data-test="sem-comprovante-toggle" @click="soSemComprovante = !soSemComprovante">
+                    <n-button v-if="gastosSemComprovante.length || soSemComprovante" text size="small" :aria-pressed="soSemComprovante" data-test="sem-comprovante-toggle" @click="soSemComprovante = !soSemComprovante">
                         {{ soSemComprovante ? 'ver tudo' : 'ver só esses' }}
                     </n-button>
                 </div>
 
-                </template>
-
-                <!--
-                  Frete — card PRÓPRIO, fora dos totais acima: os totais são
-                  de produção e produto; o frete é repasse de custo de envio
-                  (o comprador paga, o vendedor gasta no balcão). Recebido =
-                  frete cobrado nas vendas (Correios ou entrega na cidade);
-                  pago = o que o vendedor informou na baixa da postagem.
-                -->
-                <n-empty
-                    v-if="mostrarVisoes && visao === 'frete' && !(temFrete && freteResumo)"
-                    :description="preset === 'all' ? 'Nenhum frete recebido ou pago nas vendas do grupo.' : 'Nenhum frete neste período.'"
-                    style="margin-top: 30px;"
+                <!-- Frete e tarifa do banco: cards próprios, fora dos totais (financas/FinancasFrete.vue). -->
+                <FinancasFrete
+                    :frete="data?.frete ?? null"
+                    :tarifa="data?.tarifa_banco ?? null"
+                    :so-visao-frete="mostrarVisoes && visao === 'frete'"
+                    :visivel="!mostrarVisoes || visao === 'frete'"
+                    :todo-o-periodo="preset === 'all'"
+                    :no-grupo="!!grupoContexto"
                 />
-                <div v-if="temFrete && freteResumo && (!mostrarVisoes || visao === 'frete')" class="frete-card">
-                    <div class="frete-titulo">📦 Frete</div>
-                    <div v-if="freteResumo.recebido_correios > 0" class="frete-linha">
-                        <span>Recebido — Correios</span>
-                        <strong class="val-earn">{{ brl(freteResumo.recebido_correios) }}</strong>
-                    </div>
-                    <div v-if="freteResumo.recebido_local > 0" class="frete-linha">
-                        <span>Recebido — Delivery</span>
-                        <strong class="val-earn">{{ brl(freteResumo.recebido_local) }}</strong>
-                    </div>
-                    <div v-if="freteResumo.pago_correios > 0" class="frete-linha">
-                        <span>Pago nos Correios (postagem)</span>
-                        <strong class="val-gasto">{{ brl(freteResumo.pago_correios) }}</strong>
-                    </div>
-                    <div v-if="(freteResumo.pago_entregador ?? 0) > 0" class="frete-linha">
-                        <span>Pago ao entregador</span>
-                        <strong class="val-gasto">{{ brl(freteResumo.pago_entregador!) }}</strong>
-                    </div>
-                    <div class="frete-linha frete-saldo">
-                        <span>Saldo do frete</span>
-                        <strong :class="freteSaldo < 0 ? 'val-gasto' : 'val-earn'">{{ brl(freteSaldo) }}</strong>
-                    </div>
-                    <template v-if="freteExtrato.length">
-                        <button class="frete-extrato-toggle" type="button" @click="mostrarExtrato = !mostrarExtrato">
-                            {{ mostrarExtrato ? 'esconder extrato' : 'ver extrato' }}
-                        </button>
-                        <!-- Um bloco por pedido: o recebido e os pagamentos do
-                             mesmo frete ficam PAREADOS sob o cabeçalho, em vez
-                             de espalhados em linhas soltas. O bloco inteiro
-                             abre o modal do pedido. -->
-                        <div v-if="mostrarExtrato" class="frete-extrato">
-                            <button
-                                v-for="g in freteExtratoPedidos" :key="g.compra_id"
-                                class="frete-extrato-pedido" type="button"
-                                @click="abrirPedidoFrete(g.compra_id)"
-                            >
-                                <span class="frete-extrato-info">
-                                    {{ fmtDate(g.data) }} — <u>Pedido #{{ g.compra_id.slice(0, 8) }}</u> — {{ g.metodo === 'local' ? 'Delivery' : 'Correios' }}
-                                </span>
-                                <span v-for="m in g.movimentos" :key="`${m.tipo}-${m.metodo}`" class="frete-extrato-mov">
-                                    <span>
-                                        {{ movimentoLabel(m) }}
-                                        <em v-if="m.pendente" class="frete-extrato-pendente">postagem pendente</em>
-                                    </span>
-                                    <strong :class="m.tipo === 'pago' ? 'val-gasto' : 'val-earn'">
-                                        {{ m.tipo === 'pago' ? '−' : '+' }}{{ brl(m.valor) }}
-                                    </strong>
-                                </span>
-                            </button>
-                        </div>
-                    </template>
-                    <div class="frete-nota">
-                        O frete não entra nos totais de gastos e ganhos acima —
-                        ele é o custo do envio indo e voltando, e vive só neste card.
-                    </div>
-                </div>
 
                 <!-- Só os gastos sem comprovante, em lista chapada: card de
                      origem, atividade, nome, valor e data. Para anexar, "ver
@@ -470,39 +336,49 @@
                     </div>
                 </template>
                 <template v-else-if="!(mostrarVisoes && visao === 'frete')">
-                <!-- Visão (2026-10-26): por produto/atividade (a lista de sempre) ou
-                     por etiqueta (um card por categoria, no mesmo desenho). Mesma
-                     fileira de botões que Gastos/Saldo/Ganhos. -->
-                <div class="ordenar-linha visao-lista-linha" data-test="visao-lista-linha">
-                    <n-button size="small" :type="visaoLista === 'produtos' ? 'primary' : 'default'" data-test="visao-produtos" @click="visaoLista = 'produtos'">Por produto/atividade</n-button>
-                    <n-button size="small" :type="visaoLista === 'etiquetas' ? 'primary' : 'default'" data-test="visao-etiquetas" @click="visaoLista = 'etiquetas'">Por etiqueta</n-button>
-                </div>
-                <!-- Ordenação: campo (saldo/gastos/ganhos) + direção — same
-                     row shape as the 7 dias / 30 dias / Tudo presets above. -->
-                <div class="ordenar-linha">
-                    <n-button
-                        v-for="op in ORDENACOES"
-                        :key="op.campo"
-                        size="small"
-                        :type="ordenarPor === op.campo ? 'primary' : 'default'"
-                        @click="alternarOrdenacao(op.campo)"
+                <section class="ferramentas-lista" aria-label="Organizar a lista">
+                    <div class="lista-cab">
+                        <h2>{{ visaoLista === 'produtos' ? 'Produtos e atividades' : 'Etiquetas' }}</h2>
+                        <span aria-live="polite">{{ contagemLista }}</span>
+                    </div>
+                    <div class="ordenar-linha visao-lista-linha filtro-presets" data-test="visao-lista-linha" role="group" aria-label="Agrupar por">
+                        <n-button size="small" :type="visaoLista === 'produtos' ? 'primary' : 'default'" :aria-pressed="visaoLista === 'produtos'" data-test="visao-produtos" @click="visaoLista = 'produtos'">Por item</n-button>
+                        <n-button size="small" :type="visaoLista === 'etiquetas' ? 'primary' : 'default'" :aria-pressed="visaoLista === 'etiquetas'" data-test="visao-etiquetas" @click="visaoLista = 'etiquetas'">Por etiqueta</n-button>
+                    </div>
+                    <n-input
+                        v-model:value="busca" clearable data-test="buscar-lista"
+                        :placeholder="rotuloBusca" :input-props="{ 'aria-label': rotuloBusca }"
                     >
-                        {{ op.rotulo }}<template v-if="ordenarPor === op.campo"> {{ ordemAsc ? '↑' : '↓' }}</template>
-                    </n-button>
-                </div>
-
-                <!-- Rankear pelo R$/h derivado (saldo ÷ horas trabalhadas) —
-                     linha própria abaixo de Gastos/Saldo/Ganhos. Linhas sem
-                     horas registradas não têm R$/h e vão pro fim da lista. -->
-                <div v-if="!grupoContexto" class="ordenar-valor-hora">
-                    <n-button
-                        size="small"
-                        :type="ordenarPor === 'valor_hora' ? 'primary' : 'default'"
-                        @click="alternarOrdenacao('valor_hora')"
-                    >
-                        Valor da hora (R$/h)<template v-if="ordenarPor === 'valor_hora'"> {{ ordemAsc ? '↑' : '↓' }}</template>
-                    </n-button>
-                </div>
+                        <template #prefix>
+                            <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true">
+                                <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+                            </svg>
+                        </template>
+                    </n-input>
+                    <div class="lista-cab ordem-cab">
+                        <span>Ordenar por</span>
+                        <span aria-live="polite">{{ ordemAsc ? 'Menor primeiro' : 'Maior primeiro' }}</span>
+                    </div>
+                    <div class="ordenar-linha filtro-presets" role="group" aria-label="Ordenar por">
+                        <n-button
+                            v-for="op in ordenacoesVisiveis" :key="op.campo" size="small"
+                            :class="{ 'ordenar-valor-hora': op.campo === 'valor_hora' }"
+                            :type="ordenarPor === op.campo ? 'primary' : 'default'"
+                            :aria-pressed="ordenarPor === op.campo"
+                            :aria-label="ordenarPor === op.campo ? op.rotulo + (ordemAsc ? ', ordenar do maior para o menor' : ', ordenar do menor para o maior') : op.rotulo"
+                            @click="alternarOrdenacao(op.campo)"
+                        >
+                            <template v-if="op.campo === 'valor_hora'"><span class="hora-extenso">Valor da hora </span>R$/h</template>
+                            <template v-else>{{ op.rotulo }}</template>
+                            <span v-if="ordenarPor === op.campo" aria-hidden="true" class="ordem-seta">{{ ordemAsc ? '↑' : '↓' }}</span>
+                        </n-button>
+                    </div>
+                    <div v-if="busca.trim()" class="busca-aviso">
+                        <span>A busca filtra só a lista.</span>
+                        <n-button text type="info" data-test="limpar-busca" @click="busca = ''">Limpar busca</n-button>
+                    </div>
+                </section>
+                <n-empty v-if="busca.trim() && !quantidadeVisivel" description="Nenhum resultado para essa busca." />
 
                 <!-- Uma lista única, ordenada: espécies/produtos artesanais e
                      atividades avulsas intercalados pelo mesmo critério de
@@ -514,11 +390,13 @@
                      produtos/anúncios da etiqueta, nome, barras e totais. "Ver os
                      produtos" volta à lista filtrada por essa etiqueta. -->
                 <div v-if="visaoLista === 'etiquetas'" class="especie-list" data-test="lista-etiquetas">
-                    <n-empty v-if="!cardsPorTag.length" description="Nenhuma etiqueta ainda — ponha etiquetas nos cards (lápis) ou nos anúncios." />
-                    <div v-for="c in cardsPorTag" :key="c.id" class="especie-row" data-test="tag-card">
+                    <n-empty v-if="!cardsPorTag.length && !busca.trim()" description="Nenhuma etiqueta ainda — ponha etiquetas nos cards (lápis) ou nos anúncios." />
+                    <div v-for="c in etiquetasVisiveis" :key="c.id" class="especie-row" data-test="tag-card">
                         <div class="especie-nome">
-                            <div class="card-donos" data-test="donos-linha">
-                                <PessoaAvatar v-for="r in donosDoCard(null)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                            <div class="card-cab">
+                                <div class="card-donos" data-test="donos-linha">
+                                    <PessoaAvatar v-for="r in donosDoCard(null)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                                </div>
                             </div>
                             <div class="categoria-titulo-row">
                                 <div class="especie-titulo tag-card-nome">{{ c.nome }}</div>
@@ -574,7 +452,7 @@
                     <n-button text size="small" data-test="tags-filtro-limpar" @click="tagFiltro = null">ver tudo</n-button>
                 </div>
                 <div v-if="visaoLista === 'produtos'" class="especie-list">
-                    <template v-for="linha in linhasOrdenadas" :key="linha.chave">
+                    <template v-for="linha in linhasVisiveis" :key="linha.chave">
                     <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row" data-test="card-produto">
                         <!-- Nome popular como título, científico como subtítulo abaixo.
                              Produto-artesanal rows carry the product name as título
@@ -585,33 +463,35 @@
                                  clicável quando tem conta; iniciais para quem não tem
                                  conta ou foto. Lente: todos os donos, ou o grupo quando a
                                  linha não tem dono definido; fora da lente, você. -->
-                            <div class="card-donos" data-test="donos-linha">
-                                <PessoaAvatar v-for="r in donosDoCard(e.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
-                            </div>
-                            <!-- Canto superior direito do card: trocar dono (2026-10-14 —
-                                 produto = a entidade, mais cada produção da linha;
-                                 producao/gerenciar) e, no produto, a lixeira. -->
-                            <div class="card-topo-acoes">
-                                <!-- 2026-10-24: o "i" — histórico do card (o que mudou, quem e quando). -->
-                                <!-- 2026-11-29: o "i" do histórico do card não aparece para quem só consulta a prestação de contas. -->
-                                <CardHistoricoBotao v-if="cardHistDe(e) && !somenteConsulta" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || 'Card'" />
-                                <n-button v-if="podeTrocarDonoLinha(e)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDono(e)">
-                                    <template #icon>
-                                        <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
-                                    </template>
-                                </n-button>
-                                <n-button
-                                    v-if="e.produto_artesanal_id && podeGerenciar('financeiro')"
-                                    text size="small" type="error"
-                                    class="pa-excluir-topo"
-                                    title="Excluir produto"
-                                    data-test="pa-excluir"
-                                    @click="abrirConfirmRemoverProduto(e)"
-                                >
-                                    <template #icon>
-                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
-                                    </template>
-                                </n-button>
+                            <div class="card-cab">
+                                <div class="card-donos" data-test="donos-linha">
+                                    <PessoaAvatar v-for="r in donosDoCard(e.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                                </div>
+                                <!-- Canto superior direito do card: trocar dono (2026-10-14 —
+                                     produto = a entidade, mais cada produção da linha;
+                                     producao/gerenciar) e, no produto, a lixeira. -->
+                                <div class="card-topo-acoes">
+                                    <!-- 2026-10-24: o "i" — histórico do card (o que mudou, quem e quando). -->
+                                    <!-- 2026-11-29: o "i" do histórico do card não aparece para quem só consulta a prestação de contas. -->
+                                    <CardHistoricoBotao v-if="cardHistDe(e) && !somenteConsulta" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || 'Card'" />
+                                    <n-button v-if="podeTrocarDonoLinha(e)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDono(e)">
+                                        <template #icon>
+                                            <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                    <n-button
+                                        v-if="e.produto_artesanal_id && podeGerenciar('financeiro')"
+                                        text size="small" type="error"
+                                        class="pa-excluir-topo"
+                                        title="Excluir produto"
+                                        data-test="pa-excluir"
+                                        @click="abrirConfirmRemoverProduto(e)"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
                             </div>
                             <!-- Produto artesanal: o nome edita NO LUGAR — o
                                  lápis troca o título por um input; Enter/Salvar
@@ -651,7 +531,7 @@
                                 <template v-if="editarTags.id === (e.produto_row_id ?? e.produto_artesanal_id)">
                                     <!-- 2026-11-29: sem "Salvar"/"Cancelar" — cada etiqueta posta ou
                                          tirada já é gravada; tocar fora fecha a edição. -->
-                                    <n-dynamic-tags :value="editarTags.nomes" :max="e.produto_row_id ? 4 : 10" :input-props="{ maxlength: 40 }" size="small" class="etiquetas-campo" :disabled="editarTags.salvando" data-tags-editando @update:value="(v: string[]) => salvarTags(e, v)"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="editarTags.nomes" /></template></n-dynamic-tags>
+                                    <n-dynamic-tags :value="editarTags.nomes" :max="e.produto_row_id ? 4 : 10" :input-props="{ maxlength: 40 }" size="small" class="etiquetas-campo" :disabled="editarTags.salvando" data-tags-editando @update:value="(v: string[]) => salvarTags(e, v)"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="editarTags.nomes" :max="e.produto_row_id ? 4 : 10" /></template></n-dynamic-tags>
                                 </template>
                                 <template v-else>
                                     <!-- 2026-11-29: o ✕ fica à vista na própria etiqueta (antes só
@@ -844,9 +724,7 @@
                         </div>
 
                         <!-- Processos (gastos) + vendas (ganhos) + lançamentos manuais —
-                             grupo colapsável. Always rendered (even with zero
-                             records) so the "+ Gasto"/"+ Ganho" buttons inside
-                             stay reachable for every species. -->
+                             grupo colapsável. -->
                         <n-collapse class="especie-processos-wrap">
                             <n-collapse-item :name="'det-' + (e.produto_artesanal_id ?? e.produto_row_id ?? 'sem')">
                                 <template #header>
@@ -897,7 +775,7 @@
                                                     <!-- Cliente numa linha só; unidades e etapa na seguinte. -->
                                                     <span v-if="l.cliente" class="proc-data" data-test="venda-cliente">Cliente {{ l.cliente }}</span>
                                                     <span class="proc-data">
-                                                        {{ l.quantidade }} {{ l.quantidade === 1 ? 'unidade' : 'unidades' }}<em v-if="etapaPendente(l.status)" class="venda-etapa" data-test="venda-etapa">{{ etapaPendente(l.status) }}</em>
+                                                        {{ l.quantidade }} {{ l.quantidade === 1 ? 'unidade' : 'unidades' }}<em v-if="(l.devolvidas ?? 0) > 0" class="venda-etapa" data-test="venda-devolvidas">{{ l.devolvidas }} {{ l.devolvidas === 1 ? 'devolvida' : 'devolvidas' }}</em><em v-if="etapaPendente(l.status)" class="venda-etapa" data-test="venda-etapa">{{ etapaPendente(l.status) }}</em>
                                                     </span>
                                                 </div>
                                             </template>
@@ -1060,34 +938,29 @@
                                     Nada registrado ainda para {{ e.especie_nome_popular || 'este produto' }}<template v-if="!somenteConsulta"> — use “+ Gasto” ou “+ Venda” abaixo</template>.
                                 </div>
 
-                                <!-- Add a manual gasto (red), ganho (green) or hours
-                                     (neutral) to this produto artesanal or anúncio -->
-                                <!-- D67: a linha do anúncio (produto_row_id) também recebe gasto/ganho. -->
-                <!-- 2026-11-29: quem só CONSULTA a prestação de contas (de fora do
-                     grupo) não vê botão de lançar. -->
-                <div v-if="!somenteConsulta && (e.produto_artesanal_id || e.produto_row_id)" class="atv-add-row" data-test="atv-add-row">
-                                    <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'gasto')">
-                                        <span class="atv-add-btn-inner">
-                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
-                                            <span>+ gasto</span>
-                                        </span>
-                                    </n-button>
-                                    <!-- 2026-10-23: também na linha do anúncio e na face "Minhas finanças" da lente. -->
-                                    <n-button v-if="horasPermitidas && (e.produto_artesanal_id || e.produto_row_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
-                                        <span class="atv-add-btn-inner">
-                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
-                                            <span>+ hr trabalhada</span>
-                                        </span>
-                                    </n-button>
-                                    <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'ganho')">
-                                        <span class="atv-add-btn-inner">
-                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
-                                            <span>+ venda</span>
-                                        </span>
-                                    </n-button>
-                                </div>
                             </n-collapse-item>
                         </n-collapse>
+                        <div v-if="!somenteConsulta && (e.produto_artesanal_id || e.produto_row_id)" class="atv-add-row" data-test="atv-add-row">
+                            <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'gasto')">
+                                <span class="atv-add-btn-inner">
+                                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
+                                    <span>+ gasto</span>
+                                </span>
+                            </n-button>
+                            <!-- 2026-10-23: também na linha do anúncio e na face "Minhas finanças" da lente. -->
+                            <n-button v-if="horasPermitidas && (e.produto_artesanal_id || e.produto_row_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" aria-label="Registrar horas trabalhadas" @click="abrirNovoHoras(e)">
+                                <span class="atv-add-btn-inner">
+                                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
+                                    <span>+ horas</span>
+                                </span>
+                            </n-button>
+                            <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'ganho')">
+                                <span class="atv-add-btn-inner">
+                                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
+                                    <span>+ venda</span>
+                                </span>
+                            </n-button>
+                        </div>
                     </div>
 
                     <!--
@@ -1099,17 +972,19 @@
                         <div class="especie-nome">
                             <!-- Dono(s) no topo do card, como o cabeçalho de vendedor do
                                  card de produto: foto + nome, clicável quando tem conta. -->
-                            <div class="card-donos" data-test="donos-linha">
-                                <PessoaAvatar v-for="r in donosDoCard(c.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
-                            </div>
-                            <!-- Canto superior direito: trocar dono da atividade (financeiro/gerenciar). -->
-                            <div v-if="podeTrocarDonoCategoria(c) || c.avulsaId" class="card-topo-acoes">
-                                <CardHistoricoBotao v-if="c.avulsaId && !somenteConsulta" tipo="atividade_avulsa" :id="c.avulsaId" :titulo="c.nome" />
-                                <n-button v-if="podeTrocarDonoCategoria(c)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDonoCategoria(c)">
-                                    <template #icon>
-                                        <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
-                                    </template>
-                                </n-button>
+                            <div class="card-cab">
+                                <div class="card-donos" data-test="donos-linha">
+                                    <PessoaAvatar v-for="r in donosDoCard(c.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                                </div>
+                                <!-- Canto superior direito: trocar dono da atividade (financeiro/gerenciar). -->
+                                <div v-if="podeTrocarDonoCategoria(c) || c.avulsaId" class="card-topo-acoes">
+                                    <CardHistoricoBotao v-if="c.avulsaId && !somenteConsulta" tipo="atividade_avulsa" :id="c.avulsaId" :titulo="c.nome" />
+                                    <n-button v-if="podeTrocarDonoCategoria(c)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDonoCategoria(c)">
+                                        <template #icon>
+                                            <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
                             </div>
                             <div class="categoria-titulo-row">
                                 <div class="especie-titulo">{{ c.nome }}</div>
@@ -1278,23 +1153,22 @@
                                     </n-collapse-item>
                                 </n-collapse>
 
-                                <!-- Add a manual gasto (red) or ganho (green) to this category -->
-                                <div v-if="!somenteConsulta" class="atv-add-row" data-test="atv-add-row">
-                                    <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'gasto')">
-                                        <span class="atv-add-btn-inner">
-                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
-                                            <span>+ gasto</span>
-                                        </span>
-                                    </n-button>
-                                    <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'ganho')">
-                                        <span class="atv-add-btn-inner">
-                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
-                                            <span>+ ganho</span>
-                                        </span>
-                                    </n-button>
-                                </div>
                             </n-collapse-item>
                         </n-collapse>
+                        <div v-if="!somenteConsulta" class="atv-add-row" data-test="atv-add-row">
+                            <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'gasto')">
+                                <span class="atv-add-btn-inner">
+                                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
+                                    <span>+ gasto</span>
+                                </span>
+                            </n-button>
+                            <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'ganho')">
+                                <span class="atv-add-btn-inner">
+                                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
+                                    <span>+ ganho</span>
+                                </span>
+                            </n-button>
+                        </div>
                     </div>
                     </template>
                 </div>
@@ -1310,22 +1184,10 @@
             </div>
             </template>
         </template>
-        </template>
 
-        <!-- Menu inferior: UM botão de cadastro (2026-10-13; simplificado em
-             2026-10-14). "+ produção" abre direto o cadastro de uma produção —
-             nome, descrição e fotos; as atividades dela vivem na aba Produção.
-             Fora da lente: sempre; na lente, exige producao/gerenciar (a
-             produção nasce do grupo). A escolha entre plantação / produto /
-             atividade que existia aqui foi removida: produção é uma só. -->
-        <Teleport v-if="podeCadastrarProducao" to="#app-bottom-slot">
-            <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
-                <button class="bottom-action-btn" data-test="nova-producao" @click="abrirNovaAtividade">
-                    <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
-                    <span>+ adicionar produção</span>
-                </button>
-            </div>
-        </Teleport>
+        <!-- O botão "+ adicionar produção" saiu em 2026-12-23 (pedido dela): não
+             se cadastra mais produção solta. A produção nasce vinculada a um
+             produto já cadastrado, pelo "+ produção" do card dele em Produção. -->
 
         <!-- Modal: trocar "de quem é" num card (2026-10-14) — produto, cada
              produção da linha ou atividade avulsa. Mesmo gesto do "trocar"
@@ -1357,142 +1219,9 @@
             </n-space>
         </n-modal>
 
-        <!-- Modal: create a new atividade (name only). The backend only stores
-             individual lançamentos, so the empty category lives client-side
-             until its first "+ Gasto"/"+ Ganho" is saved from the drawer. -->
 
-        <!-- Modal: visão financeira de um pedido do extrato de frete. Sem
-             comprador/endereço/WhatsApp de propósito — acesso a finanças não
-             é acesso operacional (esse vive em Entregas/Vendas). -->
-        <n-modal :mask-closable="false"
-            v-model:show="showPedidoFrete"
-            preset="card"
-            :title="pedidoFrete ? `Pedido #${pedidoFrete.compra_id.slice(0, 8)}` : 'Pedido'"
-            style="width: 92vw; max-width: 420px;"
-        >
-            <div v-if="pedidoFrete" class="pedido-frete">
-                <div class="pedido-frete-meta">
-                    <span>{{ fmtDate(pedidoFrete.data) }}</span>
-                    <span>{{ pedidoFrete.metodo === 'local' ? 'Delivery' : 'Correios' }}</span>
-                    <span class="pedido-frete-status">{{ statusPedidoLabel(pedidoFrete) }}</span>
-                </div>
-                <div class="pedido-frete-itens">
-                    <div v-for="(item, i) in pedidoFrete.itens" :key="i" class="frete-linha">
-                        <span>{{ item.quantidade }}× {{ item.titulo }}</span>
-                        <strong>{{ brl(item.quantidade * item.valor_unitario) }}</strong>
-                    </div>
-                    <div class="frete-linha pedido-frete-total">
-                        <span>Total do pedido</span>
-                        <strong>{{ brl(pedidoFrete.total) }}</strong>
-                    </div>
-                </div>
-                <div class="pedido-frete-frete">
-                    <div v-if="pedidoFrete.frete_recebido > 0" class="frete-linha">
-                        <span>Frete recebido</span>
-                        <strong class="val-earn">+{{ brl(pedidoFrete.frete_recebido) }}</strong>
-                    </div>
-                    <div v-if="pedidoFrete.frete_pago != null" class="frete-linha">
-                        <span>Pago nos Correios (postagem)</span>
-                        <strong class="val-gasto">−{{ brl(pedidoFrete.frete_pago) }}</strong>
-                    </div>
-                    <div v-else-if="pedidoFrete.metodo === 'correios'" class="frete-linha">
-                        <span>Pago nos Correios (postagem)</span>
-                        <em class="frete-extrato-pendente">postagem pendente</em>
-                    </div>
-                    <!-- Sem linha "pendente" para o entregador: a ausência de
-                         repasse pode significar que o próprio vendedor entregou,
-                         não que há pagamento devido. O nome vem do resumo (só
-                         existe na lente de grupo) — nome público, nunca a
-                         chave Pix do repasse. -->
-                    <div v-if="pedidoFrete.frete_pago_entregador != null" class="frete-linha">
-                        <span>
-                            Pago ao entregador<template v-if="pedidoFrete.entregador">
-                                (<a
-                                    v-if="pedidoFrete.entregador.username_slug"
-                                    class="frete-entregador-link"
-                                    :href="`/u/${pedidoFrete.entregador.username_slug}`"
-                                    @click.prevent="irPerfilEntregador"
-                                >{{ pedidoFrete.entregador.nome ?? pedidoFrete.entregador.username_slug }}</a><template v-else>{{ pedidoFrete.entregador.nome }}</template>)
-                            </template>
-                        </span>
-                        <strong class="val-gasto">−{{ brl(pedidoFrete.frete_pago_entregador) }}</strong>
-                    </div>
-                    <div class="frete-linha frete-saldo">
-                        <span>Saldo do frete deste pedido</span>
-                        <strong :class="pedidoFreteSaldo < 0 ? 'val-gasto' : 'val-earn'">{{ brl(pedidoFreteSaldo) }}</strong>
-                    </div>
-                </div>
-            </div>
-        </n-modal>
+        <!-- O modal do pedido do extrato de frete mora em financas/FinancasFrete.vue. -->
 
-        <n-modal :mask-closable="false"
-            v-model:show="showNovaAtividade"
-            preset="card"
-            :closable="false"
-            style="width: 92vw; max-width: 420px;"
-        >
-            <!-- Título no desenho do botão do menu inferior que abriu o modal:
-                 o tipo agora é escolhido LÁ, não num seletor interno. -->
-            <template #header>
-                <div class="modal-titulo-menu">
-                    <n-icon :size="34"><span class="produto-artesanal-icon" /></n-icon>
-                    <span class="modal-titulo-menu-texto">+ produção</span>
-                </div>
-            </template>
-            <!-- ✕ igual ao dos outros modais (+ gasto etc.): grande, no canto
-                 superior direito, no lugar do closable pequeno do preset. -->
-            <template #header-extra>
-                <n-button text :disabled="criandoProducao || novaAtividadeEnviandoFoto" @click="showNovaAtividade = false">
-                    <span style="font-size: 2rem; line-height: 1; font-weight: 300; color: #fff;">✕</span>
-                </n-button>
-            </template>
-            <div class="atividade-form">
-                <!-- Fotos — sobem na hora (linhas de imagem avulsas); os
-                     imagem_ids vão no POST da produção (mesmo campo que a aba
-                     Produção manda). -->
-                <n-carousel
-                    v-if="novaAtividadeFotos.length > 0"
-                    :show-dots="novaAtividadeFotos.length > 1"
-                    :show-arrow="novaAtividadeFotos.length > 1"
-                    :autoplay="false"
-                    class="novo-foto-carousel carousel-fit"
-                >
-                    <div v-for="(f, i) in novaAtividadeFotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
-                        <img :src="f.url" alt="Pré-visualização" />
-                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novaAtividadeEnviandoFoto || criandoProducao" @click="removerFotoNovaAtividade(i)">×</button>
-                    </div>
-                </n-carousel>
-                <div style="display: flex; justify-content: center;">
-                    <BotaoAdicionarFoto multiple class="foto-add-atividade" :disabled="criandoProducao" :loading="novaAtividadeEnviandoFoto" @change="onFotoNovaAtividade" />
-                </div>
-
-                <!-- "De quem é" (2026-10-14) — só sob a lente. Na face
-                     "Minhas finanças" fica travado em mim. -->
-                <ResponsavelSelect v-model="novaProducaoResponsavelId" :disabled="criandoProducao || modoProprio" />
-
-                <!-- ── Produção: nome + descrição opcional ── -->
-                    <n-input
-                        v-model:value="novoProdutoNome"
-                        placeholder="Nome da produção (ex.: tomate, geleia de amora, sabão)"
-                        maxlength="255"
-                        @keyup.enter="criarProdutoArtesanal"
-                    />
-                    <n-input
-                        v-model:value="novoProdutoDescricao"
-                        type="textarea"
-                        placeholder="Descrição (opcional)"
-                        :autosize="{ minRows: 2, maxRows: 4 }"
-                        maxlength="2000"
-                    />
-                    <div class="nova-producao-dica">
-                        Fotos e atividades: em <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Produção do grupo' : 'Minha produção' }}</a>.
-                    </div>
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
-                        <n-button type="primary" :loading="criandoProducao" :disabled="novoProdutoNome.trim().length < 2 || novaAtividadeEnviandoFoto" @click="criarProdutoArtesanal">Cadastrar produção</n-button>
-                    </n-space>
-            </div>
-        </n-modal>
 
         <!-- Modal: edit a manual lançamento (gasto ou ganho). -->
         <n-modal :mask-closable="false"
@@ -1600,7 +1329,7 @@
             <template #header>
                 <div class="modal-titulo-menu">
                     <n-icon :size="34"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
-                    <span class="modal-titulo-menu-texto">{{ horasForm.editId ? 'editar horas' : '+ hr trabalhada' }}</span>
+                    <span class="modal-titulo-menu-texto">{{ horasForm.editId ? 'Editar horas' : 'Registrar horas' }}</span>
                     <span v-if="horasAlvoNome" class="modal-titulo-menu-alvo">{{ horasAlvoNome }}</span>
                 </div>
             </template>
@@ -1620,6 +1349,11 @@
                     data-test="horas-card-select"
                     @update:value="onEscolherCardHoras"
                 />
+                <div v-if="horasEscolherCard && !opcoesCardHoras.length" class="horas-dica" data-test="horas-sem-card">
+                    {{ grupoContexto
+                        ? 'O grupo ainda não tem produto cadastrado. As horas são registradas no card de um produto: quando houver um anúncio do grupo, ele aparece aqui.'
+                        : 'Você ainda não tem produto cadastrado. As horas são registradas no card de um produto: anuncie um produto e ele aparece aqui.' }}
+                </div>
                 <!-- Horário (opcional, 2026-10-23): com início e fim a duração
                      sai deles e o trecho aparece na barra do dia. -->
                 <div class="horas-horario">
@@ -2057,6 +1791,7 @@
 </template>
 
 <script setup lang="ts">
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import EtiquetaInput from './EtiquetaInput.vue'
@@ -2070,6 +1805,7 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import { pessoasLoading, pessoasOptions, carregarPessoas } from '../stores/GrupoPessoas'
+import IconeAba from './IconeAba.vue'
 import AcessoTag from './AcessoTag.vue'
 import UserChip from './UserChip.vue'
 import PessoaAvatar, { type PessoaAvatarRef } from './PessoaAvatar.vue'
@@ -2085,11 +1821,15 @@ import ComprovantesPix from './ComprovantesPix.vue'
 import CardHistoricoBotao from './CardHistoricoBotao.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { inicioDoDia } from '../utils/dia'
+import FinancasTotais from './financas/FinancasTotais.vue'
+import FinancasFrete from './financas/FinancasFrete.vue'
+import FinancasComissao from './financas/FinancasComissao.vue'
+import { brl, fmtDate, fmtDateTime, dateMs } from './financas/formatos'
+import type { ResponsavelRef, ResumoFrete, ResumoTarifaBanco, Comissao } from './financas/tipos'
 
 /** Quem cadastrou — a lente de grupo mostra a tag "Cadastrado por" em cada item. */
 interface CadastroPor { id: string; username_slug: string | null; nome: string | null }
-interface ResponsavelRef { id: string; nome: string; sem_conta: boolean; usuario?: { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null } | null }
-interface VendaCompraLinha { compra_id: string; data: string; quantidade: number; receita: number; /** Etapa do pedido (2026-10-17): pago mas não entregue ganha uma marca. */ status?: string; /** Quem comprou (2026-10-19) — pessoa ou grupo comprador. */ cliente?: string | null }
+interface VendaCompraLinha { compra_id: string; data: string; quantidade: number; receita: number; /** Etapa do pedido (2026-10-17): pago mas não entregue ganha uma marca. */ status?: string; /** Quem comprou (2026-10-19) — pessoa ou grupo comprador. */ cliente?: string | null; /** Unidades devolvidas e reembolsadas (2026-12-23) — já fora de `quantidade` e `receita`. */ devolvidas?: number }
 interface VendaItem { produto_id: string; titulo: string; unidades: number; receita: number; compras?: VendaCompraLinha[]; /** Dona do anúncio (2026-10-14) — o "trocar dono" troca nela. */ responsavel?: ResponsavelRef | null; /** Anúncio do grupo (2026-10-20): sem produtor, sem repasse. */ do_grupo?: boolean }
 interface PorEspecie {
     /** Rótulo do card (nome do produto ou título do anúncio). O nome do campo
@@ -2164,19 +1904,10 @@ interface AtividadeManual {
     quantidade?: number | null
     valor_unitario?: number | null
 }
-/** Frete das vendas — card próprio, FORA de total_geral/total_earned (os
- *  totais são de produção e produto; frete é repasse de custo de envio). */
-interface FreteMovimento { compra_id: string; data: string; metodo: string; tipo: 'recebido' | 'pago'; valor: number; pendente: boolean }
-/** Resumo financeiro do pedido para o modal do extrato — sem comprador nem
- *  endereço: acesso a finanças não é acesso operacional. */
-interface FretePedidoItem { titulo: string; quantidade: number; valor_unitario: number }
-interface FreteEntregador { nome: string | null; username_slug: string | null }
-interface FretePedido { compra_id: string; data: string; status: string; metodo: string; total: number; frete_recebido: number; frete_pago: number | null; frete_pago_entregador?: number | null; entregador?: FreteEntregador | null; itens: FretePedidoItem[] }
-interface ResumoFrete { recebido_correios: number; recebido_local: number; pago_correios: number; pago_entregador?: number; extrato?: FreteMovimento[]; pedidos?: FretePedido[] }
 /** Categoria do ledger (entidade) — vem do resumo mesmo vazia, com as fotos próprias. */
 interface AtividadeAvulsaResumo { id: string; nome: string; imagens: { id: string; url: string }[]; responsaveis?: ResponsavelRef[]; /** Dona da própria categoria (2026-10-14); null = do grupo. */ responsavel?: ResponsavelRef | null }
 interface Resumo {
-    total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null
+    total_geral: number; total_earned: number; frete?: ResumoFrete | null; tarifa_banco?: ResumoTarifaBanco | null; from: string | null; to: string | null
     por_especie: PorEspecie[]; atividades: AtividadeManual[]; atividades_avulsas?: AtividadeAvulsaResumo[]
     /** Filtro "de quem é" aplicado pelo servidor ('eu' | 'grupo' | id de pessoa | null). */
     dono?: string | null
@@ -2186,97 +1917,19 @@ interface Resumo {
 
 const message = useMessage()
 const router = useRouter()
-// A produção cadastrada pelo "+ produção" também vive na aba Produção — o pai
-// (MinhasPlantas) recarrega a lista ao receber isto, para o card novo já estar
-// lá quando o usuário trocar de aba.
+// Um produto excluído aqui também some da aba Produção — o pai (MinhasPlantas)
+// recarrega a lista ao receber isto. (O nome do evento é do tempo em que esta
+// tela também cadastrava produção; o cadastro saiu em 2026-12-23.)
 const emit = defineEmits<{ (e: 'producao-criada', tipo: 'produto'): void }>()
 const loading = ref(true)
 const data = ref<Resumo | null>(null)
+const temLinhas = computed(() => !!data.value && (data.value.por_especie.length > 0 || atividadeCategorias.value.length > 0))
 const atividades = computed(() => data.value?.atividades ?? [])
 
 // Headline saldo for the selected period — ganhos minus gastos, the same
 // formula each row uses (`e.earned - e.total`). Backend sends the two totals
 // separately, so it is derived here rather than fetched.
 const saldoTotal = computed(() => (data.value?.total_earned ?? 0) - (data.value?.total_geral ?? 0))
-// Card de Frete — só aparece quando houve movimento de frete no período.
-const freteResumo = computed(() => data.value?.frete ?? null)
-const temFrete = computed(() => {
-  const f = freteResumo.value
-  return !!f && (f.recebido_correios > 0 || f.recebido_local > 0 || f.pago_correios > 0 || (f.pago_entregador ?? 0) > 0)
-})
-// Saldo do frete (recebido − pago): negativo = o vendedor está cobrando
-// menos frete do que paga no balcão / ao entregador. É esse número que torna
-// o card acionável.
-const freteSaldo = computed(() => {
-  const f = freteResumo.value
-  if (!f) return 0
-  return Math.round((f.recebido_correios + f.recebido_local - f.pago_correios - (f.pago_entregador ?? 0)) * 100) / 100
-})
-// Extrato do frete — fechado por padrão para manter o card quieto; abre sob
-// demanda para o vendedor conferir de quais pedidos o saldo veio.
-const mostrarExtrato = ref(false)
-const freteExtrato = computed(() => freteResumo.value?.extrato ?? [])
-// Extrato agrupado por pedido: o frete recebido e os pagamentos correspondentes
-// (postagem, entregador) pareados num bloco só. A ordem dos pedidos segue a do
-// extrato (mais recente primeiro); o método do cabeçalho vem do resumo do
-// pedido, porque um grupo pode não ter linha de recebido (frete grátis com
-// custo de postagem, por exemplo).
-interface FreteExtratoPedido { compra_id: string; data: string; metodo: string; movimentos: FreteMovimento[] }
-const freteExtratoPedidos = computed<FreteExtratoPedido[]>(() => {
-  const grupos: FreteExtratoPedido[] = []
-  const porId = new Map<string, FreteExtratoPedido>()
-  const pedidos = freteResumo.value?.pedidos ?? []
-  for (const m of freteExtrato.value) {
-    let g = porId.get(m.compra_id)
-    if (!g) {
-      const metodo = pedidos.find((p) => p.compra_id === m.compra_id)?.metodo ?? m.metodo
-      g = { compra_id: m.compra_id, data: m.data, metodo, movimentos: [] }
-      porId.set(m.compra_id, g)
-      grupos.push(g)
-    }
-    g.movimentos.push(m)
-  }
-  return grupos
-})
-function movimentoLabel(m: FreteMovimento): string {
-  if (m.tipo === 'recebido') return 'recebido'
-  return m.metodo === 'entregador' ? 'pago ao entregador' : 'pago na postagem'
-}
-// Modal do pedido — a visão FINANCEIRA da venda (itens, total, frete), servida
-// pelo próprio resumo e portanto já dentro da lente de finanças. A visão
-// operacional (endereço, rastreio, WhatsApp) fica em Entregas/Vendas.
-const showPedidoFrete = ref(false)
-const pedidoFrete = ref<FretePedido | null>(null)
-useBackButtonClose(showPedidoFrete)
-function abrirPedidoFrete(compraId: string) {
-  const p = (freteResumo.value?.pedidos ?? []).find((x) => x.compra_id === compraId)
-  if (!p) return
-  pedidoFrete.value = p
-  showPedidoFrete.value = true
-}
-const pedidoFreteSaldo = computed(() => {
-  const p = pedidoFrete.value
-  if (!p) return 0
-  return Math.round((p.frete_recebido - (p.frete_pago ?? 0) - (p.frete_pago_entregador ?? 0)) * 100) / 100
-})
-// Perfil público do entregador (/u/:slug) — mesmo idioma do goToVendedor do
-// Mercado: sem slug, sem navegação. Fecha o modal ANTES de navegar para o
-// useBackButtonClose tirá-lo da pilha — senão o unmount da tela com o modal
-// ainda "aberto" daria history.back() em cima da rota nova.
-function irPerfilEntregador() {
-  const slug = pedidoFrete.value?.entregador?.username_slug
-  if (!slug) return
-  showPedidoFrete.value = false
-  router.push({ name: 'user-profile', params: { slug } })
-}
-const STATUS_PEDIDO: Record<string, string> = {
-  pago: 'Pago', separado: 'Separado', conferido: 'Conferido', entregue: 'Entregue',
-}
-function statusPedidoLabel(p: FretePedido): string {
-  // Correios: "entregue" na máquina de status significa POSTADO.
-  if (p.status === 'entregue' && p.metodo === 'correios') return 'Postado'
-  return STATUS_PEDIDO[p.status] ?? p.status
-}
 
 // Manual atividades grouped by category (the atividade name, case-insensitive).
 // Each category carries its gasto/ganho totals — same shape the species rows
@@ -2453,6 +2106,15 @@ const _ini30 = new Date(); _ini30.setHours(0, 0, 0, 0); _ini30.setDate(_ini30.ge
 const fromDate = ref<number | null>(_ini30.getTime())
 const toDate = ref<number | null>(_fim30.getTime())
 
+const periodo = computed(() => {
+    const inicio = fromDate.value == null ? '' : new Date(fromDate.value).toLocaleDateString('pt-BR')
+    const fim = toDate.value == null ? '' : new Date(toDate.value).toLocaleDateString('pt-BR')
+    if (inicio === fim) return inicio
+    if (!inicio) return 'Até ' + fim
+    if (!fim) return 'Desde ' + inicio
+    return inicio + ' – ' + fim
+})
+
 function localISO(ms: number): string {
     const d = new Date(ms)
     const y = d.getFullYear()
@@ -2489,27 +2151,6 @@ function onDateChange() {
 const FILTRO_SLOT_ID = 'app-filtro-slot'
 const alvoFiltro = typeof document !== 'undefined' && document.getElementById(FILTRO_SLOT_ID) ? `#${FILTRO_SLOT_ID}` : null
 
-const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
-function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
-/** Timestamp real (created_at) → "dd/mm/aa hh:mm" no fuso local. */
-function fmtDateTime(d: string): string {
-    return new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
-}
-function fmtDate(d: string): string {
-    // Calendar dates (@db.Date) arrive as "YYYY-MM-DD" or UTC midnight
-    // ("…T00:00:00.000Z"); new Date(d) would shift them to the previous day
-    // in UTC-3, so read the day straight from the string via dateMs. Real
-    // timestamps (pedido/frete) keep the local-time conversion.
-    const calendarOnly = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(d)
-    return (calendarOnly ? new Date(dateMs(d)) : new Date(d))
-        .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-}
-// ISO date string → epoch ms of that DAY in local time. Date.parse would read
-// "YYYY-MM-DD..." as UTC midnight, which shows the previous day in UTC-3.
-function dateMs(d: string): number {
-    const [y = 0, m = 1, day = 1] = d.slice(0, 10).split('-').map(Number)
-    return new Date(y, m - 1, day).getTime()
-}
 
 // Widest value across BOTH gastos and ganhos — species and atividade
 // categories alike → shared 100% reference so every red (expenditure) and
@@ -2525,6 +2166,9 @@ const ORDENACOES: { campo: CampoOrdenacao; rotulo: string }[] = [
     { campo: 'saldo', rotulo: 'Saldo' },
     { campo: 'ganho', rotulo: 'Ganhos' },
 ]
+const ordenacoesVisiveis = computed(() => !grupoContexto.value && visaoLista.value === 'produtos'
+    ? [...ORDENACOES, { campo: 'valor_hora' as const, rotulo: 'Valor da hora (R$/h)' }]
+    : ORDENACOES)
 const ordenarPor = ref<CampoOrdenacao>('saldo')
 const ordemAsc = ref(false)
 function alternarOrdenacao(campo: CampoOrdenacao) {
@@ -2597,41 +2241,57 @@ const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
     return linhas.sort(compararLinhas)
 })
 
-const maxValor = computed(() => Math.max(
-    1,
-    ...(data.value?.por_especie ?? []).flatMap((e) => [e.total, e.earned]),
-    ...atividadeCategorias.value.flatMap((c) => [c.gasto, c.ganho]),
-))
+const maxValor = computed(() => visaoLista.value === 'etiquetas'
+    ? Math.max(1, ...cardsPorTag.value.flatMap(c => [c.total, c.earned]))
+    : Math.max(
+        1,
+        ...(data.value?.por_especie ?? []).flatMap((e) => [e.total, e.earned]),
+        ...atividadeCategorias.value.flatMap((c) => [c.gasto, c.ganho]),
+    ))
 function pct(v: number): number {
     if (v <= 0) return 0
     return Math.max(2, Math.round((v / maxValor.value) * 100))
 }
 
+function parametrosPeriodo() {
+    const params = new URLSearchParams()
+    if (fromDate.value != null) params.set('from', localISO(fromDate.value))
+    if (toDate.value != null) params.set('to', localISO(toDate.value))
+    return params
+}
+
+// Impede que uma resposta atrasada troque os valores do período atual.
+let versaoResumo = 0
 /** `silencioso`: troca os números no lugar, sem desmontar a lista para mostrar
  *  o "carregando" — a tela não pisca nem perde a rolagem (2026-11-29). */
 async function load(opts?: { silencioso?: boolean }) {
+    const versao = ++versaoResumo
     if (opts?.silencioso !== true) loading.value = true
+    if (modoProprio.value) void loadMinhaParte()
+    if (mostrarVisoes.value && visao.value === 'comissao') void loadComissao()
     try {
-        const params = new URLSearchParams()
-        if (fromDate.value) params.set('from', localISO(fromDate.value))
-        if (toDate.value) params.set('to', localISO(toDate.value))
+        const params = parametrosPeriodo()
         // "De quem é" (2026-10-14): a face "Minhas finanças" da lente é o
         // ledger recortado a mim; a face do grupo filtra pelo seletor.
         if (grupoContexto.value && modo.value === 'minhas') params.set('dono', 'eu')
-        else if (grupoContexto.value && donoFiltro.value) params.set('dono', donoFiltro.value)
+        else if (mostrarVisoes.value && visao.value !== 'frete' && donoFiltro.value) params.set('dono', donoFiltro.value)
         const qs = params.toString()
         const res = await api.get(`/auth/gastos/resumo${qs ? `?${qs}` : ''}`)
-        if (res.ok) data.value = await res.json()
+        const resumo = res.ok ? await res.json() : null
+        if (versao !== versaoResumo) return
+        data.value = resumo
+        if (tagFiltro.value && !nomeDaTag(tagFiltro.value)) tagFiltro.value = null
     } catch {
-        /* silent */
+        if (versao === versaoResumo) data.value = null
     } finally {
-        loading.value = false
-        horasVersao.value++
+        if (versao === versaoResumo) {
+            loading.value = false
+            horasVersao.value++
+            // Depois do resumo, para não disputar com ele: os cards que
+            // aceitam as minhas horas (o seletor do "+ Registrar horas").
+            if (opts?.silencioso !== true) void carregarCardsHoras()
+        }
     }
-    // A face "Minhas finanças" da lente de grupo compartilha o filtro de
-    // período — recarrega junto quando é a face visível.
-    if (grupoContexto.value && modo.value === 'minhas') loadMinhaParte()
-    if (mostrarVisoes.value && visao.value === 'comissao') loadComissao()
 }
 
 // ── Dono(s) no topo de cada card (2026-10-13) ────────────────────────────────
@@ -2678,11 +2338,31 @@ const cardsPorTag = computed(() => {
             por.set(t.id, c)
         }
     }
-    return [...por.values()]
-        .map((c) => ({ c, chave: 'tag-' + c.id, total: c.total, earned: c.earned, nome: c.nome, valorHora: null as number | null }))
-        .sort(compararLinhas as any)
-        .map((x) => x.c)
+    return [...por.values()].sort(compararLinhas)
 })
+// A busca é local. Totais, escala das barras e destinos de transferência
+// continuam incluindo os itens que não aparecem no resultado.
+const busca = ref('')
+const rotuloBusca = computed(() => visaoLista.value === 'produtos' ? 'Buscar produto ou atividade' : 'Buscar etiqueta')
+function normalizarBusca(texto: string) {
+    return texto.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+const termo = computed(() => normalizarBusca(busca.value))
+function corresponde(item: { nome: string }) { return normalizarBusca(item.nome).includes(termo.value) }
+const linhasVisiveis = computed(() => termo.value ? linhasOrdenadas.value.filter(corresponde) : linhasOrdenadas.value)
+const etiquetasVisiveis = computed(() => termo.value ? cardsPorTag.value.filter(corresponde) : cardsPorTag.value)
+const quantidadeVisivel = computed(() => visaoLista.value === 'produtos' ? linhasVisiveis.value.length : etiquetasVisiveis.value.length)
+const contagemLista = computed(() => {
+    const n = quantidadeVisivel.value
+    const total = visaoLista.value === 'produtos' ? linhasOrdenadas.value.length : cardsPorTag.value.length
+    if (n !== total) return `${n} de ${total}`
+    return n === 1 ? '1 item' : `${n} itens`
+})
+watch(visaoLista, () => {
+    busca.value = ''
+    if (visaoLista.value === 'etiquetas' && ordenarPor.value === 'valor_hora') alternarOrdenacao('saldo')
+})
+
 const editarTags = ref<{ id: string | null; nomes: string[]; salvando: boolean }>({ id: null, nomes: [], salvando: false })
 /** Linha de anúncio: quem gerencia produtos; linha de produto: quem gerencia a produção. */
 function podeEditarTags(e: PorEspecie): boolean {
@@ -2825,7 +2505,6 @@ const trocarDono = ref<{ kind: 'producao' | 'avulsa' | 'anuncio'; itens: ItemDon
  *  tem anúncio (sem produção por trás) atribui pelo anúncio — antes ficava
  *  sem botão. */
 function itensDonoLinha(e: PorEspecie): ItemDono[] {
-    const nome = e.especie_nome_popular || 'este produto'
     const item = (seg: ItemDono['seg'], id: string, rotulo: string, atual: string | null): ItemDono => ({ seg, id, rotulo, value: atual, original: atual })
     const itens: ItemDono[] = []
     if (podeGerenciar('producao')) {
@@ -2890,8 +2569,6 @@ async function salvarTrocarDono() {
 // /pessoas está fechado para quem consulta. Espera as permissões chegarem.
 const somenteConsulta = computed(() => !!grupoContexto.value && acessoDe('financeiro') === 'consultar')
 watch(() => [grupoContexto.value?.id ?? null, permissoesProntas.value, somenteConsulta.value] as const, ([gid, prontas, consulta]) => { donoFiltro.value = null; if (gid && prontas && !consulta) void carregarPessoas() }, { immediate: true })
-/** "De quem é" do "+ produção" — só sob a lente. */
-const novaProducaoResponsavelId = ref<string | null>(null)
 
 // ── Visões de Finanças do grupo (2026-10-13) ─────────────────────────────────
 // Produção = o ledger (sem comissão); Comissão = a parte do grupo nas vendas
@@ -2899,34 +2576,42 @@ const novaProducaoResponsavelId = ref<string | null>(null)
 // na face do grupo, com acesso ao financeiro — fora disso a tela é a de
 // sempre, com o frete dentro do ledger.
 type Visao = 'producao' | 'comissao' | 'frete'
+const VISOES = [
+    { valor: 'producao', rotulo: 'Produção' },
+    { valor: 'comissao', rotulo: 'Comissão' },
+    { valor: 'frete', rotulo: 'Frete' },
+] as const
 const visao = ref<Visao>('producao')
 // D79: em consulta não há visões de comissão/frete (rotas fechadas para quem consulta).
 const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value && !somenteConsulta.value)
-interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; quinhao: number | null; status?: string }
-interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
-interface ComissaoPessoa { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
-interface Comissao { produtos: ComissaoProduto[]; pessoas: ComissaoPessoa[]; totais: { vendido: number; grupo: number; quinhoes: number; compras: number; sem_divisao: number } }
 const comissao = ref<Comissao | null>(null)
 const loadingComissao = ref(false)
+const erroAoCarregar = computed(() => mostrarVisoes.value && visao.value === 'comissao'
+    ? !loadingComissao.value && !comissao.value
+    : !data.value)
+let versaoComissao = 0
 async function loadComissao() {
+    const versao = ++versaoComissao
     loadingComissao.value = true
     try {
-        const params = new URLSearchParams()
-        if (fromDate.value) params.set('from', localISO(fromDate.value))
-        if (toDate.value) params.set('to', localISO(toDate.value))
-        const qs = params.toString()
+        const qs = parametrosPeriodo().toString()
         const res = await api.get(`/auth/gastos/resumo-comissao${qs ? `?${qs}` : ''}`)
-        if (res.ok) comissao.value = await res.json()
+        const resultado = res.ok ? await res.json() : null
+        if (versao === versaoComissao) comissao.value = resultado
     } catch {
-        /* silent */
+        if (versao === versaoComissao) comissao.value = null
     } finally {
-        loadingComissao.value = false
+        if (versao === versaoComissao) loadingComissao.value = false
     }
 }
 function setVisao(v: Visao) {
     if (visao.value === v) return
+    // Frete e tarifa pertencem ao grupo inteiro. O servidor os omite
+    // quando o resumo é de uma pessoa. Preservamos a seleção ao voltar.
+    const mudouRecorte = !!donoFiltro.value && (v === 'frete' || visao.value === 'frete')
     visao.value = v
-    if (v === 'comissao' && !comissao.value) loadComissao()
+    if (mudouRecorte) void load()
+    else if (v === 'comissao') void loadComissao()
 }
 
 // ── Minha parte (lente de grupo) ────────────────────────────────────────────
@@ -2951,31 +2636,34 @@ interface MinhaParte {
 }
 const minhaParte = ref<MinhaParte | null>(null)
 const loadingMinha = ref(false)
+let versaoMinhaParte = 0
 async function loadMinhaParte() {
+    const versao = ++versaoMinhaParte
     loadingMinha.value = true
+    minhaParte.value = null
     try {
-        const params = new URLSearchParams()
-        if (fromDate.value) params.set('from', localISO(fromDate.value))
-        if (toDate.value) params.set('to', localISO(toDate.value))
-        const qs = params.toString()
+        const qs = parametrosPeriodo().toString()
         const res = await api.get(`/auth/gastos/resumo-minha-parte${qs ? `?${qs}` : ''}`)
-        if (res.ok) minhaParte.value = await res.json()
+        const resultado = res.ok ? await res.json() : null
+        if (versao === versaoMinhaParte) minhaParte.value = resultado
     } catch {
-        /* silent */
+        if (versao === versaoMinhaParte) minhaParte.value = null
     } finally {
-        loadingMinha.value = false
+        if (versao === versaoMinhaParte) loadingMinha.value = false
     }
 }
 function setModo(m: ModoFinancas) {
     if (modo.value === m) return
     router.replace({ name: m === 'minhas' ? 'minhas-financas' : 'gastos' })
 }
-// Carrega a parte do membro ao entrar na face (pela aba, pelo swipe ou por
-// deep link em /minhas-financas); o filtro de período recarrega em `load`.
-watch(modo, (m) => { if (m === 'minhas') loadMinhaParte() }, { immediate: true })
-// Trocar de face recarrega o ledger: o recorte "eu" da face "Minhas
-// finanças" vive no servidor (`dono=eu`), não num filtro de tela.
-watch(modo, () => { void load() })
+// A face muda o recorte do servidor. A busca e os filtros locais só
+// fazem sentido na lista onde foram escolhidos.
+watch(modo, () => {
+    busca.value = ''
+    tagFiltro.value = null
+    soSemComprovante.value = false
+    void load()
+})
 /** Under the lens with no financeiro grant: the group face is a locked door, explained in place. */
 const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('financeiro'))
 // A member without any `financeiro` grant still has a "minha parte" (their
@@ -3027,7 +2715,7 @@ function etapaPendente(status: string | undefined | null): string | null {
 /** Uma linha por VENDA para os drawers do card (2026-10-19): as compras do
  *  produto; sem compras discriminadas (payload antigo), uma linha só com o
  *  agregado do produto — compra_id vazio = sem pedido para abrir. */
-type VendaLinhaDrawer = { compra_id: string; data: string | null; quantidade: number; receita: number; status?: string; cliente?: string | null }
+type VendaLinhaDrawer = { compra_id: string; data: string | null; quantidade: number; receita: number; status?: string; cliente?: string | null; devolvidas?: number }
 function vendasDoProduto(v: VendaItem): VendaLinhaDrawer[] {
     if (v.compras?.length) return v.compras
     return [{ compra_id: '', data: null, quantidade: v.unidades, receita: v.receita }]
@@ -3050,56 +2738,9 @@ function pctMinha(v: number): number {
     return Math.max(2, Math.round((v / maxMinha.value) * 100))
 }
 
-// ── "+ produção" ─────────────────────────────────────────────────────────────
-// Um botão, um cadastro (2026-10-14): a produção é o produto artesanal — o
-// mesmo POST da aba Produção; a linha aparece aqui porque o resumo semeia toda
-// a produção. Fora da lente: sempre; na lente, exige producao/gerenciar.
-const showNovaAtividade = ref(false)
-const podeCadastrarProducao = computed(() => !grupoContexto.value || podeGerenciar('producao'))
-useBackButtonClose(showNovaAtividade)
-const criandoProducao = ref(false)
 
-// Produção: nome (≥ 2) + descrição opcional.
-const novoProdutoNome = ref('')
-const novoProdutoDescricao = ref('')
-async function criarProdutoArtesanal() {
-    const nome = novoProdutoNome.value.trim()
-    if (nome.length < 2) return
-    criandoProducao.value = true
-    try {
-        const body: Record<string, unknown> = { nome }
-        if (novoProdutoDescricao.value.trim()) body.descricao = novoProdutoDescricao.value.trim()
-        if (novaAtividadeFotos.value.length) body.imagem_ids = novaAtividadeFotos.value.map((f) => f.id)
-        if (grupoContexto.value) body.responsavel_pessoa_id = novaProducaoResponsavelId.value ?? null
-        const res = await api.post('/auth/produtos-artesanais', body)
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produção'); return }
-        showNovaAtividade.value = false
-        novoProdutoNome.value = ''
-        novoProdutoDescricao.value = ''
-        novaAtividadeFotos.value = []
-        message.success(`Produção cadastrada — ela já aparece aqui e em ${grupoContexto.value ? 'Produção do grupo' : 'Minha produção'}.`)
-        emit('producao-criada', 'produto')
-        await load()
-    } catch {
-        message.error('Erro de conexão')
-    } finally {
-        criandoProducao.value = false
-    }
-}
-function irParaProducao() {
-    showNovaAtividade.value = false
-    router.push({ name: 'plantas' })
-}
-
-// ── Fotos da nova atividade ─────────────────────────────────────────────────
-// A category has no server row until its first lançamento, so photos picked in
-// the "+ Atividade" modal upload right away (standalone imagem rows) and their
-// ids wait client-side keyed by category name; salvarLancamento sends them
-// with the category's FIRST lançamento, which links them server-side.
+// Foto de lançamento já enviada, à espera do POST que a vincula.
 interface FotoPendente { id: string; url: string; privado?: boolean; is_pdf?: boolean }
-const novaAtividadeFotos = ref<FotoPendente[]>([])
-const novaAtividadeEnviandoFoto = ref(false)
 
 // Arquivos do cofre (comprovante de gasto, 2026-12-12): o caminho do proxy
 // precisa do Authorization, que um <img src> puro não manda. Cada um é
@@ -3130,15 +2771,15 @@ onBeforeUnmount(() => { for (const u of Object.values(blobsDoCofre.value)) URL.r
 async function uploadFotoAtividade(file: File, cofre = false): Promise<FotoPendente> {
     // Resolved lazily (not at setup): the component tests mount without pinia,
     // and only this user-triggered path needs the session token.
-    const authStore = useAuthStore()
     const form = new FormData()
     const arquivo = await prepararArquivoParaEnvio(file)
     form.append('file', arquivo, arquivo.name)
     const di = getDeviceInfo()
     const res = await fetch(`${ENDERECO_DE_REDE_DA_API}${cofre ? '/auth/gastos/comprovante/arquivo' : '/imagens'}`, {
         method: 'POST',
+        credentials: CREDENCIAIS_DA_SESSAO,
         headers: {
-            'Authorization': `Bearer ${authStore.sessionToken}`,
+            ...cabecalhoDeSessao(),
             'x-device-info': JSON.stringify({
                 user_agent: di.user_agent, device_type: di.device_type,
                 screen_resolution: di.screen_resolution,
@@ -3156,29 +2797,6 @@ async function uploadFotoAtividade(file: File, cofre = false): Promise<FotoPende
         return { id: data.imagem.id, url, privado: true, is_pdf: !!data.imagem.is_pdf }
     }
     return { id: data.imagem.id, url: data.imagem.imagem_url ?? '' }
-}
-
-async function onFotoNovaAtividade(e: Event) {
-    const input = e.target as HTMLInputElement
-    const files = Array.from(input.files ?? [])
-    input.value = ''
-    if (!files.length) return
-    novaAtividadeEnviandoFoto.value = true
-    try {
-        for (const f of files) {
-            try { novaAtividadeFotos.value.push(await uploadFotoAtividade(f)) }
-            catch (err) { message.error((err as Error).message) }
-        }
-    } finally { novaAtividadeEnviandoFoto.value = false }
-}
-function removerFotoNovaAtividade(i: number) { novaAtividadeFotos.value.splice(i, 1) }
-
-function abrirNovaAtividade() {
-    novaAtividadeFotos.value = []
-    novaProducaoResponsavelId.value = modoProprio.value ? minhaPessoaId.value : null
-    novoProdutoNome.value = ''
-    novoProdutoDescricao.value = ''
-    showNovaAtividade.value = true
 }
 
 // ── Edit modal for manual lançamentos (add flows live in Novo gasto/ganho) ──
@@ -3462,12 +3080,39 @@ function fmtHoras(h: number): string {
 // formulário é o mesmo (inclusive a produção opcional daquele card).
 const horasEscolherCard = ref(false)
 const horasCardEscolhido = ref<string | null>(null)
-const opcoesCardHoras = computed(() => (data.value?.por_especie ?? [])
-    .filter((e) => e.produto_artesanal_id || e.produto_row_id)
-    .map((e) => ({
-        label: `${e.especie_nome_popular || 'Sem nome'} · ${e.produto_row_id ? 'anúncio' : 'produto'}`,
-        value: chaveLinha(e),
-    }))
+// Cards que aceitam as minhas horas nesta lente (2026-12-23), vindos do
+// servidor. Na face "Minhas finanças" do grupo o resumo só traz os cards de
+// que sou dona; as horas podem ir em qualquer anúncio do grupo. Sem esta
+// lista, quem não tinha card "seu" ficava sem onde registrar.
+interface CardHoras { tipo: 'anuncio' | 'produto'; id: string; nome: string }
+const cardsHoras = ref<CardHoras[]>([])
+async function carregarCardsHoras() {
+    if (!horasPermitidas.value) { cardsHoras.value = []; return }
+    try {
+        const res = await api.get('/auth/gastos/horas/cards')
+        const lista = res.ok ? await res.json() : []
+        cardsHoras.value = Array.isArray(lista) ? lista : []
+    } catch { cardsHoras.value = [] }
+}
+/** Chave → alvo e nome: os cards do resumo mais os do servidor que não estão nele. */
+const alvosDeHoras = computed(() => {
+    const m = new Map<string, { nome: string | null; tipo: 'anúncio' | 'produto'; produtoArtesanalId: string | null; produtoVendaId: string | null }>()
+    for (const e of data.value?.por_especie ?? []) {
+        if (!(e.produto_artesanal_id || e.produto_row_id)) continue
+        m.set(chaveLinha(e), { nome: e.especie_nome_popular || null, tipo: e.produto_row_id ? 'anúncio' : 'produto', ...alvoHorasDe(e) })
+    }
+    for (const c of cardsHoras.value) {
+        const chave = c.tipo === 'anuncio' ? `pv:${c.id}` : `pa:${c.id}`
+        if (m.has(chave)) continue
+        m.set(chave, {
+            nome: c.nome || null, tipo: c.tipo === 'anuncio' ? 'anúncio' : 'produto',
+            produtoArtesanalId: c.tipo === 'produto' ? c.id : null, produtoVendaId: c.tipo === 'anuncio' ? c.id : null,
+        })
+    }
+    return m
+})
+const opcoesCardHoras = computed(() => [...alvosDeHoras.value.entries()]
+    .map(([value, a]) => ({ label: `${a.nome || 'Sem nome'} · ${a.tipo}`, value }))
     .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR')))
 const horasTemAlvo = computed(() => {
     const f = horasForm.value
@@ -3511,12 +3156,14 @@ function abrirNovoHorasGeral() {
     horasCardEscolhido.value = null
     horasEscolherCard.value = true
     showHoras.value = true
+    // Atualiza a lista ao abrir: um anúncio criado há pouco já entra.
+    void carregarCardsHoras()
 }
 function onEscolherCardHoras(chave: string | null) {
-    const e = (data.value?.por_especie ?? []).find((x) => chaveLinha(x) === chave)
-    if (!e) return
-    horasForm.value = { ...horasForm.value, ...alvoHorasDe(e) }
-    horasAlvoNome.value = e.especie_nome_popular || null
+    const a = chave ? alvosDeHoras.value.get(chave) : undefined
+    if (!a) return
+    horasForm.value = { ...horasForm.value, produtoArtesanalId: a.produtoArtesanalId, produtoVendaId: a.produtoVendaId }
+    horasAlvoNome.value = a.nome
 }
 watch(showHoras, (aberto) => { if (!aberto) horasEscolherCard.value = false })
 
@@ -4179,1103 +3826,5 @@ async function restaurar(id: string) {
 onMounted(load)
 </script>
 
-<style scoped>
-.pa-renomear {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-.pa-renomear .n-input { width: 100%; }
-/* Edição no lugar (nome, descrição): botões numa linha própria, centralizados, abaixo do campo. */
-.edicao-inline-acoes { margin-top: 6px; width: 100%; }
-
-.gastos-resumo {
-    display: block;
-    box-sizing: border-box;
-    max-width: 760px;
-    margin: 0 auto;
-    padding: 0 14px 40px;
-    /* Naive's darkTheme only colors its own components; plain HTML here would
-       inherit the browser default (black) on the dark page. Set a light base
-       so every descendant span/div/heading reads against the dark background. */
-    color: rgba(255, 255, 255, 0.9);
-}
-.titulo {
-    color: #fff;
-    text-align: center;
-    font-weight: bold;
-    font-size: 1.3rem;
-    margin-top: 2.5rem;
-}
-.resumo-total {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    /* Three figures share this row now, so the columns need a guaranteed gap
-       and the box gives back a little horizontal padding to fund it. */
-    gap: 8px;
-    padding: 14px 12px;
-    /* Safety net for absurd amounts (six figures on a 320px handset): the
-       columns never shrink (see .resumo-col), so without this the values would
-       bleed out of their columns and overlap each other. Wrapping the last
-       column onto a second line is ugly; overlapping digits are unreadable. */
-    flex-wrap: wrap;
-    background: rgba(99, 226, 183, 0.08);
-    border: 1px solid rgba(99, 226, 183, 0.25);
-    border-radius: 10px;
-    margin-bottom: 24px;
-}
-/* D107: aviso da prestação de contas — informa, não é ação (sem azul). */
-.prestacao-aviso {
-    padding: 10px 12px;
-    margin-bottom: 16px;
-    border: 1px solid rgba(128, 128, 128, 0.35);
-    border-radius: 10px;
-}
-.prestacao-texto {
-    margin: 0;
-    font-size: 0.9em;
-}
-/* Frete — card próprio, deliberadamente NEUTRO (borda cinza, não verde):
-   ele não participa dos totais e não deve competir visualmente com eles. */
-.frete-card {
-    padding: 12px;
-    border: 1px solid rgba(128, 128, 128, 0.3);
-    border-radius: 10px;
-    margin: -12px 0 24px;
-    font-size: 0.9rem;
-}
-.frete-titulo {
-    font-weight: 700;
-    margin-bottom: 6px;
-}
-.frete-linha {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 2px 0;
-}
-.frete-saldo {
-    margin-top: 4px;
-    padding-top: 6px;
-    border-top: 1px solid rgba(128, 128, 128, 0.3);
-}
-/* Extrato — mesmo tom discreto da nota: o card continua quieto fechado. */
-.frete-extrato-toggle {
-    background: none;
-    border: none;
-    padding: 4px 0 0;
-    font-size: 0.78rem;
-    text-decoration: underline;
-    opacity: 0.7;
-    cursor: pointer;
-    color: inherit;
-}
-.frete-extrato {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px dashed rgba(128, 128, 128, 0.3);
-}
-/* Cada bloco é um pedido e um botão (abre o modal) — reset para ler como
-   texto, com a referência do pedido sublinhada como única affordance de
-   toque. Os movimentos do pedido ficam pareados, recuados sob o cabeçalho. */
-.frete-extrato-pedido {
-    display: block;
-    width: 100%;
-    padding: 4px 0;
-    font-size: 0.82rem;
-    background: none;
-    border: none;
-    font-family: inherit;
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-.frete-extrato-pedido + .frete-extrato-pedido {
-    border-top: 1px dotted rgba(128, 128, 128, 0.25);
-}
-.frete-extrato-info {
-    opacity: 0.85;
-}
-.frete-extrato-mov {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
-    padding: 1px 0 1px 14px;
-}
-.frete-extrato-pendente {
-    font-style: italic;
-    opacity: 0.7;
-    white-space: nowrap;
-}
-/* Modal do pedido (visão financeira) — mesmas linhas do card de frete. */
-.pedido-frete-meta {
-    display: flex;
-    gap: 12px;
-    font-size: 0.82rem;
-    opacity: 0.75;
-    margin-bottom: 10px;
-}
-.pedido-frete-status {
-    margin-left: auto;
-    font-weight: 700;
-}
-.pedido-frete-itens {
-    margin-bottom: 10px;
-}
-.pedido-frete-total {
-    margin-top: 4px;
-    padding-top: 6px;
-    border-top: 1px solid rgba(128, 128, 128, 0.3);
-}
-.pedido-frete-frete {
-    padding-top: 6px;
-    border-top: 1px dashed rgba(128, 128, 128, 0.3);
-}
-.frete-entregador-link {
-    color: var(--cor-link);
-    text-decoration: none;
-}
-.frete-entregador-link:hover { text-decoration: underline; }
-/* Minha parte (lente de grupo): bloco por pedido — o MESMO desenho dos blocos
-   do extrato de frete, mas como texto (não abre modal, então sem cursor). */
-.minha-parte-pedido {
-    display: block;
-    width: 100%;
-    padding: 4px 0;
-    font-size: 0.82rem;
-}
-.minha-parte-pedido + .minha-parte-pedido {
-    border-top: 1px dotted rgba(128, 128, 128, 0.25);
-}
-/* "QUINHÃO" não cabe nos 3rem do rótulo das linhas de espécie — só esta face
-   alarga a coluna (as barras continuam alinhadas entre si dentro do bloco). */
-.minha-parte-bars {
-    margin: 6px 0 4px;
-}
-.minha-parte-bars .bar-rotulo {
-    width: 4rem;
-}
-.minha-producao-sub {
-    font-size: 0.72rem;
-    opacity: 0.65;
-    line-height: 1.35;
-}
-/* Segunda linha de totais do cabeçalho da face "minhas" — encosta na primeira
-   (o .resumo-total base afasta 24px do que vem depois). */
-.minha-parte-total2 {
-    margin-top: -16px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-}
-.minha-parte-aviso {
-    margin: -16px 0 18px;
-    text-align: center;
-}
-/* Venda clicável (2026-10-17): abre o pedido em Vendas. Azul info = ação,
-   como em todo link da tela (convenção de 2026-10-05). */
-.minha-parte-pedido--link,
-.venda-compra-linha--link {
-    cursor: pointer;
-    border-radius: 6px;
-}
-.minha-parte-pedido--link:hover,
-.minha-parte-pedido--link:focus-visible,
-.venda-compra-linha--link:hover,
-.venda-compra-linha--link:focus-visible {
-    background: rgba(112, 192, 232, 0.08);
-    outline: none;
-}
-.venda-link-texto { color: var(--cor-link, #70c0e8); }
-/* Etapa do pedido pago e ainda não entregue — mesma voz do "a receber" do frete. */
-.venda-etapa {
-    margin-left: 6px;
-    font-style: italic;
-    font-size: 0.74rem;
-    color: #e8a24a;
-}
-.minha-venda-abrir {
-    display: block;
-    text-align: right;
-    font-size: 0.72rem;
-    color: var(--cor-link, #70c0e8);
-    padding-top: 2px;
-}
-/* Bloco "Minhas vendas no grupo" dentro do card do produto (face própria). */
-.minhas-vendas-bloco {
-    margin: 8px 0 4px;
-    padding: 8px 10px;
-    border: 1px dashed rgba(128, 128, 128, 0.3);
-    border-radius: 8px;
-}
-.minhas-vendas-produto + .minhas-vendas-produto {
-    margin-top: 8px;
-    padding-top: 8px;
-    border-top: 1px dotted rgba(128, 128, 128, 0.25);
-}
-.minhas-vendas-cab {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.minhas-vendas-titulo {
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    opacity: 0.75;
-}
-.minhas-vendas-unidades {
-    font-size: 0.78rem;
-    opacity: 0.7;
-}
-.minhas-vendas-totais {
-    margin: 4px 0 2px;
-}
-.minhas-vendas-vazio {
-    font-size: 0.8rem;
-    opacity: 0.7;
-    text-align: center;
-}
-/* Vendas discriminadas no drawer da lente pessoal — separadas do resumo. */
-.venda-compras {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px dashed rgba(128, 128, 128, 0.3);
-}
-.venda-compra-linha {
-    font-size: 0.8rem;
-    opacity: 0.9;
-}
-
-/* Menu inferior — mesmo desenho/cores do RepassesGrupo e do Mercado: toggle de
-   duas opções, ativo em verde (#7fe7c4) com risco de 2px na borda superior;
-   sob a lente de grupo o acento vira o âmbar do topo (#e8a24a). */
-
-.bottom-action-bar {
-    width: 100%;
-    background-color: rgb(24, 24, 28);
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    display: flex;
-    justify-content: space-evenly;
-    align-items: stretch;
-    height: 64px;
-}
-@media (min-width: 640px) { .bottom-action-bar { max-width: 45rem; margin: 0 auto; } }
-.bottom-action-btn {
-    position: relative;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: rgba(255, 255, 255, 0.75);
-    font-size: 0.72rem;
-    font-family: inherit;
-    padding: 0;
-    transition: background-color 0.15s, color 0.15s;
-}
-.bottom-action-btn::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background-color: transparent;
-    transition: background-color 0.15s;
-}
-.bottom-action-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #fff; }
-.bottom-action-btn:active { background-color: rgba(255, 255, 255, 0.1); }
-.bottom-action-btn.active { color: #7fe7c4; }
-.bottom-action-btn.active::before { background-color: #7fe7c4; }
-/* Lente de grupo: cinco botões com rótulos de duas linhas — 20px a mais
-   para o texto não encostar no ícone. */
-.bottom-action-bar.lens-grupo { height: 84px; }
-.bottom-action-bar.lens-grupo .bottom-action-btn.active { color: #e8a24a; }
-.bottom-action-bar.lens-grupo .bottom-action-btn.active::before { background-color: #e8a24a; }
-.frete-nota {
-    margin-top: 8px;
-    font-size: 0.78rem;
-    opacity: 0.7;
-    line-height: 1.4;
-}
-.resumo-total strong {
-    /* Down from the 1.4rem this used to be, when the row held two figures
-       rather than three. NOTE: phones do not get this value — the ≤640px
-       block at the bottom of this stylesheet overrides `.resumo-total strong`
-       with its own font-size, so any change here has to be mirrored there or
-       it silently does nothing on mobile. */
-    font-size: 1.008rem;
-    font-variant-numeric: tabular-nums;
-    /* pt-BR currency puts U+00A0 after "R$", so the amount is unbreakable
-       anyway — this just makes that explicit. */
-    white-space: nowrap;
-}
-.resumo-col {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    /* `flex: 0 0 auto` — content-sized and, crucially, NOT shrinkable. Letting
-       these squash (the flex default) doesn't shorten the unbreakable amount
-       inside; it just pushes it outside its own column and on top of the
-       neighbouring figure. `space-between` on the parent is what puts the
-       saldo in the middle. */
-    flex: 0 0 auto;
-}
-.resumo-col-center {
-    align-items: center;
-    text-align: center;
-}
-.resumo-col-right {
-    align-items: flex-end;
-    text-align: right;
-}
-.resumo-cap {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    opacity: 0.6;
-}
-/* `flex: 1 0 100%` claims a full row of its own, so the three figures below it
-   still lay out as one line. */
-.resumo-periodo {
-    flex: 1 0 100%;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    opacity: 0.5;
-    text-align: center;
-    margin-bottom: 8px;
-}
-/* Shared semantic colors: expenditures red, earnings green. */
-.val-gasto { color: #ff7a7a; font-variant-numeric: tabular-nums; }
-.val-earn { color: #63e2b7; font-variant-numeric: tabular-nums; }
-.secao-titulo {
-    font-size: 1.05rem;
-    font-weight: 600;
-    margin: 22px 0 12px;
-    opacity: 0.9;
-}
-.gastos-filtro {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 8px 0 22px;
-}
-.filtro-presets {
-    display: flex;
-    gap: 8px;
-    justify-content: space-around;
-    /* Same breathing room as the Saldo/Gastos/Ganhos row (.ordenar-linha). */
-    margin: 14px 0 20px;
-}
-/* Fichas Produção / Comissão / Frete — mesmo desenho dos presets acima. */
-.visao-linha {
-    display: flex;
-    gap: 8px;
-    justify-content: space-around;
-    margin: -8px 0 20px;
-}
-.comissao-linha > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-/* Comprovante do gasto: miniaturas + "comprovante", ou o aviso âmbar. */
-.comprovante-linha { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: rgba(255, 255, 255, 0.6); }
-.comprovante-linha.sem-comprovante { color: #e8a24a; }
-.foto-pdf { display: flex; align-items: center; justify-content: center; min-height: 120px; padding: 16px; color: #cfd8dc; }
-.sem-comprovante-resumo {
-    display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
-    margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px;
-    background: rgba(232, 162, 74, 0.1); color: #e8a24a; font-size: 0.85rem;
-}
-.sem-comprovante-resumo.ok { background: rgba(127, 231, 196, 0.08); color: #7fe7c4; }
-.sem-comprovante-lista { margin-top: 12px; }
-.comissao-linha > span:first-of-type { flex: 1; }
-.comissao-dono { margin-right: 8px; flex: none; }
-/* Dono(s) no topo do card — o mesmo cabeçalho de vendedor do card de produto
-   (.produto-seller): faixa levemente clara, foto + nome, um dono por linha.
-   As margens negativas levam a faixa até as bordas do card (.especie-row:
-   padding 12px 16px). */
-.card-donos {
-    display: flex;
-    flex-direction: column;
-    margin: -12px -16px 10px;
-    border-radius: 8px 8px 0 0;
-    background-color: rgba(255, 255, 255, 0.03);
-    text-align: left;
-}
-.card-dono { padding: 8px 10px; gap: 10px; }
-.card-dono.pessoa-avatar-link:hover { background-color: rgba(255, 255, 255, 0.06); }
-.comissao-sub { font-style: normal; font-size: 0.78rem; color: rgba(255, 255, 255, 0.55); }
-.filtro-datas {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-/* Filtro "De quem é" (2026-10-14) — primeiro item da página, mesma largura. */
-.filtro-dono { width: 100%; margin: 8px 0 14px; }
-/* Na faixa fixa do topo (teleportado para #app-filtro-slot): mesmo fundo e
-   mesma largura do TituloSticky, sem as margens de página. */
-.gastos-filtro--faixa {
-    margin: 0;
-    gap: 6px;
-    padding: 2px 14px 8px;
-    background-color: rgb(24, 24, 28);
-}
-.gastos-filtro--faixa .filtro-presets { margin: 0; }
-@media (min-width: 640px) {
-    .gastos-filtro--faixa { width: 45rem; margin: 0 auto; }
-}
-/* Ações no canto superior direito do card (sobre a faixa de donos): trocar
-   dono e, no produto, a lixeira. Âncora: .especie-row (position: relative). */
-.card-topo-acoes { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 2px; z-index: 2; }
-.trocar-dono-topo { opacity: 0.9; }
-.trocar-dono-topo:hover { opacity: 1; }
-.trocar-dono-nota { margin: 0 0 10px; font-size: 0.85rem; opacity: 0.75; }
-/* Modal "De quem é" com várias produções: "aplicar a todos" destacado em
-   cima, lista de itens (rótulo + seletor) embaixo, rolável. */
-.trocar-dono-todos { padding: 10px; margin-bottom: 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
-.trocar-dono-lista { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow-y: auto; }
-.trocar-dono-item { display: flex; flex-direction: column; gap: 4px; }
-.trocar-dono-item-rotulo { font-size: 0.85rem; opacity: 0.85; }
-
-/* Título do ledger próprio na face "Minhas finanças" da lente. */
-.minhas-ledger-titulo { margin-top: 30px; text-align: center; }
-
-.filtro-sep {
-    opacity: 0.5;
-    flex-shrink: 0;
-}
-.especie-list {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-}
-.especie-row {
-    display: flex;
-    flex-direction: column;
-    /* Card shell matching MinhasPlantas' .planta-card: translucent white fill,
-       8px corners, n-card small padding; cards there sit 88px apart. */
-    background-color: rgba(255, 255, 255, 0.04);
-    border-radius: 8px;
-    padding: 12px 16px;
-    margin-bottom: 88px;
-    /* Âncora da lixeira do produto (.pa-excluir-topo). */
-    position: relative;
-}
-
-@media (max-width: 640px) {
-    .especie-row {
-        padding: 8px 0 8px;
-    }
-    .especie-row > * {
-        padding-left: 10px;
-        padding-right: 10px;
-    }
-}
-/* Photo-preview carousel for the "+ Atividade" modal (Mercado's anúncio shape). */
-.novo-foto-carousel {
-    width: 100%;
-    min-height: 200px;
-    /* Preview inside a modal, which scrolls — keep the photo well short of
-       filling it so the form fields below stay reachable. */
-    --carousel-fit-max-h: min(42vh, 300px);
-    border-radius: 8px;
-    overflow: hidden;
-    background-color: rgba(255, 255, 255, 0.05);
-}
-/* Photo previews take the uploaded photo's own aspect ratio via
-   ``, so the user previews a portrait shot uncropped instead of
-   seeing a landscape crop of it. Sizing lives in the global `.carousel-fit*`
-   classes. */
-.novo-foto-remove {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    border: none;
-    background: rgba(208, 48, 80, 0.9);
-    color: #fff;
-    cursor: pointer;
-    line-height: 1;
-    font-size: 1.1rem;
-}
-/* "+ foto" dos formulários (BotaoAdicionarFoto): 40px acima e 60px abaixo —
-   separa o bloco de fotos do resto do form. */
-.foto-add-atividade {
-    margin-top: 40px;
-    margin-bottom: 60px;
-}
-/* Same photo carousel as the MinhasPlantas planta/produto cards. The frame
-   takes each photo's own aspect ratio (see the `.carousel-fit*` rules in
-   style.css); 240px is only the
-   resting height until the first photo reports its size. */
-.planta-carousel {
-    width: 100%;
-    min-height: 240px;
-    border-radius: 6px;
-    overflow: hidden;
-    background-color: rgba(255, 255, 255, 0.05);
-    margin-top: 8px;
-}
-/* No height here: a hard 240px forced every photo into a landscape strip, which
-   is what kept portrait shots looking small even after the carousel grew. The
-   photo sizes itself via the global `.carousel-fit-slide > img` rule. */
-/* No height: the slide takes the photo's, via the global `.carousel-fit-slide`
-   rule. Pinning it to 240px here outranked that rule (scoped selectors carry an
-   extra attribute, so they win on specificity) and clamped every photo back
-   into a landscape strip. */
-.planta-carousel-slide {
-    position: relative;
-    width: 100%;
-}
-/* Processes nested under their species. */
-.especie-processos {
-    margin-top: 8px;
-    padding-left: 10px;
-}
-/* Drop Naive's default indent on the inner (nested) collapse items. */
-.especie-processos-wrap :deep(.n-collapse-item .n-collapse-item) {
-    margin-left: 0;
-}
-/* Divisória no TOPO de cada item da lista de detalhes (2026-11-29; antes a
-   lista fechava com uma linha embaixo do último). O Naive já põe a linha em
-   cima do segundo item em diante; aqui o primeiro ganha a mesma, com o mesmo
-   respiro, e nenhum item tem linha embaixo. */
-.especie-processos > :deep(.n-collapse-item:first-child) {
-    border-top: 1px solid var(--n-divider-color);
-}
-/* O Naive zera o respiro do cabeçalho do primeiro item; com a linha em cima
-   ele volta a ser o dos outros. */
-.especie-processos > :deep(.n-collapse-item:first-child > .n-collapse-item__header) {
-    padding-top: 16px;
-}
-.especie-bars {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: 2px 0 4px;
-}
-/* Label + track on one row. */
-.bar-linha {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-/* Fixed width, so every track starts at the same x regardless of the word in
-   front of it. Right-aligned so the gap to each bar is identical too. */
-.bar-rotulo {
-    flex: none;
-    width: 3rem;
-    text-align: right;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    opacity: 0.6;
-}
-.bar-track {
-    /* Was a block child filling .especie-bars; inside the flex row it has to be
-       told to take the remaining width. */
-    flex: 1;
-    min-width: 0;
-    height: 10px;
-    border-radius: 5px;
-    background: rgba(255, 255, 255, 0.1);
-    overflow: hidden;
-}
-.bar-fill {
-    height: 100%;
-    border-radius: 5px;
-    transition: width 0.3s ease;
-    /* Cores fixas: o force-dark do Chrome e o "economia de tinta" de alguns
-       navegadores não devem reescrever o gradiente. */
-    color-scheme: dark;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-}
-/* Barras em tom CLARO de ponta a ponta — o gradiente antigo saía de um tom
-   escuro (#b34040 / #36ad6a) e, em celular com tela menos brilhante, a barra
-   praticamente sumia no fundo. O mesmo #ff7a7a / #63e2b7 dos valores, com um
-   leve brilho na ponta. */
-.bar-gasto { background: linear-gradient(90deg, #ff7a7a, #ffa3a3); }
-.bar-earn { background: linear-gradient(90deg, #63e2b7, #9df0d3); }
-/* Saldo: mesma cor cheia (nada de opacity, que era o que a apagava) — o que a
-   distingue das barras de gasto/ganho é a listra diagonal. */
-.bar-saldo {
-    background-image: repeating-linear-gradient(
-        135deg,
-        rgba(0, 0, 0, 0.22) 0 4px,
-        transparent 4px 8px
-    ), linear-gradient(90deg, #63e2b7, #9df0d3);
-}
-.bar-saldo.bar-gasto {
-    background-image: repeating-linear-gradient(
-        135deg,
-        rgba(0, 0, 0, 0.22) 0 4px,
-        transparent 4px 8px
-    ), linear-gradient(90deg, #ff7a7a, #ffa3a3);
-}
-.especie-nome {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    word-break: break-word;
-    /* Título e subtítulo centralizados no card. */
-    text-align: center;
-}
-/* Same row recipe as .filtro-presets (7 dias / 30 dias / Tudo). */
-.ordenar-linha {
-    display: flex;
-    gap: 8px;
-    justify-content: space-around;
-    margin: 14px 0 20px;
-}
-/* Botão "Valor da hora" — linha própria com 30px de respiro acima e abaixo. */
-.ordenar-valor-hora {
-    display: flex;
-    justify-content: center;
-    margin: 30px 0;
-}
-.especie-titulo {
-    font-size: 1.05rem;
-    font-weight: 600;
-    opacity: 0.95;
-}
-/* Etiquetas (2026-10-26) */
-/* Centralizado (pedido de 2026-10-26): chips e o lápis de adicionar no meio do card. */
-.especie-nome .linha-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; gap: 6px; margin: 4px 0 2px; text-align: center; }
-/* O n-dynamic-tags alinha à esquerda por estilo embutido (inline): só o !important vence. */
-.especie-nome .linha-tags .n-dynamic-tags { width: 100%; justify-content: center !important; }
-.linha-tags-vazio { font-size: 0.78rem; color: #888; }
-.tag-chip { cursor: pointer; }
-.visao-lista-linha { margin-bottom: 0; }
-.tags-filtro-aviso { margin: 0 0 10px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.especie-sci {
-    font-style: italic;
-    opacity: 0.62;
-}
-.especie-totais {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
-    /* Breathing room under the bars, so the figures read as their own block
-       rather than as a fourth bar row. .especie-row is a flex column, so this
-       does NOT collapse with .especie-bars' 4px bottom margin — the two add up
-       to a 14px break, well clear of the 4px gap between the bars themselves. */
-    margin-top: 10px;
-    /* Safety net, same as .resumo-total: with non-shrinking columns an absurd
-       amount pushes a column onto a second line instead of overlapping. */
-    flex-wrap: wrap;
-}
-/* One capped column per amount — the row-level echo of .resumo-col at the top
-   of the view. Content-sized and non-shrinking for the same reason: squashing
-   a column doesn't shorten the unbreakable currency string inside, it just
-   pushes it onto the neighbouring figure. */
-.totais-col {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    flex: 0 0 auto;
-}
-.totais-col-center {
-    align-items: center;
-    text-align: center;
-}
-.totais-col-right {
-    align-items: flex-end;
-    text-align: right;
-}
-/* Marker class on the middle column: saldo (ganhos − gastos), whose value
-   inherits the val-gasto/val-earn semantic colour from its sign. Layout comes
-   from .totais-col — this stays as the hook that identifies the saldo figure. */
-.totais-cap {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    opacity: 0.6;
-}
-.processos-toggle {
-    font-size: 0.82rem;
-    font-weight: 600;
-    opacity: 0.85;
-}
-.proc-header {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
-}
-.proc-badge {
-    align-self: flex-start;
-    font-size: 0.72em;
-    padding: 1px 7px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.1);
-    white-space: nowrap;
-}
-.proc-producao { background: rgba(54, 173, 106, 0.25); }
-.proc-atividade { background: rgba(91, 141, 239, 0.25); }
-.proc-link { font-size: 0.78rem; color: #63e2b7; text-decoration: none; margin-left: 2px; }
-.proc-link:hover { text-decoration: underline; }
-.proc-venda { background: rgba(99, 226, 183, 0.3); }
-/* Horas trabalhadas: neutro — tempo, não dinheiro. */
-.proc-horas { background: rgba(255, 255, 255, 0.18); }
-.proc-rotulo { font-weight: 600; }
-.proc-especie { font-style: italic; opacity: 0.75; font-size: 0.88em; }
-.proc-data { opacity: 0.55; font-size: 0.82em; }
-.proc-total {
-    font-variant-numeric: tabular-nums;
-}
-.venda-form-linha { display: flex; gap: 8px; }
-.venda-form-linha .campo { flex: 1; min-width: 0; }
-.venda-form-linha .campo-largo { flex: 1.4; }
-/* Título dos modais no desenho dos botões que os abrem (+ gasto / + hr
-   trabalhada / + ganho): ícone grande em cima, dizeres menores embaixo,
-   centralizados; o alvo (espécie/produto) vira uma linha discreta. Mesmo
-   desenho do .modal-titulo-menu dos modais de cadastro em MinhasPlantas. */
-.modal-titulo-menu {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-}
-.modal-titulo-menu-texto {
-    font-size: 0.85rem;
-    font-weight: 600;
-}
-.modal-titulo-menu-alvo {
-    font-size: 0.75rem;
-    font-weight: 400;
-    opacity: 0.6;
-    /* O nome do produto/planta fica neutro (branco esmaecido) mesmo quando o
-       título ao redor carrega a cor de gasto/ganho. */
-    color: #fff;
-}
-/* Mesmo código de cores dos botões e dos valores da tela: gasto vermelho,
-   ganho verde (val-gasto/val-earn); horas fica neutro. */
-.modal-titulo-gasto { color: #ff7a7a; }
-.modal-titulo-ganho { color: #63e2b7; }
-/* Botões "+ gasto / + hr trabalhada / + ganho" no mesmo desenho do título dos
-   modais que abrem: ícone em cima, dizeres menores embaixo. O n-button small
-   tem altura fixa — libera pra coluna caber. */
-.atv-add-btn {
-    height: auto;
-    padding: 6px 10px;
-}
-.atv-add-btn-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    font-size: 0.72rem;
-}
-/* Rodapé de ações dos modais (Cancelar + salvar/criar): 30px de respiro acima
-   da linha e rótulos em negrito. */
-.modal-acoes {
-    margin-top: 30px;
-}
-.modal-acoes :deep(.n-button) {
-    font-weight: bold;
-}
-/* Label above the box, outside it. <label> wraps so a tap on the text focuses the input. */
-.campo { display: flex; flex-direction: column; gap: 4px; }
-/* 30px acima do rótulo — separa o campo do input anterior no modal
-   (soma ao gap do .atividade-form). */
-.campo-rotulo { font-size: 0.82em; opacity: 0.75; margin-top: 30px; }
-.campo :deep(.n-input-number), .campo :deep(.n-input) { width: 100%; }
-
-.venda-line {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 1px 0;
-}
-/* Lente de grupo: quem cadastrou o item e quando — a mesma tag dos cards
-   de planta/produto em Nossa produção. */
-.cadastrado-por {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 12px;
-    opacity: 0.85;
-    margin: 2px 0;
-}
-.proc-itens {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-.proc-item {
-    background: rgba(255, 255, 255, 0.04);
-    border-radius: 8px;
-    padding: 8px 10px;
-}
-.proc-item-main {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-}
-.proc-item-nome { width: 100%; white-space: normal; word-break: break-word; }
-.proc-item-line {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    width: 100%;
-}
-.proc-item-data { font-size: 0.8em; opacity: 0.6; }
-.proc-item-valor { font-variant-numeric: tabular-nums; margin-left: auto; }
-.proc-item-descricao { margin-top: 4px; font-size: 0.86em; opacity: 0.78; white-space: pre-wrap; }
-/* Descrição e fotos da entidade da linha (2026-10-23). */
-/* Linha flex: texto à esquerda (centralizado pelo pai) e o lápis colado no
-   canto superior direito — sem depender de position no botão do Naive. */
-.linha-descricao { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 0.9em; line-height: 1.4; }
-/* Em edição vira coluna: o campo ocupa a largura toda e os botões ficam embaixo, não ao lado. */
-.linha-descricao--editando { flex-direction: column; align-items: stretch; }
-/* Justificado, reto nas duas bordas (pedido da operadora, 2026-10-23). O bloco do
-   título centraliza tudo (.especie-nome), então o alinhamento é redefinido aqui;
-   `pre-line` mantém as quebras de linha da pessoa mas deixa os espaços esticarem
-   (com `pre-wrap` o navegador não justifica); a última linha fica à esquerda. */
-.linha-descricao { text-align: justify; text-align-last: left; }
-.linha-descricao-texto { display: block; width: 100%; white-space: pre-line; opacity: 0.9; flex: 1 1 auto; text-align: justify; text-align-last: left; hyphens: auto; -webkit-hyphens: auto; }
-.linha-descricao-vazia { opacity: 0.55; font-style: italic; flex: 1 1 auto; }
-.linha-descricao-lapis { flex: 0 0 auto; margin-left: auto; align-self: flex-start; }
-.linha-descricao .n-input { flex: 1 1 100%; }
-/* Lixeira sobre a foto do carrossel: o slide é o pai posicionado. */
-.planta-carousel-slide { position: relative; }
-.linha-fotos { display: flex; justify-content: center; margin: 8px 0 4px; }
-/* Drawer de gasto (um por gasto): a linha "a que processo pertence" —
-   badge do tipo + rótulo da atividade/planta + "ver", lado a lado. */
-.gasto-vinculo {
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 0.86em;
-    opacity: 0.85;
-}
-.gasto-vinculo .proc-item-nome { width: auto; }
-
-/* Atividades avulsas (manual "+ Atividade" entries) — the category rows reuse
-   the .especie-row/.especie-bars classes above; these rules cover the
-   lançamento rows inside the details drawers and the add modal. */
-.atv-gasto { background: rgba(179, 64, 64, 0.3); }
-.atv-ganho { background: rgba(99, 226, 183, 0.3); }
-/* Edit/remove actions inside an expanded lançamento or gasto detail body. */
-.lancamento-acoes {
-    margin-top: 6px;
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 14px;
-}
-/* Same yellow-pencil edit affordance as the planta cards in MinhasPlantas. */
-.inline-edit-pencil {
-    opacity: 0.6;
-}
-.inline-edit-pencil:hover {
-    opacity: 1;
-}
-/* Rename/delete icons beside an atividade avulsa's title. */
-.categoria-titulo-row {
-    /* 2026-10-23: o título ocupa a linha inteira e quebra em várias linhas se
-       precisar; o lápis fica na ponta direita da mesma linha, sem roubar
-       espaço do nome (pedido da operadora). */
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-.categoria-titulo-row .especie-titulo {
-    flex: 1 1 auto;
-    min-width: 0;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-.categoria-titulo-row .categoria-acoes {
-    flex: 0 0 auto;
-}
-.categoria-acoes {
-    display: flex;
-    gap: 4px;
-    opacity: 0.85;
-}
-/* "ver excluídos" link + the trash modal's rows. */
-.excluidos-link {
-    margin-top: 12px;
-    text-align: center;
-    opacity: 0.75;
-}
-.excluidos-list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-.excluido-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    background: rgba(255, 255, 255, 0.04);
-    border-radius: 8px;
-    padding: 8px 10px;
-}
-.excluido-info {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    min-width: 0;
-}
-.excluido-nome {
-    font-weight: 600;
-    word-break: break-word;
-}
-.excluido-meta {
-    display: flex;
-    gap: 8px;
-    align-items: baseline;
-    font-size: 0.85em;
-}
-/* Ícones em máscara dos botões do menu inferior de MinhasPlantas — mesmos
-   assets públicos, replicados aqui porque as classes de lá são scoped. */
-.planta-solo-icon {
-    display: inline-block;
-    width: 100%;
-    height: 100%;
-    background-color: currentColor;
-    -webkit-mask: url('/planta_solo.svg') no-repeat center / contain;
-    mask: url('/planta_solo.svg') no-repeat center / contain;
-}
-.produto-artesanal-icon {
-    display: inline-block;
-    width: 100%;
-    height: 100%;
-    background-color: currentColor;
-    -webkit-mask: url('/handmade.png') no-repeat center / contain;
-    mask: url('/handmade.png') no-repeat center / contain;
-}
-.nova-producao-dica {
-    font-size: 0.82em;
-    opacity: 0.7;
-    text-align: center;
-}
-.nova-producao-dica a { color: #63e2b7; }
-.especie-sem-lancamento {
-    font-size: 0.85em;
-    opacity: 0.65;
-    font-style: italic;
-    padding: 4px 2px 6px;
-}
-.horas-horario {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-.horas-horario-sep { opacity: 0.6; font-size: 0.85rem; }
-.horas-dica-erro { color: #e88080; }
-.especie-horas {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: center;
-    text-align: center;
-    gap: 4px 8px;
-    margin: 20px 0;
-    font-size: 0.9em;
-    opacity: 0.9;
-}
-.especie-horas-sep { opacity: 0.5; }
-.horas-lista {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: 8px 0 4px;
-}
-.horas-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    background: rgba(127, 127, 127, 0.08);
-    font-size: 0.9em;
-}
-.horas-item-main {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 10px;
-    min-width: 0;
-}
-.horas-item-horas { font-weight: 600; }
-.horas-item-nota { opacity: 0.85; }
-/* Data do registro sempre na linha de baixo (o main tem flex-wrap). */
-.horas-item-main > .proc-item-data { flex-basis: 100%; }
-.horas-dica {
-    font-size: 0.82em;
-    opacity: 0.7;
-}
-.atv-add-row {
-    display: flex;
-    justify-content: space-around;
-    /* Respiro entre a divisória que fecha os detalhes e os botões de adicionar. */
-    margin-top: 24px;
-}
-.atividade-form {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-}
-
-/* Mobile tuning (matches the app's 640px breakpoint). The row stacking above is
-   unconditional; here we only trim spacing/sizes for small screens. */
-@media (max-width: 640px) {
-    .gastos-resumo { padding-bottom: 24px; }
-
-    .resumo-total { padding: 12px 14px; margin-bottom: 18px; }
-    /* This is the size phones actually render — it wins over the
-       `.resumo-total strong` rule higher up (same specificity, later in the
-       file). Down from the 1.2rem it used to be. */
-    .resumo-total strong { font-size: 0.864rem; }
-    .secao-titulo { font-size: 1rem; margin: 18px 0 10px; }
-}
-
-/* Mover despesas (2026-10-23) */
-/* Tudo centralizado; 30px de folga abaixo dos botões. */
-.mover-barra {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    margin: 4px 0 30px;
-    text-align: center;
-}
-.mover-barra-acoes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-/* Seleção ligada: a caixa numa coluna à esquerda, o título e os dados à direita. */
-.proc-header.proc-header--sel {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    row-gap: 3px;
-}
-.proc-header--sel > .mover-check { grid-column: 1; grid-row: 1 / span 4; }
-.proc-header--sel > :not(.mover-check) { grid-column: 2; justify-self: start; }
-/* Caixa antes do título do drawer, 20px de cada lado. */
-.mover-check { display: inline-flex; align-items: center; margin: 0 20px; flex: none; }
-
-/* "+ hr trabalhada" embaixo do gráfico de horas (2026-10-24): centralizado. */
-.horas-add-geral { display: flex; justify-content: center; margin: 4px 0 18px; }
-</style>
+<style scoped src="./financas/cartoes.css"></style>
+<style scoped src="./financas/financas.css"></style>

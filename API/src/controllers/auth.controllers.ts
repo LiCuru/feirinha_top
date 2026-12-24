@@ -1,4 +1,5 @@
 // Authentication controller - handles all authentication and authorization operations
+import { entrarNaFila } from '../utils/filaPorChave';
 import { Request, Response } from 'express';
 import { UserProfileService } from '../services/user/userProfileService';
 import { UserService } from '../services/user/userService';
@@ -35,6 +36,7 @@ import crypto from 'crypto';
 import { logAuthenticatedAction } from '../middleware/activityLogger';
 // Import 2FA libraries
 import speakeasy from 'speakeasy';
+import { cifrarSemente, conferirTotp } from '../utils/semente2fa';
 import QRCode from 'qrcode';
 import bcrypt from 'bcrypt';
 // Import to ensure Request type extension is available
@@ -388,6 +390,37 @@ function deviceInfoDoLogin(req: Request) {
 }
 
 /**
+ * Grava a sessão no cookie httpOnly. É o ÚNICO lugar que faz isso, chamado
+ * pelo login simples e pela segunda etapa do 2FA (A07-2, 2026-12-21: a
+ * segunda etapa devolvia o token só no corpo; em produção, onde a tela não
+ * usa o corpo, quem tinha 2FA ficava sem sessão).
+ */
+function gravarCookieDaSessao(res: Response, sessionToken: string): void {
+    const exposto = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    res.cookie('session', sessionToken, {
+        httpOnly: true,      // o JavaScript da página não lê
+        secure: exposto,     // só HTTPS em produção
+        sameSite: 'strict',  // não viaja em pedido vindo de outro site
+        maxAge: 24 * 60 * 60 * 1000,
+        path: '/',
+    });
+}
+
+/**
+ * O token no CORPO da resposta. Em produção a tela vive do cookie, e devolver
+ * o token também no corpo o deixava ao alcance de qualquer script da página
+ * no instante do login — o contrário do que o httpOnly protege (A02-2). Fora
+ * de produção (túnel: o cookie não atravessa) o corpo continua levando o token.
+ * SESSAO_TOKEN_NO_CORPO=true mantém o comportamento antigo numa instalação
+ * cujo frontend não foi construído em modo cookie.
+ */
+function tokenParaOCorpo(sessionToken: string): string | undefined {
+    const exposto = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    if (exposto && (process.env.SESSAO_TOKEN_NO_CORPO || '').toLowerCase() !== 'true') return undefined;
+    return sessionToken;
+}
+
+/**
  * Resposta do login (senha ou Google): cookie de sessão, flags de acesso,
  * alerta de login, status de consentimento — ou o pedido de 2FA.
  */
@@ -414,15 +447,7 @@ async function responderLogin(
 
     // Check if result has sessionToken (login successful)
     if ('sessionToken' in result && result.sessionToken) {
-        // Set secure HTTP-only cookie with session token
-        const isProduction = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
-        res.cookie('session', result.sessionToken, {
-            httpOnly: true,      // Prevents JavaScript access (XSS protection)
-            secure: isProduction, // HTTPS only in production
-            sameSite: 'strict',  // CSRF protection
-            maxAge: 24 * 60 * 60 * 1000, // 24 hours
-            path: '/'
-        });
+        gravarCookieDaSessao(res, result.sessionToken);
 
         // Resolve admin/legal/moderation status so the frontend can show tabs immediately.
         let isAdmin = false;
@@ -450,7 +475,7 @@ async function responderLogin(
             requiresTwoFactor: false,
             requiresPasswordChange: (result as any).requiresPasswordChange ?? false,
             requiresTwoFactorSetup: (result as any).requiresTwoFactorSetup ?? false,
-            sessionToken: result.sessionToken,
+            sessionToken: tokenParaOCorpo(result.sessionToken),
             user: { ...result.user, avatar_url: await UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
             isAdmin,
             hasLegalAccess,
@@ -1115,7 +1140,7 @@ export const setup2FA = async (req: Request, res: Response): Promise<void> => {
         await prisma.usuario.update({
             where: { id: req.user!.id },
             data: {
-                two_factor_secret: secret.base32,
+                two_factor_secret: cifrarSemente(secret.base32),
                 two_factor_backup_codes: JSON.stringify(hashedCodes),
                 two_factor_used_backup_codes: null,
             }
@@ -1174,12 +1199,8 @@ export const verifySetup2FA = async (req: Request, res: Response): Promise<void>
         }
 
         // Verify token
-        const verified = speakeasy.totp.verify({
-            secret: user.two_factor_secret,
-            encoding: 'base32',
-            token: token,
-            window: 2 // Allow 2 time steps before/after
-        });
+        // ±30 s de folga de relógio; o código aceito não vale de novo (A07-9).
+        const verified = await conferirTotp(String(req.user!.id), user.two_factor_secret, token);
 
         if (!verified) {
             await prisma.twoFactorAttempt.create({
@@ -1307,6 +1328,8 @@ export const requestEmailOtpAutenticado = async (req: Request, res: Response): P
 };
 
 export const verifyLogin2FA = async (req: Request, res: Response): Promise<void> => {
+    // A07-6: uma tentativa por vez para a mesma conta (ver utils/filaPorChave).
+    let sairDaFila: (() => void) | null = null;
     try {
         const { method: requestedMethod } = req.body;
         const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
@@ -1325,6 +1348,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             return;
         }
         const { user, metodos } = conta;
+        sairDaFila = await entrarNaFila(`2fa:${user.id}`);
         const normalizedEmail = user.email;
 
         // Get device detail for audit trail
@@ -1381,12 +1405,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             }
 
             // Try TOTP first
-            verified = speakeasy.totp.verify({
-                secret:   user.two_factor_secret,
-                encoding: 'base32',
-                token:    token,
-                window:   2,
-            });
+            verified = await conferirTotp(user.id, user.two_factor_secret, token);
 
             // If TOTP fails, check active backup codes
             if (!verified && user.two_factor_backup_codes) {
@@ -1551,11 +1570,12 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         }).catch(() => { /* non-fatal */ });
 
         await entregarAparelhoConhecido(req, res, String(user.id), deviceDetailId);
+        gravarCookieDaSessao(res, sessionToken);
         res.status(200).json({
             message: '2FA verificado com sucesso',
             requiresPasswordChange,
             requiresTwoFactor: false,
-            sessionToken,
+            sessionToken: tokenParaOCorpo(sessionToken),
             user: fullUser,
             isAdmin,
             hasLegalAccess,
@@ -1565,6 +1585,8 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         });
     } catch (error) {
         handleServiceError(error, res);
+    } finally {
+        sairDaFila?.();
     }
 };
 

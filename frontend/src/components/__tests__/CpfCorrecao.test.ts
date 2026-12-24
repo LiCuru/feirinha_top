@@ -95,11 +95,25 @@ describe('CpfCorrecao (quem pede)', () => {
 describe('CpfCorrecoesModeracao (quem decide)', () => {
     const NA_FILA = { ...PEDIDO, cpf_atual: '529.982.247-25', decidido_por_nome: null, usuario: { id: 'u1', nome: 'Maria da Silva', username_slug: 'maria', email: 'maria@example.com' } }
 
-    it('sem pedido nenhum (ou resposta estranha), o bloco não aparece', async () => {
+    it('uma resposta atrasada das pendências não substitui o histórico', async () => {
+        let terminar!: (r: ReturnType<typeof ok>) => void
+        apiMock.get.mockReturnValueOnce(new Promise(resolve => { terminar = resolve }))
+        apiMock.get.mockResolvedValue(ok([]))
+        const w = montarFila()
+        await w.setData({ modo: 'historico' })
+        await flushPromises()
+        terminar(ok([NA_FILA]))
+        await flushPromises()
+        expect(w.find('[data-test="cpf-correcao-aprovar"]').exists()).toBe(false)
+        w.unmount()
+    })
+
+    it('resposta inválida permite tentar novamente', async () => {
         apiMock.get.mockResolvedValue(ok({}))
         const w = montarFila()
         await flushPromises()
         expect(w.find('[data-test="cpf-correcoes"]').exists()).toBe(false)
+        expect(w.text()).toContain('Tentar de novo')
         expect(apiMock.get).toHaveBeenCalledWith('/auth/moderacao/cpf-correcoes?status=pendente')
     })
 

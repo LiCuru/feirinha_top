@@ -46,7 +46,7 @@ export function setGrupoContexto(ctx: GrupoContexto | null): void {
 
 /**
  * Nome ou logo do grupo mudaram numa tela do grupo: se a lente está NESSE
- * grupo, a tarja "Atuando como <nome>" e o avatar do topo acompanham na hora
+ * grupo, o seletor de perfil e o avatar do topo acompanham na hora
  * (2026-10-10). Antes o contexto guardava o nome de quando a lente foi
  * ligada e só mudava ao trocar de lente.
  */

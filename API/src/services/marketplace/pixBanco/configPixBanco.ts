@@ -47,6 +47,11 @@ export interface ConfigPixBanco {
     aceitarSemEscopos: boolean;
     cabecalhos: Record<string, string>;
     simulador: boolean;
+    /**
+     * Tarifa que o banco cobra por Pix recebido pela API, em % (2026-12-22).
+     * 0 = não informada: Finanças não mostra tarifa para esta conta.
+     */
+    tarifaPercentual: number;
 }
 
 /** Só o que a confirmação precisa: criar e ler cobrança. */
@@ -145,8 +150,17 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
     const dono: DonoConta = grupoId ? { tipo: 'grupo', id: grupoId.toLowerCase() } : { tipo: 'usuario', id: usuarioId.toLowerCase() };
 
     const simulador = (env(`${P}SIMULADOR`) || env('PIX_BANCO_SIMULADOR')) === 'true';
-    if (simulador && process.env.NODE_ENV === 'production') {
-        problemas.push('PIX_BANCO_SIMULADOR=true não vale em produção (o banco de mentira não recebe dinheiro)');
+    if (simulador && !['development', 'test'].includes(process.env.NODE_ENV ?? '')) {
+        problemas.push('PIX_BANCO_SIMULADOR=true só vale em desenvolvimento e teste (o banco de mentira não recebe dinheiro)');
+    }
+
+    // Tarifa do banco por Pix recebido, em % (ex.: 1,19 ou 1.19). Opcional.
+    let tarifaPercentual = 0;
+    const brutoTarifa = env(`${P}TARIFA_PERCENTUAL`).replace('%', '').replace(',', '.').trim();
+    if (brutoTarifa) {
+        const n = Number(brutoTarifa);
+        if (!Number.isFinite(n) || n < 0 || n > 20) problemas.push(`${P}TARIFA_PERCENTUAL precisa ser um número entre 0 e 20 (ex.: 1,19)`);
+        else tarifaPercentual = n;
     }
 
     const chave = env(`${P}CHAVE`);
@@ -157,7 +171,7 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
         return {
             estado: 'ok',
             config: {
-                rotulo, dono, chave, simulador: true,
+                rotulo, dono, chave, simulador: true, tarifaPercentual,
                 urlApi: 'simulador://banco/v2', urlToken: 'simulador://banco/oauth/token',
                 clientId: env(`${P}CLIENT_ID`) || 'feirinha-dev', clientSecret: env(`${P}CLIENT_SECRET`) || 'segredo-dev',
                 certificado: Buffer.alloc(0), certificadoSenha: null,
@@ -208,7 +222,7 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
     return {
         estado: 'ok',
         config: {
-            rotulo, dono, chave, simulador: false, urlApi, urlToken, clientId, clientSecret,
+            rotulo, dono, chave, simulador: false, tarifaPercentual, urlApi, urlToken, clientId, clientSecret,
             certificado, certificadoSenha: env(`${P}CERTIFICADO_SENHA`) || null,
             tokenFormato: tokenFormato as 'form' | 'json',
             tokenCredencial: tokenCredencial as 'basic' | 'corpo',

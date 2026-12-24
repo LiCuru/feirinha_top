@@ -80,7 +80,11 @@ self.addEventListener('push', (event) => {
 // deep-link) ou abre uma nova — direto no pedido, zero toques intermediários.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = event.notification.data?.url || '/'
+  // Só caminho do PRÓPRIO site (revisão de 2026-12-21, A08-3): o endereço vem
+  // dentro da notificação; um "/algo" abre, qualquer outra coisa (http…, //…)
+  // cai na página inicial.
+  const pedido = String(event.notification.data?.url || '/')
+  const url = pedido.startsWith('/') && !pedido.startsWith('//') ? pedido : '/'
   event.waitUntil((async () => {
     const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     for (const c of janelas) {

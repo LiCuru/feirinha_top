@@ -1,5 +1,5 @@
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from './sessaoNoPedido'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
-import { useAuthStore } from '../stores/AuthStore'
 import { getDeviceInfo } from './api'
 import { prepararArquivoParaEnvio } from './imageCompression'
 import { reportarFalhaDeUpload } from './diagnosticoUpload'
@@ -14,7 +14,6 @@ import { reportarFalhaDeUpload } from './diagnosticoUpload'
  * devolve o controle à UI com um erro claro.
  */
 export async function enviarComprovanteArquivo(compraId: string, file: File, e2eId?: string | null): Promise<Response> {
-  const auth = useAuthStore()
   const form = new FormData()
   const arquivo = await prepararArquivoParaEnvio(file)
   form.append('file', arquivo, arquivo.name)
@@ -23,8 +22,9 @@ export async function enviarComprovanteArquivo(compraId: string, file: File, e2e
   const di = getDeviceInfo()
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/comprovante/arquivo`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      Authorization: `Bearer ${auth.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent: di.user_agent,
         device_type: di.device_type,
@@ -41,15 +41,15 @@ export async function enviarComprovanteArquivo(compraId: string, file: File, e2e
 /** Mesmo upload multipart, para o comprovante de um LOTE de repasse
  *  grupo→produtor (admin financeiro anexa o Pix do rateio). */
 export async function enviarComprovanteRepasseArquivo(loteId: string, file: File): Promise<Response> {
-  const auth = useAuthStore()
   const form = new FormData()
   const arquivo = await prepararArquivoParaEnvio(file)
   form.append('file', arquivo, arquivo.name)
   const di = getDeviceInfo()
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/repasses-lote/${loteId}/comprovante/arquivo`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      Authorization: `Bearer ${auth.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent: di.user_agent,
         device_type: di.device_type,
@@ -68,15 +68,15 @@ export async function enviarComprovanteRepasseArquivo(loteId: string, file: File
  *  balcão — ou depois, pelo Histórico de entregas. Bucket privado; um por
  *  pedido (reenviar substitui). */
 export async function enviarComprovanteFreteArquivo(compraId: string, file: File): Promise<Response> {
-  const auth = useAuthStore()
   const form = new FormData()
   const arquivo = await prepararArquivoParaEnvio(file)
   form.append('file', arquivo, arquivo.name)
   const di = getDeviceInfo()
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/frete-comprovante/arquivo`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      Authorization: `Bearer ${auth.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent: di.user_agent,
         device_type: di.device_type,
@@ -102,7 +102,6 @@ export function ehTimeout(err: unknown): boolean {
 /** Identificador Pix (E2E) informado junto com o comprovante — opcional; o
  *  servidor valida formato e rejeita reuso. Vai no multipart como `e2e_id`. */
 export async function enviarComprovanteReembolsoArquivo(compraId: string, file: File, e2eId: string | null = null): Promise<Response> {
-  const auth = useAuthStore()
   const form = new FormData()
   const arquivo = await prepararArquivoParaEnvio(file)
   form.append('file', arquivo, arquivo.name)
@@ -110,8 +109,9 @@ export async function enviarComprovanteReembolsoArquivo(compraId: string, file: 
   const di = getDeviceInfo()
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/reembolso-comprovante/arquivo`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      Authorization: `Bearer ${auth.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent: di.user_agent,
         device_type: di.device_type,
@@ -130,7 +130,6 @@ export async function enviarComprovanteReembolsoArquivo(compraId: string, file: 
  *  fora — no modo manual o servidor recusa sem ele; com PSP real é opcional.
  *  Sem arquivo manda o multipart vazio mesmo (o servidor lê `file` ausente). */
 export async function reembolsarComArquivo(compraId: string, file: File | null, aceiteDevolucao = false, e2eId: string | null = null): Promise<Response> {
-  const auth = useAuthStore()
   const form = new FormData()
   if (file) { const arquivo = await prepararArquivoParaEnvio(file); form.append('file', arquivo, arquivo.name) }
   if (file && e2eId?.trim()) form.append('e2e_id', e2eId.trim())
@@ -138,8 +137,9 @@ export async function reembolsarComArquivo(compraId: string, file: File | null, 
   const rota = aceiteDevolucao ? 'devolucao/aceitar' : 'reembolsar'
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/${rota}`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      Authorization: `Bearer ${auth.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent: di.user_agent,
         device_type: di.device_type,
@@ -156,7 +156,6 @@ export async function reembolsarComArquivo(compraId: string, file: File | null, 
 /** Nota fiscal do pedido: arquivo (PDF/foto) + chave opcional, no mesmo
  *  multipart (POST /auth/compras/:id/nota-fiscal, bucket privado). */
 export async function enviarNotaFiscalArquivo(compraId: string, file: File, chave?: string | null): Promise<Response> {
-  const auth = useAuthStore()
   const form = new FormData()
   const arquivo = await prepararArquivoParaEnvio(file)
   form.append('file', arquivo, arquivo.name)
@@ -164,8 +163,9 @@ export async function enviarNotaFiscalArquivo(compraId: string, file: File, chav
   const di = getDeviceInfo()
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/nota-fiscal`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      Authorization: `Bearer ${auth.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent: di.user_agent,
         device_type: di.device_type,

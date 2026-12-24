@@ -1,7 +1,7 @@
 // Database Schema for dbdiagram.io
 // Gerado do banco vivo (ecde_db) por scripts/gerar-tabelas-para-diagramas.py — o banco é conferido
 // contra criacao_das_tabelas.sql por scripts/check-schema-sql.sh, então isto é o canônico em DBML.
-// Full UUID Schema - Auto-generated — 2026-12-06
+// Full UUID Schema - Auto-generated — 2026-12-22
 
 Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((username_slug ~ \'^[a-z0-9-]+$\') AND (length(username_slug) >= 2)); perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)'] {
   id uuid [pk]
@@ -29,7 +29,7 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   banned_at timestamp(3)
   banned_motivo text
   compra_bloqueada_em timestamp(3) [note: 'D56: quarentena de compra (não fecha pedido novo). NULL = livre. compra_bloqueada_por NULL = sistema.']
-  compra_bloqueada_por uuid
+  compra_bloqueada_por uuid [ref: > usuario.id]
   compra_bloqueada_motivo text
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
@@ -38,7 +38,7 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   conta_anterior_id uuid [ref: > usuario.id]
   conta_anterior_vinculada_em timestamp(3)
   conta_anterior_vinculada_por uuid [ref: > usuario.id]
-  two_factor_secret varchar(64)
+  two_factor_secret varchar(255)
   two_factor_backup_codes text
   two_factor_used_backup_codes text
   two_factor_recovery_token varchar(64)
@@ -54,6 +54,8 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   entrega_local_km_valor decimal(10,2)
   anuncios_viajam boolean [not null, default: true]
+  despacho_com_seguro boolean [not null, default: true]
+  two_factor_ultimo_passo int
   indexes {
     exclusao_solicitada_em [name: 'idx_usuario_exclusao_pendente', note: 'Parcial: WHERE (exclusao_solicitada_em IS NOT NULL) AND (deleted = false)']
     cnpj [unique, name: 'uq_usuario_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
@@ -161,6 +163,7 @@ Table grupo [headercolor: #9B59B6, note: 'CHECK: perfil_fiscal IN (\'nao_contrib
   suspenso_motivo text
   entrega_local_km_valor decimal(10,2)
   anuncios_viajam boolean [not null, default: true]
+  despacho_com_seguro boolean [not null, default: true]
   indexes {
     suspenso_em [name: 'idx_grupo_suspenso', note: 'Parcial: WHERE suspenso_em IS NOT NULL']
     cnpj [unique, name: 'uq_grupo_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
@@ -632,9 +635,9 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers 
   largura_cm int
   comprimento_cm int
   compliance_attested_at timestamp(3) [note: 'When the seller declared this listing complies with Lei 10.711/2003 and related regulations. Required when semente_crioula=true.']
-  aprovado_por uuid [note: 'Lens approval flow: who approved this group-branded listing (grupo produtos/aprovar grant); NULL on personal listings']
+  aprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who approved this group-branded listing (grupo produtos/aprovar grant); NULL on personal listings']
   aprovado_em timestamp(3) [note: 'When the group listing was approved; NULL = pending, hidden from the storefront']
-  reprovado_por uuid [note: 'Lens approval flow: who turned this group-branded listing down']
+  reprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who turned this group-branded listing down']
   reprovado_em timestamp(3) [note: 'When it was turned down; NOT NULL removes it from the approval queue']
   reprovado_motivo varchar(500) [note: 'Optional reason, sent as the body of the notificacao to whoever submitted the anuncio']
   responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é o anúncio (grupo_pessoa); NULL = de quem publicou (dado antigo; ver do_grupo). Decide o quinhão do split. Distinto de usuario_vendedor_id (quem publicou).']
@@ -729,7 +732,7 @@ Table usuario_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprova�
   documento_pedido varchar(120) [note: 'Documento que a moderação pediu (status aguardando_documento). NULL fora desse estado.']
   documento_pedido_mensagem text
   documento_pedido_em timestamp(3)
-  documento_pedido_por uuid
+  documento_pedido_por uuid [ref: > usuario.id]
   indexes {
     (status, submitted_at) [name: 'idx_usuario_vendedor_autorizacao_pending', note: 'Parcial: WHERE status = \'pendente\'']
     (usuario_id, status) [name: 'idx_usuario_vendedor_autorizacao_user_status']
@@ -812,8 +815,8 @@ Table atividade_avulsa [headercolor: #f1c40f, note: 'Ledger category ("atividade
     created_by [name: 'idx_atividade_avulsa_created_by']
     grupo_id [name: 'idx_atividade_avulsa_grupo_id', note: 'Parcial: WHERE grupo_id IS NOT NULL']
     responsavel_pessoa_id [name: 'idx_atividade_avulsa_responsavel', note: 'Parcial: WHERE responsavel_pessoa_id IS NOT NULL']
-    grupo_id [unique, name: 'uq_atividade_avulsa_nome_grupo', note: 'Parcial: WHERE (grupo_id IS NOT NULL) AND (NOT deleted)']
-    created_by [unique, name: 'uq_atividade_avulsa_nome_pessoal', note: 'Parcial: WHERE (grupo_id IS NULL) AND (NOT deleted)']
+    (grupo_id, lower((nome)::text)) [unique, name: 'uq_atividade_avulsa_nome_grupo', note: 'Parcial: WHERE (grupo_id IS NOT NULL) AND (NOT deleted)']
+    (created_by, lower((nome)::text)) [unique, name: 'uq_atividade_avulsa_nome_pessoal', note: 'Parcial: WHERE (grupo_id IS NULL) AND (NOT deleted)']
   }
 }
 
@@ -845,7 +848,7 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Unified ledger rows: ma
   produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. Exclusive with produto_venda_id.']
   atividade_avulsa_id uuid [ref: > atividade_avulsa.id, note: 'Ledger category (atividade avulsa) this manual entry belongs to; NULL on species/produto-attached and production rows.']
   atividade_id uuid [ref: > atividade.id, note: 'Production rows: the atividade the expense hangs on. Manual rows: optional link "counts toward this processo".']
-  grupo_id uuid [note: 'Lens: set when the lançamento was written while acting as a grupo — it belongs to the grupo\'s shared ledger; created_by still names the human (audit trail).']
+  grupo_id uuid [ref: > grupo.id, note: 'Lens: set when the lançamento was written while acting as a grupo — it belongs to the grupo\'s shared ledger; created_by still names the human (audit trail).']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
@@ -1059,6 +1062,10 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. Current state is `st
   frete_motoboy_nome varchar(80)
   frete_motoboy_whatsapp varchar(20)
   frete_motoboy_aceito_em timestamp(3)
+  frete_seguro boolean
+  frete_motoboy_avisou_em timestamp(3)
+  frete_motoboy_usuario_id uuid [ref: > usuario.id]
+  frete_motoboy_pedido_em timestamp(3)
   indexes {
     (grupo_comprador_id, timestamp) [name: 'idx_compra_grupo_comprador', note: 'Parcial: WHERE grupo_comprador_id IS NOT NULL — ordem: "timestamp" DESC']
     grupo_vendedor_id [name: 'idx_compra_grupo_vendedor_id_fk']
@@ -1142,7 +1149,11 @@ Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webho
   comprovante_imagem_id uuid [ref: > imagem.id, note: 'Comprovante do Pix anexado pelo comprador (modo manual). FK para imagem, sem relação Prisma — resolvida no service.']
   comprovante_enviado_em timestamp(3) [note: 'Quando o comprador anexou (ou substituiu) o comprovante.']
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  cobranca_banco varchar(20)
+  cobranca_banco_encerrada_em timestamp(3)
+  tarifa_banco decimal(14,4)
   indexes {
+    created_at [name: 'idx_pagamento_pix_cobranca_banco_aberta', note: 'Parcial: WHERE (cobranca_banco IS NOT NULL) AND (cobranca_banco_encerrada_em IS NULL)']
     compra_id [name: 'idx_pagamento_pix_compra_id']
     end_to_end_id [name: 'idx_pagamento_pix_end_to_end_id', note: 'Parcial: WHERE end_to_end_id IS NOT NULL']
     pix_status [name: 'idx_pagamento_pix_status']
@@ -1232,7 +1243,7 @@ Table avaliacao_vendedor [headercolor: #2c3e50, note: 'Seller reviews and rating
 
 Table carrinho_item [headercolor: #3498DB, note: 'Persistent shopping cart — one row per (usuario, variant) — CHECK: quantidade > 0'] {
   id uuid [pk]
-  usuario_id uuid [not null]
+  usuario_id uuid [not null, ref: > usuario.id]
   produto_unidade_tipo_id uuid [not null, ref: > produto_unidade_tipo.id, note: 'Cascades on variant delete so a cart never points at a removed tipo']
   quantidade int [not null, note: 'Desired pack count; actual stock re-checked at checkout']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -1804,8 +1815,8 @@ Table trabalho_registro [headercolor: #2ECC71, note: 'Hours of own work logged o
 
 Table entrega_local_cidade [headercolor: #2ECC71, note: 'Cidades onde o vendedor (ou grupo) faz entrega LOCAL além do próprio município. Exatamente um de usuario_id/grupo_id (CHECK). FreteService casa o destino por ibge_code, senão por (cidade, uf). | CHECK: (usuario_id IS NULL) <> (grupo_id IS NULL) — CHECK: (usuario_id IS NULL) <> (grupo_id IS NULL)'] {
   id uuid [pk]
-  usuario_id uuid [note: 'XOR com grupo_id']
-  grupo_id uuid
+  usuario_id uuid [ref: > usuario.id, note: 'XOR com grupo_id']
+  grupo_id uuid [ref: > grupo.id]
   cidade varchar(120) [not null]
   uf varchar(2) [not null]
   ibge_code varchar(10)
@@ -1853,7 +1864,7 @@ Table grupo_repasse_comprovante [headercolor: #E74C3C, note: 'Comprovante (image
   }
 }
 
-Table grupo_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprovação de venda dos GRUPOS: o dono solicita, admin da plataforma aprova. Última linha aprovada = grupo autorizado a anunciar. — CHECK: status IN (\'pendente\', \'aprovada\', \'rejeitada\', \'revogada\')'] {
+Table grupo_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprovação de venda dos GRUPOS: o dono solicita, admin da plataforma aprova. Última linha aprovada = grupo autorizado a anunciar. — CHECK: status IN (\'pendente\', \'aguardando_documento\', \'aprovada\', \'rejeitada\', \'revogada\')'] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
   requested_by uuid [not null, ref: > usuario.id]
@@ -1863,13 +1874,17 @@ Table grupo_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprovaç�
   reviewed_by uuid [ref: > usuario.id]
   reviewed_at timestamp(3)
   rejection_reason text
+  documento_pedido varchar(120)
+  documento_pedido_mensagem text
+  documento_pedido_em timestamp(3)
+  documento_pedido_por uuid [ref: > usuario.id]
   indexes {
     (grupo_id, status) [name: 'idx_grupo_vendedor_autorizacao_grupo_status']
     (status, submitted_at) [name: 'idx_grupo_vendedor_autorizacao_pending', note: 'Parcial: WHERE status = \'pendente\'']
   }
 }
 
-Table grupo_vendedor_autorizacao_evento [headercolor: #2ECC71, note: 'Histórico append-only das decisões (aprovada/rejeitada/revogada/reativada) de cada grupo_vendedor_autorizacao. — CHECK: acao IN (\'aprovada\', \'rejeitada\', \'revogada\', \'reativada\')'] {
+Table grupo_vendedor_autorizacao_evento [headercolor: #2ECC71, note: 'Histórico append-only das decisões (aprovada/rejeitada/revogada/reativada) de cada grupo_vendedor_autorizacao. — CHECK: acao IN (\'aprovada\', \'rejeitada\', \'revogada\', \'reativada\', \'documento_pedido\', \'documento_enviado\')'] {
   id uuid [pk]
   autorizacao_id uuid [not null, ref: > grupo_vendedor_autorizacao.id]
   acao varchar(20) [not null, note: 'aprovada | rejeitada | revogada | reativada']
@@ -1934,11 +1949,11 @@ Table push_subscription [headercolor: #9b59b6, note: 'Inscrições Web Push do n
 
 Table usuario_identidade [headercolor: #4B82B0, note: 'Documento de identidade do usuário (bucket privado) — exigido para a lente de grupo; aprovado pela moderação. Fica após a aprovação (é identificação, não papelada de revisão). — CHECK: status IN (\'pendente\', \'aprovada\', \'rejeitada\')'] {
   id uuid [pk]
-  usuario_id uuid [not null, unique]
-  imagem_id uuid [not null]
+  usuario_id uuid [not null, unique, ref: > usuario.id]
+  imagem_id uuid [not null, ref: > imagem.id]
   status varchar(20) [not null, default: 'pendente', note: 'pendente | aprovada | rejeitada']
   enviado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  reviewed_by uuid
+  reviewed_by uuid [ref: > usuario.id]
   reviewed_at timestamp(3)
   rejection_reason varchar(500)
   indexes {
@@ -2001,7 +2016,7 @@ Table compra_bloqueio_comprador [headercolor: #c0392b, note: 'D56: vendedor/grup
   motivo text
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   revogado_em timestamp(3)
-  revogado_por uuid
+  revogado_por uuid [ref: > usuario.id]
   indexes {
     comprador_id [name: 'idx_compra_bloqueio_comprador', note: 'Parcial: WHERE revogado_em IS NULL']
     grupo_vendedor_id [name: 'idx_compra_bloqueio_grupo', note: 'Parcial: WHERE revogado_em IS NULL']
@@ -2282,19 +2297,13 @@ Table melhor_envio_conta [headercolor: #7F8C8D, note: 'Conta do Melhor Envio con
   conectado_por uuid [ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  me_conta_id varchar(64)
+  me_email varchar(255)
+  me_nome varchar(255)
   indexes {
+    me_conta_id [name: 'idx_melhor_envio_conta_me_conta', note: 'Parcial: WHERE me_conta_id IS NOT NULL']
     grupo_id [unique, name: 'uq_melhor_envio_conta_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL']
     usuario_id [unique, name: 'uq_melhor_envio_conta_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL']
-  }
-}
-
-Table pix_e2e_usado [headercolor: #7F8C8D, note: 'Registro único de identificadores Pix (E2E) informados: um E2E vale para UM pedido e UMA perna (pagamento do comprador ou reembolso do vendedor). A chave primária é quem garante, no banco, que o mesmo E2E não aparece num pagamento e num reembolso de pedidos diferentes (2026-11-13). — CHECK: perna IN (\'pagamento\', \'reembolso\')'] {
-  e2e_id varchar(32) [pk]
-  compra_id uuid [not null, ref: > compra.id]
-  perna varchar(10) [not null]
-  criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    compra_id [name: 'idx_pix_e2e_usado_compra']
   }
 }
 
@@ -2306,9 +2315,9 @@ Table feirinha_confiada [headercolor: #7F8C8D, note: 'Federação (D116): outras
   teto_anuncios int [not null, default: 200]
   ativa boolean [not null, default: true]
   cortada_em timestamp(3)
-  cortada_por uuid
+  cortada_por uuid [ref: > usuario.id]
   cortada_motivo varchar(300)
-  created_by uuid
+  created_by uuid [ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   ultima_busca_em timestamp(3)
   ultimo_sucesso_em timestamp(3)
@@ -2336,10 +2345,32 @@ Table anuncio_federado [headercolor: #7F8C8D, note: 'Federação (D116): cópia 
   data_ordenacao timestamp(3) [not null]
   confirmado_em timestamp(3) [not null]
   oculto_em timestamp(3)
-  oculto_por uuid
+  oculto_por uuid [ref: > usuario.id]
   oculto_motivo varchar(300)
   indexes {
     (feirinha_id, id_origem) [unique, name: 'anuncio_federado_origem_key']
     (feirinha_id, confirmado_em) [name: 'idx_anuncio_federado_feirinha_confirmado']
+  }
+}
+
+Table grupo_vendedor_documento_imagem [headercolor: #9B59B6, note: 'Documentos que a moderação pediu ao grupo antes de aprovar a venda (D136). Arquivo no bucket privado.'] {
+  id uuid [pk]
+  autorizacao_id uuid [not null, ref: > grupo_vendedor_autorizacao.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  descricao varchar(255)
+  enviado_por uuid [ref: > usuario.id]
+  uploaded_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  indexes {
+    autorizacao_id [name: 'idx_grupo_vendedor_documento_imagem_autorizacao']
+  }
+}
+
+Table pix_e2e_usado [headercolor: #7F8C8D, note: 'Registro único de identificadores Pix (E2E) informados: um E2E vale para UM pedido e UMA perna (pagamento do comprador ou reembolso do vendedor). A chave primária é quem garante, no banco, que o mesmo E2E não aparece num pagamento e num reembolso de pedidos diferentes (2026-11-13). — CHECK: perna IN (\'pagamento\', \'reembolso\')'] {
+  e2e_id varchar(32) [pk]
+  compra_id uuid [not null, ref: > compra.id]
+  perna varchar(10) [not null]
+  criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  indexes {
+    compra_id [name: 'idx_pix_e2e_usado_compra']
   }
 }

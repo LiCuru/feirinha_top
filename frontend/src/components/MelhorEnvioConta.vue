@@ -11,57 +11,53 @@
     quando o servidor não tem a integração configurada (`disponivel: false`).
   -->
   <div v-if="estado?.disponivel" class="me-conta" data-test="melhor-envio-conta">
-    <div class="grupo-campo-titulo">Conta do Melhor Envio</div>
     <template v-if="estado.conectada">
-      <p class="campo-explicacao" data-test="melhor-envio-conectada">
-        ✓ Conta conectada<template v-if="estado.desde"> desde {{ dataCurta(estado.desde) }}</template>.
-        O frete do despacho é cotado na sua conta e você gera a etiqueta pelo
-        pedido, na fila de Entregas. O valor da etiqueta sai do saldo da sua
-        carteira no Melhor Envio.
+      <p data-test="melhor-envio-conectada">
+        <strong>✓ Melhor Envio conectado</strong><template v-if="estado.desde"> desde {{ dataCurta(estado.desde) }}</template>
       </p>
-      <!-- De quem é a conta (2026-12-13): quem conectou no navegador de outra
-           pessoa, já logado no Melhor Envio, vê aqui que a conta não é a dela. -->
-      <p v-if="estado.conta" class="campo-explicacao" data-test="melhor-envio-de-quem">
-        Conta do Melhor Envio: <strong>{{ estado.conta.nome || 'sem nome' }}</strong><template v-if="estado.conta.email"> ({{ estado.conta.email }})</template>.
-        As etiquetas saem da carteira dessa conta. Se não for a sua, desconecte e conecte de novo com o seu login de lá.
+      <p v-if="estado.conta" data-test="melhor-envio-de-quem">
+        <strong>{{ estado.conta.nome || 'Conta sem nome' }}</strong><template v-if="estado.conta.email"> ({{ estado.conta.email }})</template>
       </p>
-      <p v-else class="campo-explicacao" data-test="melhor-envio-sem-identificacao">
-        Não sabemos dizer de quem é esta conta do Melhor Envio (ela foi conectada antes de o site guardar isso). Para aparecer aqui, desconecte e conecte de novo.
+      <p>O Melhor Envio calcula o frete. Para gerar a etiqueta, abra o pedido em <strong>Entregas</strong>. O valor sai do saldo desta conta.</p>
+      <p v-if="!estado.conta" data-test="melhor-envio-sem-identificacao">
+        Não conseguimos identificar o titular da conta.
+        {{ podeEditar ? 'Para conferir o nome, desconecte e conecte de novo.' : 'Peça a quem gerencia o grupo para conferir a conexão.' }}
       </p>
+      <p v-else-if="podeEditar">Se a conta estiver errada, desconecte e entre de novo com a conta certa.</p>
       <n-alert v-if="estado.tambem_em?.length" type="warning" :show-icon="false" class="me-aviso" data-test="melhor-envio-tambem-em">
-        Esta mesma conta do Melhor Envio também está conectada em:
-        <strong>{{ estado.tambem_em.map((o) => `${o.nome} (${o.tipo})`).join(', ') }}</strong>.
-        As etiquetas de todas saem da mesma carteira. Se isso é o combinado (a sua conta e o seu grupo, por exemplo), não precisa fazer nada.
+        Esta conta também está conectada a <strong>{{ estado.tambem_em.map((o) => `${o.nome} (${o.tipo})`).join(', ') }}</strong>.
+        Todas as etiquetas saem da mesma carteira.
+        Se vocês combinaram isso, está tudo certo.
       </n-alert>
       <n-button v-if="podeEditar" size="small" type="error" ghost :loading="ocupado" data-test="melhor-envio-desconectar" @click="confirmarSaida = true">
-        Desconectar a conta
+        Desconectar conta
       </n-button>
     </template>
     <template v-else>
-      <p class="campo-explicacao">
-        Para despachar por transportadora (Correios, Jadlog e outras) é
-        preciso conectar a sua conta do Melhor Envio: é por ela que o site
-        calcula o frete e gera a etiqueta do pedido. Você paga a etiqueta com
-        o saldo da sua carteira de lá; o dinheiro do frete chega a você no Pix
-        do pedido. A conta no Melhor Envio é gratuita.
+      <p>
+        Envie pelos Correios, pela Jadlog ou por outras transportadoras.
+        O <strong>Melhor Envio</strong> calcula o frete e gera a etiqueta. Criar uma conta é grátis.
       </p>
-      <p class="campo-explicacao">
-        Para gerar a etiqueta, o site envia ao Melhor Envio o nome, o CPF, o
-        telefone e o endereço de quem vende e de quem comprou.
+      <ul class="me-custos">
+        <li><strong>Frete</strong> · Quem compra paga o frete junto com o pedido, no Pix.</li>
+        <li><strong>Etiqueta</strong> · {{ grupoId ? 'O grupo paga' : 'Você paga' }} a etiqueta com o saldo da carteira do Melhor Envio.</li>
+      </ul>
+      <p class="me-dados">
+        Para gerar a etiqueta, compartilhamos com o Melhor Envio o nome, o CPF ou CNPJ,
+        o telefone e o endereço de quem envia e de quem recebe.
       </p>
-      <n-button v-if="podeEditar" size="small" type="info" ghost :loading="ocupado" data-test="melhor-envio-conectar" @click="conectar">
-        Conectar conta do Melhor Envio
+      <!-- 2026-12-22 (pedido dela): centralizado e no estilo dos outros botões das Configurações ("Ativar 2FA", "Salvar"). -->
+      <n-button v-if="podeEditar" size="small" type="primary" class="me-conectar" :loading="ocupado" data-test="melhor-envio-conectar" @click="conectar">
+        {{ grupoId ? 'Conectar conta do grupo' : 'Conectar minha conta' }}
       </n-button>
     </template>
-    <p v-if="estado.sandbox" class="campo-explicacao">Ambiente de teste do Melhor Envio (sandbox): as etiquetas não valem para envio real.</p>
+    <p v-if="estado.sandbox" class="me-dados">Você está no ambiente de teste. Estas etiquetas não valem para envios reais.</p>
 
     <n-modal v-model:show="confirmarSaida" preset="card" title="Desconectar a conta?" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="confirm-form">
         <span class="confirm-hint">
-          O despacho por transportadora é desligado: sem a conta não há como
-          calcular o frete nem gerar etiqueta, e os seus anúncios deixam de
-          ser oferecidos para envio. Etiquetas já compradas continuam valendo,
-          mas deixam de ser impressas e canceladas por aqui.
+          Os anúncios {{ grupoId ? 'do grupo' : 'do seu perfil' }} deixam de oferecer envio por transportadora.
+          As etiquetas já compradas continuam válidas, mas você não poderá imprimi-las nem cancelá-las por aqui.
         </span>
         <div class="confirm-acoes">
           <n-button size="small" secondary :disabled="ocupado" @click="confirmarSaida = false">Voltar</n-button>
@@ -77,6 +73,7 @@ import { ref, onMounted, watch } from 'vue'
 import { NAlert, NButton, NModal, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { esquecerVolta } from '../utils/rascunhoVendaGrupo'
+import { esquecerVoltaPessoa } from '../utils/rascunhoVendaPessoa'
 
 const props = withDefaults(defineProps<{
   /** Conta do GRUPO (quem gerencia o grupo conecta); sem isto, a da própria pessoa. */
@@ -119,6 +116,7 @@ async function conectar() {
     const body = await r.json().catch(() => ({}))
     if (r.ok && typeof body?.url === 'string') {
       esquecerVolta()
+      esquecerVoltaPessoa()
       // Sai do site: a autorização acontece na página do Melhor Envio, que
       // devolve a pessoa para /melhor-envio/retorno.
       window.location.assign(body.url)
@@ -151,8 +149,12 @@ watch(() => props.grupoId, carregar)
 </script>
 
 <style scoped>
-.me-conta { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.me-conta .campo-explicacao { margin: 0; }
+.me-conta { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; line-height: 1.5; overflow-wrap: anywhere; }
+.me-conta p { margin: 0; }
+.me-conectar { align-self: center; }
+.me-custos { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.me-custos strong { color: var(--secao-cor, #ffcd7e); }
+.me-dados { font-size: .85rem; opacity: .85; }
 .me-aviso { align-self: stretch; font-size: 0.85rem; }
 .confirm-form { display: flex; flex-direction: column; gap: 12px; }
 .confirm-acoes { display: flex; justify-content: flex-end; gap: 8px; }

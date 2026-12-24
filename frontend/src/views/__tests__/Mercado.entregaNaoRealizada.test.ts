@@ -212,3 +212,36 @@ describe('Mercado — entrega não realizada', () => {
         } finally { wrapper.unmount() }
     })
 })
+
+// 2026-12-20: Conversar com o cliente e Reembolsar no card da entrega pendente.
+describe('Mercado — conversar e reembolsar pela fila de entregas', () => {
+    it('quem pode reembolsar vê o botão, e o toque abre a janela de reembolso com o item, quem comprou e o valor pago', async () => {
+        fila = [entrega({
+            pode_reembolsar: true, valor_pago: 58, pagamento_modo: 'manual', contato_whatsapp_comprador: '5543999990000',
+            itens: [{ id: 'i1', post_id: 'prod-1', titulo: 'Brinco azul', quantidade: 2, unidade: 'un' }],
+        })]
+        const { wrapper } = await abrirFila()
+        try {
+            expect(document.querySelector('[data-test="entrega-conversar"]')).not.toBeNull()
+            await clicar(document.querySelector('[data-test="entrega-reembolsar"]'))
+            const janela = [...document.querySelectorAll('.n-modal')].find((m) => m.textContent?.includes('Reembolsar este pedido?'))!
+            expect(janela).toBeDefined()
+            const texto = janela.textContent!.replace(/\s+/g, ' ')
+            expect(texto).toContain('Brinco azul')
+            expect(texto).toContain('Maria Compradora')
+            expect(texto).toMatch(/R\$\s*58,00/)
+            // Pix manual: pede o comprovante da transferência.
+            expect(texto).toContain('comprovante')
+        } finally { wrapper.unmount() }
+    })
+
+    it('quem só entrega não vê o Reembolsar; sem WhatsApp de quem comprou não há o Conversar', async () => {
+        fila = [entrega({ pode_reembolsar: false })]
+        const { wrapper } = await abrirFila()
+        try {
+            expect(document.querySelector('[data-test="entrega-registrar"]')).not.toBeNull()
+            expect(document.querySelector('[data-test="entrega-reembolsar"]')).toBeNull()
+            expect(document.querySelector('[data-test="entrega-conversar"]')).toBeNull()
+        } finally { wrapper.unmount() }
+    })
+})

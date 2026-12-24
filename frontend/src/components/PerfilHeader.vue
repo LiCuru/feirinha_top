@@ -48,7 +48,7 @@
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
           </span>
           <!-- @click.stop so opening the confirm doesn't also open the file picker. -->
-          <n-popconfirm
+          <ConfirmarAntes titulo="Remover a imagem?"
             v-if="podeRemoverAvatar && avatarUrl"
             positive-text="Remover"
             negative-text="Cancelar"
@@ -61,7 +61,7 @@
               </button>
             </template>
             Remover a imagem?
-          </n-popconfirm>
+          </ConfirmarAntes>
         </template>
       </div>
 
@@ -247,9 +247,11 @@
         <n-input
           v-else-if="editando === 'slug'"
           ref="inputCampo"
-          v-model:value="rascunho"
+          :value="rascunho"
           maxlength="100"
           placeholder="meu-arroba"
+          data-test="ph-arroba"
+          @update:value="(t: string) => { rascunho = formatarArroba(t) }"
           :disabled="salvando"
           @keyup.enter="confirmarEdicao"
         >
@@ -336,12 +338,13 @@
           :value="eForm.cep"
           placeholder="CEP — ex: 01001-000"
           maxlength="9"
-          :disabled="salvando || buscandoCep"
+          :disabled="salvando"
           :input-props="{ inputmode: 'numeric', autocomplete: 'postal-code' }"
           @update:value="onCepInput"
-          @blur="onCepBlur"
         />
-        <div v-if="eForm.preview" class="ph-hint">{{ eForm.preview }}</div>
+        <div v-if="buscandoCep" class="ph-hint" role="status">Consultando CEP…</div>
+        <div v-else-if="eForm.preview" class="ph-hint" role="status">{{ eForm.preview }}</div>
+        <n-button v-else-if="eForm.cep.length === 9" ghost type="warning" @click="consultarCep">Consultar CEP de novo</n-button>
         <n-input v-model:value="eForm.complemento" placeholder="Complemento (opcional)" maxlength="255" :disabled="salvando" />
         <n-input v-model:value="eForm.nome" placeholder="Apelido do endereço (opcional)" maxlength="255" :disabled="salvando" />
         <div v-if="contatosPublicaveis" class="ph-toggle-linha">
@@ -474,8 +477,10 @@
 </template>
 
 <script setup lang="ts">
+import ConfirmarAntes from './ConfirmarAntes.vue'
 import { ref, computed } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { formatarArroba, arrobaPronto } from '../utils/arroba'
 import { mascaraTelefone, formatarTelefone, linkWhatsapp, linkSocial, mascaraCep } from '../utils/contatoFormat'
 import { normalizarUrlSocial, rotuloSocial } from '../utils/redeSocial'
 import RedeSocialIcone from './RedeSocialIcone.vue'
@@ -616,7 +621,9 @@ function comecarEdicao(campo: Campo) {
 function cancelarEdicao() { editando.value = null }
 function confirmarEdicao() {
   if (!editando.value) return
-  emit('salvar', { campo: editando.value, valor: rascunho.value })
+  // O @ é corrigido enquanto se digita (utils/arroba.ts), como ao criar grupo;
+  // o hífen que sobrou no fim sai na hora de salvar.
+  emit('salvar', { campo: editando.value, valor: editando.value === 'slug' ? arrobaPronto(rascunho.value) : rascunho.value })
   // Close optimistically: the header renders the PROPS, so a successful save
   // shows the new value and a failed one falls back to the old — either way
   // there is no stale draft to reconcile.
@@ -680,7 +687,7 @@ const buscandoCep = ref(false)
 function abrirModal(tipo: TipoContato) {
   if (tipo === 'whatsapp') { wForm.value = { numero: '', publico: false }; showModalWhatsapp.value = true }
   else if (tipo === 'social') { sForm.value = { perfil: '', publico: false }; showModalSocial.value = true }
-  else { eForm.value = { cep: '', complemento: '', nome: '', publico: false, preview: null }; showModalEndereco.value = true }
+  else { buscandoCep.value = false; eForm.value = { cep: '', complemento: '', nome: '', publico: false, preview: null }; showModalEndereco.value = true }
 }
 
 // Público confirmation — the switch flips only on positive-click.
@@ -857,16 +864,24 @@ function limparHorario() {
 // there is no separator for a backspace to get stuck on.
 function onCepInput(bruto: string) {
   eForm.value.cep = mascaraCep(bruto)
+  eForm.value.preview = null
+  void consultarCep()
 }
 
-async function onCepBlur() {
-  const digits = eForm.value.cep.replace(/\D/g, '')
-  if (digits.length !== 8 || !props.buscarCep) { eForm.value.preview = null; return }
+let consultaCep = 0
+async function consultarCep() {
+  const atual = ++consultaCep
+  const form = eForm.value
+  const digits = form.cep.replace(/\D/g, '')
+  if (digits.length !== 8 || !props.buscarCep) { buscandoCep.value = false; return }
   buscandoCep.value = true
   try {
-    eForm.value.preview = await props.buscarCep(digits)
+    const preview = await props.buscarCep(digits)
+    if (atual === consultaCep) form.preview = preview
+  } catch {
+    if (atual === consultaCep) form.preview = null
   } finally {
-    buscandoCep.value = false
+    if (atual === consultaCep) buscandoCep.value = false
   }
 }
 

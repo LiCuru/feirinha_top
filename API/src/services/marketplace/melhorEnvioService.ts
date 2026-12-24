@@ -109,17 +109,15 @@ export interface EtiquetaInput {
 }
 
 /**
- * O despacho de quem vende leva seguro? (2026-12-07)
- *
- * Quem EMITE nota (qualquer perfil fiscal que não seja o de quem vende só
- * com CPF) despacha sempre com seguro: no despacho a nota é obrigatória para
- * esses perfis, e o Melhor Envio exige valor segurado igual ao da nota.
- * Quem vende só com CPF (declaração de conteúdo) escolhe, nas Configurações;
- * o padrão é ligado.
+ * O despacho de quem vende leva seguro? Sempre, desde a D158 (2026-12-20):
+ * a etiqueta só é gerada com a nota fiscal, e com nota o Melhor Envio exige
+ * valor segurado igual ao dela. Cotar sem seguro deixaria o frete cobrado
+ * de quem compra menor que o custo da etiqueta.
+ * Antes (D122) quem vendia só com CPF podia desligar; a chave
+ * `despacho_com_seguro` continua no banco, sem efeito.
  */
-export function despachoLevaSeguro(perfilFiscal: string | null | undefined, chaveDeQuemVende: boolean): boolean {
-    const emiteNota = !!perfilFiscal && perfilFiscal !== 'nao_contribuinte';
-    return emiteNota || chaveDeQuemVende;
+export function despachoLevaSeguro(_perfilFiscal?: string | null, _chaveDeQuemVende?: boolean): boolean {
+    return true;
 }
 
 /**
@@ -594,10 +592,15 @@ export class MelhorEnvioService {
     static async rastrear(dono: DonoConta, ordemId: string): Promise<{ status: string | null; rastreio: string | null }> {
         const data = await this.chamar<Record<string, any>>(dono, 'post', '/api/v2/me/shipment/tracking', { orders: [ordemId] });
         const r = data?.[ordemId];
-        const codigo = String(r?.tracking ?? r?.melhorenvio_tracking ?? '').trim().toUpperCase();
+        // Sempre o código DO MELHOR ENVIO (pedido dela, 2026-12-20): é o que
+        // o Melhor Rastreio acompanha, qualquer que seja a transportadora.
+        // O da transportadora só entra se o Melhor Envio não mandar o dele.
+        const codigo = String(r?.melhorenvio_tracking || r?.tracking || '').trim().toUpperCase();
         return {
             status: r?.status ? String(r.status).slice(0, 20) : null,
-            rastreio: /^[A-Z0-9]{1,30}$/.test(codigo) ? codigo : null,
+            // Hífen aceito (2026-12-20): o blog do Melhor Envio mostra código
+            // próprio no formato "BUS-123456"; sem ele o código seria descartado.
+            rastreio: /^[A-Z0-9][A-Z0-9-]{0,29}$/.test(codigo) ? codigo : null,
         };
     }
 

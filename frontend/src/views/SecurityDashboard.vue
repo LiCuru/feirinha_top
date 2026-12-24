@@ -2720,6 +2720,7 @@ import { on as onRealtime } from '../utils/realtime'
 import { lerVisto, marcarVisto, novosDesde } from '../utils/vistoNaSeguranca'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useAbaNoEndereco } from '../utils/abaNoEndereco'
 import { useDialogoComVoltar } from '../utils/dialogoComVoltar'
 import { useAdminNoCelular } from '../utils/adminNoCelular'
 import {
@@ -2745,7 +2746,7 @@ const { dialog: dialogoCru, message } = createDiscreteApi(['dialog', 'message'],
 // As caixas de confirmação (dialog.warning/info/create) também fecham no Voltar do celular.
 const dialog = useDialogoComVoltar(dialogoCru)
 
-const activeTab = ref('alerts')
+const activeTab = ref<string>('alerts')
 const activeDeviceViewTable = ref('sessions')
 
 const activityPeriodOptions = [
@@ -3390,6 +3391,15 @@ function onTabChange(name: string) {
       break
   }
 }
+
+// A aba aberta fica escrita no endereço (`?aba=`) e cada troca empilha uma
+// entrada no histórico: o Voltar do celular reabre a aba anterior (2026-12-19,
+// pedido dela; ver utils/abaNoEndereco.ts). O mesmo para as duas sub-abas de
+// Alertas (`?alertas=historico`). Quando a aba muda pelo Voltar, `onTabChange`
+// carrega os dados dela, como no toque.
+const ABAS_DA_SEGURANCA = ['alerts', 'consultas', 'acessos', 'activity', 'suspicious-logs', 'auto-action-logs', 'ip-blocks', 'reembolsos', 'comprovantes', 'slugs', 'deviceview', 'device-swaps'] as const
+useAbaNoEndereco(activeTab, { rota: 'seguranca', chave: 'aba', validas: ABAS_DA_SEGURANCA, padrao: 'alerts', aoMudarPeloEndereco: onTabChange })
+useAbaNoEndereco(alertasSubAba, { rota: 'seguranca', chave: 'alertas', validas: ['atuais', 'historico'] as const, padrao: 'atuais' })
 
 function handleSearchDevice() {
   if (store.deviceDetailViewSearchId) {

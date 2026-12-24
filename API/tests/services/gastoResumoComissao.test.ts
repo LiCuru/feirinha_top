@@ -6,6 +6,8 @@ import { GrupoPessoaService } from '../../src/services/grupo/grupoPessoaService'
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { GastoService } from '../../src/services/gasto/gastoService';
+import { ajustarSplitsPorDevolucao } from '../../src/services/marketplace/compraDevolucao';
+import { conferirFinancas } from '../../src/services/gasto/conferenciaFinancasService';
 
 process.env.IDENTIDADE_EXIGIR = 'false';
 
@@ -44,7 +46,7 @@ describe('Finanças do grupo — visão Comissão', () => {
 
     /** Compra paga há `diasAtras` dias, com o split real congelado. */
     async function compraFabricada(itens: Array<{ produto: any; preco: number; qtd: number }>, diasAtras = 3) {
-        const produtores = itens.map((i) => ({ sellerId: i.produto.usuario_vendedor_id ?? gestoraId, pessoaId: i.produto.responsavel_pessoa_id ?? null, subtotal: i.preco * i.qtd }));
+        const produtores = itens.map((i) => ({ sellerId: i.produto.usuario_vendedor_id ?? gestoraId, pessoaId: i.produto.responsavel_pessoa_id ?? null, subtotal: i.preco * i.qtd, postId: i.produto.id }));
         const split = await (CompraService as any).computeSplit(produtores, grupoId, 0);
         const quando = new Date(Date.now() - diasAtras * 24 * 3600 * 1000);
         const c = await prisma.compra.create({
@@ -104,6 +106,7 @@ describe('Finanças do grupo — visão Comissão', () => {
     afterAll(async () => {
         const ids = [gestoraId, joanaId, pedroId];
         await prisma.repasse.deleteMany({ where: { compra_id: { in: compras } } }).catch(() => {});
+        await prisma.compraDevolucaoItem.deleteMany({ where: { compra_id: { in: compras } } }).catch(() => {});
         await prisma.compraProduto.deleteMany({ where: { compra_id: { in: compras } } }).catch(() => {});
         await prisma.pagamentoPix.deleteMany({ where: { compra_id: { in: compras } } }).catch(() => {});
         await prisma.compra.deleteMany({ where: { id: { in: compras } } }).catch(() => {});
@@ -162,5 +165,62 @@ describe('Finanças do grupo — visão Comissão', () => {
         const vazio: any = await GastoService.resumoComissao(grupoId, { from: d(1), to: d(0) });
         expect(vazio.totais.compras).toBe(0);
         expect(vazio.pessoas).toEqual([]);
+    });
+
+    // 2026-12-23: o seletor do "+ Registrar horas". Na lente, qualquer membro
+    // vê TODOS os anúncios do grupo (a hora é da pessoa, e ela pode ter
+    // trabalhado num anúncio que não é dela); fora da lente, só os próprios.
+    it('cards para horas: na lente, todos os anúncios do grupo; fora dela, só os meus', async () => {
+        const naLente = await GastoService.cardsParaHoras(joanaId, grupoId);
+        expect(naLente.map((c) => c.nome).sort()).toEqual(['Cesta do grupo', 'Couve da Joana', 'Farinha da Cida']);
+        expect(naLente.every((c) => c.tipo === 'anuncio')).toBe(true);
+        // Só nome e id: nada de valor nem de dono.
+        expect(Object.keys(naLente[0]!).sort()).toEqual(['id', 'nome', 'tipo']);
+        // Os anúncios do grupo não são "meus" fora da lente.
+        expect(await GastoService.cardsParaHoras(joanaId, null)).toEqual([]);
+        // E a hora registrada por ela num anúncio que não é dela é aceita.
+        const h = await GastoService.addHoras(joanaId, { horas: 1, produto_venda_id: anuncioCida.id }, grupoId);
+        expect(h.horas).toBe(1);
+        await prisma.trabalhoRegistro.deleteMany({ where: { id: h.id } });
+    });
+
+    // 2026-12-23 — fica por último: mexe nos totais do grupo.
+    it('devolução parcial: Finanças, Comissão, "Minha parte" e a conferência mostram só o que ficou', async () => {
+        // Pedido de R$ 50: 3 farinhas da Cida (R$ 10) + 1 couve da Joana (R$ 20).
+        const compraId = await compraFabricada([{ produto: anuncioCida, preco: 10, qtd: 3 }, { produto: anuncioJoana, preco: 20, qtd: 1 }], 2);
+        // Uma farinha volta e é reembolsada — o mesmo que o reembolso parcial
+        // grava: a linha da devolução, `devolvido_valor` e a divisão encolhida.
+        const item = await prisma.compraProduto.findFirstOrThrow({ where: { compra_id: compraId, post_id: anuncioCida.id }, select: { id: true } });
+        await prisma.compraDevolucaoItem.create({ data: { compra_id: compraId, compra_produto_id: item.id, quantidade: 1, valor: 10, reembolsada_em: new Date() } });
+        const pag = await prisma.pagamentoPix.findUniqueOrThrow({ where: { compra_id: compraId }, select: { id: true, splits: true } });
+        const ajuste = ajustarSplitsPorDevolucao(pag.splits, [{ post_id: anuncioCida.id, valor: 10 }]);
+        await prisma.pagamentoPix.update({ where: { id: pag.id }, data: { splits: ajuste.splits, seller_amount: ajuste.seller_amount! } });
+        await prisma.compra.update({ where: { id: compraId }, data: { devolvido_valor: 10 } });
+
+        // A divisão: ficaram R$ 40 (20 da Cida + 20 da Joana), 10% ao grupo.
+        const sp: any = ajuste.splits;
+        expect(sp.subtotal_produtos).toBe(40);
+        expect(sp.grupo.amount).toBe(4);
+        expect(sp.produtores.map((x: any) => x.amount)).toEqual([18, 18]);
+
+        // Comissão: a linha da farinha nesse pedido é de 2 unidades, R$ 20.
+        const com: any = await GastoService.resumoComissao(grupoId, {});
+        const farinha = com.produtos.find((x: any) => x.post_id === anuncioCida.id).compras.find((x: any) => x.compra_id === compraId);
+        expect(farinha).toMatchObject({ quantidade: 2, vendido: 20, parte_grupo: 2, quinhao: 18 });
+
+        // Finanças do grupo: a mesma coisa, com a marca de quantas voltaram.
+        const fin: any = await GastoService.resumo(gestoraId, {}, grupoId);
+        const venda = fin.por_especie.find((e: any) => e.produto_row_id === anuncioCida.id).vendas[0].compras.find((x: any) => x.compra_id === compraId);
+        expect(venda).toMatchObject({ quantidade: 2, receita: 20, devolvidas: 1 });
+
+        // "Minha parte" da Joana não muda: o item dela não voltou.
+        const joana: any = await GastoService.resumoMinhaParte(joanaId, grupoId, {});
+        expect(joana.produtos[0].compras.find((x: any) => x.compra_id === compraId)).toMatchObject({ vendido: 20, quinhao: 18, parte_grupo: 2 });
+
+        // E a conferência não acusa nada neste pedido nem nas telas deste grupo.
+        const r = await conferirFinancas();
+        const slug = (await prisma.grupo.findUniqueOrThrow({ where: { id: grupoId }, select: { username_slug: true } })).username_slug;
+        const daqui = r.problemas.filter((x) => x.compra === compraId.slice(0, 8) || (slug && x.detalhe.includes(slug)));
+        expect(daqui).toEqual([]);
     });
 });

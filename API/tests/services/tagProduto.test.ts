@@ -6,6 +6,7 @@ import { TagProdutoService, chaveDaTag, chaveDeJuncao, etiquetasDaFeira, MAX_POR
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
+import { createProduto } from '../../src/controllers/marketplace.controllers';
 
 // Etiquetas de produto (2026-10-26): nomes livres por dono da venda, sem
 // repetição (caixa/espaços), até 10 por anúncio; substituir o conjunto apaga
@@ -76,6 +77,48 @@ describe('TagProdutoService', () => {
         const pessoais = await TagProdutoService.listar({ usuarioId: dona.id });
         expect(g[0].id).not.toBe(pessoais[0].id);
         expect((await TagProdutoService.listar({ grupoId })).map((t) => t.nome)).toEqual(['Doces']);
+    });
+
+    // 2026-12-20: o cadastro do anúncio recebia as etiquetas e não as gravava
+    // (só entravam ao editar depois). O teste passa pela rota, que era onde
+    // elas se perdiam.
+    it('anunciar já com etiquetas: o anúncio nasce com elas e o histórico registra cada uma', async () => {
+        // Quem anuncia precisa de endereço (é ele que define a região atendida).
+        const end = await prisma.endereco.create({ data: { cep: '11410000', localidade: 'Guarujá', uf: 'SP', ibge_code: '3518701', logradouro: 'Rua A', complemento: 'nº 1', bairro: 'Centro', created_by: dona.id }, select: { id: true } });
+        await prisma.usuarioEndereco.create({ data: { usuario_id: dona.id, endereco_id: end.id, modified_by: dona.id, modification_type: 'CREATE' } });
+        await prisma.usuario.update({ where: { id: dona.id }, data: { retirada_local: true } });
+        let status = 0; let corpo: any = null;
+        const res: any = { status(c: number) { status = c; return res; }, json(b: unknown) { corpo = b; return res; } };
+        const req: any = {
+            user: { id: dona.id }, headers: {}, query: {}, params: {},
+            body: { titulo: 'Brinco de semente', tags: ['Brincos', 'Artesanato'], perecivel: false, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 25, quantidade_inicial: 2 }] },
+        };
+        await createProduto(req, res);
+        expect(status).toBe(201);
+        expect((corpo.tags as Array<{ nome: string }>).map((t) => t.nome)).toEqual(['Artesanato', 'Brincos']);
+        const eventos = await prisma.produtoEvento.findMany({ where: { produto_id: corpo.id, tipo: { startsWith: 'etiqueta_' } }, select: { tipo: true, detalhe: true, created_by: true } });
+        expect(eventos.map((e) => `${e.tipo}:${e.detalhe}`).sort()).toEqual(['etiqueta_adicionada:Artesanato', 'etiqueta_adicionada:Brincos']);
+        expect(eventos.every((e) => e.created_by === dona.id)).toBe(true);
+        // Não deixa etiqueta sobrando para os testes seguintes.
+        await prisma.produtoVenda.delete({ where: { id: corpo.id } });
+        await prisma.produtoTag.deleteMany({ where: { usuario_id: dona.id, anuncios: { none: {} }, produtos_artesanais: { none: {} } } });
+    });
+
+    it('histórico: tirar e pôr etiqueta registram o nome de cada uma; salvar igual não registra nada', async () => {
+        const id = await anuncio(dona.id, null, 'Cocada');
+        const tipos = async () => (await prisma.produtoEvento.findMany({ where: { produto_id: id }, orderBy: { created_at: 'asc' }, select: { tipo: true, detalhe: true } })).map((e) => `${e.tipo}:${e.detalhe}`);
+        await TagProdutoService.definirDoAnuncio(id, ['Coco', 'Festa junina'], dona.id);
+        expect((await tipos()).sort()).toEqual(['etiqueta_adicionada:Coco', 'etiqueta_adicionada:Festa junina']);
+        await TagProdutoService.definirDoAnuncio(id, ['coco', 'Festa junina'], dona.id); // o mesmo conjunto
+        expect(await tipos()).toHaveLength(2);
+        await TagProdutoService.definirDoAnuncio(id, ['Coco', 'Natal'], dona.id);
+        expect((await tipos()).slice(2).sort()).toEqual(['etiqueta_adicionada:Natal', 'etiqueta_removida:Festa junina']);
+        // A linha do tempo do anúncio mostra os eventos a quem é dono.
+        const hist: any = await ProdutoVendaService.historico(dona.id, id, null);
+        const linhas = (hist.eventos ?? hist) as Array<{ tipo: string; detalhe: string | null }>;
+        expect(linhas.filter((e) => e.tipo === 'etiqueta_removida').map((e) => e.detalhe)).toEqual(['Festa junina']);
+        await TagProdutoService.definirDoAnuncio(id, [], dona.id);
+        await prisma.produtoVenda.delete({ where: { id } });
     });
 
     it('setTags exige gerenciar o anúncio; a lista do Mercado traz as etiquetas', async () => {

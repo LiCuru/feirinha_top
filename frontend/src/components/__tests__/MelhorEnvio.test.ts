@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import naive, { NMessageProvider } from 'naive-ui'
+import AvisoSeguroEnvio from '../AvisoSeguroEnvio.vue'
 import MelhorEnvioConta from '../MelhorEnvioConta.vue'
 import EtiquetaFrete from '../EtiquetaFrete.vue'
 
@@ -54,11 +55,13 @@ describe('MelhorEnvioConta — Configurações', () => {
         expect(visto[2]).toEqual({ disponivel: false, conectada: false })
     })
 
-    it('sem conta: diz que o despacho depende dela e que desconectar desliga o despacho', async () => {
+    it('sem conta: distingue o frete pago no Pix da etiqueta paga com o saldo da carteira', async () => {
         apiMock.get.mockResolvedValue(ok({ disponivel: true, conectada: false, desde: null }))
         const w = montar(MelhorEnvioConta, {})
         await flushPromises()
-        expect(w.text()).toContain('é preciso conectar a sua conta do Melhor Envio')
+        expect(w.text()).toContain('paga o frete junto com o pedido, no Pix')
+        expect(w.text()).toContain('Você paga a etiqueta com o saldo da carteira')
+        expect(w.get('[data-test="melhor-envio-conectar"]').text()).toBe('Conectar minha conta')
         expect(w.text()).not.toMatch(/estimad|balcão/)
     })
 
@@ -68,7 +71,8 @@ describe('MelhorEnvioConta — Configurações', () => {
         const w = montar(MelhorEnvioConta, { grupoId: 'g-1' })
         await flushPromises()
         expect(apiMock.get).toHaveBeenCalledWith('/auth/melhor-envio?grupo_id=g-1')
-        expect(w.text()).toContain('o nome, o CPF, o')
+        expect(w.text()).toContain('o nome, o CPF ou CNPJ')
+        expect(w.text()).toContain('O grupo paga a etiqueta com o saldo da carteira')
         await w.find('[data-test="melhor-envio-conectar"]').trigger('click')
         await flushPromises()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/melhor-envio/conectar', { grupo_id: 'g-1' })
@@ -91,6 +95,7 @@ describe('MelhorEnvioConta — Configurações', () => {
         await w.find('[data-test="melhor-envio-desconectar"]').trigger('click')
         await flushPromises()
         expect(apiMock.delete).not.toHaveBeenCalled()
+        expect(document.body.textContent).toContain('etiquetas já compradas continuam válidas')
         noBody('[data-test="melhor-envio-desconectar-confirmar"]')!.click()
         await flushPromises()
         expect(apiMock.delete).toHaveBeenCalledWith('/auth/melhor-envio')
@@ -132,15 +137,32 @@ describe('MelhorEnvioConta — de quem é a conta', () => {
     })
 })
 
+describe('Seguro do envio por transportadora', () => {
+    it('explica a exigência da nota mesmo com a preferência de seguro desmarcada', () => {
+        const w = mount(AvisoSeguroEnvio, { props: { obrigatorio: true, ativo: false } })
+        expect(w.text()).toContain('seguro no valor da nota')
+        expect(w.text()).not.toContain('Sem seguro')
+    })
+
+    it('distingue cobertura, risco do grupo e custo de anexar nota depois da venda', async () => {
+        const w = mount(AvisoSeguroEnvio, { props: { obrigatorio: false, ativo: true, grupo: true } })
+        expect(w.text()).toContain('cobre o valor dos produtos')
+        await w.setProps({ ativo: false })
+        expect(w.text()).toContain('O grupo assume')
+        expect(w.text()).toContain('A etiqueta pode custar mais')
+    })
+})
+
 describe('EtiquetaFrete — card da fila de Entregas', () => {
     // 2026-12-13: com a etiqueta comprada, o código de rastreio aparece com o link para acompanhar.
-    it('etiqueta comprada: mostra o código de rastreio e o link do Melhor Rastreio (Correios, o site deles)', () => {
+    it('etiqueta comprada: mostra o código de rastreio e o link é sempre o Melhor Rastreio (2026-12-20)', () => {
         const jad = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Jadlog .Com', coleta: false, rastreioInicial: '604802117' })
         expect(jad.find('[data-test="etiqueta-rastreio"]').text()).toContain('604802117')
         expect(jad.find('[data-test="etiqueta-rastreio-link"]').attributes('href')).toBe('https://www.melhorrastreio.com.br/rastreio/604802117')
         jad.unmount()
         const cor = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Correios PAC', coleta: false, rastreioInicial: 'AA123456789BR' })
-        expect(cor.find('[data-test="etiqueta-rastreio-link"]').attributes('href')).toContain('rastreamento.correios.com.br')
+        // Mesmo um código com cara de Correios: o da etiqueta é o do Melhor Envio.
+        expect(cor.find('[data-test="etiqueta-rastreio-link"]').attributes('href')).toBe('https://www.melhorrastreio.com.br/rastreio/AA123456789BR')
         cor.unmount()
         const sem = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: true, servico: 'Jadlog .Com', coleta: false })
         expect(sem.find('[data-test="etiqueta-rastreio"]').exists()).toBe(false)
@@ -164,6 +186,18 @@ describe('EtiquetaFrete — card da fila de Entregas', () => {
         const antigo = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: false, servico: 'Correios PAC', coleta: null })
         expect(antigo.find('[data-test="etiqueta-coleta"]').exists()).toBe(false)
         antigo.unmount()
+    })
+
+    // D158 (2026-12-20): a etiqueta só é gerada com a chave da nota no pedido.
+    it('sem a nota fiscal no pedido: o botão de gerar fica travado e a tela diz o que falta', () => {
+        const sem = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: false, servico: 'Correios PAC', coleta: false, temNota: false })
+        expect(sem.find('[data-test="etiqueta-gerar"]').attributes('disabled')).toBeDefined()
+        expect(sem.find('[data-test="etiqueta-sem-nota"]').text()).toContain('Falta a nota fiscal')
+        sem.unmount()
+        const com = montar(EtiquetaFrete, { compraId: 'c-1', temEtiqueta: false, servico: 'Correios PAC', coleta: false, temNota: true })
+        expect(com.find('[data-test="etiqueta-gerar"]').attributes('disabled')).toBeUndefined()
+        expect(com.find('[data-test="etiqueta-sem-nota"]').exists()).toBe(false)
+        com.unmount()
     })
 
     it('sem etiqueta: gerar pede confirmação (sai dinheiro da carteira) e avisa o card', async () => {

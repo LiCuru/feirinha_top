@@ -22,21 +22,7 @@
         <div ref="topbarEl" class="login-topbar-inner">
           <n-config-provider :theme="darkTheme">
             <div class="login-navtabs">
-              <n-tabs
-                :value="tab"
-                type="line"
-                justify-content="space-evenly"
-                @update:value="(v: string | number) => tab = v as LoginTab"
-              >
-                <n-tab-pane name="entrar" tab="Entrar" />
-                <n-tab-pane name="produtos">
-                  <template #tab>
-                    <!-- Marca do app (a mesma da aba Mercado do TopMenu logado)
-                         ao lado do nome — a vitrine é a cara da Feirinha Top. -->
-                    <span class="aba-marca"><IconeAba nome="mercado" /> {{ NOME_DA_FEIRINHA }}</span>
-                  </template>
-                </n-tab-pane>
-              </n-tabs>
+              <AbasMenu :value="tab" :abas="abasVisitante" sempre-mostrar-texto @update:value="tab = $event as LoginTab" />
             </div>
           </n-config-provider>
         </div>
@@ -618,7 +604,6 @@
 </template>
 
 <script setup lang="ts">
-import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
@@ -629,8 +614,9 @@ import { useMessage, darkTheme, useThemeVars } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
+import { AUTENTICA_POR_COOKIE } from '../environment/environment'
 import PublicProdutos from '../components/PublicProdutos.vue'
-import IconeAba from '../components/IconeAba.vue'
+import AbasMenu, { abasVisitante } from '../components/AbasMenu.vue'
 import GoogleLoginButton from '../components/GoogleLoginButton.vue'
 
 // Cloudflare Turnstile type declaration
@@ -1109,7 +1095,8 @@ const handleForceChange = async () => {
     await forceChangeFormRef.value.validate();
     forceChangeError.value = null;
     forceChangeLoading.value = true;
-    const token = authStore.pendingSessionToken;
+    // Em produção a sessão pendente viaja no cookie; o valor guardado é só a marca.
+    const token = AUTENTICA_POR_COOKIE ? null : authStore.pendingSessionToken;
     const resp = await api.post(
       '/auth/force-change-password',
       { novaSenha: forceChangeData.value.novaSenha },
@@ -1585,7 +1572,8 @@ useBackButtonClose(showTwoFactor)
   align-items: center
   justify-content: center
   background: #101014
-  padding: 2rem
+  --recuo-login: 2rem
+  padding: var(--recuo-login)
   // On the browse tab (Feirinha) the grid can be taller than the
   // viewport, so top-align it (centering would clip the top and break
   // scrolling).
@@ -1594,7 +1582,7 @@ useBackButtonClose(showTwoFactor)
 
 // Sticky full-bleed bar hosting the nav tabs. `align-self: stretch` overrides
 // the container's `align-items: center` so it spans the full width, and the
-// negative margins cancel `.login-container`'s 2rem padding so the opaque
+// negative margins cancel the container padding so the opaque
 // background reaches the viewport edges — otherwise content would scroll
 // visibly through the gutters beside the tabs.
 .login-topbar
@@ -1602,7 +1590,7 @@ useBackButtonClose(showTwoFactor)
   top: 0
   z-index: 100
   align-self: stretch
-  margin: -2rem -2rem 12px
+  margin: calc(-1 * var(--recuo-login)) calc(-1 * var(--recuo-login)) 12px
   background: #101014
 
 // Recolhimento: grid-template-rows 1fr→0fr anima até zero sem saber a altura;
@@ -1623,25 +1611,9 @@ useBackButtonClose(showTwoFactor)
   overflow: hidden
 
 .login-navtabs
-  width: 100%
-  max-width: 400px
+  width: min(100%, 440px)
   margin: 0 auto
-  padding: 0.75rem 2rem
-  box-sizing: content-box
-
-  // Space the "Entrar" / "Feirinha Top" tabs apart so they
-  // don't read as crowded — mas sem estourar os 400px com o rótulo + ícone.
-  :deep(.n-tabs-tab)
-    padding-left: 18px
-    padding-right: 18px
-
-  // Ícone da marca ao lado de "Feirinha Top": segue a cor e o tamanho do rótulo.
-  .aba-marca
-    display: inline-flex
-    align-items: center
-    gap: 0.35em
-    .icone-aba
-      font-size: 1.25em
+  padding: 12px
 
 .site-logo
   display: block
@@ -1683,7 +1655,7 @@ useBackButtonClose(showTwoFactor)
 
 @media (max-width: 640px)
   .login-container
-    padding: 1rem
+    --recuo-login: 1rem
 
   .login-card
     max-width: none

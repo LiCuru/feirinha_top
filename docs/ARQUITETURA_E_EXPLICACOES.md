@@ -1,588 +1,923 @@
-# Arquitetura e explicações, para quem está começando
+# Arquitetura da Feirinha Top
 
-Este documento explica como a Feirinha Top é montada por dentro, para quem nunca trabalhou com programação. Não é preciso saber nada antes. Cada palavra técnica é explicada na primeira vez em que aparece, e há um pequeno dicionário no fim.
+Este guia mostra como ler o código da Feirinha, da tela que aparece no navegador às tabelas do PostgreSQL. Para acompanhar um fluxo completo, siga a [busca de produtos](#5-a-api-por-dentro) ou a [alteração do nome no perfil](#como-o-nome-do-perfil-é-salvo).
 
-Leia na ordem: cada parte usa o que a anterior explicou. Quem já conhece o assunto encontra a versão resumida e técnica em [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+Os caminhos partem da raiz do repositório. Os exemplos de rede usam o ambiente local iniciado por `scripts/subir.sh --sem-tuneis`. Para instalar o sistema, siga o [README](../README.md#como-rodar-na-sua-máquina).
 
-## Sumário
+## Mapa do guia
 
-1. [A visão geral: três partes](#1-a-visão-geral-três-partes)
-2. [Docker: imagem, contêiner e a rede entre eles](#2-docker-imagem-contêiner-e-a-rede-entre-eles)
-3. [As linguagens: JavaScript, Node.js e TypeScript](#3-as-linguagens-javascript-nodejs-e-typescript)
-4. [O frontend: Vue, Naive UI e Vite](#4-o-frontend-vue-naive-ui-e-vite)
-5. [A API por dentro](#5-a-api-por-dentro)
-6. [Como a segurança é pensada nos endpoints](#6-como-a-segurança-é-pensada-nos-endpoints)
-7. [O banco de dados e os seus três arquivos](#7-o-banco-de-dados-e-os-seus-três-arquivos)
-8. [Variáveis de ambiente e os arquivos `.env`](#8-variáveis-de-ambiente-e-os-arquivos-env)
-9. [Os scripts](#9-os-scripts)
-10. [Pequeno dicionário](#10-pequeno-dicionário)
+Comece pelo [mapa do repositório](#mapa-do-repositório) para localizar os arquivos ou leia as [explicações originais da autora no README](#explicações-originais-do-readme).
 
----
+1. [Arquitetura e responsabilidades](#1-as-três-partes-da-feirinha)
+2. [Dockerfiles, Compose, redes e volumes](#2-docker-imagens-e-contêineres)
+3. [Dependências, TypeScript e execução no Node.js](#3-javascript-nodejs-e-typescript)
+4. [Inicialização, rotas e estado da interface](#4-vue-naive-ui-e-vite)
+5. [API HTTP e fluxo de dados entre os arquivos](#5-a-api-por-dentro)
+6. [Sessões, validação e registro de operações](#6-segurança-e-permissões)
+7. [PostgreSQL, Prisma, histórico e migrações](#7-o-banco-de-dados)
+8. [Configuração por ambiente](#8-os-arquivos-env)
+9. [Scripts e testes](#9-os-scripts)
+10. [Dicionário de termos](#10-pequeno-dicionário)
 
-## 1. A visão geral: três partes
+## Mapa do repositório
 
-Pense numa lanchonete.
+Um **repositório Git** guarda os arquivos do projeto e o histórico das alterações. A **raiz** é a pasta que contém `README.md`, `compose.yaml` e os diretórios abaixo. Os caminhos da árvore são relativos a essa pasta.
 
-- O **salão** é onde o cliente senta, olha o cardápio e faz o pedido. É a única parte que ele vê.
-- A **cozinha** recebe o pedido, confere se pode ser feito, prepara e devolve o prato. O cliente não entra nela.
-- A **despensa** guarda os ingredientes. Só a cozinha entra na despensa.
+```text
+feirinha_top/
+├── .github/
+│   └── workflows/             Verificações automáticas do GitHub
+├── API/                       Servidor e persistência
+│   ├── banco_de_dados/        Criação das tabelas, migrações e diagrama
+│   ├── data/                  Dados de referência usados pela aplicação
+│   ├── docs/                  Notas técnicas específicas da API
+│   ├── prisma/                Modelos, relações e configuração do Prisma
+│   ├── public/                Arquivos estáticos servidos pelo Express
+│   ├── scripts/               Manutenção, importações e dados de teste
+│   ├── src/
+│   │   ├── controllers/       Entrada e saída das requisições HTTP
+│   │   ├── middleware/        Verificações comuns a várias rotas
+│   │   ├── services/          Regras da Feirinha e integrações
+│   │   ├── types/             Declarações de tipos para o TypeScript
+│   │   └── utils/             Funções auxiliares do servidor
+│   └── tests/                 Testes da API e recursos de apoio
+├── frontend/                  Aplicativo que roda no navegador
+│   ├── dockerfile_development/ Imagem para desenvolvimento com Vite
+│   ├── dockerfile_production/  Imagem que serve a versão compilada
+│   ├── public/                Ícones, manifesto e service worker
+│   └── src/
+│       ├── assets/            Fontes e imagens importadas pelo código
+│       ├── components/        Componentes visuais reutilizáveis
+│       │   ├── AdminTermos/   Publicação de versões dos textos legais
+│       │   └── financas/      Totais, comissões, frete e formatação
+│       ├── docs/              Textos de apoio ao painel de segurança
+│       ├── environment/       Endereço da API e modo de autenticação
+│       ├── legal/             Termos de Uso e Política de Privacidade
+│       ├── stores/            Estado compartilhado com Pinia
+│       ├── utils/             Funções auxiliares do aplicativo
+│       └── views/             Telas associadas às rotas
+│           └── mercado/       Seções e lógica de compra e venda
+├── scripts/                   Inicialização e operações do projeto
+│   └── security/              Auditoria das dependências
+├── deploy/
+│   └── vps/                   Configuração de um servidor próprio
+└── docs/                      Guias, decisões e roteiros de teste
+    ├── acessos/               Capturas de tela das permissões de grupo
+    ├── estudos/
+    │   └── dominar_o_sistema/ Estudos de fluxos completos
+    ├── rascunhos/             Propostas de documentos
+    └── telas/                 Imagens de demonstração usadas no README
+```
 
-O sistema tem as mesmas três partes, com outros nomes:
+A árvore mostra as principais pastas de trabalho. Depois de instalar ou compilar o projeto, você também pode encontrar `node_modules/`, com dependências instaladas, e `dist/`, com a saída da compilação. Para corrigir uma funcionalidade, altere os arquivos de origem em `src/`. A próxima compilação pode substituir o conteúdo de `dist/`.
 
-| Na lanchonete | No sistema | Pasta | O que faz |
+### Por qual arquivo começar?
+
+| Se a dúvida é sobre… | Comece aqui | Depois acompanhe |
+|---|---|---|
+| Um produto que sumiu da vitrine | [ComprarFeirinha.vue](../frontend/src/views/mercado/ComprarFeirinha.vue) | [useMercadoBase.ts](../frontend/src/views/mercado/useMercadoBase.ts) monta a pesquisa e [produtoVendaService.ts](../API/src/services/marketplace/produtoVendaService.ts) filtra os resultados. |
+| O valor de um pedido | [ModalCarrinho.vue](../frontend/src/views/mercado/ModalCarrinho.vue) | [CartStore.ts](../frontend/src/stores/CartStore.ts) mantém as quantidades. [compraCheckout.ts](../API/src/services/marketplace/compraCheckout.ts) trata a criação do pedido no servidor. |
+| Os totais das finanças | [MinhasPlantas.vue](../frontend/src/views/MinhasPlantas.vue) | [GastosResumo.vue](../frontend/src/components/GastosResumo.vue) organiza o painel. Os módulos em [services/gasto](../API/src/services/gasto/) calculam e conferem os resultados. |
+| Uma nota fiscal | [AjudaNotaFiscal.vue](../frontend/src/views/AjudaNotaFiscal.vue) | [NotaFiscalBloco.vue](../frontend/src/components/NotaFiscalBloco.vue) exibe as ações do pedido. [compraNotaFiscal.ts](../API/src/services/marketplace/compraNotaFiscal.ts) trata a solicitação e os anexos. |
+| A instalação local | [scripts/subir.sh](../scripts/subir.sh) | [compose.yaml](../compose.yaml) define os serviços. [federacao-dev.sh](../scripts/federacao-dev.sh) prepara a segunda feira e a troca de catálogos. |
+
+### Arquivos da raiz
+
+| Arquivos | Função |
+|---|---|
+| [README.md](../README.md), [ONBOARDING.md](../ONBOARDING.md) e [LICENSE](../LICENSE) | Apresentação e instalação, orientação técnica para quem chega ao projeto e condições de uso do código. |
+| [DIARIO_DE_BORDO.md](../DIARIO_DE_BORDO.md) e [docs/DECISION_LOG.md](DECISION_LOG.md) | O diário conta a evolução do projeto em ordem cronológica. O registro de decisões documenta as escolhas técnicas e de produto. |
+| [package.json](../package.json), [pnpm-workspace.yaml](../pnpm-workspace.yaml), [pnpm-lock.yaml](../pnpm-lock.yaml) e [.npmrc](../.npmrc) | Definem os comandos comuns, os pacotes do projeto, as versões resolvidas e as regras de instalação. A [seção 3](#3-javascript-nodejs-e-typescript) explica como eles interagem. |
+| [compose.yaml](../compose.yaml), [compose.federacao.yaml](../compose.federacao.yaml) e [compose.federacao.tuneis.yaml](../compose.federacao.tuneis.yaml) | Definem a instalação local, acrescentam a segunda feira e configuram os endereços temporários, respectivamente. |
+| [compose.prod.yaml](../compose.prod.yaml) e [docker-compose-debug.yaml](../docker-compose-debug.yaml) | O primeiro testa as imagens de produção localmente. O segundo altera o comando do serviço `server` para depuração e publica o inspetor do Node.js em `127.0.0.1:9229`. |
+| [.gitignore](../.gitignore) e [.dockerignore](../.dockerignore) | O primeiro indica os arquivos locais que o Git deve ignorar. O segundo exclui arquivos do contexto enviado ao Docker durante a construção das imagens. |
+
+### Dentro de `API/`
+
+O ponto de entrada é [src/index.ts](../API/src/index.ts). Para seguir uma operação, procure o caminho HTTP nesse arquivo, veja quais funções estão associadas à rota e abra o controller correspondente. A [seção 5](#5-a-api-por-dentro) percorre dois exemplos completos.
+
+| Pasta ou arquivo | Conteúdo e responsabilidade |
+|---|---|
+| [src/controllers](../API/src/controllers/) e [src/middleware](../API/src/middleware/) | Os arquivos `*.controllers.ts` agrupam operações HTTP por assunto. Os middlewares permitem reutilizar verificações de sessão, permissões e formato dos dados em várias rotas. |
+| [src/services](../API/src/services/) | Cada subpasta reúne um domínio. Em `marketplace/`, [compraService.ts](../API/src/services/marketplace/compraService.ts) reúne as operações de pedido. Os arquivos `compraPagamento.ts`, `compraEntrega.ts` e `compraCancelamento.ts` detalham as respectivas etapas. |
+| [src/utils](../API/src/utils/) e [src/types](../API/src/types/) | Utilitários executam tarefas reaproveitáveis, como cálculos monetários. Arquivos `.d.ts` descrevem interfaces para o compilador. Por exemplo, `sightengine.d.ts` declara os métodos disponíveis na biblioteca de análise de imagens. |
+| [banco_de_dados](../API/banco_de_dados/), [prisma](../API/prisma/) e [src/prismaClient.ts](../API/src/prismaClient.ts) | Os arquivos SQL criam e atualizam a estrutura. `schema.prisma` mapeia os modelos e `prismaClient.ts` fornece o cliente usado pelos serviços. Veja a [seção 7](#7-o-banco-de-dados). |
+| [data](../API/data/) e [public](../API/public/) | [climaService.ts](../API/src/services/geo/climaService.ts) lê `koppen-geiger.bin.gz` para identificar a classificação climática por coordenadas. O Express serve arquivos públicos como `reset-password.html`. |
+| [scripts](../API/scripts/) e [docs](../API/docs/) | Os scripts automatizam tarefas como restaurar uma cópia do banco e importar municípios. A documentação da API inclui exemplos, guias de integração e registros históricos. |
+| [tests](../API/tests/) | `services/` testa as regras de negócio. `integration/` exercita fluxos que atravessam várias partes do servidor. `middleware/`, `utils/`, `securityAlerts/` e `threatDetection/` agrupam testes por área. `fixtures/` fornece arquivos de exemplo, `helpers/` reúne funções de apoio e `__mocks__/` simula dependências. |
+
+[API/package.json](../API/package.json) define os comandos usados pelo [Dockerfile](../API/Dockerfile). O Compose local escolhe o estágio `dev` desse arquivo. Há também um `Dockerfile_dev` no diretório. Para identificar qual receita está em uso, consulte os campos `dockerfile` e `target` do serviço `server`.
+
+<details>
+<summary>Ver as 17 pastas de serviços da API e um arquivo de referência em cada uma</summary>
+
+Em `API/src/services/`, o nome da pasta indica o assunto. A coluna central aponta para um arquivo que ajuda a começar a leitura daquele módulo.
+
+| Pasta | Arquivo de referência | Responsabilidade da pasta |
+|---|---|---|
+| [auth](../API/src/services/auth/) | [sessionServiceSecure.ts](../API/src/services/auth/sessionServiceSecure.ts) | Validação de sessões, login, senhas e verificação em duas etapas. |
+| [user](../API/src/services/user/) | [userProfileService.ts](../API/src/services/user/userProfileService.ts) | Perfil, endereços, identidade e ciclo de vida da conta. |
+| [grupo](../API/src/services/grupo/) | [grupoAuthService.ts](../API/src/services/grupo/grupoAuthService.ts) | Participantes, permissões e dados de cada grupo. |
+| [atividade](../API/src/services/atividade/) | [atividadeService.ts](../API/src/services/atividade/atividadeService.ts) | Atividades da produção, autoria, comentários e imagens. |
+| [colheita](../API/src/services/colheita/) | [unidadeService.ts](../API/src/services/colheita/unidadeService.ts) | Catálogo de unidades de medida, como kg, maço e dúzia. |
+| [producao](../API/src/services/producao/) | [producaoGrupoService.ts](../API/src/services/producao/producaoGrupoService.ts) | Produções de grupo e migração de uma produção individual. |
+| [produtoArtesanal](../API/src/services/produtoArtesanal/) | [produtoArtesanalService.ts](../API/src/services/produtoArtesanal/produtoArtesanalService.ts) | Cadastro, nome, descrição e imagens de produtos artesanais. |
+| [historico](../API/src/services/historico/) | [cardHistoricoService.ts](../API/src/services/historico/cardHistoricoService.ts) | Histórico dos cartões de produção e de finanças. |
+| [gasto](../API/src/services/gasto/) | [conferenciaFinancasService.ts](../API/src/services/gasto/conferenciaFinancasService.ts) | Lançamentos, resumos de frete e comissão e conferência das finanças. |
+| [marketplace](../API/src/services/marketplace/) | [compraService.ts](../API/src/services/marketplace/compraService.ts) | Anúncios, carrinho, pedidos, entregas e pagamentos. A subpasta [pixBanco](../API/src/services/marketplace/pixBanco/) contém o cliente bancário e um simulador. |
+| [fiscal](../API/src/services/fiscal/) | [fiscalService.ts](../API/src/services/fiscal/fiscalService.ts) | Perfil fiscal, documentos e acompanhamento das vendas sem nota. |
+| [federacao](../API/src/services/federacao/) | [catalogoService.ts](../API/src/services/federacao/catalogoService.ts) | Publicação, consulta e importação de catálogos de outras feiras. |
+| [geo](../API/src/services/geo/) | [climaService.ts](../API/src/services/geo/climaService.ts) | Coordenadas, clima, previsão do tempo e risco de plantio. |
+| [content](../API/src/services/content/) | [imageService.ts](../API/src/services/content/imageService.ts) | Armazenamento e moderação de imagens e geração de miniaturas. |
+| [social](../API/src/services/social/) | [denunciaService.ts](../API/src/services/social/denunciaService.ts) | Denúncias, bloqueios, seguidores e prévias de links. |
+| [security](../API/src/services/security/) | [activityLogService.ts](../API/src/services/security/activityLogService.ts) | Registros de atividade, acessos e alertas. A subpasta [threatDetection](../API/src/services/security/threatDetection/) organiza os detectores e as respostas automáticas. |
+| [infra](../API/src/services/infra/) | [emailService.ts](../API/src/services/infra/emailService.ts) | E-mails, notificações no celular, armazenamento e tarefas de limpeza. |
+
+As pastas `__mocks__/` de `content/` e `infra/` fornecem implementações de teste para a moderação e o armazenamento de arquivos.
+
+</details>
+
+### Dentro de `frontend/`
+
+O arquivo [index.html](../frontend/index.html) contém o elemento em que [src/main.ts](../frontend/src/main.ts) monta o aplicativo. A partir de [src/router.ts](../frontend/src/router.ts), é possível descobrir qual tela atende a cada endereço.
+
+| Pasta ou arquivo | Conteúdo e responsabilidade |
+|---|---|
+| [src/views](../frontend/src/views/) e [src/views/mercado](../frontend/src/views/mercado/) | As telas principais combinam componentes. No Mercado, `Comprar*.vue` e `Vender*.vue` organizam as seções, `Modal*.vue` e `Modais*.vue` contêm os diálogos, `useMercado*.ts` reúne a lógica por assunto e `tipos.ts` descreve os dados em TypeScript. |
+| [src/components](../frontend/src/components/) | Contém elementos reutilizáveis como `ProdutoCard.vue`. Em `financas/`, os componentes `FinancasTotais.vue`, `FinancasComissao.vue` e `FinancasFrete.vue` apresentam partes do resumo. [AdminTermos/DocSection.vue](../frontend/src/components/AdminTermos/DocSection.vue) permite publicar uma nova versão de um documento legal. |
+| [src/stores](../frontend/src/stores/), [src/utils](../frontend/src/utils/) e [src/environment](../frontend/src/environment/) | As stores compartilham dados entre telas. `utils/api.ts` prepara as chamadas HTTP e `environment/environment.ts` resolve a URL do servidor e o modo de autenticação. |
+| [src/assets](../frontend/src/assets/) e [public](../frontend/public/) | `assets/fonts/` contém as fontes e suas licenças. Em `public/`, `manifest.webmanifest` descreve o aplicativo instalável, `icons/` fornece os ícones e `sw.js` recebe, entre outras tarefas, o compartilhamento de comprovantes. |
+| [src/legal](../frontend/src/legal/) e [src/docs](../frontend/src/docs/) | `legal/index.ts` importa os documentos `.txt` como texto. `src/docs/` contém explicações e um guia para os alertas de segurança. |
+| `__tests__/` | Dentro de `components/`, `views/`, `stores/` e `utils/`, essas pastas agrupam os testes Vitest próximos ao código que verificam. |
+
+Os arquivos `vite.config.ts` e `vitest.config.ts` configuram, respectivamente, a transformação do aplicativo e os testes. [eslint.config.js](../frontend/eslint.config.js) define as regras de análise do código, enquanto [.prettierrc](../frontend/.prettierrc) define a formatação. A pasta `.vscode/` recomenda extensões para o editor.
+
+### Documentação, automação e servidor
+
+| Local | O que você encontra |
+|---|---|
+| [docs](./) | O [guia do repositório](README.md), os [roteiros de teste](JORNADAS_A_PERCORRER.md), guias de integração e [estudos por operação](estudos/dominar_o_sistema/00_GUIA_GERAL.md). As imagens de `telas/` ilustram o README da raiz. As de `acessos/` acompanham as permissões dos grupos. |
+| [scripts](../scripts/) | Comandos que atuam no projeto inteiro, como `subir.sh`, `federacao-dev.sh` e `carregar-zarc.sh`. A [referência de scripts](#9-os-scripts) também cobre os utilitários específicos da API. |
+| [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml) | Define as verificações automáticas do GitHub Actions para o servidor, a interface e as dependências. |
+| [deploy/vps](../deploy/vps/) | O [compose.yaml do servidor](../deploy/vps/compose.yaml) reúne Caddy, frontend, API e PostgreSQL. O [Caddyfile](../deploy/vps/Caddyfile) configura HTTPS e encaminha as requisições de cada domínio ao serviço correspondente. `backup.sh` cria cópias, `testar-restauracao.sh` verifica a recuperação e `capacidade.sh` monitora o uso de recursos. Veja o [guia do servidor](DEPLOY_VPS.md). |
+
+[Voltar ao mapa do guia](#mapa-do-guia)
+
+## 1. As três partes da Feirinha
+
+O repositório reúne duas aplicações, [frontend](../frontend/) e [API](../API/). Elas usam um banco PostgreSQL. No desenvolvimento local, cada parte tem seu próprio contêiner.
+
+```text
+Navegador
+  ├── GET /perfil       → Vite entrega o aplicativo Vue
+  └── PUT /auth/profile/nome
+          ↓ HTTP com dados em JSON
+      API Express → serviço de perfil → Prisma → PostgreSQL
+          ↓ HTTP 200 com o nome salvo
+      Vue atualiza o formulário
+```
+
+**Frontend.** O servidor de desenvolvimento Vite entrega HTML, JavaScript e CSS. O navegador executa o aplicativo Vue, mantém o estado da tela e envia requisições HTTP à API. HTTP é o protocolo usado para trocar essas mensagens. JSON é o formato de texto usado em muitos dos corpos de requisição e resposta.
+
+**Backend.** O processo Node.js executa o servidor Express. A API é a interface que esse servidor expõe, com métodos, caminhos, parâmetros e respostas definidos para cada operação. O servidor identifica a conta, verifica permissões, aplica regras de negócio e coordena o acesso aos dados.
+
+**Persistência.** O PostgreSQL mantém registros e relações entre eles. O servidor usa o Prisma para ler e gravar esses registros. Fotos e documentos têm um fluxo próprio de armazenamento, descrito na [configuração de arquivos](../README.md#6-configurar-os-recursos-opcionais).
+
+Uma distinção importante ao ler o código é **quem interpreta o caminho**. `/perfil` é uma rota de tela registrada no Vue Router. `PUT /auth/profile/nome` é uma operação registrada no Express. Abrir a tela e salvar o formulário são eventos diferentes.
+
+## 2. Docker, imagens e contêineres
+
+### O que os arquivos do Docker definem?
+
+O Docker constrói **imagens** e cria **contêineres** a partir delas. Uma imagem contém camadas de arquivos e configurações padrão, como o comando de inicialização. Um contêiner é uma instância dessa imagem, com uma camada gravável própria, variáveis de ambiente, rede e pontos de montagem. Vários contêineres podem usar a mesma imagem.
+
+Um **Dockerfile** descreve a construção da imagem. `FROM` escolhe a imagem de base, `COPY` inclui arquivos, `RUN` executa tarefas durante a construção e `CMD` define o comando padrão para iniciar o contêiner.
+
+| Arquivo | O que acontece na construção e na inicialização |
+|---|---|
+| [API/Dockerfile](../API/Dockerfile) | Parte de Node.js 22 em Alpine Linux. O estágio `dev` instala as dependências da API, gera o Prisma Client e compila o TypeScript. Ao iniciar, gera o cliente novamente e chama `pnpm run dev:watch`. O estágio `production` compila a API, reduz as dependências instaladas e executa `node ./dist/index.js`. |
+| [frontend/dockerfile_development/Dockerfile](../frontend/dockerfile_development/Dockerfile) | Instala as dependências do frontend com Node.js 24.3. O comando de inicialização executa o Vite com `--host 0.0.0.0` para aceitar conexões pela rede do contêiner. |
+| [frontend/dockerfile_production/Dockerfile](../frontend/dockerfile_production/Dockerfile) | O estágio `builder` recebe configurações de publicação e gera `dist/`. A imagem final copia essa pasta e usa `serve -s dist -l 5173` para servir o aplicativo compilado. |
+| [.dockerignore](../.dockerignore) | Filtra o que entra no contexto de construção. Exclui, por exemplo, dependências locais, diretórios de saída e arquivos locais de ambiente. |
+
+O **contexto de construção** é o conjunto de arquivos disponíveis para o Dockerfile. No [compose.yaml](../compose.yaml), `build.context: .` aponta para a raiz do projeto. Assim, mesmo em pastas diferentes, os dois Dockerfiles conseguem copiar o arquivo de dependências compartilhado.
+
+<details>
+<summary>Como um contêiner difere de uma máquina virtual?</summary>
+
+Uma máquina virtual executa seu próprio sistema operacional sobre hardware virtualizado. Os contêineres Linux compartilham o núcleo do sistema Linux que os executa. O núcleo mantém separados recursos como os processos, as interfaces de rede e as montagens de cada contêiner. No macOS e no Windows, o Docker Desktop pode usar uma máquina virtual Linux para fornecer esse núcleo.
+
+</details>
+
+### Como ler o `compose.yaml`
+
+O **Docker Compose** define serviços, conecta os contêineres a redes e configura o armazenamento. Um serviço é a definição usada para criar um contêiner. O nome do serviço e o nome do contêiner podem ser diferentes.
+
+| Chave em `services` | `container_name` | Origem da imagem | Porta local → interna |
 |---|---|---|---|
-| Salão | **Frontend** (o app, as telas) | `frontend/` | Mostra as telas no celular ou no computador e envia os pedidos da pessoa. |
-| Cozinha | **Backend**, também chamado de **API** (o servidor) | `API/` | Recebe os pedidos, confere quem está pedindo e se pode, aplica as regras e responde. |
-| Despensa | **Banco de dados** | `API/banco_de_dados/` | Guarda tudo de forma organizada: contas, anúncios, pedidos, finanças. |
+| `frontend` | `frontend` | Dockerfile de desenvolvimento do frontend | `127.0.0.1:5173 → 5173` |
+| `server` | `api` | `API/Dockerfile`, estágio `dev` | `127.0.0.1:3000 → 3000` |
+| `db` | `database` | Imagem pronta `postgres:18` | `127.0.0.1:5432 → 5432` |
 
-Um exemplo do caminho completo. Quando alguém abre a vitrine:
+Essa diferença aparece nos comandos. `docker compose logs server` procura o serviço pela chave do YAML. `docker logs api` procura o contêiner pelo nome.
 
-```
-  Celular da pessoa                 Servidor (API)                Banco de dados
-  ┌────────────────┐   "quais os    ┌────────────────┐  "me dê os  ┌────────────────┐
-  │   Frontend     │   anúncios de  │  confere,      │  anúncios   │  procura nas   │
-  │   (as telas)   │ ─────────────► │  aplica regras │ ──────────► │  tabelas       │
-  │                │ ◄───────────── │  e monta a     │ ◄────────── │                │
-  └────────────────┘   a lista      │  resposta      │  as linhas  └────────────────┘
-                       pronta       └────────────────┘
-```
+O banco executa `pg_isready` como verificação de disponibilidade (*healthcheck*). O serviço `server` tem `depends_on.db.condition: service_healthy` e aguarda o banco aceitar conexões. A criação das tabelas em uma instalação nova é outra etapa, coordenada por [scripts/subir.sh](../scripts/subir.sh).
 
-Duas regras valem sempre:
+### Redes e portas
 
-- **O frontend nunca fala com o banco de dados.** Ele só fala com a API. É a cozinha que entra na despensa.
-- **A API não confia no frontend.** Tudo o que chega é conferido de novo, porque quem está do outro lado pode não ser o app, e sim alguém mal-intencionado enviando pedidos falsos. A seção 6 explica como.
+Em `127.0.0.1:3000:3000`, os três campos indicam o endereço de escuta no computador, a porta publicada e a porta dentro do contêiner. O navegador local acessa a API em `http://localhost:3000`. Dentro do contêiner da API, `localhost` aponta para o próprio contêiner. A API usa `database:5432` para alcançar o PostgreSQL.
 
-### O que faz o frontend
+No Compose base, as redes usam o driver `bridge`. A `network_API` conecta os serviços `frontend` e `server`. A `network_postgres` conecta `server` e `db`. A `network_frontend` inclui apenas `frontend`. O código Vue roda no navegador e usa a URL pública da API, mesmo quando o Vite e o Express compartilham uma rede Docker.
 
-É o programa que roda **no aparelho de quem usa**, dentro do navegador. Ele desenha as telas, os botões e os formulários, guarda na memória o que a pessoa está fazendo (o carrinho, por exemplo) e conversa com a API. Ele não guarda nada de forma definitiva e não decide nada importante: se o frontend disser "este pedido custa R$ 1,00", quem decide o preço de verdade é a API.
+### Onde ficam o código e os dados?
 
-### O que faz a API
-
-É o programa que roda **no servidor**, longe do aparelho da pessoa. A sigla API quer dizer "interface de programação de aplicações": um conjunto de pedidos que um programa aceita de outro. É ela que cria contas, confere senhas, grava anúncios, calcula o total de um pedido, gera o código Pix, calcula os repasses de um grupo e decide quem pode ver o quê.
-
-### O que faz o banco de dados
-
-Guarda as informações em **tabelas**, parecidas com planilhas: uma tabela de usuários, uma de anúncios, uma de compras, e assim por diante. Cada linha é um registro (uma pessoa, um anúncio) e cada coluna é um dado desse registro (nome, preço). O programa de banco de dados usado aqui é o **PostgreSQL**, que é gratuito e muito usado.
-
----
-
-## 2. Docker: imagem, contêiner e a rede entre eles
-
-### O problema que o Docker resolve
-
-Para o sistema funcionar, o computador precisa ter instalados vários programas, cada um numa versão certa: o Node.js, o PostgreSQL, dezenas de bibliotecas. Instalar tudo à mão dá trabalho, e é comum funcionar no computador de uma pessoa e não funcionar no de outra, por uma diferença pequena de versão.
-
-O **Docker** resolve isso empacotando cada parte do sistema junto com tudo de que ela precisa.
-
-### O que é uma imagem
-
-Uma **imagem** é um pacote fechado e pronto, que contém um programa e tudo o que ele precisa para rodar: as bibliotecas, as configurações, os arquivos. Pense numa **receita com os ingredientes já separados e medidos**. A imagem não está "rodando": é só o pacote, parado, guardado no disco.
-
-As imagens são descritas em arquivos chamados `Dockerfile`, que são a lista de passos para montar o pacote ("comece com o Node.js versão 22, copie estes arquivos, instale estas bibliotecas"). Neste repositório há um em `API/Dockerfile` e outro em `frontend/dockerfile_development/Dockerfile`. A imagem do banco de dados não é montada aqui: é baixada pronta (`postgres:18`).
-
-### O que é um contêiner
-
-Um **contêiner** é uma imagem **em execução**. Se a imagem é a receita com os ingredientes, o contêiner é o prato sendo preparado. A partir de uma mesma imagem dá para ligar vários contêineres, do mesmo jeito que uma receita serve para fazer vários pratos.
-
-O contêiner se comporta como um pequeno computador isolado: tem os próprios arquivos, os próprios programas e o próprio endereço de rede. O que acontece dentro dele não bagunça o seu computador, e o que está instalado no seu computador não atrapalha o que roda dentro dele.
-
-### Contêiner e máquina virtual
-
-Antes dos contêineres, o jeito de isolar um programa era a **máquina virtual**: um computador inteiro simulado dentro do seu, com um sistema operacional completo próprio. Funciona, mas é pesado. Cada máquina virtual ocupa vários gigabytes, reserva uma fatia da memória só para ela e demora para ligar, porque precisa iniciar um sistema operacional inteiro.
-
-O contêiner faz o mesmo isolamento de forma mais econômica. Em vez de simular um computador inteiro, ele **divide o núcleo do sistema operacional que já está rodando** e isola só o necessário: os arquivos, os programas e a rede.
-
-| | Máquina virtual | Contêiner |
+| Tipo de montagem | Exemplo no projeto | Efeito |
 |---|---|---|
-| O que carrega | Um sistema operacional inteiro | Só o programa e o que ele precisa |
-| Tamanho típico | Gigabytes | Dezenas ou centenas de megabytes |
-| Tempo para ligar | Dezenas de segundos ou minutos | Poucos segundos |
-| Memória | Reserva uma fatia fixa | Usa só o que o programa precisa |
+| Diretório local (*bind mount*) | `./API/src` em `/repo/API/src` | O compilador dentro do contêiner enxerga as alterações feitas no editor. O frontend monta `./frontend` em `/repo/frontend`. |
+| Volume anônimo | `/repo/frontend/node_modules` | Mantém as dependências do ambiente Linux separadas das instaladas no computador. |
+| Volume nomeado | `db-data` em `/var/lib/postgresql` | Mantém os dados do PostgreSQL ao recriar o contêiner. O nome físico configurado é `feirinha_da_esquina_db-data`. |
+| Segredo do Compose | `API/secrets/db-password.txt` | O serviço `db` recebe o arquivo em `/run/secrets/db-password`. O PostgreSQL lê o caminho em `POSTGRES_PASSWORD_FILE` na inicialização do banco. |
 
-Uma comparação: a máquina virtual é uma **casa** para cada morador, com fundação, encanamento e telhado próprios. O contêiner é um **apartamento**: cada um tem a sua porta e a sua chave, mas a fundação e o encanamento do prédio são compartilhados. Por isso cabem muito mais apartamentos no mesmo terreno.
+### Como entram a segunda feira e os túneis?
 
-Por essa economia, hoje os contêineres são usados em muitas situações em que antes se usava uma máquina virtual. As máquinas virtuais continuam existindo e sendo úteis. Um detalhe: no Windows e no Mac, o Docker Desktop usa por baixo uma pequena máquina virtual com Linux, porque os contêineres deste sistema são de Linux. Você não precisa cuidar dela.
+O script [federacao-dev.sh](../scripts/federacao-dev.sh) combina o arquivo base com [compose.federacao.yaml](../compose.federacao.yaml). Essa configuração acrescenta `frontend-b`, `server-b` e `db-b`. A segunda feira reutiliza as imagens das aplicações e mantém o banco no volume `db-data-b`.
 
-### Os três contêineres deste sistema
-
-O arquivo `compose.yaml`, na raiz do repositório, é a lista do que o Docker deve ligar. Ele descreve três contêineres, um para cada parte da seção 1. É como se fossem **três computadores separados**:
-
-| Contêiner | O que roda dentro | "Porta" |
+| Ambiente sem túneis | Endereço das telas | Endereço da API no navegador |
 |---|---|---|
-| `frontend` | O app (as telas) | 5173 |
-| `api` | O servidor | 3000 |
-| `database` | O banco de dados PostgreSQL | 5432 |
+| Feirinha Top | `http://localhost:5173` | `http://localhost:3000` |
+| Feirinha do Vale | `http://127.0.0.1:5174` | `http://127.0.0.1:3001` |
 
-A **porta** é um número que identifica um programa dentro de um computador. Um computador é como um prédio com um endereço só, e a porta é o número do apartamento. Por isso o app abre em `http://localhost:5173` (`localhost` quer dizer "este computador") e a API responde em `http://localhost:3000`.
+Com túneis, o script inclui ainda [compose.federacao.tuneis.yaml](../compose.federacao.tuneis.yaml), que ajusta os endereços para os links públicos temporários. Já [compose.prod.yaml](../compose.prod.yaml) permite testar localmente as imagens de produção, com um banco separado.
 
-Um único comando, `docker compose up`, lê o `compose.yaml` e liga os três.
+## 3. JavaScript, Node.js e TypeScript
 
-### A rede virtual entre os contêineres
-
-Três computadores separados só servem se conseguirem conversar. O `compose.yaml` também pede ao Docker para criar **redes virtuais**: redes que existem só dentro do seu computador e ligam os contêineres entre si, como se houvesse cabos entre eles.
-
-Neste sistema são três redes pequenas, e não uma só, de propósito:
-
-```
-   ┌───────────┐  network_API   ┌───────────┐  network_postgres  ┌───────────┐
-   │ frontend  │ ◄────────────► │    api    │ ◄────────────────► │ database  │
-   └───────────┘                └───────────┘                    └───────────┘
-```
-
-- `network_API` liga o `frontend` à `api`.
-- `network_postgres` liga a `api` ao `database`.
-- `network_frontend` é só do `frontend`.
-
-Repare que **não existe rede entre o `frontend` e o `database`**. É a regra da seção 1 ("o frontend nunca fala com o banco") garantida pela própria rede: mesmo que alguém invadisse o contêiner do frontend, não haveria caminho dali até o banco.
-
-Dentro dessas redes, um contêiner chama o outro pelo nome. A API encontra o banco no endereço `database`, que é o nome do contêiner, sem precisar saber nenhum número.
-
-### Onde os dados ficam guardados
-
-Um contêiner pode ser apagado e recriado a qualquer momento. Para os dados do banco não sumirem junto, o `compose.yaml` cria um **volume**: uma pasta que fica fora do contêiner, guardada pelo Docker. Desligar e religar o sistema não apaga nada. Os dados só somem se alguém pedir para apagar o volume (por exemplo, com `docker compose down --volumes`).
-
----
-
-## 3. As linguagens: JavaScript, Node.js e TypeScript
-
-### Uma breve história do JavaScript
-
-Uma **linguagem de programação** é um jeito de escrever instruções que o computador sabe seguir.
-
-O **JavaScript** foi criado em 1995 para uma finalidade pequena: rodar **dentro do navegador**, no computador de quem visita um site, para dar vida às páginas. Coisas como mostrar um aviso quando um formulário está incompleto, ou abrir um menu ao clicar. Durante muitos anos foi só isso: uma linguagem que só existia dentro do navegador. O programa do servidor, do outro lado, tinha de ser escrito em outra linguagem.
-
-### O que o Node.js faz
-
-Em 2009 surgiu o **Node.js**. Ele pegou o "motor" que executa JavaScript dentro do navegador Chrome e o colocou para funcionar **fora do navegador**, direto no computador. Com isso, o JavaScript passou a poder ler arquivos, conversar com bancos de dados e atender pedidos pela rede. Ou seja, passou a poder ser usado para escrever o **servidor**.
-
-O Node.js, então, é o programa que **executa código JavaScript fora do navegador**. Neste sistema, é ele que roda a API dentro do contêiner `api`.
-
-A grande vantagem: o app e o servidor passam a ser escritos na **mesma linguagem**. Quem aprende uma parte consegue ler a outra.
-
-Junto com o Node.js vem a ideia de **pacote**: um pedaço de código que outra pessoa escreveu e publicou para qualquer um usar. Em vez de escrever do zero o envio de e-mails, usa-se um pacote que já faz isso. A lista de pacotes de cada parte fica nos arquivos `package.json`, e o programa que os baixa aqui é o **pnpm**.
-
-### O que é o TypeScript
-
-O JavaScript é permissivo. Ele deixa, por exemplo, somar um número com um texto sem reclamar, e o erro só aparece quando o programa já está rodando, às vezes na frente do cliente.
-
-O **TypeScript** é o JavaScript com uma camada a mais: os **tipos**. Um tipo é uma etiqueta que diz o que cada dado é: "isto é um número", "isto é um texto", "isto é um anúncio, que tem nome, preço e unidade". Com as etiquetas, o computador consegue conferir o código **antes** de ele rodar e avisar dos enganos.
-
-Um exemplo:
+**JavaScript** é a linguagem executada pelo navegador e pelo **Node.js**, o ambiente que executa o servidor. **TypeScript** acrescenta tipos estáticos ao JavaScript. Esses tipos descrevem os valores que uma função aceita e devolve, e permitem detectar incompatibilidades durante a análise do código.
 
 ```ts
-// JavaScript: aceita, e o erro só aparece depois.
-function total(preco, quantidade) {
-  return preco * quantidade
-}
-total("dez", 2)   // devolve um resultado sem sentido
-
-// TypeScript: as etiquetas ": number" dizem que os dois são números.
 function total(preco: number, quantidade: number): number {
   return preco * quantidade
 }
-total("dez", 2)   // o editor avisa na hora: "dez" não é um número
 ```
 
-Três coisas para guardar:
+Em `total(12, 2)`, os argumentos e o resultado são números. A chamada `total("doze", 2)` gera um erro de tipos. As anotações `: number` desaparecem no JavaScript gerado. Por isso a API ainda precisa validar os dados recebidos pela rede em tempo de execução.
 
-- Todo JavaScript válido é TypeScript válido. O TypeScript só acrescenta.
-- O navegador e o Node.js não entendem TypeScript. Antes de rodar, o código passa por uma **compilação**: uma tradução automática que confere os tipos, tira as etiquetas e gera JavaScript comum.
-- Os arquivos de TypeScript terminam em `.ts`. Neste sistema, a API e o frontend são escritos em TypeScript.
+### Como o projeto fixa as dependências?
 
----
+O repositório usa um **workspace pnpm**. Os pacotes `API` e `frontend` declaram dependências separadamente e compartilham a resolução das versões.
 
-## 4. O frontend: Vue, Naive UI e Vite
-
-### O que é um framework
-
-Construir um app começando do zero é como construir uma casa fabricando cada tijolo. Um **framework** é uma **estrutura pronta**: já traz as fundações, as paredes principais e um jeito definido de organizar os cômodos. Quem programa preenche a estrutura com o que é próprio do seu sistema.
-
-A diferença para uma **biblioteca**: a biblioteca é uma caixa de ferramentas que você pega quando quer; o framework é a planta da casa, que decide como o conjunto se organiza.
-
-### Vue.js
-
-O framework do frontend é o **Vue.js** (pronuncia-se "viu"), versão 3. Ele resolve o problema central de um app: manter a tela em dia com os dados. Quando o carrinho ganha um item, o número no ícone do carrinho muda sozinho, sem que seja preciso escrever "agora apague o número antigo e desenhe o novo".
-
-No Vue, a tela é montada com **componentes**: peças que se encaixam, como blocos de montar. O cartão de um produto é um componente; a vitrine usa esse mesmo cartão muitas vezes. Cada componente fica num arquivo terminado em `.vue`, que junta três coisas: a aparência (o que aparece), o comportamento (o que acontece ao clicar) e o estilo (cores e tamanhos).
-
-Onde ficam as coisas em `frontend/src/`:
-
-| Pasta ou arquivo | O que tem |
+| Arquivo | Responsabilidade |
 |---|---|
-| `views/` | As telas inteiras (a vitrine, o perfil, as vendas). |
-| `components/` | As peças reutilizadas pelas telas (o cartão de produto, o menu). |
-| `stores/` | A "memória" do app enquanto está aberto: quem está logado, o carrinho. Usa uma biblioteca chamada Pinia. |
-| `router.ts` | O mapa de endereços: diz qual tela abre em cada endereço. |
-| `legal/` | Os textos dos Termos de Uso e da Política de Privacidade. |
+| [package.json da raiz](../package.json) | Fixa a versão do pnpm em `packageManager`, reúne comandos de preparação e define ajustes de versões em `pnpm.overrides`. |
+| [pnpm-workspace.yaml](../pnpm-workspace.yaml) | Inclui os diretórios `API` e `frontend` no workspace. |
+| [API/package.json](../API/package.json) e [frontend/package.json](../frontend/package.json) | Declaram as bibliotecas, as ferramentas de desenvolvimento e os comandos de cada pacote. |
+| [pnpm-lock.yaml](../pnpm-lock.yaml) | Registra as versões resolvidas, inclusive das dependências indiretas. Nas imagens, `pnpm install --frozen-lockfile` exige que o arquivo esteja compatível com os manifestos. |
+| [.npmrc](../.npmrc) | Configura a instalação de pacotes. A opção `ignore-scripts` explica por que os Dockerfiles executam explicitamente a preparação de alguns módulos, como `esbuild` e `argon2`. |
 
-### Naive UI
+### O que acontece quando você salva um arquivo?
 
-A **Naive UI** é uma **biblioteca de componentes visuais** para o Vue: botões, campos de formulário, janelas, calendários, carrosséis de fotos, todos já prontos e com a mesma aparência. Ela foi escolhida para este sistema porque, na avaliação de quem o construiu, é muito mais bonita que as outras. Usar uma biblioteca assim poupa o trabalho de desenhar cada botão e mantém o app com a mesma cara em todas as telas.
+**Na API**, [tsconfig.json](../API/tsconfig.json) inclui `src/**/*.ts`, ativa `strict` e configura a saída em `dist/` com módulos CommonJS e alvo ES2020. O comando `dev:watch` executa dois processos em paralelo.
 
-### O que o Vite faz
+1. `tsc --watch` recompila o TypeScript alterado. Por exemplo, `API/src/index.ts` gera `API/dist/index.js`. Os mapas de código-fonte (*source maps*) relacionam o JavaScript gerado às linhas originais de TypeScript.
+2. O [nodemon.json](../API/nodemon.json) observa os arquivos de `src/` e `dist/` e reinicia `node dist/index.js` quando detecta alterações.
 
-O navegador não entende arquivos `.vue` nem TypeScript. Alguém precisa transformar o código do projeto em algo que o navegador entenda. Esse é o trabalho do **Vite** (pronuncia-se "vit"), que faz duas coisas:
+**No frontend**, [tsconfig.json](../frontend/tsconfig.json) referencia [tsconfig.app.json](../frontend/tsconfig.app.json) para o código do aplicativo e [tsconfig.node.json](../frontend/tsconfig.node.json) para as ferramentas. O Vite transforma os módulos para o navegador. O comando `build` deste pacote executa `vite build`. A verificação completa de tipos dos componentes Vue é uma tarefa separada.
 
-- **Durante o desenvolvimento,** ele é um pequeno servidor (o da porta 5173) que entrega o app ao navegador e fica de olho nos arquivos. Quando você salva uma mudança, a tela se atualiza sozinha em menos de um segundo, sem recarregar a página.
-- **Na hora de publicar,** ele junta as centenas de arquivos do projeto em poucos arquivos pequenos e otimizados, para o app abrir depressa no celular de quem usa.
+## 4. Vue, Naive UI e Vite
 
-O Vite também é quem coloca dentro do app as variáveis de ambiente que começam com `VITE_` (seção 8).
+### Do HTML à tela de mercado
 
----
+1. [frontend/index.html](../frontend/index.html) declara o elemento `<div id="app">` e carrega `/src/main.ts` como módulo JavaScript.
+2. [main.ts](../frontend/src/main.ts) cria a aplicação com `createApp(App)`, importa o CSS global, registra Naive UI, Pinia e Vue Router e monta o componente raiz em `#app`.
+3. [App.vue](../frontend/src/App.vue) define a estrutura compartilhada, os provedores de tema, mensagens e diálogos e o elemento `RouterView`. Esse elemento exibe o componente correspondente à rota atual.
+4. [router.ts](../frontend/src/router.ts) associa `/mercado` a [Mercado.vue](../frontend/src/views/Mercado.vue). O `import()` dinâmico permite carregar o módulo sob demanda. O guarda de navegação `beforeEach` avalia as condições de acesso antes de concluir a troca de tela.
+5. [Mercado.vue](../frontend/src/views/Mercado.vue) chama `useMercado()` no `setup` e exibe a seção escolhida. Na aba de produtos, o componente é [ComprarFeirinha.vue](../frontend/src/views/mercado/ComprarFeirinha.vue).
+
+O **Vue 3** é o framework de interface. Um arquivo `.vue` pode reunir o modelo visual em `<template>`, a lógica em `<script>` e as regras de apresentação em `<style>`. A biblioteca **Naive UI** fornece componentes como `n-input` e `n-button`. Os estilos compartilhados ficam em [style.css](../frontend/src/style.css), que importa [retro.css](../frontend/src/retro.css).
+
+O [vite.config.ts](../frontend/vite.config.ts) registra os plugins do Vue e do Tailwind CSS, além de funções específicas da Feirinha, como aplicar o nome configurado ao HTML e ao manifesto do aplicativo. Em desenvolvimento, o Vite atualiza os módulos alterados no navegador. Na publicação, agrupa e otimiza os arquivos em `frontend/dist/`.
+
+### Onde fica o estado da tela?
+
+**Estado** é o conjunto de valores que determina o que a interface exibe. O Vue rastreia as dependências reativas do componente. Quando uma lista muda, ele atualiza os elementos que usam essa lista.
+
+| Alcance | Mecanismo | Exemplo real |
+|---|---|---|
+| Um componente | `ref` cria um valor reativo. `computed` deriva um valor de outros. | [PublicProdutos.vue](../frontend/src/components/PublicProdutos.vue) calcula `temMais` comparando a quantidade carregada com o total disponível. |
+| Uma tela e suas seções | Um *composable* encapsula lógica reutilizável. `provide` e `inject` compartilham referências entre componentes da mesma árvore. | [useMercado.ts](../frontend/src/views/mercado/useMercado.ts) combina os módulos do Mercado e fornece o contexto. As seções o recebem por `useMercadoCtx()`. |
+| Várias telas | Uma *store* do Pinia mantém estado e operações compartilhadas. | [CartStore.ts](../frontend/src/stores/CartStore.ts) define `useCartStore`, com operações para carregar o carrinho e alterar quantidades. [LocalizacaoCompradorStore.ts](../frontend/src/stores/LocalizacaoCompradorStore.ts) mantém a localização usada nas consultas. |
+
+As telas ficam em [views](../frontend/src/views/), as peças reutilizáveis em [components](../frontend/src/components/) e as stores em [stores](../frontend/src/stores/). Os documentos exibidos nas telas legais ficam em [legal](../frontend/src/legal/).
 
 ## 5. A API por dentro
 
-A API é escrita em TypeScript, roda no Node.js e usa o **Express**, um framework para servidores. O Express cuida da parte repetitiva: receber um pedido pela rede, descobrir para qual função ele vai e devolver a resposta.
+Um **endpoint HTTP** combina um método e um caminho. `GET` consulta um recurso, `POST` envia dados para processamento, `PUT` define ou atualiza um recurso, `PATCH` aplica uma alteração parcial e `DELETE` solicita a remoção. Os parâmetros depois de `?` formam a *query string*. O corpo da requisição leva dados como o novo nome de uma conta.
 
-### O que é um endpoint
+O arquivo [API/src/index.ts](../API/src/index.ts) inicializa o Express, registra os tratamentos globais e associa cada rota a uma sequência de funções. No fluxo usual, os **middlewares** fazem verificações compartilhadas, o **controller** converte a requisição em argumentos para o **service**, e o serviço aplica as regras do domínio e consulta o banco. O controller transforma o resultado em uma resposta HTTP.
 
-Um **endpoint** é um "guichê" da API: um endereço que atende um tipo de pedido. Cada endpoint é formado por duas coisas:
+### Como a busca por tomate chega ao banco?
 
-- um **verbo**, que diz a intenção: `GET` (quero ver), `POST` (quero criar), `PUT` (quero alterar), `DELETE` (quero apagar);
-- um **caminho**, que diz sobre o quê: `/produtos`, `/auth/profile/nome`.
+A vitrine pública e o Mercado de quem entrou na conta usam rotas distintas. Para seguir a busca digitada no campo “Buscar produtos…”, comece pelo Mercado autenticado.
 
-Assim, `GET /produtos` quer dizer "quero ver os anúncios", e `PUT /auth/profile/nome` quer dizer "quero alterar o meu nome".
+| Origem | Requisição | Função no servidor |
+|---|---|---|
+| [Login.vue](../frontend/src/views/Login.vue) exibe [PublicProdutos.vue](../frontend/src/components/PublicProdutos.vue) | `GET /produtos` por `fetch`. A função `buscarLote` envia localização, página, tamanho do lote e, se selecionada, etiqueta. | `searchProdutosPublic`, com limite de consultas do catálogo público e `forUserId: null`. |
+| [Mercado.vue](../frontend/src/views/Mercado.vue) exibe [ComprarFeirinha.vue](../frontend/src/views/mercado/ComprarFeirinha.vue) | `GET /auth/produtos` por `api.get`. Inclui também busca textual, faixa de preços e ordenação quando preenchidas. | `searchProdutos`, com identificação da conta para personalizar o resultado. |
 
-### As camadas: do pedido até o banco
+As duas rotas aceitam o parâmetro `q` no servidor. A diferença está nos parâmetros que cada tela efetivamente envia.
 
-Dentro da API, um pedido passa por camadas, e cada camada tem uma única responsabilidade:
+**1. Entrada e temporização.** Em [ComprarFeirinha.vue](../frontend/src/views/mercado/ComprarFeirinha.vue), `v-model:value="busca"` vincula o campo ao estado. A cada alteração, `onBuscaInput` em [useMercadoVitrine.ts](../frontend/src/views/mercado/useMercadoVitrine.ts) cancela o temporizador anterior e agenda `aplicarFiltros` para 300 ms depois. Essa técnica se chama *debounce* e reduz as consultas enquanto a pessoa digita.
 
-```
-Pedido que chega
-   │
-   ▼
-Middlewares   →  os porteiros: conferem e limpam o pedido antes de qualquer coisa
-   │
-   ▼
-Controller    →  o atendente: entende o pedido e chama quem resolve
-   │
-   ▼
-Service       →  o especialista: conhece as regras do negócio e decide
-   │
-   ▼
-Prisma        →  o tradutor: conversa com o banco de dados
-   │
-   ▼
-Banco de dados
+**2. Montagem da URL.** Em [useMercadoBase.ts](../frontend/src/views/mercado/useMercadoBase.ts), `aplicarFiltros` volta ao primeiro lote. `loadProdutos` só consulta a API quando há uma localização definida. `paramsDoLote` usa `URLSearchParams` para montar a consulta. A store de localização acrescenta `loc_ibge`, `loc_cidade` e `loc_uf` conforme os dados disponíveis.
+
+Uma requisição com cidade e estado pode ter a seguinte forma.
+
+```http
+GET /auth/produtos?q=tomate&page=1&page_size=24&loc_cidade=Santos&loc_uf=SP HTTP/1.1
 ```
 
-Separar assim tem um motivo prático: cada regra mora num lugar só. Se a regra de cálculo do frete mudar, muda-se um service, e todos os endpoints que usam frete passam a seguir a regra nova.
+**3. Recepção.** [utils/api.ts](../frontend/src/utils/api.ts) combina o caminho com o endereço da API e chama `fetch` com os dados de sessão. O Express direciona a solicitação para `searchProdutos` em [marketplace.controllers.ts](../API/src/controllers/marketplace.controllers.ts). O controller lê `req.query`, converte parâmetros numéricos, traduz `page_size` para `pageSize` e chama `ProdutoVendaService.search`.
 
-### Middlewares: os porteiros
+**4. Consulta e regras.** Em [produtoVendaService.ts](../API/src/services/marketplace/produtoVendaService.ts), `search` separa o trabalho entre PostgreSQL e código TypeScript.
 
-Um **middleware** é uma função que fica **no meio do caminho** entre o pedido chegar e ele ser atendido. Pense numa fila de porteiros, um depois do outro. Cada um olha o pedido, faz uma conferência e decide: deixa passar para o próximo, ou barra ali mesmo e devolve um erro.
+- **No banco**, `prisma.produtoVenda.findMany` recebe um filtro `where` que considera anúncios ativos, disponibilidade, aprovação de anúncios de grupo e restrições de vendedor. Para termos com pelo menos dois caracteres, busca em títulos ou descrições sem diferenciar maiúsculas de minúsculas.
+- **No servidor**, o serviço confere horários de venda, calcula o estoque por variante e verifica o texto contra o título e a descrição atuais. Pode combinar anúncios federados, aplicar a ordenação e verificar quais ofertas atendem à cidade escolhida.
+- **Na paginação**, o serviço calcula as etiquetas, aplica o filtro de etiqueta e separa a página com `slice`. O tamanho padrão é 24, com máximo de 60 por página. A consulta inicial limita os candidatos locais a 500, priorizando destaques e registros mais recentes. Esse limite vem antes dos filtros em memória e é diferente do tamanho de cada página.
 
-Ficam em `API/src/middleware/`. Os principais:
+**5. Resposta e atualização.** O controller usa `res.json`. A resposta inclui `items`, `total`, `page`, `pageSize`, `ocultos_fora_da_area`, `etiquetas` e `etiqueta_chave`. A tela compara o identificador da requisição com `pedidoProdutos` para descartar respostas antigas. [feedPorLotes.ts](../frontend/src/utils/feedPorLotes.ts) reúne os lotes sem repetir anúncios. Cada item é exibido por [ProdutoCard.vue](../frontend/src/components/ProdutoCard.vue).
 
-| Arquivo | O que o porteiro confere |
+### Como o nome do perfil é salvo?
+
+Este fluxo mostra uma gravação e permite localizar o arquivo responsável por cada etapa.
+
+1. Em [AtualizarPerfil.vue](../frontend/src/views/AtualizarPerfil.vue), `handleSaveNome` remove espaços nas pontas com `trim()` e envia o nome por `api.put`.
+2. Em [api.ts](../frontend/src/utils/api.ts), `api.put` serializa o objeto com `JSON.stringify`. O corpo enviado pode ser `{"nome":"Maria de Souza"}`.
+3. Em [index.ts](../API/src/index.ts), o Express registra a operação com a sequência abaixo.
+
+```ts
+taskRouter.put('/auth/profile/nome', ...A, validateBody(updateNomeBody), updateNome)
+```
+
+4. `...A` expande a lista `[authenticateSession, monitorThreats]`. `validateBody(updateNomeBody)` verifica o corpo. Se a validação falhar, a resposta HTTP 400 encerra o fluxo antes da gravação.
+5. Em [userProfile.controllers.ts](../API/src/controllers/userProfile.controllers.ts), `updateNome` obtém o identificador da conta autenticada em `req.user.id` e o novo nome em `req.body.nome`.
+6. Em [userProfileService.ts](../API/src/services/user/userProfileService.ts), `UserProfileService.updateNome` confere o tamanho e chama `prisma.usuarioNome.create`. Cada alteração insere uma linha no histórico.
+7. O controller responde com HTTP 200 e `{"message":"Nome atualizado com sucesso","nome":"Maria de Souza"}`. A tela lê `data.nome` e atualiza tanto `originalNome` quanto `nomeInput`. Se `res.ok` for falso, exibe a mensagem de erro.
+
+## 6. Segurança e permissões
+
+### O que acontece antes do controller?
+
+A ordem de registro em [API/src/index.ts](../API/src/index.ts) determina quais funções do Express recebem uma requisição. Um **middleware** pode alterar os dados, encerrar a requisição com uma resposta ou chamar `next()` para continuar. No fluxo de edição de nome, estas são as etapas relevantes.
+
+| Etapa | Arquivo e comportamento |
 |---|---|
-| `sessionAuth.ts` | **Quem é você?** Confere se a pessoa está logada e descobre qual é a conta. |
-| `validation.ts` e `validationPerfil.ts` | **O pedido está bem preenchido?** Conferem e limpam os dados que chegaram (seção 6). |
-| `adminAuth.ts` | **Você tem permissão para isto?** Protege as áreas de moderação, segurança e administração. |
-| `grupoContexto.ts` | **Você pode agir em nome deste grupo?** Confere a permissão da pessoa dentro do grupo. |
-| `securityCheck.ts` | **Você está bloqueado?** Barra endereços e contas que foram bloqueados. |
-| `threatDetection.ts` e `ipSpoofingDetection.ts` | **Isto parece um ataque?** Procuram sinais de comportamento suspeito. |
-| `activityLogger.ts` | Não barra ninguém: **anota** o que cada pessoa logada fez, para auditoria. |
-| `errorHandler.ts` | O último da fila: quando algo dá errado, transforma o erro numa resposta organizada. |
+| Leitura da mensagem | Em [index.ts](../API/src/index.ts), `express.json` interpreta corpos JSON e `cookieParser` lê os cookies. O servidor também configura CORS, que controla quais origens o navegador pode autorizar a ler respostas da API. |
+| Limites e tratamento de campos | [validation.ts](../API/src/middleware/validation.ts) define `globalRateLimiter` e `sanitizeBody`. Este último percorre os campos de texto do primeiro nível de `req.body` e escolhe o tratamento conforme a chave, como `email` ou `preco`. |
+| Autenticação | [sessionAuth.ts](../API/src/middleware/sessionAuth.ts) identifica o token no cabeçalho Bearer ou no cookie `session`. `SecureSessionService.validateSession` verifica a sessão. Uma requisição sem token para essa rota recebe HTTP 401. |
+| Validação do formulário | [validationPerfil.ts](../API/src/middleware/validationPerfil.ts) declara `updateNomeBody` com Joi. O campo `nome` deve ser um texto obrigatório de 2 a 255 caracteres após `trim()`. |
+| Entrega ao controller | Em [validation.ts](../API/src/middleware/validation.ts), `validateBody` usa `abortEarly: false` para reunir erros, `stripUnknown: true` para remover campos desconhecidos e `convert: true` para permitir conversões do esquema. Em caso de sucesso, substitui `req.body` pelo resultado validado. |
 
-### Controllers: os atendentes
+**Autenticação** identifica a conta. **Autorização** determina as operações que essa conta pode executar sobre determinado recurso. Na edição do próprio nome, o controller usa o ID da sessão. Para ações administrativas ou em nome de um grupo, veja [adminAuth.ts](../API/src/middleware/adminAuth.ts) e [grupoContexto.ts](../API/src/middleware/grupoContexto.ts). Os middlewares associados à rota e as verificações do serviço definem as permissões efetivas.
 
-Um **controller** é a função que atende um endpoint. O trabalho dele é curto: pegar do pedido as informações necessárias (quem está pedindo, o que veio preenchido), chamar o service certo e devolver a resposta, com o código de sucesso ou de erro. Ele não contém regra de negócio.
+### Como o sistema relaciona uma requisição às gravações?
 
-Ficam em `API/src/controllers/`, um arquivo por assunto: `auth.controllers.ts` (entrar e sair), `marketplace.controllers.ts` (anúncios, carrinho, compras), `grupo.controllers.ts` (grupos), `federacao.controllers.ts` (federação), e assim por diante. São cerca de 40 arquivos.
+1. Em [activityLogger.ts](../API/src/middleware/activityLogger.ts), `initRequestContext` inicia uma lista de tabelas afetadas. [requestContext.ts](../API/src/requestContext.ts) usa `AsyncLocalStorage` do Node.js para manter essa lista associada à execução assíncrona da requisição.
+2. [prismaClient.ts](../API/src/prismaClient.ts) cria o cliente de banco e aplica uma extensão com `$extends`. Após as operações de escrita monitoradas, ela registra tabela, operação e identificador da linha quando disponível. Alguns modelos de auditoria são excluídos para evitar registros recursivos.
+3. Ao finalizar uma resposta autenticada, `activityLogger` encaminha os dados da operação ao serviço de registro de atividade. Esse registro complementa o histórico de nomes, que pertence ao próprio domínio do perfil.
 
-### Services: os especialistas
+<details>
+<summary>Outros conceitos e arquivos de segurança</summary>
 
-Um **service** é onde moram as **regras do negócio**: as decisões que fazem deste sistema uma feirinha, e não outra coisa. "Um anúncio fora do horário de pedidos não aparece na vitrine." "O repasse de cada vendedora é o valor da venda menos a comissão do grupo." "Um pedido só pode ser cancelado enquanto não foi pago."
+- **Validação e sanitização.** Validar significa verificar as condições de aceitação de um dado. Sanitizar significa transformar o conteúdo conforme seu uso. Na apresentação de texto, o risco de o navegador interpretar conteúdo como código é conhecido como XSS.
+- **Consultas parametrizadas.** O Prisma recebe os valores separadamente da estrutura da consulta. Essa separação é importante para evitar que um texto digitado seja interpretado como uma instrução SQL.
+- **Senha e sessão.** A verificação da senha usa um valor derivado chamado *hash*. A sessão identifica as requisições seguintes. O [guia de proteção das senhas](./SEGURANCA_HASH_SALT_PEPPER.md) explica o armazenamento em mais detalhes.
+- **Monitoramento.** [securityCheck.ts](../API/src/middleware/securityCheck.ts) trata bloqueios. [threatDetection.ts](../API/src/middleware/threatDetection.ts) e [ipSpoofingDetection.ts](../API/src/middleware/ipSpoofingDetection.ts) analisam sinais de atividade suspeita. [errorHandler.ts](../API/src/middleware/errorHandler.ts) define o tratamento de erros dos serviços.
 
-Ficam em `API/src/services/`, organizados em pastas por assunto. São cerca de 150 arquivos:
+Veja também o [guia de raciocínio sobre segurança](./GUIA_RACIOCINIO_SEGURANCA.md).
 
-| Pasta | Assunto |
+</details>
+
+## 7. O banco de dados
+
+### O que cada arquivo descreve?
+
+O **esquema** de um banco descreve tabelas, colunas, tipos, índices e restrições. A Feirinha mantém representações dessa estrutura para finalidades diferentes.
+
+| Arquivo | Papel no projeto |
 |---|---|
-| `auth/` | Entrar, senhas, sessões, verificação em duas etapas. |
-| `user/` | Conta, perfil, endereços, documentos de identidade. |
-| `grupo/` | Grupos, participantes e permissões. |
-| `atividade/`, `gasto/`, `producao/`, `produtoArtesanal/` | O caderno de produção e as finanças. |
-| `marketplace/` | Anúncios, carrinho, compras, Pix, frete, repasses, mensalidade. |
-| `federacao/` | A troca de catálogos com outras feirinhas. |
-| `fiscal/` | Cadastro fiscal e notas. |
-| `geo/` | Cidades, clima e risco ZARC. |
-| `content/`, `social/` | Imagens, moderação, denúncias, seguir e bloquear. |
-| `security/` | Painel de segurança, alertas, detecção de ameaças. |
-| `infra/` | Envio de e-mails, avisos no celular, armazenamento de fotos, captcha. |
+| [criacao_das_tabelas.sql](../API/banco_de_dados/criacao_das_tabelas.sql) | Define a estrutura completa para bancos novos. Contém comandos SQL de criação de tabelas, chaves, índices e dados de referência. |
+| [migracao_*.sql](../API/banco_de_dados/) | Cada arquivo descreve uma alteração a aplicar a um banco já existente. O nome identifica a data e o assunto. |
+| [schema.prisma](../API/prisma/schema.prisma) | Mapeia tabelas e relações para modelos usados pelo cliente TypeScript. `prisma generate` lê esse arquivo para gerar o Prisma Client. A estrutura física do banco é criada pelos arquivos SQL. |
+| [prismaClient.ts](../API/src/prismaClient.ts) | Configura a conexão a partir de `DATABASE_URL`, aplica a extensão de auditoria e exporta o objeto `prisma` usado pelos serviços. |
+| [tabelas_para_diagramas.sql](../API/banco_de_dados/tabelas_para_diagramas.sql) | Apesar da extensão, o conteúdo é DBML, uma linguagem de descrição de tabelas para o [diagrama da Feirinha](https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4). O [gerador em Python](../API/scripts/gerar-tabelas-para-diagramas.py) lê a estrutura do banco para produzir esse arquivo. |
 
-### Prisma: o tradutor
+### Como o PostgreSQL guarda o histórico de nomes?
 
-O banco de dados fala uma linguagem própria, chamada **SQL**. O **Prisma** é uma ferramenta que deixa o programa conversar com o banco **em TypeScript**, e traduz para SQL por baixo.
+No [schema.prisma](../API/prisma/schema.prisma), `model UsuarioNome` corresponde à tabela SQL `usuario_nome` por meio de `@@map("usuario_nome")`. No cliente gerado, o serviço usa `prisma.usuarioNome`. São três formas de referenciar os mesmos registros.
 
-Em vez de escrever o SQL à mão:
+| Coluna | Tipo no PostgreSQL | Função |
+|---|---|---|
+| `id` | `UUID` | Chave primária que identifica uma versão do nome. |
+| `usuario_id` | `UUID` | Chave estrangeira que aponta para `usuario.id`. Vários nomes podem pertencer à mesma conta. |
+| `nome` | `VARCHAR(255)` | Texto obrigatório com limite de 255 caracteres. |
+| `timestamp` | `TIMESTAMP(3)` | Data e hora do registro, preenchidas por padrão com `CURRENT_TIMESTAMP`. |
+
+A **chave primária** identifica uma linha. A **chave estrangeira** exige uma referência válida a outra tabela. A relação entre conta e nomes é de um para muitos. Quando Maria altera o nome, o serviço insere outro `id` com o mesmo `usuario_id`.
+
+Para ler o perfil, `UserProfileService.getFullProfile` seleciona o registro mais recente da relação `usuario_nomes`. Abaixo está a parte da consulta do [serviço de perfil](../API/src/services/user/userProfileService.ts) que seleciona o nome, isolada em um objeto para facilitar a leitura.
+
+```ts
+const selecaoDoNome = {
+  usuario_nomes: {
+    orderBy: { timestamp: 'desc' },
+    take: 1,
+    select: { nome: true },
+  },
+} as const
+```
+
+Em SQL, a leitura isolada do nome de uma conta pode ser expressa assim. O parâmetro `$1` recebe o UUID da conta.
 
 ```sql
-SELECT * FROM usuario WHERE email = 'maria@exemplo.org';
+SELECT nome
+FROM usuario_nome
+WHERE usuario_id = $1
+ORDER BY timestamp DESC
+LIMIT 1
 ```
 
-o service escreve:
+O índice composto `usuario_nome_user_ts_idx` organiza as entradas por `usuario_id` e, dentro de cada conta, por `timestamp DESC`. O PostgreSQL pode usar essa ordem para encontrar o nome mais recente sem ordenar todo o histórico. Essa consulta ilustra a operação de leitura. O Prisma pode gerar instruções diferentes ao carregar o perfil completo.
 
-```ts
-const pessoa = await prisma.usuario.findUnique({ where: { email: 'maria@exemplo.org' } })
+Na busca de produtos, há uma relação semelhante. `ProdutoVenda` corresponde a `produto_venda`. As relações `titulos` e `descricoes` apontam para `produto_titulo` e `produto_descricao`, ligadas ao anúncio por `produto_id`. É por isso que o filtro de busca percorre relações e o serviço ainda confere os valores atuais do anúncio.
+
+### Como manter os arquivos sincronizados?
+
+Ao mudar uma coluna, atualize o SQL de criação para novas instalações e escreva uma migração para os bancos em uso. Se a alteração afetar o modelo da aplicação, ajuste `schema.prisma` e gere o cliente novamente. O script [check-schema-sql.sh](../API/scripts/check-schema-sql.sh) cria um banco temporário com o SQL de criação e compara a estrutura com a do banco em uso. A correspondência com o modelo Prisma precisa de uma conferência própria.
+
+## 8. Os arquivos `.env`
+
+Uma variável de ambiente é um par de nome e valor fornecido ao processo. Um arquivo `.env` armazena esses pares em texto. No ambiente local, o campo `env_file` do Compose indica o arquivo a carregar em cada serviço.
+
+```dotenv
+# Endereço da API visto pelo navegador no teste local
+VITE_API_URL=http://localhost:3000
 ```
 
-O que se ganha com isso:
+### De onde vem cada valor?
 
-- **Menos erros.** O Prisma conhece as tabelas e as colunas. Se alguém escrever o nome de uma coluna que não existe, o TypeScript avisa antes de o programa rodar.
-- **Mais segurança.** O Prisma separa o comando dos dados, o que protege contra um ataque clássico chamado injeção de SQL (seção 6).
+| Origem | Quem usa | Como o valor chega ao programa |
+|---|---|---|
+| [API/exemplo.env.docker](../API/exemplo.env.docker) | Serviço `server` | O script copia o modelo para `API/.env.docker` se o arquivo estiver ausente. A API lê as variáveis em `process.env`, incluindo `DATABASE_URL`. |
+| [frontend/exemplo.env.docker](../frontend/exemplo.env.docker) | Serviço `frontend` | A cópia local é `frontend/.env.docker`. O Vite disponibiliza as configurações públicas em `import.meta.env`. |
+| `API/secrets/db-password.txt` | Serviço `db` e instalação local | O Compose monta o segredo no banco. Em [subir.sh](../scripts/subir.sh), o script codifica a senha para uso na URL e substitui o marcador inicial em `DATABASE_URL`. |
+| `environment` dos arquivos Compose | Serviço indicado no YAML | Uma variável definida explicitamente em `environment` tem prioridade sobre a mesma chave em `env_file`. Isso permite configurar endereços diferentes para cada feira. |
 
-O Prisma sabe como é o banco porque lê o arquivo `API/prisma/schema.prisma`, que descreve cada tabela. Um detalhe deste projeto: o Prisma é usado **só para consultar e gravar**. Quem cria as tabelas é um arquivo SQL (seção 7).
+**Exemplo de precedência.** No teste com duas feiras, [compose.federacao.yaml](../compose.federacao.yaml) define `VITE_API_URL` para cada frontend. Com túneis, [compose.federacao.tuneis.yaml](../compose.federacao.tuneis.yaml) sobrepõe esses endereços. Alterar apenas o endereço no arquivo local pode não mudar o valor recebido pelo frontend.
 
-### Como os endpoints estão organizados
+### Como a interface escolhe a API e envia a sessão?
 
-Todos os endpoints são declarados num único arquivo, `API/src/index.ts`. São algumas centenas de linhas parecidas com esta:
+[environment.ts](../frontend/src/environment/environment.ts) resolve a URL base pela variável `VITE_API_URL`. Se ela estiver ausente, procura o nome legado `ENDERECO_DE_REDE_DA_API` quando disponível e depois usa a origem da página no navegador. A origem inclui protocolo, domínio e porta. No desenvolvimento, usar a origem da página enviaria a requisição à porta 5173, enquanto o Express atende na 3000.
 
-```ts
-taskRouter.put('/auth/profile/nome', ...A, validateBody(updateNomeBody), updateNome);
-```
+O mesmo arquivo define `AUTENTICA_POR_COOKIE`. A configuração padrão usa cookie no build de produção e o cabeçalho `Authorization: Bearer …` em desenvolvimento. `VITE_COOKIE_AUTH` permite ajustar essa escolha. [api.ts](../frontend/src/utils/api.ts) aplica o modo selecionado ao montar a requisição, incluindo `credentials: 'include'` no modo de cookie.
 
-Lendo da esquerda para a direita:
+**Quando a mudança entra em vigor?** No desenvolvimento, repita o comando de inicialização para que o Compose recrie os serviços cuja configuração mudou. Na imagem de produção do frontend, os valores usados pelo Vite ficam incorporados aos arquivos gerados. Para mudá-los, é preciso gerar e publicar um novo build.
 
-| Pedaço | O que quer dizer |
-|---|---|
-| `put` | O verbo: alterar. |
-| `'/auth/profile/nome'` | O caminho: o nome do meu perfil. |
-| `...A` | Os dois porteiros de quem está logado: um confere a sessão, o outro vigia sinais de ataque. |
-| `validateBody(updateNomeBody)` | O porteiro que confere se o nome enviado é válido. |
-| `updateNome` | O controller que atende, se todos os porteiros deixarem passar. |
-
-Ter tudo num arquivo só permite ver de uma vez **quais porteiros protegem cada endpoint**. Os caminhos seguem uma convenção que já diz quem pode usar:
-
-| O caminho começa com | Quem pode usar |
-|---|---|
-| `/auth/...` | Só quem está logado. |
-| `/admin/...` | Só quem recebeu uma permissão de administração (moderação, segurança, termos, mensalidades). |
-| Alguns poucos, como `/produtos` e `/register` | Qualquer pessoa, sem conta: a vitrine e o cadastro. |
-
----
-
-## 6. Como a segurança é pensada nos endpoints
-
-O princípio é um só: **a API nunca confia no que recebe**. Qualquer pessoa na internet pode enviar um pedido a um endpoint sem usar o app, escrevendo o que quiser nele. Então todo pedido é tratado como suspeito até passar pelas conferências.
-
-As conferências são feitas em camadas. Se uma falhar, a seguinte ainda protege.
-
-### Validação: o pedido tem o formato certo?
-
-**Validar** é conferir se cada dado recebido é o que deveria ser. O preço é um número? É maior que zero? O e-mail tem cara de e-mail? O nome tem um tamanho razoável?
-
-Neste sistema as regras de validação são escritas com uma biblioteca chamada **Joi**, em "esquemas": descrições do formato esperado de cada pedido. Um esquema diz, por exemplo, "o campo `nome` é um texto obrigatório de 2 a 100 letras". O middleware `validateBody` compara o pedido com o esquema e:
-
-- se algo estiver fora do formato, **recusa o pedido** e devolve a lista dos problemas, antes de o controller sequer ser chamado;
-- **joga fora os campos que o esquema não conhece**. Se alguém enviar, junto com o nome, um campo extra como "sou administrador: sim", esse campo é descartado e nunca chega às regras do sistema.
-
-### Sanitização: tirar o que é perigoso
-
-**Sanitizar** é limpar o dado: remover dele qualquer coisa que possa causar dano, mesmo que o formato esteja certo.
-
-O exemplo clássico: alguém cadastra um anúncio e, no lugar da descrição, escreve um pequeno programa. Se o sistema guardasse aquilo e mostrasse a outras pessoas sem cuidado, o navegador delas poderia executar o programa, que roubaria a sessão delas. Esse ataque se chama **XSS**.
-
-A defesa é limpar os textos na entrada. O middleware `sanitizeBody` roda em **todos** os pedidos, antes de qualquer endpoint, e há funções de limpeza específicas por tipo de dado (nome, endereço de perfil, preço, e-mail, telefone), todas em `API/src/middleware/validation.ts`.
-
-### As outras camadas
-
-| Camada | O que faz, em palavras simples |
-|---|---|
-| **Autenticação** | Confere quem a pessoa é. Ao entrar, a pessoa recebe um código de sessão, e cada pedido seguinte apresenta esse código. |
-| **Autorização** | Confere se aquela pessoa pode fazer aquilo. Estar logada não basta: a Maria não pode editar o anúncio do José. |
-| **Limite de pedidos** | Cada endereço e cada conta só pode fazer um certo número de pedidos por minuto. Isso atrapalha quem tenta adivinhar senhas ou derrubar o servidor por excesso de pedidos. |
-| **Proteção contra injeção de SQL** | Injeção de SQL é enviar um comando de banco disfarçado de dado (por exemplo, no campo "nome"). Como o Prisma sempre separa o comando dos dados, o que a pessoa digitou é tratado só como texto, nunca como comando. |
-| **Senhas** | Nenhuma senha é guardada como foi digitada. Guarda-se o resultado de um cálculo sem volta (um *hash*), de modo que nem quem tem acesso ao banco consegue ler as senhas. |
-| **Detecção de ameaças e registro** | O sistema anota o que acontece e procura padrões suspeitos (muitas tentativas de senha, por exemplo), podendo bloquear sozinho e avisar no painel de segurança. |
-| **Limite de tamanho** | Pedidos e arquivos acima de um certo tamanho são recusados. |
-
-Para se aprofundar: [`GUIA_RACIOCINIO_SEGURANCA.md`](./GUIA_RACIOCINIO_SEGURANCA.md) explica como pensar segurança neste sistema, e [`SEGURANCA_HASH_SALT_PEPPER.md`](./SEGURANCA_HASH_SALT_PEPPER.md) explica como as senhas são protegidas.
-
----
-
-## 7. O banco de dados e os seus três arquivos
-
-O conjunto de tabelas de um banco, com as colunas de cada uma e as ligações entre elas, chama-se **esquema**. Na pasta `API/banco_de_dados/` há três tipos de arquivo que cuidam dele.
-
-### O arquivo que recria o banco inteiro
-
-`criacao_das_tabelas.sql` é a **receita completa do banco**. Rodado num banco vazio, ele cria todas as tabelas, as ligações entre elas e os dados de referência (as unidades de medida, por exemplo). É por isso que uma instalação nova fica pronta com um comando: o script de primeira instalação aplica esse arquivo.
-
-Ele é a **fonte da verdade**: se houver dúvida sobre como o banco deve ser, vale o que está nele.
-
-### Os arquivos de migração
-
-Quando o sistema ganha uma função nova, o banco quase sempre precisa mudar: uma tabela nova, uma coluna a mais. Só que um banco que já está em uso tem dados dentro, e não dá para apagar tudo e recriar.
-
-Para isso existe a **migração**: um arquivo pequeno com **só a mudança** ("acrescente a coluna X na tabela Y"). Aplicá-lo num banco em uso faz a alteração sem perder o que já estava guardado. Esses arquivos se chamam `migracao_<data>_<assunto>.sql`.
-
-A regra do projeto: **toda mudança no banco gera um arquivo de migração e, no mesmo momento, atualiza o `criacao_das_tabelas.sql`**. Assim:
-
-- quem já tem o sistema rodando aplica só a migração nova;
-- quem instala do zero usa o `criacao_das_tabelas.sql`, que já nasce com tudo, e não precisa das migrações.
-
-Dois scripts conferem que a regra foi seguida (seção 9): o `check-schema-sql.sh` e o `rebuild-db-from-schema.sh`.
-
-### O arquivo dos diagramas
-
-`tabelas_para_diagramas.sql` descreve o mesmo esquema num formato próprio para **desenhar**. Colado no site dbdiagram.io, ele vira um diagrama: cada tabela é uma caixa, e as linhas entre as caixas mostram as ligações (este pedido pertence a esta pessoa, este anúncio pertence a este grupo).
-
-O diagrama pronto está aqui:
-
-**https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4**
-
-É o jeito mais rápido de entender o sistema: as tabelas vêm coloridas por assunto, e cada coluna tem um comentário explicando o que guarda. Esse arquivo não é escrito à mão: o script `gerar-tabelas-para-diagramas.py` o gera a partir do banco.
-
----
-
-## 8. Variáveis de ambiente e os arquivos `.env`
-
-### O que é uma variável de ambiente
-
-O mesmo programa precisa se comportar de jeitos diferentes em lugares diferentes. No seu computador, o endereço do app é `http://localhost:5173`; num servidor de verdade, é `https://sua-feirinha.org`. O código é o mesmo; o que muda é a **configuração**.
-
-Uma **variável de ambiente** é uma configuração que fica **fora do código**: um nome e um valor que o programa lê ao ligar.
-
-```
-NOME_DA_FEIRINHA=Feirinha do Vale
-```
-
-Pense num formulário preenchido e entregue ao programa na hora em que ele começa a trabalhar: "o seu nome é este, o banco de dados fica neste endereço, a chave do serviço de e-mail é esta". Para mudar o comportamento, muda-se o formulário, sem tocar no código.
-
-### Por que não escrever isso direto no código
-
-Por dois motivos:
-
-- **Cada instalação tem os seus valores.** Quem instalar a própria feirinha terá outro nome, outro endereço e outras chaves, sem precisar alterar o programa.
-- **Segredos não podem ir para o repositório.** Senhas e chaves de serviços dão acesso a coisas de verdade (a conta de e-mail, o armazenamento de fotos). O código deste projeto é público; se as chaves estivessem nele, qualquer pessoa poderia usá-las.
-
-### Os arquivos deste sistema
-
-Um arquivo `.env` é um arquivo de texto com uma variável por linha.
-
-| Arquivo | O que é |
-|---|---|
-| `API/exemplo.env.docker` | O **modelo** da configuração do servidor. Tem todas as variáveis, com a explicação de cada uma e o endereço do site onde o valor é obtido, mas **sem segredos**. Está no repositório. |
-| `API/.env.docker` | A configuração **de verdade** do servidor, com as suas chaves. Você cria copiando o modelo. **Não vai para o repositório.** |
-| `frontend/exemplo.env.docker` | O modelo da configuração do app. |
-| `frontend/.env.docker` | A configuração de verdade do app. |
-| `API/secrets/db-password.txt` | A senha do banco de dados, sozinha num arquivo. Também não vai para o repositório. |
-
-O que impede os arquivos de verdade de irem para o repositório é o `.gitignore`: uma lista de arquivos que o git deve ignorar.
-
-O `compose.yaml` é quem entrega cada arquivo ao contêiner certo, ao ligá-lo. Por isso, depois de editar um `.env`, é preciso **recriar o contêiner**: ele só lê o arquivo ao nascer.
-
-### Um cuidado: o que começa com `VITE_`
-
-O frontend roda no aparelho de quem usa. Tudo o que está nele pode ser lido por essa pessoa. Por isso há uma regra: só as variáveis cujo nome começa com `VITE_` são colocadas dentro do app, e **nenhuma delas pode ser segredo**. O endereço da API pode ir (`VITE_API_URL`); a senha do banco, nunca. Os segredos ficam todos em `API/.env.docker`, que só o servidor lê.
-
----
+Os valores `VITE_` ficam visíveis no navegador. Mantenha os segredos nos arquivos privados do servidor. O [`.gitignore`](../.gitignore) controla quais arquivos locais o Git ignora e o [`.dockerignore`](../.dockerignore) filtra o contexto de construção das imagens. Consulte o [passo a passo das integrações](../README.md#6-configurar-os-recursos-opcionais) para preencher cada serviço.
 
 ## 9. Os scripts
 
-Um **script** é um arquivo com uma sequência de comandos para o computador executar sozinho, na ordem. Serve para duas coisas: **não repetir à mão** uma tarefa de vários passos e **não errar** nenhum deles. Em vez de digitar vinte comandos toda vez que for ligar o sistema, roda-se um script que digita os vinte.
+### Como a instalação é coordenada?
 
-Os terminados em `.sh` são comandos de terminal; os terminados em `.ts` e `.js` são pequenos programas em TypeScript e JavaScript; os terminados em `.py` são em Python, outra linguagem.
+O script [subir.sh](../scripts/subir.sh) confere o Docker, verifica se a senha do banco existe, cria as cópias de configuração que faltam e inicia o serviço `db`. Em seguida, consulta `information_schema.tables` no esquema `public`. Se a contagem for zero, gera os segredos iniciais e aplica `criacao_das_tabelas.sql`. Em um banco que já tem tabelas, essa etapa é pulada. As migrações pendentes precisam ser tratadas separadamente.
 
-### Na pasta `scripts/` (ligar e desligar o sistema)
+Depois, [federacao-dev.sh](../scripts/federacao-dev.sh) constrói as imagens de desenvolvimento se faltarem, combina os arquivos Compose e prepara a comunicação entre os catálogos. A federação permite consultar anúncios de outra feira, mantendo separados os bancos das duas instalações.
 
-| Script | O que faz |
+### Como os testes estão organizados?
+
+| Arquivo | Execução e escopo |
 |---|---|
-| `subir.sh` | Põe o sistema no ar, na primeira vez (logo depois de baixar o código) e em todas as seguintes: confere o Docker, prepara a senha do banco, cria as tabelas se o banco está vazio e liga tudo. |
-| `federacao-dev.sh` | Liga duas feirinhas de uma vez (a sua e uma de exemplo), já trocando anúncios entre si, com ou sem túneis. Também desliga (`parar`) e mostra o estado (`estado`). |
-| `security/audit-deps.sh` | Confere se algum dos pacotes usados pelo sistema tem falha de segurança conhecida. |
+| [frontend/vitest.config.ts](../frontend/vitest.config.ts) | Configura o Vitest com o plugin Vue, o ambiente de navegador simulado `happy-dom` e a [preparação global](../frontend/src/utils/__tests__/setup.ts). |
+| [API/jest.config.js](../API/jest.config.js) | Configura o Jest para executar os testes TypeScript em Node.js. O [globalSetup.js](../API/tests/globalSetup.js) chama [pretest.sh](../API/scripts/pretest.sh), que recria a estrutura do banco de testes. |
+| [userProfileService.test.ts](../API/tests/services/userProfileService.test.ts) | Exercita o serviço com o Prisma. Os testes de `updateNome` verificam a remoção dos espaços, os limites de tamanho e a criação de novos registros a cada alteração. |
 
-### Na pasta `API/scripts/`
+### Comandos para o ambiente local
 
-**Banco de dados**
+Depois de [preparar o projeto](../README.md#como-rodar-na-sua-máquina), abra o terminal na pasta `feirinha_top`.
 
-| Script | O que faz |
+| Quero… | Comando |
 |---|---|
-| `rebuild-db-from-schema.sh` | Recria o banco a partir do `criacao_das_tabelas.sql` **mantendo os dados**. Serve de prova de que esse arquivo está em dia: se faltar alguma coisa nele, o script percebe e desfaz tudo. |
-| `check-schema-sql.sh` | Confere se o `criacao_das_tabelas.sql` e o `schema.prisma` descrevem o mesmo banco. |
-| `gerar-tabelas-para-diagramas.py` | Gera o `tabelas_para_diagramas.sql`, o arquivo dos diagramas, a partir do banco. |
-| `backup-db.sh` | Faz uma cópia de segurança do banco. |
-| `testar-restauracao-backup.sh` | Prova que a cópia de segurança funciona: restaura num banco separado e compara com o banco em uso. |
-| `pretest.sh` | Prepara o banco de testes. Roda sozinho antes dos testes automáticos. |
+| Ligar as duas feiras no meu computador | `scripts/subir.sh --sem-tuneis` |
+| Conferir o que está ligado | `scripts/federacao-dev.sh estado` |
+| Atualizar os anúncios compartilhados entre as feiras | `scripts/federacao-dev.sh buscar` |
+| Fechar os túneis e desligar a Feirinha do Vale | `scripts/federacao-dev.sh parar` |
+| Desligar também a Feirinha Top, depois do passo anterior | `docker compose down` |
 
-**Acessos e contas**
+Um **túnel** cria um endereço público temporário para abrir a feira em outro aparelho. Como as senhas de exemplo são públicas, leia os [cuidados para testar no celular](../README.md#5-abrir-no-celular-com-um-link-temporário) antes de compartilhar o link.
 
-| Script | O que faz |
+### Referência dos demais scripts
+
+Os arquivos `.sh` contêm comandos de terminal. As extensões `.ts`, `.js` e `.py` indicam programas escritos em TypeScript, JavaScript e Python, respectivamente.
+
+As listas abaixo são para consulta. Alguns scripts alteram dados ou permissões. Para conhecer o aplicativo, bastam os comandos da tabela acima.
+
+<details>
+<summary>Preparar dados de exemplo e fazer testes</summary>
+
+Um *seed* cria dados fictícios para testar o sistema. É assim que a Maria, o Pedro e os produtos de exemplo aparecem em uma instalação nova.
+
+| Arquivo em [API/scripts](../API/scripts/) | Para que serve |
 |---|---|
-| `grant-moderacao.ts` | Dá a uma conta a permissão de moderar (aprovar vendedoras, cuidar de denúncias). |
-| `grant-seguranca.ts` | Dá a permissão de ver o painel de segurança. |
-| `grant-legal.ts` | Dá a permissão de publicar os Termos de Uso e a Política de Privacidade. |
-| `grant-mensalidades.ts` | Dá a permissão de cuidar da cobrança das mensalidades. |
-| `create-admin.ts` | Cria a primeira conta de administração. |
-| `criar-conta-teste.ts` | Cria uma conta de teste pronta para entrar. |
-| `reset-password.ts` | Troca a senha de uma conta. |
-
-**Dados de exemplo (seeds).** *Seed* quer dizer "semente": um script que planta dados de mentira no banco, para o sistema não começar vazio e dar para testar.
-
-| Script | O que faz |
-|---|---|
-| `seed-marketplace.ts` | O principal: cria contas, anúncios, grupos, pedidos e finanças de exemplo. |
-| `seed-acessos-teste.ts` | Cria uma conta para cada tipo de permissão dentro de um grupo, para testar o que cada uma pode fazer. |
-| `seed-migracao-grupo.ts` | Prepara o cenário de uma pessoa que vendia sozinha e passa a vender por um grupo. |
-| `seed-security-data.ts` | Enche o painel de segurança com 30 dias de dados de exemplo. |
-| `seed-historico-alertas.ts` | Cria um exemplo de cada tipo de alerta de segurança. |
+| `seed-marketplace.ts` | Cria contas, anúncios, grupos, pedidos e lançamentos financeiros. |
+| `seed-acessos-teste.ts` | Prepara contas com diferentes permissões de grupo. |
+| `seed-migracao-grupo.ts` | Simula vendas individuais antes da mudança para um grupo. |
+| `seed-security-data.ts` e `seed-historico-alertas.ts` | Criam atividades e alertas de exemplo para o painel de segurança. |
 | `seed-fiscal-smoke.ts` e `smoke-fiscal-api.py` | Preparam e executam um teste rápido da parte fiscal. |
+| `pretest.sh` | Limpa e recria o banco de testes antes dos testes automáticos. |
 
-**Dados de referência**
+</details>
 
-| Script | O que faz |
+<details>
+<summary>Conferir o banco e as cópias de segurança</summary>
+
+| Arquivo em [API/scripts](../API/scripts/) | Para que serve |
 |---|---|
-| `import-municipios.ts` | Carrega a lista de municípios do Brasil, a partir dos dados públicos do IBGE. |
-| `import-zarc.ts` e `refresh-zarc.sh` | Carregam e atualizam os dados do risco ZARC, do Ministério da Agricultura. |
+| `backup-db.sh` | Faz uma cópia de segurança do banco. |
+| `testar-restauracao-backup.sh` | Restaura a cópia em um banco separado e compara os resultados. |
+| `check-schema-sql.sh` | Compara a estrutura criada pelo arquivo SQL com a do banco em uso. |
+| `rebuild-db-from-schema.sh` | Faz uma cópia, recria a estrutura, repõe os dados e confere as contagens. |
+| `gerar-tabelas-para-diagramas.py` | Gera o arquivo do diagrama a partir do banco. |
 
-**Conferências e manutenção**
+</details>
 
-| Script | O que faz |
+<details>
+<summary>Criar contas e administrar permissões</summary>
+
+| Arquivo em [API/scripts](../API/scripts/) | Para que serve |
 |---|---|
-| `conferir-chaves.sh` e `conferir-chaves.js` | Depois de trocar uma chave no `.env`, conferem se cada serviço externo aceita a chave nova. |
-| `conferir-financas.ts` | Prova que as contas de vendas, repasses e finanças de um grupo fecham. |
-| `migrar-objetos-privados.ts` | Tarefa feita uma vez: moveu documentos e comprovantes para um armazenamento privado. |
-| `migrate-images-to-spaces.js` | Tarefa feita uma vez: moveu as fotos do disco para o armazenamento na nuvem. |
-| `unificar-aparelhos.js` | Tarefa feita uma vez: juntou registros repetidos de um mesmo aparelho. |
+| `create-admin.ts` | Prepara a primeira conta de administração. |
+| `criar-conta-teste.ts` | Cria uma conta para testes. |
+| `reset-password.ts` | Troca a senha de uma conta. |
+| `grant-moderacao.ts` | Dá acesso à moderação de vendedores e denúncias. |
+| `grant-seguranca.ts` | Dá acesso ao painel de segurança. |
+| `grant-legal.ts` | Permite publicar os Termos de Uso e a Política de Privacidade. |
+| `grant-mensalidades.ts` | Permite administrar as mensalidades. |
 
----
+</details>
+
+<details>
+<summary>Carregar cidades e dados de plantio</summary>
+
+O [carregar-zarc.sh](../scripts/carregar-zarc.sh) busca os dados do Zoneamento Agrícola de Risco Climático (ZARC). Eles ajudam a consultar as épocas de plantio por município e cultura.
+
+Em [API/scripts](../API/scripts/), `import-municipios.ts` importa a lista de cidades do IBGE. Os arquivos `import-zarc.ts` e `refresh-zarc.sh` carregam e atualizam os dados de risco.
+
+</details>
+
+<details>
+<summary>Conferir as finanças e fazer manutenção</summary>
+
+| Arquivo em [API/scripts](../API/scripts/) | Para que serve |
+|---|---|
+| `conferir-financas.ts` | Procura diferenças entre vendas, repasses e registros financeiros. |
+| `conferir-chaves.sh` e `conferir-chaves.js` | Verificam se os serviços externos aceitam as chaves configuradas. |
+| `gerar-miniaturas.ts` | Cria versões menores das fotos que já estão no sistema. |
+| `migrar-objetos-privados.ts` | Move documentos e comprovantes para um espaço privado. |
+| `migrate-images-to-spaces.js` | Transfere fotos do disco para o armazenamento na nuvem. |
+| `unificar-aparelhos.js` | Reúne registros duplicados de um aparelho. |
+
+Na pasta [scripts](../scripts/), `security/audit-deps.sh` verifica se os pacotes têm falhas conhecidas. O `marcar-producao.sh` registra no Git qual versão está no servidor.
+
+</details>
 
 ## 10. Pequeno dicionário
 
-| Palavra | Em uma frase |
+| Termo | Em poucas palavras |
 |---|---|
-| **API** | O programa do servidor, que recebe os pedidos do app e responde. |
-| **Backend** | Tudo o que roda no servidor, longe do aparelho da pessoa. Aqui, a API e o banco. |
-| **Banco de dados** | O programa que guarda as informações em tabelas. |
-| **Biblioteca** | Código pronto, escrito por outras pessoas, que se usa quando precisa. |
-| **Compilar** | Traduzir o código de uma forma para outra (aqui, de TypeScript para JavaScript). |
-| **Componente** | Uma peça de tela reutilizável, como o cartão de um produto. |
-| **Contêiner** | Uma imagem em execução: um pequeno computador isolado. |
-| **Controller** | A função que atende um endpoint e chama o service certo. |
-| **Docker** | O programa que cria e liga os contêineres. |
-| **Endpoint** | Um "guichê" da API: um verbo e um caminho que atendem um tipo de pedido. |
-| **Esquema** | O desenho do banco: quais tabelas existem e como se ligam. |
-| **Framework** | Uma estrutura pronta que organiza o programa inteiro. |
-| **Frontend** | O app: o que roda no aparelho da pessoa e mostra as telas. |
-| **Imagem** | O pacote fechado com um programa e tudo de que ele precisa. |
-| **Middleware** | Um "porteiro": confere o pedido antes de ele ser atendido. |
-| **Migração** | Um arquivo com uma mudança no banco, aplicável sem perder dados. |
-| **Node.js** | O programa que executa JavaScript fora do navegador. |
-| **Porta** | O número que identifica um programa dentro de um computador. |
-| **Prisma** | A ferramenta que traduz o TypeScript para a linguagem do banco. |
-| **Sanitizar** | Limpar um dado, tirando o que pode causar dano. |
-| **Script** | Uma sequência de comandos guardada num arquivo. |
-| **Service** | Onde moram as regras do negócio. |
-| **SQL** | A linguagem dos bancos de dados. |
-| **Tipo** | A etiqueta que diz o que um dado é (número, texto…). |
-| **Túnel** | Uma passagem da internet até o seu computador, que dá a ele um endereço público temporário. |
-| **Validar** | Conferir se um dado tem o formato esperado. |
-| **Variável de ambiente** | Uma configuração que fica fora do código. |
-| **Volume** | A pasta, fora do contêiner, onde os dados do banco ficam guardados. |
+| **API** | Conjunto de operações que o servidor oferece ao aplicativo. |
+| **Autenticação** | Verificação de quem está usando a conta. |
+| **Autorização** | Verificação do que a conta pode fazer. |
+| **Backend** | Parte do sistema que trabalha no servidor. |
+| **Banco de dados** | Conjunto organizado de informações, como contas e pedidos. |
+| **Biblioteca** | Código pronto para reutilizar em um programa. |
+| **Compilar** | Transformar código em outro formato, como TypeScript em JavaScript. |
+| **Componente** | Peça de uma tela, como o cartão de um produto. |
+| **Contêiner** | Instância de uma imagem com processos, rede e armazenamento configurados. |
+| **Controller** | Função que recebe uma solicitação e coordena a resposta. |
+| **Docker** | Programa que cria e executa contêineres. |
+| **Endpoint** | Combinação de método HTTP e caminho que identifica uma operação da API, como `GET /produtos`. |
+| **Esquema** | Descrição das tabelas, colunas e relações de um banco. |
+| **Federação** | Conexão entre feiras que compartilham anúncios. |
+| **Framework** | Estrutura que ajuda a organizar um aplicativo. |
+| **Frontend** | Parte do aplicativo que você usa no navegador. |
+| **Imagem** | Conjunto de camadas de arquivos e configurações que serve de base para criar contêineres. |
+| **Índice** | Estrutura auxiliar que pode acelerar pesquisas e ordenações no banco. |
+| **Middleware** | Função que participa do atendimento de uma solicitação, por exemplo, conferindo a sessão. |
+| **Migração** | Alteração que atualiza a estrutura de um banco em uso. |
+| **Node.js** | Programa que executa JavaScript fora do navegador. |
+| **Porta** | Número que, junto ao endereço IP e ao protocolo de transporte, identifica o destino da comunicação. |
+| **Prisma** | Ferramenta que permite consultar e gravar dados usando TypeScript. |
+| **Sanitizar** | Tratar um dado para remover conteúdo indesejado. |
+| **Script** | Arquivo de instruções que automatiza uma tarefa. |
+| **Service** | Parte do código que aplica as regras da Feirinha. |
+| **SQL** | Linguagem para criar tabelas, consultar e alterar dados. |
+| **Tipo** | Categoria de um dado, como número ou texto. |
+| **Túnel** | Conexão que permite acessar a feira local por um endereço público temporário. |
+| **Validar** | Conferir se um dado segue as regras esperadas. |
+| **Variável de ambiente** | Configuração que o programa recebe de fora do código. |
+| **Volume** | Armazenamento gerenciado pelo Docker com ciclo de vida independente do contêiner. |
+| **Workspace** | Conjunto de pacotes que o pnpm gerencia como parte do mesmo projeto. |
+
+## Explicações originais do README
+
+Os trechos abaixo reproduzem a explicação da autora no [README do commit `b582adb`](https://github.com/licuru/feirinha_top/blob/b582adb77594e7d861d8f468671ce6fcef44bf5e/README.md). A redação e os exemplos são os originais. Os títulos, os espaços e os destinos dos links foram adaptados para este guia. A numeração dos passos remete àquela edição do README.
+
+**Para acompanhar os exemplos hoje**, consulte o [mapa atual do repositório](#mapa-do-repositório) e a [seção técnica sobre Docker](#2-docker-imagens-e-contêineres). A comparação com um pendrive ajuda a visualizar a reutilização de uma imagem. Uma imagem do Docker é formada por camadas de arquivos. Os contêineres que ela origina compartilham o núcleo Linux do ambiente de execução.
+
+<details>
+<summary>Por que a autora escolheu estes conceitos</summary>
+
+### Para entender a arquitetura do sistema:
+Recomendo ler o arquivo abaixo. Nesse documento, eu listei para o Claude os conceitos e as definições que considero importantes para entender como está construído e como funciona esse sistema. Pedi para o Claude explicar esses conceitos para que um iniciante em TI possa entender. Apesar dele ter sido gerado com IA, eu li ele e achei que está bom. Se você dominar os conceitos que a IA explica nesse arquivo, você vai entender a arquitetura geral do sistema. Vale a pena ir pedindo para uma IA ir tirando suas dúvidas acerca de cada conceito apresentado no arquivo. Lembrando que apesar desse documento ter sido escrito por uma IA, os conceitos que ele explica foram escolhidos por mim, uma humana, que acha que esses conceitos são importantes de serem compreendidos para entender o sistema.
+
+- **Arquitetura explicada para quem está começando (escrito para iniciantes em TI):** [`docs/ARQUITETURA_E_EXPLICACOES.md`](#mapa-do-guia)
+
+</details>
+
+<details>
+<summary>O que o sistema faz para quem compra, vende e produz</summary>
+
+### O que o sistema faz
+
+Quer ver antes de ler? [Pule para as telas do sistema](../README.md#telas-do-sistema).
+
+- Ao consumidor, é apresentado um feed de produtos que vendem na sua cidade com opção de delivery, envio por transportadora ou retirada na loja.
+- Outra opção é o link da lojinha do vendedor, que apresenta um feed de produtos daquele vendedor ou grupo.
+- Os produtos à venda também podem apresentar, caso tenha sido cadastrado no sistema, a história da produção daquele produto via texto, fotos e vídeos.
+- Oferece uma aba para organizar a produção e finanças, podendo ranquear produtos baseado no gasto, no ganho ou no lucro, visualizando com gráficos, foto do produto, e as vendas discriminadas.
+- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos que vendem no site. Também é possível rodar o sistema sem cobrança nenhuma.
+- O pagamento é por pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores, com geração dinâmica e automática do QR code e do código pix da venda. Não existe conta intermediária. É possível integrar uma conta do banco Efí ao sistema e automatizar a confirmação do pagamento das compras, o que exige um serviço do mantenedor do site para fazer essa integração. Caso o grupo ou pessoa vendedora não solicite a integração dessa conta do banco Efí ao sistema, o vendedor recebedor do pix confere manualmente o recebimento do valor e a validade do comprovante enviado pelo cliente.
+- Dentro dos grupos, o sistema calcula os repasses devidos aos participantes vendedores. Isso é porque cada grupo configura a sua comissão e, no momento da venda, recebe via código pix 100% do valor cobrado do cliente que comprou pelo site.
+- Consulta o risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
+- Para poder vender no site, os usuários ou grupos que pretendem vender precisam preencher um formulário para serem aprovados pela moderação. Nesse formulário se identificam apresentando documentação necessária.
+
+</details>
+
+<details>
+<summary>Como o sistema roda, da imagem às redes do Docker, com a árvore original do repositório</summary>
+
+### Como o sistema roda
+
+O sistema roda com Docker, então, para entender o sistema, é necessário entender o que o Docker faz. Esta seção é para quem nunca ouviu falar, ou tem dúvidas a respeito do Docker. Se você já conhece, pode pular para a próxima.
+
+#### O problema que o Docker resolve
+
+Um sistema como este não é um programa só. Ele precisa de um banco de dados instalado, de uma versão certa do Node.js, de dezenas de bibliotecas, cada uma na versão certa, e de várias configurações. Instalar tudo isso à mão no seu computador dá trabalho, demora, e costuma dar errado: o que funciona no computador de uma pessoa não funciona no de outra, porque cada um tem um sistema operacional e versões diferentes das coisas.
+
+O **Docker** é um programa que resolve isso através de **contêineres**. Em vez de você instalar cada peça no seu computador, o sistema já vem "embalado" junto com tudo de que ele precisa, e o Docker roda esse kit já pré configurado e aí é só alegria.
+
+No seu computador você instala só o Docker; o resto fica lá dentro.
+
+#### O que é um contêiner
+
+Talvez você já tenha ouvido falar de **máquina virtual**: um programa que finge ser um computador inteiro dentro do seu computador. Dá para, por exemplo, abrir uma janela com um Linux completo rodando dentro de um Windows. Isso se chama virtualização.
+
+O **contêiner** é, por assim dizer, a evolução dessa ideia. Para quem está começando, pode pensar assim: **cada contêiner é como uma pequena máquina virtual**, um computadorzinho separado, com um sistema operacional (um Linux bem enxuto) e com tudo instalado para rodar uma parte do sistema. O que acontece dentro de um contêiner não bagunça o seu computador, e o que está instalado no seu computador não atrapalha o contêiner.
+
+A diferença para uma máquina virtual de verdade é que o contêiner é muito mais leve. Ele não finge um computador inteiro: aproveita o "motor" do sistema operacional (o kernel) que já está rodando e separa só o que é dele (os arquivos, os programas, a rede). Por isso liga em segundos e ocupa pouco espaço, e dá para ter vários ligados ao mesmo tempo num computador comum.
+
+#### O que é uma imagem
+
+Se o contêiner é o computadorzinho ligado, a **imagem** é o que vem antes dele: É como se fosse um pendrive com arquivo de instalação .iso de Linux ou Windows + alguns programas.  No caso, são 3 imagens:
+
+- **o sistema operacional + a API** *(repare que existe uma pasta chamada `API` neste repositório)*
+
+- **o sistema operacional + o frontend** *(repare que existe uma pasta chamada `frontend` neste repositório)*
+
+- **o sistema operacional + banco de dados.**
+
+A relação entre o **contêiner** e **imagem**:
+
+- a **imagem** é o molde, parado, guardado no disco (seria tipo o pendrive com o sistema operacional + programas dentro)
+- o **contêiner** é o computador rodando depois de você instalar o sistema operacional com os programas que vem dentro do pendrive
+
+Da mesma **imagem** dá para replicar vários **contêineres**, como de uma mesma receita de bolo saem vários bolos, ou de um pendrive com Linux (**imagem**), você liga vários computadores rodando aquele mesmo linux do pendrive (**contêiner**).
+
+#### De onde vem a imagem: o Dockerfile e a fase de build
+
+Uma imagem é montada a partir de um arquivo de texto chamado **Dockerfile**. Repare que, dentro da pasta `API` existe um arquivo `Dockerfile` ([abrir o `API/Dockerfile`](../API/Dockerfile)), e que, dentro da pasta `frontend` (na subpasta `dockerfile_development`), existe outro arquivo `Dockerfile` ([abrir o `frontend/dockerfile_development/Dockerfile`](../frontend/dockerfile_development/Dockerfile)). Ele é a receita, escrita passo a passo:
+
+- "baixe e instale um Linux com o Node.js"
+- "copie o código do programa para dentro da imagem",
+- "instale as bibliotecas"
+- "quando ligar, rode este comando"
+
+O `Dockerfile` é literalmente uma série de instruções que vai gerar uma **imagem**. Pra fins didáticos, é como se ele gerasse um arquivo .iso, igual esses arquivos .iso dentro de pendrive para instalar um sistema operacional em uma máquina. É como se o **Dockerfile** gerasse o arquivo .iso (mas não é isso de fato)
+
+O Docker lê esse `Dockerfile` e executa os passos, um por um, até a imagem ficar pronta. Essa etapa se chama **build** (construção). Ela é a parte demorada da primeira vez que você manda o docker subir a aplicação com o comando `docker compose up` (não se preocupe, está explicado o que é esse comando mais abaixo), porque, da primeira vez, ele faz o **build**: roda os comandos do `Dockerfile`, baixando tudo da internet e efetuando as configurações. Das vezes seguintes que você roda o `docker compose up` a imagem já está guardada no computador, no cache, então ele não faz o build, e o Docker só liga o contêiner usando a imagem que já está guardada no seu computador.
+
+Acontece assim:
+
+- **Dockerfile** (a receita) está lá guardada nas pastas `API` e `frontend`: são dois, o [`API/Dockerfile`](../API/Dockerfile) e o [`frontend/dockerfile_development/Dockerfile`](../frontend/dockerfile_development/Dockerfile)
+- Você manda o Docker subir a aplicação
+- O Docker constrói (**build**) cada **imagem** usando o seu respectivo **Dockerfile**
+- O Docker pega cada **imagem** e roda cada uma em um **contêiner**
+- O Docker cria redes de comunicação entre os 3 contêineres (API, frontend, e banco de dados)
+
+#### Os 3 contêineres deste sistema
+
+A Feirinha roda em 3 contêineres, cada um com um trabalho:
+
+| Contêiner | O que faz | De onde vem a imagem |
+|---|---|---|
+| `frontend` | O **app**: as telas que você vê no navegador ou no celular. | É construída aqui, pela receita [`frontend/dockerfile_development/Dockerfile`](../frontend/dockerfile_development/Dockerfile). |
+| `api` | O **servidor**: recebe os pedidos do app, aplica as regras (quem pode o quê, quanto custa, quem recebe) e conversa com o banco. | É construída aqui, pela receita [`API/Dockerfile`](../API/Dockerfile). |
+| `database` | O **banco de dados** (PostgreSQL): onde ficam guardadas as contas, os anúncios, os pedidos. | Não é construída aqui. O PostgreSQL já publica uma imagem pronta na internet (`postgres:18`), e o Docker só baixa e liga. |
+
+Repare na diferença: os contêineres **API** e **frontend** são códigos deste repositório. Ou seja, existe uma pasta `API` e uma pasta `frontend`, cada uma com seu respectivo `Dockerfile`. Isso quer dizer que a **API** e o **frontend**, cada um tem a sua **imagem**, criada pelo **Dockerfile** que é lido pelo processo de **build** (etapa de construção da **imagem**). `API`, `frontend` e `database` cada uma dessas imagens roda em um contêiner.
+
+O banco de dados também roda em um contêiner, mas a imagem dele vem pronta, ou seja, ela não passa pelo processo de **build**, não é construída, dentro do seu computador. A **imagem** do banco de dados é simplesmente baixada pronta. Ela é feita por outras pessoas e usada no mundo inteiro, então não há o que construir: basta baixar a **imagem oficial**.
+
+#### O que é o `compose.yaml`
+
+Três contêineres precisam ser ligados na ordem certa, com as configurações certas, e precisam conseguir conversar entre si. Fazer isso digitando um comando para cada um seria trabalhoso e é a mesma coisa que pedir pra errar e ter dor de cabeça. Então existem arquivos prontos com as instruções do tipo:
+
+- construa a imagem do contêiner
+- suba o contêiner
+- ligue os contêineres
+
+Cada instrução dessas é uma burocracia pra fazer manualmente.
+
+O **Docker Compose** resolve isso. Ele é a parte do Docker que cuida de **vários contêineres de uma vez** lendo as instruções de um arquivo só: o **`compose.yaml`**, na raiz do repositório. Esse trabalho de reger vários contêineres juntos se chama **orquestração**, como um maestro que diz a cada músico quando entrar.
+
+No `compose.yaml` está escrito:
+
+- **quais contêineres existem** (`frontend`, `api` e `database`) e de onde sai a imagem de cada um (de um Dockerfile daqui ou de uma imagem pronta da internet);
+- **a ordem**: o servidor só liga depois que o banco de dados avisa que está pronto;
+- **as redes** que ligam um contêiner ao outro (explicadas logo abaixo);
+- **as portas**: por qual "porta" do seu computador você alcança cada contêiner. É por isso que o app abre em `http://localhost:5173` e o servidor responde em `http://localhost:3000`;
+- **os arquivos de configuração e a senha** que cada contêiner recebe ao nascer;
+- **onde os dados ficam guardados**: num espaço do Docker chamado volume, que continua existindo quando o contêiner é desligado. Por isso desligar o sistema não apaga as contas nem os anúncios.
+
+Com esse arquivo, um comando só (`docker compose up`) , o Docker lê o arquivo `compose.yaml` (que está na pasta raiz desse repositório) e constrói as imagens que faltam, cria as redes e liga os três contêineres.
+
+O script `scripts/subir.sh`, do passo 4 mais abaixo, usa esse mesmo Docker Compose por baixo, mas faz mais do que o `docker compose up` sozinho:
+
+- **antes**, prepara o que falta: confere a senha do banco e os arquivos de configuração e cria as tabelas do banco de dados, se ele estiver vazio;
+- **depois**, sobe **duas** feirinhas em vez de uma: a sua e uma de exemplo, já com contas e anúncios. Para isso ele soma ao `compose.yaml` um segundo arquivo, o `compose.federacao.yaml`, que descreve mais três contêineres (`frontend-b`, `api-b` e `database-b`). No total ficam seis contêineres ligados.
+
+O passo 4 explica esse script e o outro que trabalha junto com ele.
+
+#### As redes entre os contêineres
+
+Como cada contêiner é um computadorzinho separado, um não enxerga o outro sozinho. É preciso ligá-los por uma rede, como se ligam computadores de verdade com um cabo. O `compose.yaml` cria essas redes, que só existem dentro do Docker:
+
+- uma rede liga o **app** (`frontend`) ao **servidor** (`API`);
+- outra rede liga o **servidor** (`API`) ao **banco de dados** (`database`).
+
+O app e o banco de dados **não** têm uma rede em comum. Isso é de propósito e é requisito de segurança: quem fala com o banco é só o servidor, e é o servidor que confere se cada pedido é permitido antes de ler ou gravar qualquer coisa.
+
+```
+  você (navegador ou celular)
+          │
+          ▼
+   ┌────────────┐      ┌────────────┐      ┌────────────┐
+   │  frontend  │─────▶│    api     │─────▶│  database  │
+   │   o app    │ rede │ o servidor │ rede │  o banco   │
+   └────────────┘      └────────────┘      └────────────┘
+   └────────────── tudo dentro do Docker, no seu computador ──────────────┘
+```
+
+#### Juntando tudo
+
+Quando você roda o sistema, é isto que acontece no seu computador:
+
+1. o Docker lê o `compose.yaml`;
+2. constrói a imagem do app e a do servidor, seguindo o Dockerfile de cada um (só na primeira vez, ou quando a receita muda), e baixa a imagem pronta do banco de dados;
+3. cria as redes;
+4. liga os três contêineres, na ordem certa;
+5. o sistema está no ar, e você abre o app no navegador.
+
+Tudo isso roda **dentro da sua máquina**, sem instalar banco de dados, Node.js nem biblioteca nenhuma nela. Essa é a grande mágica do Docker: ele administra os contêineres, e cada contêiner carrega consigo tudo de que precisa. Para tirar o sistema do computador, basta desligar e apagar os contêineres; nada fica espalhado.
+
+Quem quiser se aprofundar encontra estes mesmos conceitos, com mais detalhes, em [`docs/ARQUITETURA_E_EXPLICACOES.md`](#mapa-do-guia).
+
+### Como o repositório é organizado
+
+```
+feirinha_top/
+├── compose.yaml                # sobe os três contêineres (app, API, banco)
+├── compose.federacao.yaml      # soma a segunda feirinha de teste (usado pelo scripts/federacao-dev.sh)
+├── API/                        # servidor: Node.js + TypeScript + Express + Prisma
+│   ├── Dockerfile              #   a receita da imagem do servidor
+│   ├── src/                    #   controllers, services, middleware
+│   ├── tests/                  #   testes (Jest) — rodam contra um banco de teste
+│   ├── prisma/schema.prisma    #   modelo do banco para o Prisma
+│   ├── banco_de_dados/         #   criacao_das_tabelas.sql (canônico), migracao_*.sql, tabelas_para_diagramas.sql
+│   ├── scripts/                #   backup, rebuild do banco, conceder acessos, seeds
+│   └── exemplo.env.docker      #   modelo do .env.docker da API
+├── frontend/                   # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
+│   ├── dockerfile_development/ #   a pasta da receita da imagem do app
+│   │   └── Dockerfile          #     a receita em si
+│   ├── src/                    #   views, components, stores, legal/ (Termos e Política)
+│   └── exemplo.env.docker      #   modelo do .env.docker do app
+├── docs/                       # a documentação: explicador, decisões, guias, roteiros de teste
+├── scripts/                    # subir.sh (liga o sistema, sempre), federacao-dev.sh (parar, estado, buscar, apagar),
+│                               #   marcar-producao.sh (anota no git qual versão está no servidor)
+│                               #   e carregar-zarc.sh (preenche as tabelas do risco ZARC)
+├── deploy/vps/                 # modelo de compose, Caddyfile e scripts para um servidor próprio
+└── privado/                    # NÃO está no git: notas pessoais, segurança aberta, infra própria
+```
+
+Os dois Dockerfiles, para abrir e ler: [`API/Dockerfile`](../API/Dockerfile) (o do servidor) e [`frontend/dockerfile_development/Dockerfile`](../frontend/dockerfile_development/Dockerfile) (o do app). O que é um Dockerfile está explicado em [De onde vem a imagem](#de-onde-vem-a-imagem-o-dockerfile-e-a-fase-de-build).
+
+### Diagrama do banco de dados
+
+https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4
+
+Diagrama gerado pelo arquivo `API/banco_de_dados/tabelas_para_diagramas.sql` no site do DBdiagram.
+
+</details>
+
+<details>
+<summary>O que é um arquivo de ambiente e por que as credenciais ficam fora do código</summary>
+
+### 3. Preencher os dois arquivos de ambiente
+
+#### Antes de preencher: o que é um arquivo de ambiente (o "env")
+
+A Feirinha Top não faz tudo sozinha. Para mandar e-mail ela usa o Gmail ou o Resend; para guardar as fotos, o Cloudflare R2; para descobrir a cidade pelo GPS, o LocationIQ; para cotar frete, o Melhor Envio. São serviços de outras empresas, oferecidos pela internet, e o sistema pede o trabalho a eles enquanto roda.
+
+Nenhum desses serviços atende um desconhecido. Você cria uma conta no site de cada um, e o site entrega a você uma **credencial**: um texto comprido, cheio de letras e números, que os sites chamam de "chave de API", "token", "secret" ou "senha de app". Ela funciona como uma senha. Quem apresenta a credencial usa o serviço **em nome de quem a gerou**. Quando a Feirinha manda um e-mail, ela mostra ao Gmail a sua credencial, e o Gmail envia como se fosse você.
+
+O **arquivo de ambiente** é onde essas credenciais ficam guardadas. É um arquivo de texto comum, com uma configuração por linha, no formato `NOME=valor`:
+
+```
+RESEND_API_KEY=re_AbCdEf123456
+SPACES_BUCKET=fotos-da-minha-feirinha
+```
+
+O sistema lê esse arquivo ao ligar e passa a usar os valores que encontrou. O nome "env" vem de *environment*, "ambiente" em inglês: são as configurações do ambiente onde o sistema está rodando. Aqui são dois arquivos, um do servidor (`API/.env.docker`) e um do app (`frontend/.env.docker`). Além das credenciais, eles guardam ajustes simples, como o endereço do site.
+
+**Por que as credenciais não vêm prontas dentro do código?**
+
+- **Porque o código é público.** Este repositório está aberto na internet. Uma credencial escrita no código seria uma senha publicada para o mundo: qualquer pessoa poderia mandar e-mail em nome da dona da conta, gastar a cota dela, ou apagar as fotos guardadas.
+- **Porque cada credencial pertence a uma conta, e a conta tem uma pessoa responsável.** O limite de uso, a cobrança (quando o serviço é pago) e a responsabilidade pelo que foi feito recaem sobre quem cadastrou. Por isso cada instalação da Feirinha usa as credenciais de quem a instalou. As minhas não servem para você, e as suas não devem ser entregues a ninguém.
+- **Porque cada instalação tem os seus valores.** O seu endereço, o seu espaço de fotos e o seu e-mail de remetente são diferentes dos de outra feirinha. Com esses valores fora do código, o mesmo código serve para todas.
+- **Porque assim dá para trocar uma credencial sem mexer no código.** Se uma chave vazar, você gera outra no site, troca uma linha do arquivo e liga o sistema de novo.
+
+**Cada credencial abre um serviço só.** Não existe uma chave mestra. A senha de app do Gmail só manda e-mail pela sua conta do Gmail e não abre as suas fotos no Cloudflare; a chave do Cloudflare R2 só mexe nos seus arquivos de lá; a do Melhor Envio só fala com o Melhor Envio. Por isso a lista abaixo é longa: é um cadastro, e uma credencial, para cada serviço. Se uma vazar, o estrago fica naquele serviço, e basta trocar aquela.
+
+**Cuidados com esses arquivos:**
+
+- Os dois `.env.docker` estão na lista do que o git ignora (o `.gitignore`), então não sobem para o GitHub junto com o código. Não tire eles de lá.
+- O que vai para o git são os modelos, `exemplo.env.docker`, que têm os nomes das variáveis e as explicações, mas nenhuma credencial de verdade. Foi deles que você fez as cópias no passo 2.
+- Não mande esses arquivos, nem foto da tela com eles abertos, para grupos, fóruns ou pedidos de ajuda. Se precisar mostrar um erro, apague antes o que vem depois do `=`.
+
+</details>
+
+<details>
+<summary>Como os scripts ligam as duas feiras e o que são os links temporários</summary>
+
+> **Nota para o teste local.** O comando sem opções abre túneis públicos. Para testar só no computador, use `scripts/subir.sh --sem-tuneis`. O comando `scripts/federacao-dev.sh parar` encerra os túneis e a segunda feira. Para desligar a primeira também, siga o [passo 8 do guia atual](../README.md#8-desligar-e-voltar-depois).
+
+### 4. Rodar o script
+
+```bash
+scripts/subir.sh
+```
+
+Na primeira vez ele baixa e constrói tudo: conte de 10 a 20 minutos. Ele sobe a sua feirinha e uma segunda (a "Feirinha do Vale"), ligadas uma à outra pela federação. Numa instalação nova, as duas já vêm com contas e anúncios de exemplo. No fim imprime o endereço de cada uma.
+
+Para rodar só no próprio computador, sem túnel e sem precisar do cloudflared: `scripts/subir.sh --sem-tuneis`. Os endereços passam a ser `http://localhost:5173` e `http://127.0.0.1:5174`. Mas se você fizer isso, vai ter muita dor de cabeça para conseguir abrir no celular com um link sem entender de redes. Então suba com os túneis e facilite sua vida.
+
+**São dois scripts na pasta `scripts/`, e cada um tem um papel.** Não confunda os dois:
+
+| Script | Papel | Quando você usa |
+|---|---|---|
+| `scripts/subir.sh` | **Liga o sistema.** Confere o Docker e o cloudflared, confere a senha do banco e os arquivos de ambiente, sobe o banco de dados e, se ele está vazio, cria as tabelas e sorteia os segredos. No fim, ele mesmo chama o `federacao-dev.sh subir`. | Sempre que quiser ligar: na primeira vez e em todas as seguintes. |
+| `scripts/federacao-dev.sh` | **Cuida das duas feirinhas.** Tem cinco comandos: `subir` (sobe a sua feirinha e a de exemplo, abre os túneis e apresenta uma à outra), `estado`, `buscar`, `parar` e `apagar`. | Diretamente, só para `parar`, `estado`, `buscar` e `apagar`. O `subir` dele você não precisa chamar: o `subir.sh` já chama. |
+
+Resumindo: **para ligar, `scripts/subir.sh`; para desligar, `scripts/federacao-dev.sh parar`** (passo 8).
+
+Dois detalhes:
+
+- Numa instalação nova, o `scripts/federacao-dev.sh subir` chamado direto não funciona: ele não cria as tabelas da sua feirinha, então para e pede o `scripts/subir.sh`.
+- Nenhum dos dois apaga os seus dados ao ligar ou desligar. O único comando que apaga alguma coisa é o `scripts/federacao-dev.sh apagar`, e só o banco da feirinha de exemplo.
+
+### 5. O que são os endereços que o script imprime
+
+São endereços do tipo `https://quatro-palavras-sorteadas.trycloudflare.com`. Cada um é um **túnel**: uma passagem que o Cloudflare abre da internet até o seu computador. Quem abre o endereço, em qualquer aparelho e em qualquer rede, está usando o sistema que roda na sua máquina.
+
+- **Para abrir no celular:** mande o endereço para o seu próprio WhatsApp (uma conversa com o seu número) e toque nele no celular.
+- **São temporários:** só funcionam com o computador ligado e o sistema no ar. Depois que os túneis são fechados (ao desligar o sistema ou o computador), o Cloudflare sorteia outros endereços na próxima vez.
+- **São públicos:** qualquer pessoa que tiver o endereço abre o site. As duas feirinhas têm contas de exemplo com uma senha fixa, que está escrita neste README: quem tiver o endereço consegue entrar nelas, inclusive como moderadora. Mande os endereços só para quem você quer que veja, e desligue quando terminar.
+
+</details>
+
+[Voltar ao mapa do guia](#mapa-do-guia)
 
 ## Para continuar
 
-- Rodar o sistema na sua máquina: o [`README.md`](../README.md) da raiz, seção "Como rodar na sua máquina".
-- A arquitetura em versão técnica e resumida: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
-- O sistema explicado pelo que ele faz, e não por como é feito: [`EXPLICADOR_GERAL_DO_SISTEMA.md`](./EXPLICADOR_GERAL_DO_SISTEMA.md).
+- [Veja as telas da Feirinha no celular](../README.md#telas-do-sistema).
+- [Experimente a Feirinha no seu computador](../README.md#como-rodar-na-sua-máquina).
+- [Conheça os recursos para quem compra, vende ou trabalha em grupo](./EXPLICADOR_GERAL_DO_SISTEMA.md).
+- [Leia a documentação técnica da arquitetura em inglês](./ARCHITECTURE.md).

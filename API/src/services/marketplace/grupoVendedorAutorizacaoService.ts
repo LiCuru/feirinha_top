@@ -1,3 +1,4 @@
+import { recusarDecisaoSobreSiMesma } from '../security/protecaoDeOperador';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, isValidCpf, origemDoDono, municipioResolvivel, estadoDaEntrega } from './marketplaceUtils';
@@ -108,7 +109,7 @@ export interface SolicitanteDados {
  */
 async function requisitosDoGrupo(grupoId: string) {
     const [g, origem, entrega, whatsapp] = await Promise.all([
-        prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true, perfil_fiscal_em: true } }),
+        prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true, perfil_fiscal: true, perfil_fiscal_em: true } }),
         origemDoDono(null, grupoId),
         estadoDaEntrega(null, grupoId),
         whatsappDoGrupo(grupoId),
@@ -121,7 +122,7 @@ async function requisitosDoGrupo(grupoId: string) {
         despacho_sem_conta: entrega.despacho_sem_conta,
         whatsapp_cadastrado: whatsapp != null,
         pix_configurado: Boolean(g?.pix_key),
-        cadastro_fiscal_respondido: g?.perfil_fiscal_em != null,
+        cadastro_fiscal_respondido: FiscalService.respondido(g),
         repasse_definido: repasseDefinido,
     };
 }
@@ -410,6 +411,7 @@ export class GrupoVendedorAutorizacaoService {
         if (!EM_ANALISE.includes(existing.status)) {
             throw new ValidationError(`Solicitação já está ${existing.status}`);
         }
+        await recusarDecisaoSobreSiMesma(existing.requested_by, moderatorId, 'aprovar o pedido de venda que você mesma fez para o grupo');
         // Só se aprova grupo pedido por pessoa identificada (2026-10-26).
         await this.exigirSolicitanteIdentificado(existing.requested_by, 'aprovar');
         await prisma.grupoVendedorAutorizacao.update({
@@ -582,6 +584,17 @@ export class GrupoVendedorAutorizacaoService {
             data: { status: 'revogada', reviewed_by: moderatorId, reviewed_at: new Date(), rejection_reason: trimmed },
         });
         await registrarEvento(id, 'revogada', moderatorId, trimmed);
+        // A01-5 (2026-12-21): revogar tira os anúncios do grupo do ar (pausados).
+        const pausados = await prisma.produtoVenda.findMany({
+            where: { grupo_vendedor_id: existing.grupo_id, ativo: true },
+            select: { id: true },
+        });
+        if (pausados.length > 0) {
+            await prisma.produtoVenda.updateMany({ where: { id: { in: pausados.map((p) => p.id) } }, data: { ativo: false, updated_at: new Date() } });
+            await prisma.produtoEvento.createMany({
+                data: pausados.map((p) => ({ produto_id: p.id, tipo: 'desativado', detalhe: 'autorização de venda do grupo revogada', created_by: moderatorId })),
+            });
+        }
         await NotificacaoService.emit({
             usuarioId: existing.requested_by,
             tipo: 'grupo_vendedor_autorizado',

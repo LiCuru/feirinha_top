@@ -87,8 +87,9 @@ que os ajustes contra o serviço real vão surgir.
 
 O que conferir de propósito, porque não foi verificado:
 
-- se a declaração de conteúdo eletrônica (DC-e) sai junto com a etiqueta
-  quando o pedido não tem nota fiscal;
+- se a etiqueta sai com a chave de uma nota fiscal de verdade. Desde a
+  D158 (2026-12-20) o site só gera etiqueta com a chave da nota anexada
+  ao pedido, então a declaração de conteúdo (e a DC-e) não entra mais;
 - como a coleta é agendada. O site não pede a coleta; ele escolhe o
   serviço que tem coleta e avisa. O agendamento se acompanha no painel do
   Melhor Envio.

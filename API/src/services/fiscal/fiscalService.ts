@@ -6,8 +6,9 @@
 // (pergunta jurídica que o vendedor não sabe responder). O perfil fiscal é
 // DERIVADO dos documentos e decide a trava da nota no pedido:
 //
-//   nao_contribuinte    só CPF — nada a emitir (abaixo do teto, não é
-//                       contribuinte de IBS/CBS); não usa Correios
+//   nao_contribuinte    só CPF. Desde a D161 (2026-12-20) NÃO é mais aceito
+//                       no cadastro: é o valor de quem ainda não respondeu
+//                       (e de cadastros antigos, tratados como não respondidos)
 //   mei_dispensado_pf   CNPJ + MEI — dispensado para pessoa física; obrigado
 //                       se o comprador pedir ou for CNPJ; obrigado nos Correios
 //   produtor_ie         Inscrição Estadual de produtor rural, sem CNPJ — NFP-e
@@ -117,8 +118,10 @@ export class FiscalService {
         // (snapshot trocado, dado antigo), a baixa trava até a NF-e, nunca
         // "entrega sem nota" a uma empresa.
         if (args.compradorCnpj) return 'comprador_cnpj';
-        if (perfil === 'nao_contribuinte') return null; // não tem como emitir; no despacho vai com declaração de conteúdo (D112)
+        // Despacho: a etiqueta só sai com a chave da nota (D158), qualquer
+        // que seja o perfil de quem vende. Vem antes do atalho do informal.
         if (args.freteMetodo === 'correios') return 'correios';
+        if (perfil === 'nao_contribuinte') return null; // entrega em mãos e retirada: não tem como emitir, nada a exigir
         if (perfil === 'obrigado_sempre') return 'perfil';
         if (perfil === 'produtor_ie' && !this.produtorIeDispensadoPf()) return 'perfil';
         if (args.solicitada) return 'solicitada';
@@ -146,7 +149,7 @@ export class FiscalService {
      */
     static mensagemNota(motivo: MotivoNota): string {
         switch (motivo) {
-            case 'correios': return 'Envio pelos Correios: a lei exige nota fiscal nesta venda — anexe a chave ou o arquivo';
+            case 'correios': return 'Despacho: a etiqueta só é gerada com a nota fiscal — anexe a chave de 44 dígitos';
             case 'solicitada': return 'O comprador pediu nota fiscal — anexe a chave ou o arquivo';
             case 'comprador_cnpj': return 'Compra em nome de empresa: a lei exige NF-e (modelo 55) nesta venda — anexe a chave ou o arquivo';
             case 'perfil': return 'A lei exige nota fiscal nesta venda — anexe a chave ou o arquivo';
@@ -155,6 +158,17 @@ export class FiscalService {
     }
 
     // ── Com banco ────────────────────────────────────────────────────────────
+
+    /**
+     * O cadastro fiscal está respondido? (D161, 2026-12-20) Só com um
+     * documento que emite nota: MEI, CNPJ ou Inscrição Estadual. "Só CPF"
+     * deixou de ser resposta aceita: quem tinha respondido assim volta a ser
+     * tratado como quem ainda não respondeu, e precisa escolher uma das
+     * opções para continuar vendendo.
+     */
+    static respondido(row: { perfil_fiscal?: string | null; perfil_fiscal_em?: Date | null } | null | undefined): boolean {
+        return !!row?.perfil_fiscal_em && !!row.perfil_fiscal && row.perfil_fiscal !== 'nao_contribuinte';
+    }
 
     /** O gate de cadastro pode ser desligado em dev (default: exigido) — mesmo padrão de MARKETPLACE_EXIGIR_VENDEDOR_APROVADO. */
     static cadastroExigido(): boolean {
@@ -183,6 +197,11 @@ export class FiscalService {
     ) {
         if (!!alvo.usuarioId === !!alvo.grupoId) throw new ValidationError('Informe usuário OU grupo');
         const norm = this.normalizarDocumentos(docs);
+        // D161: não se vende mais só com CPF. Sem MEI, CNPJ nem Inscrição
+        // Estadual não há o que gravar.
+        if (norm.perfil_fiscal === 'nao_contribuinte') {
+            throw new ValidationError('Para vender na feirinha é preciso ter MEI, CNPJ ou Inscrição Estadual de produtor rural. Não é possível vender só com o CPF');
+        }
         const snapshot = {
             cnpj: norm.cnpj, razao_social: norm.razao_social, mei: norm.mei,
             inscricao_estadual: norm.inscricao_estadual, inscricao_estadual_uf: norm.inscricao_estadual_uf,
@@ -244,7 +263,7 @@ export class FiscalService {
         return {
             perfil_fiscal: row.perfil_fiscal,
             perfil_fiscal_em: row.perfil_fiscal_em,
-            respondido: row.perfil_fiscal_em != null,
+            respondido: this.respondido(row),
             cnpj: row.cnpj ? formatarCnpj(row.cnpj) : null,
             razao_social: row.razao_social,
             mei: row.mei,
@@ -265,10 +284,10 @@ export class FiscalService {
     static async exigirCadastro(alvo: { usuarioId?: string | null; grupoId?: string | null }): Promise<void> {
         if (!this.cadastroExigido()) return;
         const row = alvo.usuarioId
-            ? await prisma.usuario.findUnique({ where: { id: alvo.usuarioId }, select: { perfil_fiscal_em: true } })
-            : await prisma.grupo.findUnique({ where: { id: alvo.grupoId! }, select: { perfil_fiscal_em: true } });
+            ? await prisma.usuario.findUnique({ where: { id: alvo.usuarioId }, select: { perfil_fiscal: true, perfil_fiscal_em: true } })
+            : await prisma.grupo.findUnique({ where: { id: alvo.grupoId! }, select: { perfil_fiscal: true, perfil_fiscal_em: true } });
         if (!row) throw new NotFoundError(alvo.usuarioId ? 'Usuário' : 'Grupo');
-        if (row.perfil_fiscal_em) return;
+        if (this.respondido(row)) return;
         const grace = this.graceAte();
         if (grace && new Date() <= grace) {
             const aprovada = alvo.usuarioId
@@ -280,8 +299,8 @@ export class FiscalService {
         }
         throw new ValidationError(
             alvo.usuarioId
-                ? 'Responda o cadastro fiscal no seu perfil ("Qual destes você tem?") antes de continuar'
-                : 'Responda o cadastro fiscal do grupo antes de continuar',
+                ? 'Responda o cadastro fiscal no seu perfil ("Qual destes você tem?": MEI, CNPJ ou Inscrição Estadual) antes de continuar'
+                : 'Responda o cadastro fiscal do grupo (MEI, CNPJ ou Inscrição Estadual) antes de continuar',
         );
     }
 

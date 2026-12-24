@@ -4,6 +4,10 @@ import Joi from 'joi';
 const SLUG_REGEX = /^[a-z0-9-]+$/;
 
 // ── Path params ─────────────────────────────────────────────────────────────
+// A04-3 (2026-12-21): o serviço cria UMA linha por unidade de estoque; sem
+// teto, um anúncio com 50 milhões de unidades derrubava o servidor.
+export const ESTOQUE_MAX_POR_VARIANTE = 10_000;
+
 export const grupoIdParams = Joi.object({
     grupoId: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
         'string.guid': 'grupoId deve ser um UUID válido',
@@ -144,6 +148,8 @@ export const updateRecebimentoBody = Joi.object({
     cpf: Joi.string().trim().max(18).allow('', null).optional(),
     pix_key: Joi.string().trim().max(255).allow('', null).optional(),
     pix_key_type: Joi.string().trim().lowercase().valid('cpf', 'cnpj', 'email', 'telefone', 'aleatoria').allow('', null).optional(),
+    // A04-1: senha para trocar uma chave Pix que já existe.
+    senhaAtual: Joi.string().max(128).allow('', null).optional(),
 }).min(1).messages({
     'object.min': 'Ao menos um campo deve ser informado',
 });
@@ -197,6 +203,7 @@ export const updateGrupoBody = Joi.object({
     cnpj: Joi.string().trim().max(18).allow('', null).optional(),
     pix_key: Joi.string().trim().max(255).allow('', null).optional(),
     pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
+    senhaAtual: Joi.string().max(128).allow('', null).optional(),
     is_vendedor: Joi.boolean().optional(),
     // Vitrine pública em /g/<slug> (opt-out: o grupo nasce visível).
     perfil_publico: Joi.boolean().optional(),
@@ -822,7 +829,7 @@ const produtoVarianteItem = Joi.object({
     quantidade_por_unidade: Joi.number().positive().required(),
     rotulo:                 Joi.string().trim().max(120).allow('', null),
     preco:                  Joi.number().min(0).precision(2).required(),
-    quantidade_inicial:     Joi.number().integer().min(0).required(),
+    quantidade_inicial:     Joi.number().integer().min(0).max(ESTOQUE_MAX_POR_VARIANTE).required(),
 });
 
 /** Etiquetas (2026-10-26): nomes livres de até 40 letras. Anúncio: até 4
@@ -847,7 +854,7 @@ export const createProdutoBody = Joi.object({
     unidade:               Joi.string().trim().max(50),
     quantidade_por_unidade: Joi.number().positive(),
     rotulo:                Joi.string().trim().max(120).allow('', null),
-    quantidade_disponivel: Joi.number().integer().min(0),
+    quantidade_disponivel: Joi.number().integer().min(0).max(ESTOQUE_MAX_POR_VARIANTE),
     // Crioula-seed flags (MVP marketplace).
     semente_crioula:       Joi.boolean(),
     is_doacao:             Joi.boolean(),
@@ -880,7 +887,7 @@ export const updateProdutoBody = Joi.object({
     descricao:             Joi.string().trim().allow('', null).max(5000),
     preco:                 Joi.number().positive().precision(2),
     unidade:               Joi.string().trim().max(50),
-    quantidade_disponivel: Joi.number().integer().min(0),
+    quantidade_disponivel: Joi.number().integer().min(0).max(ESTOQUE_MAX_POR_VARIANTE),
     ativo:                 Joi.boolean(),
     // `destaque` NÃO entra aqui de propósito: a vitrine ordena por ele, e
     // qualquer vendedor que montasse o PUT à mão fixava o próprio anúncio no
@@ -903,8 +910,8 @@ export const updateProdutoBody = Joi.object({
         quantidade_por_unidade: Joi.number().positive().optional().allow(null),
         rotulo:                 Joi.string().trim().max(120).optional().allow('', null),
         preco:                  Joi.number().min(0).precision(2).optional().allow(null),
-        quantidade_inicial:     Joi.number().integer().min(0).optional().allow(null),
-        quantidade_disponivel:  Joi.number().integer().min(0).optional().allow(null),
+        quantidade_inicial:     Joi.number().integer().min(0).max(ESTOQUE_MAX_POR_VARIANTE).optional().allow(null),
+        quantidade_disponivel:  Joi.number().integer().min(0).max(ESTOQUE_MAX_POR_VARIANTE).optional().allow(null),
         ativo:                  Joi.boolean().optional().allow(null),
     })).max(50).optional(),
     // Provenance links — null clears, a uuid links (and publishes the record).

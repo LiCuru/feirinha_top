@@ -5,7 +5,6 @@
                 chave (44 dígitos, DV local) + anexar PDF/foto (bucket privado);
       comprador: estado + "Quero nota fiscal" quando `pode_solicitar` (MEI /
                  produtor dispensado), com o texto do plano B.4.
-    A trava de entregue/postado é do servidor; aqui só se explica.
   -->
   <div class="nf-bloco" :class="{ 'nf-pendente': dto.exigida && !dto.anexada }">
     <div class="nf-cabeca">
@@ -67,11 +66,10 @@
       <span v-if="erroServidor" class="nf-erro">{{ erroServidor }}</span>
       <details class="nf-ajuda">
         <summary>O que é a chave de acesso?</summary>
-        Toda nota eletrônica sai com uma chave de 44 dígitos, impressa no DANFE/cupom e no PDF — é o
-        "número" da nota em versão longa. É pública, não é segredo. Ao anexar o PDF ou uma foto da
-        nota, a chave é lida automaticamente (do texto, do código de barras ou do QR) sempre que
-        possível — cole aqui só se a leitura não der certo. O site nunca pede
-        certificado digital nem senha da SEFAZ.
+        É o código de 44 dígitos que identifica a nota. Procure por “Chave de acesso” no PDF ou
+        na nota impressa. Se você anexar o PDF ou uma foto, a Feirinha tenta ler a chave.
+        Se ela não aparecer, cole os dígitos aqui. Você não precisa informar a senha da SEFAZ
+        nem enviar o certificado digital.
         <router-link :to="{ name: 'ajuda-nota-fiscal' }">Saiba mais</router-link>
       </details>
     </div>
@@ -79,8 +77,8 @@
     <!-- Comprador: pedir -->
     <div v-if="papel === 'comprador' && dto.pode_solicitar" class="nf-form">
       <p class="nf-sub">
-        Este vendedor é dispensado de emitir nota para pessoa física, mas você tem direito a pedir.
-        Ao pedir, a nota passa a ser obrigatória antes de o pedido ser marcado como entregue.
+        Quer a nota deste pedido? Toque no botão abaixo para avisar quem vendeu.
+        A Feirinha avisa você quando a nota for anexada.
       </p>
       <n-button size="small" type="primary" secondary :loading="enviando" @click="solicitar">Quero nota fiscal</n-button>
       <span v-if="erroServidor" class="nf-erro">{{ erroServidor }}</span>
@@ -256,11 +254,12 @@ async function solicitar() {
 .nf-titulo { font-weight: 600; }
 .nf-linha { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nf-aviso { color: #f5b350; }
-.nf-sub { color: #777; font-size: 0.78rem; }
+.nf-sub { color: #c4c8cd; font-size: 0.78rem; }
 .nf-chave { font-size: 0.78rem; word-break: break-all; }
 .nf-form { display: flex; flex-direction: column; gap: 6px; }
 .nf-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
 .nf-erro { color: #d03050; font-size: 0.78rem; }
-.nf-ajuda { font-size: 0.78rem; color: #666; }
+.nf-ajuda { font-size: 0.78rem; color: #c4c8cd; }
+.nf-ajuda a { color: var(--cor-link); text-decoration: underline; }
 .nf-ajuda summary { cursor: pointer; }
 </style>

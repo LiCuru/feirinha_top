@@ -10,9 +10,9 @@
       Tier 2 (categorias): autorizações específicas (ex.: sementes crioulas)
   -->
   <n-modal :mask-closable="false"
-    :show="show"
+    :show="show && !jaPediu"
     preset="card"
-    title="Quero vender na feirinha"
+    :title="!loading && inscricaoFechada ? TITULO_VENDA_EM_TESTE : 'Quero vender na feirinha'"
     style="width: 92vw; max-width: 560px;"
     @update:show="(v: boolean) => emit('update:show', v)"
   >
@@ -20,25 +20,8 @@
     <!-- Teste fechado (D100): com o modo ligado no servidor, só quem a
          moderação convidou vê o formulário. Os outros leem o aviso — o
          servidor recusaria o pedido e o envio de documento de qualquer jeito. -->
-    <template v-else-if="tier && inscricaoFechada">
-      <n-alert type="info" :show-icon="false" data-test="inscricao-fechada">
-        <div class="campo-label" style="margin-bottom: 4px;">Inscrições fechadas durante o teste</div>
-        <p style="margin: 0;">
-          A {{ NOME_DA_FEIRINHA }} está em fase de teste: por enquanto só vende quem foi
-          convidado. As inscrições para todo mundo ainda estão sem data marcada; até lá
-          você pode comprar normalmente.
-        </p>
-      </n-alert>
-    </template>
+    <AvisoVendaEmTeste v-else-if="tier && inscricaoFechada" data-test="inscricao-fechada" />
     <template v-else-if="tier">
-      <!-- ── Intro enxuta ── -->
-      <div class="modal-intro">
-        <p>
-          Para vender na {{ NOME_DA_FEIRINHA }}, preencha o que falta abaixo e
-          confirme tudo de uma vez, no botão do fim.
-        </p>
-      </div>
-
       <!-- ── Formulário único (2026-12-13) ──
            Antes cada requisito tinha o próprio botão "Salvar". Agora os campos
            ficam numa coluna só, centralizada, e UM botão no fim grava tudo na
@@ -106,36 +89,32 @@
         <div class="campo" :class="{ ok: tier.anunciar.requisitos.entrega_configurada }">
           <div class="campo-titulo">Forma de entrega</div>
           <template v-if="!tier.anunciar.requisitos.entrega_configurada">
-            <p class="modal-sub">Marque ao menos uma: sem forma de entrega não dá para anunciar.</p>
             <!-- 2026-12-13: despacho ligado no perfil, mas a conta do Melhor
                  Envio não está conectada: ele não vale como forma de entrega. -->
             <div v-if="tier.anunciar.requisitos.despacho_sem_conta" class="aviso-despacho" data-test="onboarding-despacho-sem-conta">
-              O despacho por transportadora está ligado no seu perfil, mas a conta do
-              Melhor Envio não está conectada, então ele não vale. Conecte a conta em
-              Configurações → Despacho por transportadora, ou marque outra forma de
-              entrega aqui.
+              Sua conta do Melhor Envio não está conectada. Conecte a conta para enviar por transportadora ou escolha outra forma de entrega.
             </div>
             <div class="entrega-opcoes">
               <n-checkbox v-model:checked="entregaRetiradaForm" :disabled="confirmando" data-test="onboarding-retirada">O comprador retira comigo</n-checkbox>
               <n-checkbox v-model:checked="entregaLocalForm" :disabled="confirmando" data-test="onboarding-entrega-local">Eu entrego na cidade</n-checkbox>
               <!-- D117: despacho só existe pela conta do Melhor Envio de quem
                    vende. A opção some quando o servidor não tem a integração. -->
-              <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="onboarding-despacho">Vou despachar por transportadora (Melhor Envio)</n-checkbox>
+              <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="onboarding-despacho">Envio por transportadora (Melhor Envio)</n-checkbox>
             </div>
             <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" :min="0" :step="1" placeholder="Taxa da entrega na cidade (R$)" :disabled="confirmando" style="width: 100%;" />
             <div v-if="despachoForm && melhorEnvio.disponivel" class="aviso-despacho" data-test="onboarding-despacho-aviso">
               <template v-if="melhorEnvio.conectada">
-                ✓ Sua conta do Melhor Envio já está conectada. O despacho é ligado
-                junto com o resto, ao confirmar.
+                ✓ Sua conta do Melhor Envio já está conectada. Ao confirmar, você ativa o envio por transportadora.
               </template>
               <template v-else>
-                O despacho usa a <strong>sua</strong> conta do Melhor Envio (é gratuita):
-                o frete é calculado por ela e você gera a etiqueta do pedido com o
-                saldo da sua carteira de lá. A conta é conectada depois de confirmar,
-                em Configurações → Despacho por transportadora. Sem a conta conectada
-                o despacho não vale: se for a sua única forma de entrega, você só
-                consegue anunciar depois de conectar. Para anunciar antes disso,
-                marque também outra forma de entrega.
+                <!-- D159: conecta daqui, como no formulário do grupo (D145). A
+                     autorização acontece na página do Melhor Envio; o que já
+                     foi digitado fica guardado e o formulário reabre
+                     preenchido na volta. -->
+                <p>Conecte sua conta do Melhor Envio para calcular o frete. Criar a conta é grátis. Você paga a etiqueta com o saldo dessa conta.</p>
+                <p>Para gerar a etiqueta, compartilhamos com o Melhor Envio o nome, o CPF ou CNPJ, o telefone e o endereço de quem envia e de quem recebe.</p>
+                <n-button size="small" type="info" ghost class="conectar-me" :loading="conectandoMe" :disabled="confirmando || conectandoMe" data-test="onboarding-conectar-melhor-envio" @click="conectarMelhorEnvio">Conectar conta do Melhor Envio</n-button>
+                <p>Você vai autorizar a conexão no Melhor Envio. Quando voltar, seus dados continuarão preenchidos.</p>
               </template>
             </div>
             <span v-if="errosPasso.entrega" class="passo-erro" data-test="erro-entrega">{{ errosPasso.entrega }}</span>
@@ -147,21 +126,14 @@
            autorização específica é solicitada na tela de anúncio, onde o
            vendedor escolhe a categoria — aqui só confundia. -->
 
-      <!-- ── Quanto custa (D78, 2026-11-01): nada. ──
-           A Feirinha não cobra mensalidade nem comissão: o comprador paga por
-           Pix direto para quem vende. O site é custeado por doação, e as
-           contas ficam abertas no grupo da plataforma (D79). -->
-      <div class="form-central custo-bloco">
+      <!-- ── Quanto custa ── Na fase de teste não há mensalidade e o bloco
+           não aparece (retirado a pedido, 2026-12-23). Fora dela, a pessoa
+           lê a regra da mensalidade antes de pedir. -->
+      <div v-if="!faseDeTeste" class="form-central custo-bloco" data-test="custo-bloco">
         <div class="campo-titulo">
           Quanto custa vender
         </div>
-        <p v-if="faseDeTeste" class="modal-sub" data-test="custo-fase-teste">
-          Durante a fase de teste da {{ NOME_DA_FEIRINHA }} não há mensalidade. Quando ela
-          passar a valer, avisamos antes: o primeiro mês será de teste, sem custo,
-          e depois há uma mensalidade fixa de quem vende, sem comissão por venda.
-          Quem compra paga por Pix direto para você.
-        </p>
-        <p v-else class="modal-sub">
+        <p class="modal-sub">
           O primeiro mês é de teste, sem custo. Depois há uma mensalidade fixa de
           quem vende, sem comissão por venda: quem compra paga por Pix direto para
           você. O valor e como pagar ficam em Configurações → Mensalidade.
@@ -195,13 +167,13 @@
         <div class="form-central">
           <div class="campo">
             <div class="campo-titulo">Cadastro fiscal — qual destes você tem?</div>
-            <p class="modal-sub">Vender só com CPF vale; nota fiscal (MEI ou mais) só é obrigatória para vender para empresa (CNPJ).</p>
             <!-- A mesma pergunta do perfil. Sem botão próprio aqui: grava
                  sozinho ao marcar, e o botão do fim confere (salvarAgora). -->
             <div class="fiscal-caixa">
               <CadastroFiscalForm
                 ref="fiscalRef"
                 endpoint="/auth/perfil/cadastro-fiscal"
+                :rascunho="rascunhoFiscal"
                 sem-botao
                 @salvo="onCadastroFiscalSalvo"
               />
@@ -213,18 +185,17 @@
             <div class="campo-titulo">Documentos</div>
             <p class="modal-sub">
               Anexe um <strong>documento de identificação com foto</strong> (RG ou
-              CNH) e o seu <strong>CPF</strong> (se não constar no documento, anexe
-              os dois).
+              CNH) e o seu <strong>CPF</strong>.
             </p>
+            <!-- Prévia de cada documento escolhido (2026-12-20): a foto
+                 inteira, centrada, com teto de 320px e toque para ampliar,
+                 como a foto do pedido no card de Minhas compras. -->
+            <div v-for="(d, i) in docs" :key="d.imagem_id" class="doc-previa" data-test="doc-previa">
+              <img :src="d.preview" :alt="'Documento: ' + d.descricao" title="Toque para ampliar" data-lightbox @error="d.preview = ''" />
+              <span v-if="!d.preview" class="doc-previa-sem" data-test="doc-previa-sem">📎 {{ d.descricao }} (enviado)</span>
+              <n-button size="tiny" type="error" ghost :disabled="confirmando" data-test="doc-remover" @click="docs.splice(i, 1)">Remover</n-button>
+            </div>
             <div class="docs-upload">
-              <div
-                v-for="(d, i) in docs"
-                :key="i"
-                class="doc-thumb"
-                :style="{ backgroundImage: `url(${d.preview})` }"
-              >
-                <button class="doc-remove" type="button" @click="docs.splice(i, 1)">×</button>
-              </div>
               <label class="doc-add">
                 <input type="file" accept="image/*" hidden :disabled="uploadingDoc || confirmando" @change="onPickDocumento" />
                 <span v-if="uploadingDoc">…</span>
@@ -269,6 +240,24 @@
     </template>
   </n-modal>
 
+  <!-- Pedido já enviado e nada mais a preencher (2026-12-23): em vez do
+       formulário, uma janela curta dizendo que é só aguardar. -->
+  <n-modal
+    :show="show && jaPediu && confirmado === null"
+    preset="card"
+    title="Quero vender na feirinha"
+    style="width: 92vw; max-width: 420px;"
+    data-test="onboarding-ja-pediu"
+    @update:show="(v: boolean) => emit('update:show', v)"
+  >
+    <div class="confirmado-corpo">
+      <div class="confirmado-marca">✓</div>
+      <p><strong>Pedido para vender na {{ NOME_DA_FEIRINHA }} enviado.</strong></p>
+      <p>Aguardando aprovação da moderação.</p>
+      <n-button type="primary" block data-test="onboarding-ja-pediu-ok" @click="emit('update:show', false)">Entendi</n-button>
+    </div>
+  </n-modal>
+
   <!-- Confirmação do preenchimento (2026-12-13): janela própria, com um botão,
        em vez do aviso que some sozinho no canto da tela. -->
   <n-modal
@@ -294,9 +283,8 @@
         <p><strong>Seus dados foram salvos.</strong></p>
       </template>
       <p v-if="faltaConectarMelhorEnvio" class="modal-sub" data-test="onboarding-confirmado-melhor-envio">
-        Falta conectar a conta do Melhor Envio para o despacho valer:
-        Configurações → Despacho por transportadora. Se for a sua única forma
-        de entrega, você só consegue anunciar depois de conectar.
+        Para ativar o envio por transportadora, volte a “Forma de entrega” e conecte sua conta do Melhor Envio.
+        Se essa for sua única forma de entrega, conclua essa etapa para anunciar.
       </p>
       <n-button type="primary" block data-test="onboarding-confirmado-ok" @click="fecharConfirmado">Entendi</n-button>
     </div>
@@ -304,19 +292,21 @@
 </template>
 
 <script setup lang="ts">
+import AvisoVendaEmTeste, { TITULO_VENDA_EM_TESTE } from './AvisoVendaEmTeste.vue'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import InputCpf from './InputCpf.vue'
 import InputChavePix from './InputChavePix.vue'
 import { useRouter } from 'vue-router'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef, clearPersisted } from '../utils/persistState'
+import { guardarRascunhoPessoa, retomarRascunhoPessoa } from '../utils/rascunhoVendaPessoa'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { enviarDocumentoPedido } from '../utils/enviarDocumentoPedido'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
-import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
+import CadastroFiscalForm, { type CadastroFiscalDto, type RascunhoFiscal } from '../components/CadastroFiscalForm.vue'
 
 interface TierStatus {
   anunciar: {
@@ -453,6 +443,11 @@ async function carregar(silencioso = false) {
     if (tierRes.ok) {
       tier.value = await tierRes.json()
       if (tier.value?.anunciar.liberado) emit('liberado')
+      if (!silencioso) {
+        // Despacho já ligado, mas sem conta: a opção chega marcada, com o botão de conectar.
+        if (tier.value?.anunciar.requisitos.despacho_sem_conta) despachoForm.value = true
+        retomarRascunho()
+      }
     } else message.error('Falha ao carregar seu status de vendedor')
   } catch { message.error('Erro de conexão') }
   finally { loading.value = false }
@@ -544,9 +539,51 @@ const PIX_TIPOS = [
 const entregaRetiradaForm = ref(false)
 const entregaLocalForm = ref(false)
 const entregaLocalValorForm = ref<number | null>(null)
-/** "Vou despachar por transportadora (Melhor Envio)". */
+/** "Envio por transportadora (Melhor Envio)". */
 const despachoForm = ref(false)
-const fiscalRef = ref<{ salvarAgora?: () => Promise<boolean> } | null>(null)
+const fiscalRef = ref<{ salvarAgora?: () => Promise<boolean>; lerRascunho?: () => RascunhoFiscal } | null>(null)
+
+// ── Conectar o Melhor Envio sem perder o que foi digitado (D159) ────────────
+const conectandoMe = ref(false)
+const rascunhoFiscal = ref<RascunhoFiscal | null>(null)
+async function conectarMelhorEnvio() {
+  if (conectandoMe.value) return
+  conectandoMe.value = true
+  try {
+    const r = await api.post('/auth/melhor-envio/conectar', {})
+    const body = await r.json().catch(() => ({}))
+    if (!r.ok || typeof body?.url !== 'string') { message.error(body?.error ?? 'Não foi possível iniciar a conexão'); conectandoMe.value = false; return }
+    const guardou = guardarRascunhoPessoa({
+      nome: nomeForm.value, cpf: cpfForm.value, cep: cepForm.value, complemento: complementoForm.value,
+      whatsapp: whatsappForm.value, pix: pixForm.value, pixTipo: pixTipoForm.value,
+      retirada: entregaRetiradaForm.value, entregaLocal: entregaLocalForm.value, entregaLocalValor: entregaLocalValorForm.value,
+      fiscal: fiscalRef.value?.lerRascunho?.() ?? null,
+    }, window.location.pathname + window.location.search)
+    // Sem onde guardar, sair apagaria tudo: melhor ficar e avisar.
+    if (!guardou) { message.error('Este navegador não deixou guardar o que você preencheu. Confirme os dados primeiro e conecte depois, em Configurações.'); conectandoMe.value = false; return }
+    window.location.assign(body.url)
+  } catch { message.error('Erro de conexão'); conectandoMe.value = false }
+}
+function retomarRascunho() {
+  const c = retomarRascunhoPessoa()
+  rascunhoFiscal.value = c?.fiscal ?? null
+  if (!c) return
+  nomeForm.value = c.nome ?? ''
+  cpfForm.value = c.cpf ?? ''
+  complementoForm.value = c.complemento ?? ''
+  whatsappForm.value = c.whatsapp ?? ''
+  pixForm.value = c.pix ?? ''
+  pixTipoForm.value = c.pixTipo ?? null
+  entregaRetiradaForm.value = c.retirada === true
+  entregaLocalForm.value = c.entregaLocal === true
+  entregaLocalValorForm.value = c.entregaLocalValor ?? null
+  despachoForm.value = true
+  if (c.cep) void onCep(c.cep)
+}
+// Voltar pelo botão do navegador pode trazer a página congelada, com o botão ainda girando.
+const aoReaparecer = (e: PageTransitionEvent) => { if (e.persisted) conectandoMe.value = false }
+onMounted(() => window.addEventListener('pageshow', aoReaparecer))
+onBeforeUnmount(() => window.removeEventListener('pageshow', aoReaparecer))
 
 // CEP → rua, bairro e cidade. O servidor guarda só o CEP e o complemento e
 // tira o resto do próprio CEP; aqui a pessoa vê o que vai ficar gravado.
@@ -590,6 +627,8 @@ const faltaCampo = computed(() => {
   return faltaNome.value || !r.cpf_valido || !r.endereco_definido || !r.whatsapp_cadastrado || !t.receber.pix_configurado || !r.entrega_configurada
 })
 const temOQueConfirmar = computed(() => podeSolicitar.value || faltaCampo.value)
+/** Pedido na fila e nenhum campo em aberto: a janela curta toma o lugar do formulário. */
+const jaPediu = computed(() => !loading.value && solicitacaoStatus.value === 'pendente' && !faltaCampo.value)
 
 /** Confere tudo antes de gravar qualquer coisa; preenche `errosPasso`. */
 function validarTudo(): boolean {
@@ -663,7 +702,7 @@ async function confirmarTudo() {
     if (ok && podeSolicitar.value) {
       const gravou = fiscalRef.value?.salvarAgora ? await fiscalRef.value.salvarAgora() : cadastroFiscalRespondido.value
       if (!gravou && !cadastroFiscalRespondido.value) {
-        errosPasso.value.fiscal = 'Responda o cadastro fiscal: marque uma das opções (se não tiver nenhum documento, marque "Nenhum")'
+        errosPasso.value.fiscal = 'Responda o cadastro fiscal: marque uma das opções e informe o documento'
         ok = false
       }
     }
@@ -766,6 +805,15 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
   border-radius: 6px
   border: 1px solid rgba(112, 192, 232, 0.35)
   background: rgba(112, 192, 232, 0.08)
+  p
+    margin: 0 0 8px
+    &:last-child
+      margin-bottom: 0
+
+.conectar-me
+  display: flex
+  width: fit-content
+  margin: 0 auto 8px
 
 .fiscal-caixa
   text-align: left
@@ -802,19 +850,6 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
 
   .modal-sub
     margin: 0
-
-.modal-intro
-  margin-bottom: 14px
-  padding-bottom: 10px
-  border-bottom: 1px solid rgba(128, 128, 128, 0.25)
-
-  p
-    font-size: 0.85rem
-    opacity: 0.85
-    margin: 0 0 8px
-
-    &:last-child
-      margin-bottom: 0
 
 .tier-bloco
   margin-bottom: 10px
@@ -865,26 +900,29 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
   justify-content: center
   gap: 8px
 
-.doc-thumb
-  width: 64px
-  height: 64px
-  border-radius: 6px
-  background-size: cover
-  background-position: center
-  position: relative
+// Prévia do documento: o mesmo desenho da foto do pedido no card de Minhas
+// compras (`.conferencia-foto-midia`): centrada, teto de 320px, cantos
+// arredondados, toque para ampliar (data-lightbox → FotoLightbox).
+.doc-previa
+  max-width: 320px
+  margin: 0 auto 10px
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: 6px
+  img
+    max-width: 100%
+    border-radius: 6px
+    display: block
+    margin: 0 auto
+    cursor: zoom-in
+    &[src=""]
+      display: none
 
-.doc-remove
-  position: absolute
-  top: -6px
-  right: -6px
-  width: 20px
-  height: 20px
-  border-radius: 50%
-  border: none
-  background: rgba(0, 0, 0, 0.7)
-  color: #fff
-  cursor: pointer
-  line-height: 1
+.doc-previa-sem
+  font-size: 0.85rem
+  opacity: 0.8
+  overflow-wrap: anywhere
 
 .doc-add
   width: 64px

@@ -107,7 +107,8 @@ API/src/
 │   ├── gasto/       gastoService → unified ledger `atividade_financeira` (+ atividade_avulsa, hours)
 │   ├── producao/    producaoGrupoService (group production lens)
 │   ├── produtoArtesanal/, colheita/ (unidadeService)
-│   ├── marketplace/ produtoVendaService, compraService, carrinhoService, pixManualService,
+│   ├── marketplace/ produtoVendaService, compraService (porta de entrada; o código de cada
+│   │                assunto mora em compra*.ts, D154), carrinhoService, pixManualService,
 │   │                freteService/correios*, grupoRepasseService, assinaturaService,
 │   │                notificacaoService, realtimeBus (SSE), vendedor/grupo autorização…
 │   ├── fiscal/      fiscalService, documentos (cadastro fiscal, nota fiscal, CSV)
@@ -198,6 +199,7 @@ frontend/src/
 ├── posthog.ts                 # Optional analytics (VITE_POSTHOG_KEY)
 ├── environment/environment.ts # API base URL: VITE_API_URL → legacy ENDERECO_DE_REDE_DA_API → window.location.origin
 ├── views/                     # 27 page components
+│   └── mercado/               # a tela do Mercado em partes (D154): useMercado*.ts (lógica) + seções .vue
 │   Login, VerifyEmail, ResetPassword, TwoFactorRecovery, Privacidade, TermosEPolitica,
 │   AtualizarPerfil (/perfil, /grupos), MeusGrupos, AtualizarGrupo (/grupos/:grupoId),
 │   MinhasPlantas (/plantas, /gastos, /repasses, /zarc), AtualizarPlanta,

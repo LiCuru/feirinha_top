@@ -98,7 +98,7 @@ import {
 import {
     createProduto, listMeusProdutos, listProdutosProducao, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, getProdutoPublico, updateProduto, deleteProduto,
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico, setProdutoResponsavel,
-    setProdutoTags, listProdutoTags, setProdutoArtesanalTags, setProdutoTagsModeracao, listTagSugestoes,
+    setProdutoTags, listProdutoTags, setProdutoArtesanalTags, setProdutoTagsModeracao, devolverProdutoModeracao, listTagSugestoes,
     getCompra, listMinhasCompras, listMinhasVendas, listPendenciasColheitaGrupos,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, conferirPixCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
@@ -141,7 +141,7 @@ import {
 import {
     getGastosResumo, getGastosResumoMinhaParte, getGastosResumoComissao, listGastosExcluidos,
     listGastoAlvos, createGastoAlvoAtividade,
-    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, enviarComprovanteGasto, baixarComprovanteGasto, updateAtividadeFinanceira, moverGastos, listHorasPeriodo, restoreAtividadeFinanceira, removeAtividadeFinanceira,
+    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, enviarComprovanteGasto, baixarComprovanteGasto, updateAtividadeFinanceira, moverGastos, listHorasPeriodo, listCardsParaHoras, restoreAtividadeFinanceira, removeAtividadeFinanceira,
     createAtividadeAvulsa, renameAtividadeAvulsa, removeAtividadeAvulsa, setAtividadeAvulsaResponsavel,
     addImagemAtividadeAvulsa, removeImagemAtividadeAvulsa,
     addHorasTrabalhadas, updateHorasTrabalhadas, removeHorasTrabalhadas,
@@ -261,6 +261,7 @@ import { sessionCleanupService } from './services/infra/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/infra/passwordResetTokenCleanupService';
 import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAutoAceiteService';
 import { reembolsoEncerramentoService } from './services/marketplace/reembolsoEncerramentoService';
+import { rastreioPendenteService } from './services/marketplace/rastreioPendenteService';
 import { comprovanteRecusadoService } from './services/marketplace/comprovanteRecusadoService';
 import {
     enviarDocumentoIdentidade, getIdentidade, listIdentidades, dadosIdentidade, aprovarIdentidade, rejeitarIdentidade,
@@ -286,6 +287,7 @@ import { contaExclusaoService } from './services/user/contaExclusaoService';
 import { securityAlertHistoricoService } from './services/infra/securityAlertHistoricoService';
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 import { exigirConfiguracaoSegura } from './utils/configGuard';
+import { cifrarSementesAntigas } from './utils/semente2fa';
 import { reservaExpiracaoService } from './services/marketplace/reservaExpiracaoService';
 import { pixBancoVarreduraService } from './services/marketplace/pixBanco/pixBancoVarreduraService';
 import { paginaPixSimulador, pagarPixSimulador } from './controllers/pixSimulador.controllers';
@@ -559,12 +561,14 @@ app.use((req: express.Request & { user?: { id: string } }, res: express.Response
     next();
 });
 
-// Apply global sanitization middleware
-app.use(sanitizeBody);
-
 // Global rate limiter — safety net for every route.
 // Per-route limiters are tighter and fire before this ceiling is reached.
+// Vem ANTES do saneamento (A03-1, 2026-12-21): quem bate no teto não chega a
+// gastar processamento com o corpo do pedido.
 app.use(globalRateLimiter);
+
+// Apply global sanitization middleware
+app.use(sanitizeBody);
 
 // Start a per-request AsyncLocalStorage context for auto-detecting touched DB tables.
 app.use(initRequestContext);
@@ -600,6 +604,13 @@ const cnpjPreenchimentoLimiter = createUserRateLimiter(10 * 60 * 1000, 10, 'Máx
 const cpfCorrecaoLimiter = createUserRateLimiter(60 * 60 * 1000, 5, 'Máximo 5 pedidos de correção de CPF por hora');
 const uploadImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
+
+// A01-2 / A01-3 (2026-12-21): bloquear e convidar eram usados em série para
+// colher dados de outras contas; um teto por conta tira a escala.
+// A04-2: fechar pedido reserva estoque na hora e não custa nada a quem pede.
+const checkoutLimiter = createUserRateLimiter(10 * 60 * 1000, 20, 'Máximo 20 fechamentos de pedido a cada 10 minutos');
+const bloquearPessoaLimiter = createUserRateLimiter(60 * 60 * 1000, 30, 'Máximo 30 bloqueios por hora');
+const convidarParaGrupoLimiter = createUserRateLimiter(60 * 60 * 1000, 60, 'Máximo 60 convites e concessões de acesso por hora');
 
 // Content management limiters
 const deleteImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
@@ -836,7 +847,7 @@ taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A
 // Histórico de acessos de um membro (o "i") e quem já saiu do grupo (2026-10-22).
 taskRouter.get('/auth/grupos/:grupoId/members/antigos',                     ...A, validateParams(grupoIdParams),    listGrupoExMembros);
 taskRouter.get('/auth/grupos/:grupoId/members/:usuarioId/historico',        ...A, validateParams(grupoMembroParams), getGrupoMembroHistorico);
-taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
+taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, convidarParaGrupoLimiter, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId',                  ...A, validateParams(grupoGrantParams), revokeGrupoMemberAccess);
 // Pessoas do grupo (D42): quem produz/vende pelo grupo, com ou sem conta.
 // Listar = qualquer membro; gerir = canManage (quadro de membros).
@@ -969,6 +980,8 @@ taskRouter.get   ('/auth/tags',                            ...A,                
 taskRouter.get   ('/auth/tags/sugestoes',                  ...A,                                                                       listTagSugestoes);
 // Moderação da plataforma corrige as etiquetas de qualquer anúncio (2026-11-19).
 taskRouter.put   ('/auth/moderacao/produtos/:produtoId/tags', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(produtoIdParams), validateBody(produtoTagsBody), setProdutoTagsModeracao);
+// A01-1: só a moderação desfaz a própria retirada de um anúncio.
+taskRouter.post  ('/auth/moderacao/produtos/:produtoId/devolver', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(produtoIdParams), validateBody(moderacaoMotivoBody), devolverProdutoModeracao);
 taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/tags', ...A, validateParams(produtoArtesanalIdParams), validateBody(produtoArtesanalTagsBody), setProdutoArtesanalTags);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
@@ -1135,7 +1148,7 @@ taskRouter.get   ('/auth/compras/vendas/resumo-fiscal', ...A,                   
 // /auth/compras/:compraId para "entregas" não ser capturado como compraId.
 taskRouter.get   ('/auth/compras/entregas',            ...A,                                                      listEntregas);
 taskRouter.get   ('/auth/compras/entregas/historico',  ...A,                                                      listEntregasHistorico);
-taskRouter.post  ('/auth/compras/carrinho',          ...A, validateBody(createCarrinhoBody),                      createCarrinho);
+taskRouter.post  ('/auth/compras/carrinho',          ...A, checkoutLimiter, validateBody(createCarrinhoBody),                      createCarrinho);
 // Avaliação de entrega do carrinho — métodos por vendedor (local × correios
 // com cotação) + itens sem opção de entrega para o endereço do comprador.
 taskRouter.post  ('/auth/compras/frete',             ...A, validateBody(avaliarFreteBody),                        avaliarFrete);
@@ -1245,7 +1258,10 @@ taskRouter.post  ('/auth/compras/:compraId/nota-fiscal',         ...A, uploadIma
 taskRouter.get   ('/auth/compras/:compraId/nota-fiscal/arquivo', ...A, validateParams(compraIdParams),                 baixarNotaFiscalCompra);
 taskRouter.post  ('/auth/compras/:compraId/solicitar-nota',      ...A, validateParams(compraIdParams),                 solicitarNotaFiscalCompra);
 // Exportação fiscal por período (operador) — grava admin_action_log.
-taskRouter.get   ('/auth/admin/fiscal/operacoes.csv',            ...A, requireGrant('moderacao', 'gerenciar'),         baixarCsvFiscal);
+// A01-15 (2026-12-21): a exportação em CSV (sem botão desde a D148) entrega o CPF
+// de quem comprou em massa; passa a exigir a MESMA permissão da DIMP — a da
+// operadora (`mensalidades / gerenciar`) —, não mais a da moderação.
+taskRouter.get   ('/auth/admin/fiscal/operacoes.csv',            ...A, requireGrant('mensalidades', 'gerenciar'),      baixarCsvFiscal);
 taskRouter.post  ('/auth/compras/:compraId/reverter',...A, validateParams(compraIdParams),                        reverterCompra);
 taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams), validateBody(cancelarCompraBody), cancelarCompra);
 // Reembolsar aceita multipart com `file` (comprovante da transferência) — no
@@ -1282,7 +1298,7 @@ taskRouter.post  ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParam
 // seguir continua desmontado — nenhuma tela usa.
 const denunciaUsuarioLimiter = createUserRateLimiter(60 * 60 * 1000, 10, 'Máximo 10 denúncias por hora');
 taskRouter.get   ('/auth/block',                                   ...A,                                                                                        listBlocked);
-taskRouter.post  ('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),     validateBody(blockUserBody),                    blockUser);
+taskRouter.post  ('/auth/block/:targetUserId',                     ...A, bloquearPessoaLimiter, validateParams(targetUserIdParams), validateBody(blockUserBody),          blockUser);
 taskRouter.delete('/auth/block/:targetUserId',                     ...A, validateParams(targetUserIdParams),                                                     unblockUser);
 taskRouter.post  ('/auth/usuarios/:targetUserId/denuncias',        ...A, denunciaUsuarioLimiter, validateParams(targetUserIdParams), validateBody(reportUserBody), reportUser);
 taskRouter.get   ('/auth/denuncias-usuarios',                      ...A, requireGrant('moderacao', 'gerenciar'),                                                 listDenunciasUsuario);
@@ -1398,6 +1414,7 @@ taskRouter.post  ('/auth/gastos/atividades/:atividadeId/restore',               
 taskRouter.delete('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams),                                    removeAtividadeFinanceira);
 // Horas trabalhadas num produto ("+ hr trabalhada"): só tempo; o resumo deriva R$/h.
 taskRouter.post  ('/auth/gastos/horas',                                                              ...A,                                       validateBody(addHorasTrabalhadasBody),  addHorasTrabalhadas);
+taskRouter.get   ('/auth/gastos/horas/cards',                                                        ...A,                                                                              listCardsParaHoras);
 taskRouter.get   ('/auth/gastos/horas/periodo',                                                      ...A,                                                                              listHorasPeriodo);
 taskRouter.put   ('/auth/gastos/horas/:registroId',                                                  ...A, validateParams(horasTrabalhadasParams), validateBody(updateHorasTrabalhadasBody), updateHorasTrabalhadas);
 taskRouter.delete('/auth/gastos/horas/:registroId',                                                  ...A, validateParams(horasTrabalhadasParams),                                       removeHorasTrabalhadas);
@@ -2112,6 +2129,10 @@ if (process.env.NODE_ENV !== 'test') {
   const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server is running on port ${PORT}`);
+
+    // Sementes de 2FA que ainda estão em claro no banco são cifradas aqui
+    // (só com TWO_FACTOR_SECRET_KEY no env; A02-1).
+    cifrarSementesAntigas().catch((e) => console.error('[2fa] falha ao cifrar sementes antigas:', e?.message));
     
     // Start session cleanup service (cleanup expired sessions every hour)
     const cleanupInterval = parseInt(process.env.SESSION_CLEANUP_INTERVAL_MS || '3600000', 10);
@@ -2123,6 +2144,8 @@ if (process.env.NODE_ENV !== 'test') {
     // Aceite automático de devoluções silenciosas (CDC art. 49) — a cada hora.
     devolucaoAutoAceiteService.start();
     reembolsoEncerramentoService.start();
+    // Código de rastreio dos pedidos postados com etiqueta — a cada hora.
+    rastreioPendenteService.start();
     comprovanteRecusadoService.start();
     // Pedidos que nunca foram pagos devolvem o estoque reservado.
     reservaExpiracaoService.start();
@@ -2156,6 +2179,7 @@ process.on('SIGTERM', () => {
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
   reembolsoEncerramentoService.stop();
+  rastreioPendenteService.stop();
   comprovanteRecusadoService.stop();
   reservaExpiracaoService.stop();
   pixBancoVarreduraService.stop();
@@ -2174,6 +2198,7 @@ process.on('SIGINT', () => {
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
   reembolsoEncerramentoService.stop();
+  rastreioPendenteService.stop();
   comprovanteRecusadoService.stop();
   reservaExpiracaoService.stop();
   pixBancoVarreduraService.stop();

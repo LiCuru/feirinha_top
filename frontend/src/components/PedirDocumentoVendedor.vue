@@ -9,19 +9,20 @@
     D136 (2026-12-13): o mesmo para o pedido de venda de um GRUPO (`alvo="grupo"`).
   -->
   <div class="pedir-doc">
-    <n-button type="info" ghost size="small" :disabled="disabled" data-test="pedir-doc-abrir" @click="aberto = !aberto">
-      {{ jaPedido ? 'Pedir outro documento' : 'Pedir documento' }}
+    <n-button type="info" ghost size="small" :disabled="disabled || enviando" :aria-expanded="aberto" data-test="pedir-doc-abrir" @click="aberto = !aberto">
+      {{ aberto ? 'Fechar formulário' : jaPedido ? 'Pedir outro documento' : 'Pedir documento' }}
     </n-button>
     <div v-if="aberto" class="pedir-doc-form" data-test="pedir-doc-form">
+      <span v-if="jaPedido">O novo pedido substitui o anterior.</span>
       <label class="pedir-doc-campo">
         <span>Qual documento falta?</span>
-        <n-input v-model:value="documento" size="small" maxlength="120" placeholder="Ex.: foto do CPF" data-test="pedir-doc-documento" />
+        <n-input :disabled="enviando || disabled" v-model:value="documento" size="small" maxlength="120" placeholder="Ex.: foto do CPF" data-test="pedir-doc-documento" />
       </label>
       <label class="pedir-doc-campo">
         <span>{{ alvo === 'grupo' ? 'Mensagem para o grupo (quem administra vai ler)' : 'Mensagem para a pessoa (ela vai ler)' }}</span>
-        <n-input v-model:value="mensagem" type="textarea" size="small" :rows="3" maxlength="1000" show-count placeholder="Ex.: o RG enviado não mostra o CPF. Mande uma foto do cartão do CPF ou da CNH." data-test="pedir-doc-mensagem" />
+        <n-input :disabled="enviando || disabled" v-model:value="mensagem" type="textarea" size="small" :rows="3" maxlength="1000" show-count placeholder="Ex.: o RG enviado não mostra o CPF. Mande uma foto do cartão do CPF ou da CNH." data-test="pedir-doc-mensagem" />
       </label>
-      <n-button type="info" ghost size="small" :loading="enviando" :disabled="enviando || !documento.trim() || !mensagem.trim()" data-test="pedir-doc-enviar" @click="enviar">
+      <n-button type="info" ghost size="small" :loading="enviando" :disabled="disabled || enviando || !documento.trim() || !mensagem.trim()" data-test="pedir-doc-enviar" @click="enviar">
         Enviar pedido
       </n-button>
     </div>
@@ -51,7 +52,7 @@ const mensagem = ref('')
 const enviando = ref(false)
 
 async function enviar() {
-  if (!documento.value.trim() || !mensagem.value.trim() || enviando.value) return
+  if (props.disabled || !documento.value.trim() || !mensagem.value.trim() || enviando.value) return
   enviando.value = true
   try {
     const base = props.alvo === 'grupo' ? '/auth/grupo-vendedor/autorizacao' : '/auth/vendedor/autorizacao'
@@ -71,6 +72,6 @@ async function enviar() {
 
 <style scoped>
 .pedir-doc { display: contents; }
-.pedir-doc-form { flex: 0 0 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; text-align: left; }
+.pedir-doc-form { width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; margin-top: 8px; text-align: left; }
 .pedir-doc-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 </style>

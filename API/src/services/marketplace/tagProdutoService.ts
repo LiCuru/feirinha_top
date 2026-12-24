@@ -170,11 +170,25 @@ export class TagProdutoService {
         const pv = await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true } });
         if (!pv) throw new NotFoundError('Produto');
         const dono: DonoTag = pv.grupo_vendedor_id ? { grupoId: pv.grupo_vendedor_id } : { usuarioId: pv.usuario_vendedor_id! };
-        const atuais = (await prisma.produtoVendaTag.findMany({ where: { produto_id: produtoId }, select: { tag_id: true } })).map((a) => a.tag_id);
-        return this.substituir(dono, atuais, nomesCrus, userId, MAX_POR_ANUNCIO, {
+        const antes = await prisma.produtoVendaTag.findMany({ where: { produto_id: produtoId }, select: { tag_id: true, tag: { select: { nome: true } } } });
+        const atuais = antes.map((a) => a.tag_id);
+        const depois = await this.substituir(dono, atuais, nomesCrus, userId, MAX_POR_ANUNCIO, {
             tirar: (tx, ids) => tx.produtoVendaTag.deleteMany({ where: { produto_id: produtoId, tag_id: { in: ids } } }),
             por: (tx, ids) => tx.produtoVendaTag.createMany({ data: ids.map((tag_id) => ({ produto_id: produtoId, tag_id, created_by: userId })) }),
         });
+        // Histórico do anúncio (2026-12-20): cada etiqueta posta ou tirada vira
+        // um evento, com o nome dela e quem mexeu. Vale para o cadastro, a
+        // edição, a janela de etiquetas do card e a correção pela moderação.
+        const idsDepois = new Set(depois.map((t) => t.id));
+        const idsAntes = new Set(atuais);
+        const eventos = [
+            ...antes.filter((a) => !idsDepois.has(a.tag_id)).map((a) => ({ tipo: 'etiqueta_removida', detalhe: a.tag.nome })),
+            ...depois.filter((t) => !idsAntes.has(t.id)).map((t) => ({ tipo: 'etiqueta_adicionada', detalhe: t.nome })),
+        ];
+        if (eventos.length) {
+            await prisma.produtoEvento.createMany({ data: eventos.map((e) => ({ produto_id: produtoId, tipo: e.tipo, detalhe: e.detalhe, created_by: userId })) });
+        }
+        return depois;
     }
 
     /**

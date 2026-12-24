@@ -9,12 +9,15 @@
 import { ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
-defineProps<{
+// O padrão `undefined` é necessário: sem ele o Vue converte uma propriedade
+// booleana ausente em `false`, e a etiqueta "Aceite pendente" aparecia mesmo
+// em quem não passava `aceito` (a tela de Termos, 2026-12-22).
+withDefaults(defineProps<{
   titulo: string
   texto: string | null
   /** Versão atual aceita? `undefined` = não mostra a etiqueta. */
   aceito?: boolean
-}>()
+}>(), { aceito: undefined })
 
 const aberto = ref(false)
 useBackButtonClose(aberto)
@@ -23,7 +26,7 @@ useBackButtonClose(aberto)
 <template>
   <div class="doc-legal" data-test="doc-legal">
     <n-button type="info" ghost class="doc-legal-botao" :disabled="!texto" data-test="doc-legal-abrir" @click="aberto = true">
-      Ler: {{ titulo }}
+      {{ titulo }}
     </n-button>
     <span v-if="!texto" class="doc-legal-vazio">Nenhuma versão publicada</span>
     <n-tag v-else-if="aceito !== undefined" size="small" :type="aceito ? 'success' : 'warning'">

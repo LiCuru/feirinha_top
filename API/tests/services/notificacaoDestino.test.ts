@@ -129,7 +129,8 @@ describe('destinosDe — lente e URL de cada notificação', () => {
         ]);
         expect(ident).toMatchObject({ url: `/entregador?aviso=${id}`, lente: 'eu' });
         expect(pessoa).toMatchObject({ url: `/mercado?aba=inicio&aviso=${id}`, lente: 'eu' });
-        expect(grupo).toMatchObject({ url: `/mercado?aba=inicio&aviso=${id}`, lente: grupoId });
+        // 2026-12-20: a venda do grupo aprovada abre o "Anunciar produto" na lente do grupo.
+        expect(grupo).toMatchObject({ url: `/mercado?anunciar=novo&aviso=${id}`, lente: grupoId });
         expect(recusa.url).toBeNull();
         expect(antiga.url).toBeNull();
     });

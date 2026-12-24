@@ -18,83 +18,13 @@
           cultivo" was removed on 2026-10-12 (D63).
         -->
         <Teleport to="#topmenu-actions-slot">
-            <n-tabs
+            <AbasMenu
                 :value="activeSubTab"
-                type="line"
-                justify-content="space-evenly"
+                :abas="abasProducao"
+                :ordem="ordemProducao"
                 class="plantas-subtabs"
                 @update:value="onSubTabChange"
-            >
-                <!-- Ordem (2026-10-17, pedido da operadora): Finanças do grupo é
-                     a aba mais à direita; à esquerda dela, Minhas finanças; à
-                     esquerda, Produção. Igual nas duas lentes — na pessoal a
-                     aba "gastos" JÁ É Minhas finanças e fica na ponta direita.
-                     ZARC e Repasses (só lente) ficam à esquerda de Produção.
-                     A ordem do swipe (useSubTabSwipe) espelha esta faixa. -->
-                <!-- D79: na lente de CONSULTA (prestação de contas) só Finanças existe. -->
-                <!-- 2026-12-12: só com o risco ZARC ligado no servidor (ZARC_E_CLIMA). -->
-                <n-tab-pane v-if="!emConsulta && zarcEClima" name="zarc">
-                    <template #tab>
-                        <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
-                            <svg viewBox="0 0 15 15" fill="none">
-                                <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
-                            </svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <!-- Repasses do grupo — its own tab immediately right of Finanças.
-                     SÓ na lente de grupo: repasses são a relação do membro com
-                     aquele grupo (partição das finanças); a lente pessoal não
-                     tem a aba. -->
-                <n-tab-pane v-if="mostrarRepasses && !emConsulta" name="repasses">
-                    <template #tab>
-                        <n-icon :size="20" title="Repasses do grupo" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24">
-                                <path fill="currentColor" d="M2 7h13v3l5-4-5-4v3H2v2Zm20 8H9v-3l-5 4 5 4v-3h13v-2Z"/>
-                            </svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <!-- Doors visible under the lens: the production tab exists
-                     for every member; without a `producao` grant the screen
-                     explains itself (empty state + "Pedir acesso"). -->
-                <n-tab-pane v-if="!emConsulta" name="plantas">
-                    <template #tab>
-                        <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minha produção'" style="vertical-align: middle;">
-                            <!-- 2026-11-29: o mesmo glifo do botão "+ adicionar produção". -->
-                            <span class="produto-artesanal-icon" />
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <!-- Minhas finanças SOB A LENTE — the member's own slice of the
-                     group (quinhão + entregas), right of Finanças do grupo.
-                     Every member has one, so the door is always there under
-                     the lens; it replaced the Nossas/Minhas toggle that lived
-                     in GastosResumo's bottom bar until 2026-10-13. -->
-                <n-tab-pane v-if="grupoContexto && !emConsulta" name="minhas-financas">
-                    <template #tab>
-                        <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
-                            <IconeAba nome="financas-minhas" />
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <!-- Finanças sits immediately right of Minhas plantas: it totals
-                     the gastos/ganhos recorded against the plantios, colheitas
-                     and processamentos on that first tab, so the two belong
-                     side by side. (It was the last tab in this strip until
-                     2026-07-29.)
-                     Under the group lens the glyph is cifrão + grupo ("Finanças
-                     do grupo"); on the personal lens, cifrão + pessoa ("Minhas
-                     finanças"). Glyphs live in IconeAba so the TituloSticky
-                     draws the same ones. -->
-                <n-tab-pane name="gastos">
-                    <template #tab>
-                        <n-icon :size="20" :title="grupoContexto ? 'Finanças do grupo' : 'Minhas finanças'" style="vertical-align: middle;">
-                            <IconeAba :nome="grupoContexto ? 'financas-grupo' : 'financas-minhas'" />
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-            </n-tabs>
+            />
         </Teleport>
 
         <!-- Each sub-view renders alone: wrapping each tree in v-if keeps
@@ -131,7 +61,7 @@
                 </p>
             </div>
             <div class="container zarc-hub">
-                <button class="zarc-hub-opcao" :class="{ 'lente-grupo': grupoContexto }" @click="router.push({ name: 'o-que-plantar' })">
+                <button class="zarc-hub-opcao" @click="router.push({ name: 'o-que-plantar' })">
                     <n-icon :size="26" class="zarc-hub-icone">
                         <svg viewBox="0 0 15 15" fill="none">
                             <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
@@ -140,7 +70,7 @@
                     <span class="zarc-hub-titulo">risco ZARC das espécies</span>
                     <span class="zarc-hub-desc">Escolha o município e veja quais espécies têm janela de plantio aberta agora.</span>
                 </button>
-                <button class="zarc-hub-opcao" :class="{ 'lente-grupo': grupoContexto }" @click="router.push({ name: 'risco-zarc-especie' })">
+                <button class="zarc-hub-opcao" @click="router.push({ name: 'risco-zarc-especie' })">
                     <n-icon :size="26" class="zarc-hub-icone">
                         <svg viewBox="0 0 15 15" fill="none">
                             <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
@@ -170,6 +100,9 @@
             <!-- Lente do grupo: tudo aqui é do grupo, mas cada planta/produto
                  guarda quem cadastrou — o filtro responde "o que é de cada um"
                  sem misturar partições (a lente pessoal nunca mostra grupo). -->
+            <!-- 2026-12-22 (pedido dela): os dois filtros de pessoa empilhados,
+                 centralizados, com 25px entre eles e a cara retrô do app. -->
+            <div v-if="grupoContexto && (autoresOptions.length > 1 || responsaveisOptions.length > 1)" class="filtros-de-pessoa" data-test="filtros-de-pessoa">
             <n-select
                 v-if="grupoContexto && autoresOptions.length > 1"
                 v-model:value="autorFiltro"
@@ -190,6 +123,7 @@
                 class="autor-filtro"
                 data-test="filtro-responsavel"
             />
+            </div>
             <n-modal :mask-closable="false" v-model:show="showTrocarResp" preset="card" title="De quem é" style="width: 92vw; max-width: 380px;">
                 <!-- 2026-10-23: vale também para o anúncio. Na produção a opção vazia já é
                      "Do grupo"; no anúncio a vazia é "quem publicou" e "Do grupo (sem produtor)"
@@ -261,7 +195,7 @@
                 </n-space>
             </n-modal>
 
-            <n-card class="plantas-card" size="small">
+            <n-card class="plantas-card" size="small" :bordered="false">
                 <n-spin v-if="loading" />
                 <template v-else>
                     <!-- The add actions live ONLY in the persistent bottom bar
@@ -360,6 +294,9 @@
                                                 <span class="produto-seller-nome titulo-nome">{{ an.titulo ?? '(sem título)' }}</span>
                                             </div>
                                             <span class="titulo-autor anuncio-sub">produto do mercado</span>
+                                            <!-- 2026-12-22: mexer no anúncio (vincular produção incluída) devolve o
+                                                 anúncio de grupo à fila de aprovação; o card continua aqui com o aviso. -->
+                                            <span v-if="an.aprovacao_pendente" class="titulo-autor anuncio-sub" style="color: #ffcd7e;" data-test="anuncio-aprovacao-pendente">aguardando aprovação do grupo para voltar ao Mercado</span>
                                         </div>
                                     </div>
                                     <div style="display: flex; align-items: center; gap: 8px;">
@@ -704,9 +641,9 @@
                         v-if="produtos.length === 0 && !semAcessoPlantas && anunciosProducao.length === 0"
                         :description="grupoContexto
                             ? (podeEditar
-                                ? 'O grupo ainda não tem produção — cadastre no botão “+ adicionar produção” abaixo, ou compartilhe uma produção sua pela lente pessoal (ícone de grupo no card)'
+                                ? 'O grupo ainda não tem produção. Ela aparece aqui quando o grupo tiver um produto anunciado: o “+ produção” fica no card do anúncio. Você também pode compartilhar uma produção sua pela lente pessoal (ícone de grupo no card)'
                                 : 'O grupo ainda não cadastrou nenhuma produção')
-                            : 'Você ainda não cadastrou nenhuma produção — use o botão “+ adicionar produção” abaixo'"
+                            : 'Você ainda não tem produção. Ela aparece aqui quando você tiver um produto anunciado: o “+ produção” fica no card do anúncio.'"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
@@ -868,108 +805,16 @@
             </template>
         </n-modal>
 
-        <!-- ── Cadastrar produção (produto artesanal) ────────────────────── -->
-        <n-modal v-model:show="showProdutoCreate" :mask-closable="false">
-            <n-card style="width: 92vw; max-width: 460px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
-                <!-- Título no desenho dos botões do menu inferior: ícone grande
-                     em cima, dizeres menores embaixo; ✕ no canto superior direito. -->
-                <template #header>
-                    <div class="modal-titulo-menu">
-                        <n-icon :size="34"><span class="produto-artesanal-icon" /></n-icon>
-                        <span class="modal-titulo-menu-texto">+ produção</span>
-                    </div>
-                </template>
-                <template #header-extra>
-                    <n-button text :disabled="produtoCreating" @click="cancelProdutoCreate">
-                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
-                    </n-button>
-                </template>
-                <n-space vertical size="medium" align="stretch">
-                    <!-- Fotos — no topo, mesmo carrossel dos modais de lançamento
-                         de Minhas finanças (GastosResumo). Locais (object URL)
-                         até o Cadastrar subir tudo junto. -->
-                    <n-carousel
-                        v-if="produtoFiles.length > 0"
-                        :show-dots="produtoFiles.length > 1"
-                        :show-arrow="produtoFiles.length > 1"
-                        :autoplay="false"
-                        class="novo-foto-carousel carousel-fit"
-                    >
-                        <div v-for="(url, i) in produtoFilePreviews" :key="url" class="novo-foto-slide carousel-fit-slide">
-                            <img :src="url" alt="Pré-visualização" />
-                            <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="produtoCreating" @click="removeProdutoFileAt(i)">×</button>
-                        </div>
-                    </n-carousel>
-                    <BotaoAdicionarFoto multiple :disabled="produtoCreating" class="foto-add-atividade" @change="onProdutoFileSelected" />
-
-                    <ResponsavelSelect v-model="produtoForm.responsavel_pessoa_id" :disabled="produtoCreating" />
-                    <n-input
-                        v-model:value="produtoForm.nome"
-                        placeholder="Nome da produção (ex: tomate, geleia de pitanga)"
-                        :disabled="produtoCreating"
-                        maxlength="255"
-                        show-count
-                    />
-                    <n-input
-                        v-model:value="produtoForm.descricao"
-                        type="textarea"
-                        placeholder="Descrição (opcional)"
-                        :disabled="produtoCreating"
-                        :autosize="{ minRows: 3, maxRows: 6 }"
-                        maxlength="5000"
-                        show-count
-                    />
-                    <!-- Etiquetas (2026-11-27): a produção escolhe a categoria no
-                         cadastro, como o anúncio escolhe a produção no dele. São as
-                         mesmas etiquetas dos anúncios. -->
-                    <div data-test="produto-tags">
-                        <div style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 4px;">Etiquetas (categorias)</div>
-                        <n-dynamic-tags :value="produtoForm.tags ?? []" :max="10" :input-props="{ maxlength: 40 }" class="etiquetas-campo" :disabled="produtoCreating" @update:value="(v: string[]) => produtoForm.tags = v"><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="produtoForm.tags ?? []" /></template></n-dynamic-tags>
-                        <div v-if="etiquetasSugeridas.length" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
-                            <n-tag v-for="t in etiquetasSugeridas" :key="t.id" size="small" round :bordered="false" class="etiqueta" style="cursor: pointer;" data-test="produto-tag-sugerida" @click="produtoForm.tags = [...(produtoForm.tags ?? []), t.nome]">+ {{ t.nome }}</n-tag>
-                        </div>
-                        <div style="font-size: 0.8rem; opacity: 0.65; margin-top: 4px;">Ex.: hortaliças, doces, artesanato. São as mesmas etiquetas dos seus anúncios; em Finanças cada uma soma o que a categoria vendeu e gastou.</div>
-                    </div>
-
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="produtoCreating" @click="cancelProdutoCreate">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :loading="produtoCreating"
-                            :disabled="!canSubmitProduto"
-                            @click="handleCreateProduto"
-                        >
-                            Cadastrar
-                        </n-button>
-                    </n-space>
-                </n-space>
-            </n-card>
-        </n-modal>
-
-
-
-
-        <!-- Menu inferior: UM botão, como em Finanças (2026-10-14). "+ produção"
-             cadastra uma produção (nome, descrição, fotos); as atividades dela
-             entram pelo card. Precisa de `producao / gerenciar` sob a lente
-             (contexto pessoal: sempre) — mesmo gate de todo controle de edição
-             desta tela (`podeEditar`). -->
-        <Teleport v-if="podeEditar" to="#app-bottom-slot">
-        <div class="bottom-action-bar">
-            <button class="bottom-action-btn" data-test="nova-producao" @click="openProdutoCreateModal">
-                <n-icon :size="20">
-                    <span class="produto-artesanal-icon" />
-                </n-icon>
-                <span>+ adicionar produção</span>
-            </button>
-        </div>
-        </Teleport>
+        <!-- O botão "+ adicionar produção" e o cadastro de produção solta saíram
+             em 2026-12-23 (pedido dela): a produção só nasce vinculada a um
+             produto já cadastrado, pelo "+ produção" do card dele. -->
         </template>
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import EtiquetaInput from '../components/EtiquetaInput.vue'
+import AbasMenu, { type AbaMenu } from '../components/AbasMenu.vue'
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 
@@ -985,7 +830,7 @@ const podeEditar = computed(() => podeGerenciar('producao'))
 const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas, emConsulta } from '../stores/GrupoPermissoes'
 import { subabasDe } from '../utils/subabas'
-import { zarcEClima, carregarRecursos } from '../utils/recursos'
+import { carregarRecursos } from '../utils/recursos'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -1014,7 +859,6 @@ import {
   ordenarAtividades,
 } from '../utils/atividade'
 import GastosResumo from '../components/GastosResumo.vue'
-import IconeAba from '../components/IconeAba.vue'
 import RepassesGrupo from '../components/RepassesGrupo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
@@ -1130,6 +974,16 @@ function onSubTabChange(name: string | number) {
 // de grupo (regra de partição das finanças), então a aba nem existe lá; quem
 // tem repasse a confirmar troca para a lente do grupo em questão.
 const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
+const ordemProducao = computed(() => subabasDe('plantas', emConsulta.value ? 'consulta' : mostrarRepasses.value))
+const abasProducao = computed<Record<string, AbaMenu>>(() => ({
+    zarc: { icone: 'zarc', rotulo: 'Risco ZARC' },
+    repasses: { icone: 'repasses', rotulo: 'Repasses', titulo: 'Repasses do grupo' },
+    plantas: { icone: 'plantas', rotulo: 'Produção', titulo: grupoContexto.value ? 'Produção do grupo' : 'Minha produção' },
+    'minhas-financas': { icone: 'financas-minhas', rotulo: 'Minhas finanças' },
+    gastos: grupoContexto.value
+        ? { icone: 'financas-grupo', rotulo: 'Finanças do grupo' }
+        : { icone: 'financas-minhas', rotulo: 'Finanças', titulo: 'Minhas finanças' },
+}))
 // Nossa Produção só existe na lente para quem tem algum grant de `producao`
 // (podeVer é sempre true no contexto pessoal). Enquanto os grants ainda não
 // chegaram (`permissoesProntas` false) a aba fica — sumir e voltar piscaria.
@@ -1156,7 +1010,7 @@ watch([mostrarRepasses, activeSubTab, emConsulta], () => {
 // to TopMenu, which steps to the neighbouring top-level tab.
 useSubTabSwipe({
     // subabasDe tira a `zarc` quando o risco ZARC está desligado no servidor.
-    subViews: () => subabasDe('plantas', emConsulta.value ? 'consulta' : mostrarRepasses.value),
+    subViews: () => ordemProducao.value,
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -1195,10 +1049,7 @@ function handleDetailModalPopstate(_e: PopStateEvent) {
     const topo = topoPilhaBackClose()
     if (topo && !CHAIN_REFS.includes(topo)) return
     // Close the topmost open modal first — create modals sit on top of detail modals.
-    if (showProdutoCreate.value) {
-        closingDetailModalViaBack = true
-        showProdutoCreate.value = false
-    } else if (showAtividadeCreate.value) {
+    if (showAtividadeCreate.value) {
         closingDetailModalViaBack = true
         showAtividadeCreate.value = false
     } else if (showAtividadeDetail.value) {
@@ -1225,8 +1076,20 @@ const autoresOptions = computed(() => {
   for (const x of produtos.value) {
     if (x.creator) m.set(x.creator.id, x.creator.nome ?? x.creator.username_slug ?? 'Sem nome')
   }
+  // 2026-12-22: quem publicou anúncio também entra na lista.
+  for (const an of anunciosProducao.value) {
+    const u = an.publicado_por
+    if (u && !m.has(u.id)) m.set(u.id, u.nome ?? u.username_slug ?? 'Sem nome')
+  }
   return [...m].map(([value, label]) => ({ value, label }))
 })
+/** Card de anúncio no filtro "Quem cadastrou" (2026-12-22): passa se a pessoa
+ *  publicou o anúncio ou cadastrou o produto que guarda a produção dele. Antes
+ *  o filtro só recortava os cards de produto e os de anúncio ficavam todos. */
+const anuncioPassaAutor = (an: AnuncioProducao) =>
+  !grupoContexto.value || !autorFiltro.value
+  || an.publicado_por?.id === autorFiltro.value
+  || produtos.value.some((pr) => pr.creator?.id === autorFiltro.value && (pr.anuncio_ids ?? []).includes(an.id))
 const passaAutor = (x: { creator: { id: string } | null }) =>
   !grupoContexto.value || !autorFiltro.value || x.creator?.id === autorFiltro.value
 
@@ -1312,8 +1175,9 @@ async function uploadOneImage(f: File): Promise<string> {
   const deviceInfo = getDeviceInfo()
   const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
     method: 'POST',
+    credentials: CREDENCIAIS_DA_SESSAO,
     headers: {
-      'Authorization': `Bearer ${authStore.sessionToken}`,
+      ...cabecalhoDeSessao(),
       'x-device-info': JSON.stringify({
         user_agent:         deviceInfo.user_agent,
         device_type:        deviceInfo.device_type,
@@ -1355,27 +1219,6 @@ async function uploadImagensParalelo(lista: File[], limite = 3): Promise<string[
   })
   await Promise.all(trabalhadores)
   return ids
-}
-
-/**
- * Rola até um card recém-criado e o acende por um instante. Espera a lista
- * re-renderizar (o load troca a lista por um spinner) antes de procurar o
- * elemento — o mesmo poll curto de `restaurarScrollDaLista`.
- */
-async function destacarCardNovo(elementId: string) {
-  if (!elementId.endsWith('-')) {
-    for (let tentativa = 0; tentativa < 20; tentativa++) {
-      await nextTick()
-      const el = document.getElementById(elementId)
-      if (el) {
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        el.classList.add('card-novo')
-        setTimeout(() => el.classList.remove('card-novo'), 2500)
-        return
-      }
-      await new Promise((r) => setTimeout(r, 50))
-    }
-  }
 }
 
 // ── Atividades por produção ─────────────────────────────────────────────────
@@ -1710,6 +1553,9 @@ async function handleCreateAtividade() {
         garantirCardVisivel(paId)
         document.getElementById(`produto-card-${paId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }
+      // Produto com anúncio vive no card do anúncio: é ele que mostra a produção nova.
+      await nextTick()
+      document.getElementById(`anuncio-card-${pai.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return
     }
     message.success(`${TIPO_LABELS[f.tipo]} cadastrada!`)
@@ -1943,6 +1789,9 @@ interface AnuncioProducao {
   /** 2026-10-23: anúncio DO GRUPO (sem produtor, sem repasse) — o card mostra "Atribuir a um membro". */
   do_grupo?: boolean
   grupo_vendedor_id?: string | null
+  aprovacao_pendente?: boolean
+  /** Quem publicou o anúncio (filtro "Quem cadastrou"). */
+  publicado_por?: { id: string; nome: string | null; username_slug: string | null } | null
   atividades: AtividadeResumo[]
 }
 const anunciosProducao = ref<AnuncioProducao[]>([])
@@ -1950,6 +1799,7 @@ const anunciosProducao = ref<AnuncioProducao[]>([])
 const anunciosVisiveis = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   return anunciosProducao.value
+    .filter(anuncioPassaAutor)
     .filter(passaResponsavel)
     .filter((an) => !q || (an.titulo ?? '').toLowerCase().includes(q) || (an.descricao ?? '').toLowerCase().includes(q))
 })
@@ -1976,27 +1826,6 @@ function anunciarProduto(pr: ProdutoArtesanalListItem) {
   router.push({ name: 'mercado', query: { anunciar: pr.id } })
 }
 
-// Create modal
-const showProdutoCreate      = ref(false)
-const produtoCreating        = ref(false)
-const produtoForm            = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null; tags: string[] }>({ nome: '', descricao: '', responsavel_pessoa_id: null, tags: [] })
-// Etiquetas (categorias) no cadastro da produção (2026-11-27) — as mesmas dos
-// anúncios do dono da lente; as que já existem aparecem para tocar e colocar.
-const etiquetasExistentes = ref<{ id: string; nome: string }[]>([])
-async function carregarEtiquetasExistentes() {
-  try {
-    const r = await api.get('/auth/tags')
-    const lista = r.ok ? await r.json() : []
-    etiquetasExistentes.value = Array.isArray(lista) ? lista : []
-  } catch { etiquetasExistentes.value = [] }
-}
-const chaveEtiqueta = (nome: string) => nome.trim().replace(/\s+/g, ' ').toLowerCase()
-const etiquetasSugeridas = computed(() => {
-  const tem = new Set((produtoForm.value.tags ?? []).map(chaveEtiqueta))
-  return etiquetasExistentes.value.filter((t) => !tem.has(chaveEtiqueta(t.nome)))
-})
-const produtoFiles           = ref<File[]>([])
-const produtoFilePreviews    = ref<string[]>([])
 
 // Inline name editing on produto cards
 const editingProdutoNomeForId      = ref<string | null>(null)
@@ -2018,9 +1847,6 @@ function setProdutoPhotoInputRef(produtoId: string, el: HTMLInputElement | null)
   else    delete produtoPhotoInputRefs.value[produtoId]
 }
 
-// A produto needs a ≥2-char name; everything else is optional.
-const canSubmitProduto = computed(() => produtoForm.value.nome.trim().length >= 2)
-
 async function loadProdutos() {
   try {
     const res = await api.get('/auth/produtos-artesanais')
@@ -2033,103 +1859,6 @@ async function loadProdutos() {
     loadAtividadesForAllProdutos()
   } catch {
     message.error('Erro de conexão')
-  }
-}
-
-// ── Create produto ──────────────────────────────────────────────────────────
-async function onProdutoFileSelected(e: Event) {
-  const target = e.target as HTMLInputElement
-  // Snapshot into a static array up front: `target.files` is a *live* FileList in
-  // Chrome, so the `target.value = ''` reset below (which lets the same file be
-  // re-picked) would otherwise empty it before we've read the files.
-  const picked = Array.from(target.files ?? [])
-  if (!picked || picked.length === 0) return
-  target.value = ''
-  for (const arquivo of picked) {
-    try {
-      const compressed = await compressImage(arquivo)
-      produtoFiles.value.push(compressed)
-      produtoFilePreviews.value.push(URL.createObjectURL(compressed))
-    } catch { message.error(`Erro ao processar "${arquivo.name}"`) }
-  }
-}
-
-function removeProdutoFileAt(idx: number) {
-  const url = produtoFilePreviews.value[idx]
-  if (url) URL.revokeObjectURL(url)
-  produtoFiles.value.splice(idx, 1)
-  produtoFilePreviews.value.splice(idx, 1)
-}
-
-function clearProdutoFile() {
-  for (const url of produtoFilePreviews.value) URL.revokeObjectURL(url)
-  produtoFiles.value = []
-  produtoFilePreviews.value = []
-}
-
-function openProdutoCreateModal() {
-  closingDetailModalViaBack = false
-  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null, tags: [] }
-  clearProdutoFile()
-  void carregarEtiquetasExistentes()
-  showProdutoCreate.value = true
-  history.pushState({ ...history.state, modal: 'produto-create' }, '')
-}
-
-function cancelProdutoCreate() {
-  showProdutoCreate.value = false
-  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null, tags: [] }
-  clearProdutoFile()
-  if (closingDetailModalViaBack) closingDetailModalViaBack = false
-  else history.back()
-}
-
-/** Upload the optional initial photos in sequence, returning their imagem_ids. */
-async function uploadProdutoInitialImages(): Promise<string[]> {
-  return uploadImagensParalelo(produtoFiles.value)
-}
-
-async function handleCreateProduto() {
-  const nome = produtoForm.value.nome.trim()
-  if (nome.length < 2) {
-    message.warning('Nome deve ter ao menos 2 caracteres')
-    return
-  }
-  produtoCreating.value = true
-  try {
-    let imagemIds: string[] = []
-    try {
-      imagemIds = await uploadProdutoInitialImages()
-    } catch (err) {
-      message.error((err as Error).message ?? 'Erro ao enviar fotos')
-      return
-    }
-    const body: Record<string, unknown> = { nome }
-    if (produtoForm.value.descricao.trim()) body.descricao = produtoForm.value.descricao.trim()
-    if (imagemIds.length > 0) body.imagem_ids = imagemIds
-    // `?? []`: um rascunho guardado antes de 2026-11-27 não tem o campo.
-    const etiquetas = (produtoForm.value.tags ?? []).map((t) => t.trim()).filter(Boolean)
-    if (etiquetas.length) body.tags = etiquetas
-    if (grupoContexto.value && produtoForm.value.responsavel_pessoa_id) body.responsavel_pessoa_id = produtoForm.value.responsavel_pessoa_id
-
-    const res = await api.post('/auth/produtos-artesanais', body)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto')
-      return
-    }
-    message.success('Produto cadastrado!')
-    cancelProdutoCreate()
-    // Mesmo gesto do cadastro de planta: entra na hora, recarrega e rola até ele.
-    // O POST responde { message, produto }.
-    const novo = data?.produto ?? null
-    if (novo?.id && !produtos.value.some((x) => x.id === novo.id)) produtos.value = [novo, ...produtos.value]
-    await loadProdutos()
-    await destacarCardNovo(`produto-card-${novo?.id ?? ''}`)
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    produtoCreating.value = false
   }
 }
 
@@ -2387,8 +2116,6 @@ persistRef('mp:ativDetail:pai', atividadeDetailPai)
 persistRef('mp:ativCreate:show', showAtividadeCreate)
 persistRef('mp:ativCreate:pai', ativCreatePai)
 persistRef('mp:ativCreate:form', ativForm)
-persistRef('mp:produtoCreate:show', showProdutoCreate)
-persistRef('mp:produtoCreate:form', produtoForm)
 persistRef('mp:deleted:show', deletedModalVisible)
 
 // Cada open() empurra uma entrada de histórico que o close() consome via
@@ -2397,7 +2124,6 @@ persistRef('mp:deleted:show', deletedModalVisible)
 function restoreOpenModalHistory() {
   const openCount = [
     deletedModalVisible.value,
-    showProdutoCreate.value,
     showAtividadeCreate.value, showAtividadeDetail.value,
   ].filter(Boolean).length
   for (let i = 0; i < openCount; i++) {
@@ -2418,7 +2144,6 @@ watch([permissoesProntas, emConsulta], ([prontas, consulta]) => {
 }, { immediate: true })
 
 // O Voltar do celular/navegador fecha estes modais em vez de sair da tela.
-useBackButtonClose(showProdutoCreate)
 useBackButtonClose(showMigracaoModal)
 useBackButtonClose(showAtividadeCreate)
 useBackButtonClose(showAtividadeDetail)
@@ -2452,7 +2177,6 @@ async function restaurarScrollDaLista() {
 
 // Tudo que a cadeia manual de popstate fecha sozinha — ver CHAIN_REFS acima.
 CHAIN_REFS.push(
-    showProdutoCreate,
     showAtividadeCreate, showAtividadeDetail,
 )
 </script>
@@ -2483,35 +2207,13 @@ $desktop: 900px
     gap: 6px
     width: min(92vw, 24rem)
     padding: 18px 16px
-    border: 1px solid rgba(99, 226, 183, 0.35)
-    border-radius: 12px
-    background: rgba(99, 226, 183, 0.06)
     color: rgba(255, 255, 255, 0.9)
     font-family: inherit
     cursor: pointer
     transition: background-color 0.15s, border-color 0.15s
 
-    &:hover
-        background: rgba(99, 226, 183, 0.12)
-        border-color: rgba(99, 226, 183, 0.6)
-
-    // Grupo lens: swap the brand green for the warm amber that App.vue's
-    // theme-overrides paint the rest of the app with, so these two cards
-    // don't read as the odd green-out on an otherwise amber screen. Same
-    // alphas as the green above — only the hue changes.
-    &.lente-grupo
-        border-color: rgba(232, 162, 74, 0.35)
-        background: rgba(232, 162, 74, 0.06)
-
-        &:hover
-            background: rgba(232, 162, 74, 0.12)
-            border-color: rgba(232, 162, 74, 0.6)
-
-        .zarc-hub-icone
-            color: #e8a24a
-
 .zarc-hub-icone
-    color: #63e2b7
+    color: var(--janela-destaque)
 
 .zarc-hub-titulo
     font-weight: 700
@@ -2577,11 +2279,6 @@ h1
     padding: 3px 8px
     border-radius: 4px
     z-index: 1
-
-// Card recém-cadastrado: acende e apaga (ver destacarCardNovo).
-.planta-card.card-novo
-    box-shadow: 0 0 0 2px #7fe7c4
-    transition: box-shadow 1.2s ease
 
 .planta-card-top-actions
     display: flex
@@ -2652,9 +2349,6 @@ h1
 // a chunk of the already-narrow viewport. Drop borders and padding so content
 // uses the full screen width.
 .planta-card
-    // Match Mercado's `.produto-card`: translucent white fill + 8px corners.
-    background-color: rgba(255, 255, 255, 0.04)
-    border-radius: 8px
     @media (max-width: 640px)
         // Previously full-bleed on phones (border-radius: 0, no side borders);
         // now kept as a contained rounded card so it matches the produto cards.
@@ -2858,8 +2552,17 @@ h1
   justify-content: center
   margin: -8px 0 22px
 
+.filtros-de-pessoa
+  width: 100%
+  display: flex
+  flex-direction: column
+  align-items: center
+  gap: 25px
+  margin-top: 25px
+
 .autor-filtro
-  margin-top: 8px
+  width: 100%
+  max-width: 360px
 
 .visibility-creator-chip
     display: inline-flex
@@ -2904,12 +2607,18 @@ h1
     // works when the element is outside an n-card (the `--n-padding-*` vars
     // are only injected on `.n-card__content`).
     padding: 0 var(--n-padding-left, 20px) var(--n-padding-bottom, 16px) var(--n-padding-left, 20px)
+    // 2026-12-22: a busca em cima e os filtros de pessoa embaixo. O `.container`
+    // é uma linha flex: sem isto os filtros iam para o lado da busca, espremidos
+    // (só a setinha aparecia) e a busca esticava na altura deles.
+    flex-direction: column
+    align-items: center
 
 .search-input
     max-width: 600px
     width: 100%
 
 .plantas-card
+    background: transparent
     width: 100%
     max-width: 600px
 
@@ -3044,23 +2753,6 @@ h1
     -webkit-mask: url('/handmade.png') no-repeat center / contain
     mask: url('/handmade.png') no-repeat center / contain
 
-// Teleported sub-tab strip — same shape Mercado uses for its Comprar /
-// Vender sub-tabs (see `.mercado-subtabs` in Mercado.vue). The class lives
-// in scoped CSS but applies through the Teleport because Vue stamps the
-// scope attribute on the element before teleporting; trimming the n-tabs
-// internal padding so the strip fits inside the iconsRow's height.
-.plantas-subtabs
-    flex: 1
-    min-width: 0
-    :deep(.n-tabs-nav)
-        padding-bottom: 0
-    :deep(.n-tabs-tab)
-        padding-left: 6px
-        padding-right: 6px
-        font-size: 0.82rem
-    :deep(.n-tab-pane)
-        display: none
-
 // Carrossel de pré-visualização das fotos do "+ atividade" — mesmas medidas
 // do .novo-foto-carousel dos modais de lançamento de GastosResumo.vue.
 // O slide não tem altura própria: a foto se dimensiona pelas regras globais
@@ -3123,6 +2815,33 @@ h1
   `consistent-menu-width` size the menu to match its select.
 -->
 <style>
+/* Filtros de pessoa de "Nossas produções" no visual retrô (2026-12-22): fundo
+   do painel, contorno cinza, letra mono; aberto ou em foco, contorno na cor de
+   destaque. Sem `scoped` porque o campo é desenhado por dentro do n-select. */
+.filtros-de-pessoa .n-base-selection {
+  --n-color: var(--janela-fundo) !important;
+  --n-color-active: var(--janela-fundo) !important;
+  --n-border: 1px solid var(--janela-borda) !important;
+  --n-border-hover: 1px solid var(--janela-destaque) !important;
+  --n-border-active: 1px solid var(--janela-destaque) !important;
+  --n-border-focus: 1px solid var(--janela-destaque) !important;
+  --n-box-shadow-active: none !important;
+  --n-box-shadow-focus: none !important;
+  --n-border-radius: 7px !important;
+  --n-caret-color: var(--janela-destaque) !important;
+  --n-arrow-color: var(--janela-destaque) !important;
+  font-family: var(--janela-fonte);
+  font-weight: 600;
+  letter-spacing: -.03em;
+}
+.filtros-de-pessoa .n-base-selection .n-base-selection-placeholder,
+.filtros-de-pessoa .n-base-selection .n-base-selection-label {
+  justify-content: center;
+  text-align: center;
+}
+.filtros-de-pessoa .n-base-selection .n-base-selection-placeholder__inner {
+  color: #dfe5e2;
+}
 .proc-select-menu {
   min-width: 0 !important;
 }

@@ -86,3 +86,34 @@ describe('sanitizeText — esquema perigoso em campo url (XSS via href javascrip
         expect(sanitizeText('big data: o futuro', 'general')).toContain('data:');
     });
 });
+
+// A03-1 (revisão de 2026-12-21): o saneamento tem de ser linear. Antes, 1 MB
+// de `<` num campo qualquer travava o servidor por minutos, sem login.
+describe('sanitizeText — tempo linear com entrada hostil', () => {
+    const MB = 1024 * 1024;
+    const casos: Array<[string, string]> = [
+        ['só "<"', '<'.repeat(MB)],
+        ['"<script" repetido', '<script'.repeat(Math.floor(MB / 7))],
+        ['"ona" repetido', 'ona'.repeat(Math.floor(MB / 3))],
+        ['tags aninhadas', '<'.repeat(MB / 2) + '>'.repeat(MB / 2)],
+        ['esquema aninhado', 'java'.repeat(50_000) + 'javascript' + ':script:'.repeat(50_000)],
+        ['handler aninhado', 'on'.repeat(100_000) + 'x=' + '='.repeat(100_000)],
+        ['"javascript" + espaços', ('javascript' + ' '.repeat(500)).repeat(2_000)],
+    ];
+    it.each(casos)('%s termina rápido e sai limpo', (_nome, entrada) => {
+        const t0 = Date.now();
+        const out = sanitizeText(entrada, 'general');
+        // Folga larga: a suíte roda em paralelo e a máquina fica ocupada. A versão
+        // quadrática levava MINUTOS aqui; a linear leva dezenas de milissegundos.
+        expect(Date.now() - t0).toBeLessThan(10_000);
+        expect(out).not.toMatch(/<[^<>]*>/);
+        expect(out).not.toMatch(/javascript\s{0,20}:/i);
+        expect(out).not.toMatch(/on[a-z]{1,30}\s{0,5}=/i);
+    });
+    it('tag aninhada "<scr<script>ipt>" não sobra como tag', () => {
+        expect(sanitizeText('<scr<script>ipt>alert(1)</scr</script>ipt>', 'general')).not.toMatch(/[<>]/);
+    });
+    it('texto comum passa igual', () => {
+        expect(sanitizeText('Geleia 500g, R$ 5,50 (feira 12/08)', 'general')).toBe('Geleia 500g, R$ 5,50 (feira 12/08)');
+    });
+});

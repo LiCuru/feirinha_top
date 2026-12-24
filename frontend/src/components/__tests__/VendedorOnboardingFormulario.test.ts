@@ -132,11 +132,13 @@ describe('Quero vender — formulário único', () => {
         expect(apiMock.post).not.toHaveBeenCalled()
     })
 
-    it('tudo cumprido e pedido na fila: não há botão', async () => {
+    it('tudo cumprido e pedido na fila: em vez do formulário, a janela curta de "pedido enviado"', async () => {
         servidor(tier({ cpf_valido: true, endereco_definido: true, whatsapp_cadastrado: true, entrega_configurada: true }, { pix: true, status: 'pendente' }))
         montar(); await flushPromises()
         expect(q('[data-test="onboarding-confirmar"]')).toBeNull()
-        expect(texto()).toContain('na fila da moderação')
+        expect(q('[data-test="onboarding-ja-pediu"]')).not.toBeNull()
+        expect(texto()).toContain('Pedido para vender na')
+        expect(texto()).toContain('Aguardando aprovação da moderação')
     })
 
     it('recusa do servidor num campo: para ali, mostra embaixo do campo e não segue', async () => {
@@ -239,17 +241,58 @@ describe('Quero vender — despacho pelo Melhor Envio', () => {
         servidor(tier(quaseTudo, { pix: true }), { disponivel: true, conectada: false })
         montar(); await flushPromises()
         await tocar('[data-test="onboarding-despacho"]')
-        expect(q('[data-test="onboarding-despacho-aviso"]')!.textContent).toContain('Configurações')
+        // D159: o formulário oferece conectar dali mesmo, em vez de mandar às Configurações.
+        expect(q('[data-test="onboarding-despacho-aviso"]')!.textContent).not.toContain('Configurações')
+        expect(q('[data-test="onboarding-conectar-melhor-envio"]')).not.toBeNull()
         await tocar('[data-test="onboarding-confirmar"]')
         expect(q('[data-test="erro-entrega"]')).toBeNull()
         expect(apiMock.put).not.toHaveBeenCalled()
     })
 
-    it('despacho ligado no perfil sem conta conectada: o formulário avisa que ele não vale', async () => {
+    // D159 (2026-12-20): o mesmo desenho do formulário do grupo (D145).
+    it('conectar guarda o que foi digitado, sai para o Melhor Envio e reabre preenchido', async () => {
+        const falta = tier({ ...quaseTudo, whatsapp_cadastrado: false }, { pix: true })
+        servidor(falta, { disponivel: true, conectada: false })
+        const sair = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+        apiMock.post.mockResolvedValue(ok({ url: 'https://melhorenvio.test/oauth' }))
+        const w = montar(); await flushPromises()
+        await digitar('[data-test="onboarding-whatsapp"]', '13999990000')
+        await tocar('[data-test="onboarding-retirada"]')
+        await tocar('[data-test="onboarding-despacho"]')
+        await tocar('[data-test="onboarding-conectar-melhor-envio"]')
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/melhor-envio/conectar', {})
+        expect(sair).toHaveBeenCalledWith('https://melhorenvio.test/oauth')
+        // A tela para onde voltar fica guardada junto do rascunho.
+        expect(sessionStorage.getItem('pessoa:vender:volta')).toBe(window.location.pathname + window.location.search)
+        w.unmount(); document.body.innerHTML = ''
+
+        servidor(falta, { disponivel: true, conectada: true })
+        const w2 = montar(); await flushPromises()
+        expect((q('[data-test="onboarding-whatsapp"] input') as HTMLInputElement).value).toBe('13999990000')
+        const s2 = (w2.findComponent(VendedorOnboarding).vm as any).$.setupState
+        expect([s2.entregaRetiradaForm, s2.despachoForm]).toEqual([true, true])
+        expect(q('[data-test="onboarding-despacho-aviso"]')!.textContent).toContain('já está conectada')
+        // Leva CPF e Pix: lido uma vez, apagado.
+        expect(sessionStorage.getItem('pessoa:vender:rascunho')).toBeNull()
+        expect(sessionStorage.getItem('pessoa:vender:volta')).toBeNull()
+        sair.mockRestore()
+    })
+
+    it('se o Melhor Envio não abrir, a pessoa fica no formulário e nada é guardado', async () => {
+        servidor(tier(quaseTudo, { pix: true }), { disponivel: true, conectada: false })
+        apiMock.post.mockResolvedValue(recusa('indisponível'))
+        montar(); await flushPromises()
+        await tocar('[data-test="onboarding-despacho"]')
+        await tocar('[data-test="onboarding-conectar-melhor-envio"]')
+        expect(q('[data-test="onboarding-conectar-melhor-envio"]')).not.toBeNull()
+        expect(sessionStorage.getItem('pessoa:vender:rascunho')).toBeNull()
+    })
+
+    it('despacho ligado no perfil sem conta conectada: o formulário orienta a conectar ou escolher outra forma de entrega', async () => {
         servidor(tier({ ...quaseTudo, despacho_sem_conta: true }, { pix: true }), { disponivel: true, conectada: false })
         montar(); await flushPromises()
         expect(q('[data-test="onboarding-despacho-sem-conta"]')!.textContent).toContain('não está conectada')
-        expect(texto()).toContain('sem forma de entrega não dá para anunciar')
+        expect(texto()).not.toContain('Escolha pelo menos uma forma de entrega')
     })
 
     it('conta conectada: confirmar liga o despacho junto', async () => {

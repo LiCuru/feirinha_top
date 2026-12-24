@@ -17,7 +17,7 @@
   <n-modal :mask-closable="false"
     :show="show"
     preset="card"
-    :title="grupoNome ? `Vender pelo grupo ${grupoNome}` : 'Vender pelo grupo'"
+    :title="!loading && inscricaoFechada ? TITULO_VENDA_EM_TESTE : grupoNome ? `Vender pelo grupo ${grupoNome}` : 'Vender pelo grupo'"
     style="width: 92vw; max-width: 560px;"
     @update:show="(v: boolean) => emit('update:show', v)"
   >
@@ -49,14 +49,11 @@
         <!-- D143: o pedido sai com o documento ainda em análise; se a moderação
              recusar o documento, quem pediu envia outro aqui. -->
         <div v-if="st.pode_solicitar && identidadeExigida && identidadeStatus === 'rejeitada'" class="identidade-recusada" data-test="grupo-identidade-recusada">
-          <EnviarIdentidade status-inicial="rejeitada" :motivo-inicial="st.requisitos_solicitante?.identidade_motivo" @mudou="onIdentidadeMudou" />
+          <EnviarIdentidade status-inicial="rejeitada" :motivo-inicial="st.requisitos_solicitante?.identidade_motivo" @mudou="onIdentidadeMudou" @enviado="(p: PreviaDoDocumento) => { previaIdentidade = p }" />
         </div>
       </n-alert>
       <!-- Teste fechado (D100): só o grupo convidado pede. -->
-      <n-alert v-else-if="inscricaoFechada" type="info" :show-icon="false" data-test="grupo-inscricao-fechada">
-        <div class="campo-titulo" style="margin-bottom: 4px;">Inscrições fechadas durante o teste</div>
-        A {{ NOME_DA_FEIRINHA }} está em fase de teste: por enquanto só vende o grupo que foi convidado.
-      </n-alert>
+      <AvisoVendaEmTeste v-else-if="inscricaoFechada" data-test="grupo-inscricao-fechada" />
       <n-alert v-else-if="!st.pode_solicitar" type="info" :show-icon="false" data-test="grupo-sem-permissao">
         O grupo ainda não tem autorização para vender. Só quem administra o grupo pode pedir.
       </n-alert>
@@ -98,7 +95,10 @@
                   :motivo-inicial="st.requisitos_solicitante.identidade_motivo"
                   data-test="grupo-enviar-identidade"
                   @mudou="onIdentidadeMudou"
+                  @enviado="(p: PreviaDoDocumento) => { previaIdentidade = p }"
                 />
+                <!-- Prévia do documento enviado agora (2026-12-20), como a foto do card de Minhas compras. -->
+                <PreviaDocumento v-if="identidadeStatus === 'pendente' && identidadeEnviadaAgora && previaIdentidade" :previa="previaIdentidade" />
                 <span v-if="erros.identidade" class="passo-erro" data-test="grupo-erro-identidade">{{ erros.identidade }}</span>
               </template>
             </template>
@@ -145,28 +145,27 @@
           <div v-if="!req.entrega_configurada" class="campo">
             <div class="campo-titulo">Forma de entrega</div>
             <template v-if="!req.entrega_configurada">
-              <p class="modal-sub">Marque ao menos uma: sem forma de entrega o grupo não anuncia.</p>
               <div v-if="req.despacho_sem_conta" class="aviso-despacho" data-test="grupo-despacho-sem-conta">
-                O despacho por transportadora está ligado no grupo, mas a conta do Melhor Envio não está conectada, então ele não vale.
+                A conta do grupo no Melhor Envio não está conectada. Conecte a conta para enviar por transportadora ou escolha outra forma de entrega.
               </div>
               <div class="entrega-opcoes">
                 <n-checkbox v-model:checked="retiradaForm" :disabled="confirmando" data-test="grupo-retirada">O comprador retira com o grupo</n-checkbox>
                 <n-checkbox v-model:checked="entregaLocalForm" :disabled="confirmando" data-test="grupo-entrega-local">O grupo entrega na cidade</n-checkbox>
-                <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="grupo-despacho">Despacho por transportadora (Melhor Envio)</n-checkbox>
+                <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="grupo-despacho">Envio por transportadora (Melhor Envio)</n-checkbox>
               </div>
               <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" :min="0" :step="1" placeholder="Taxa da entrega na cidade (R$)" :disabled="confirmando" style="width: 100%;" />
               <div v-if="despachoForm && melhorEnvio.disponivel" class="aviso-despacho" data-test="grupo-despacho-aviso">
                 <template v-if="melhorEnvio.conectada">
-                  ✓ A conta do Melhor Envio do grupo já está conectada<template v-if="melhorEnvio.conta"> ({{ melhorEnvio.conta }})</template>. O despacho é ligado junto, ao confirmar.
+                  ✓ A conta do Melhor Envio do grupo já está conectada<template v-if="melhorEnvio.conta"> ({{ melhorEnvio.conta }})</template>. Ao confirmar, você ativa o envio por transportadora.
                 </template>
                 <template v-else>
                   <!-- D145: conecta daqui. A autorização acontece na página do
                        Melhor Envio; o que já foi digitado fica guardado e o
                        formulário reabre preenchido na volta. -->
-                  <p>O despacho usa uma conta do Melhor Envio (gratuita) conectada ao grupo: é por ela que o site calcula o frete e gera a etiqueta. Sem a conta conectada o despacho não vale.</p>
-                  <p>Para gerar a etiqueta, o site envia ao Melhor Envio o nome, o CPF, o telefone e o endereço de quem vende e de quem comprou.</p>
+                  <p>Conecte a conta do grupo no Melhor Envio para calcular o frete. Criar a conta é grátis. O grupo paga a etiqueta com o saldo dessa conta.</p>
+                  <p>Para gerar a etiqueta, compartilhamos com o Melhor Envio o nome, o CPF ou CNPJ, o telefone e o endereço de quem envia e de quem recebe.</p>
                   <n-button size="small" type="info" ghost class="conectar-me" :loading="conectandoMe" :disabled="confirmando || conectandoMe" data-test="grupo-conectar-melhor-envio" @click="conectarMelhorEnvio">Conectar conta do Melhor Envio</n-button>
-                  <p>Você vai para a página do Melhor Envio e volta para cá. O que já preencheu não se perde.</p>
+                  <p>Você vai autorizar a conexão no Melhor Envio. Quando voltar, seus dados continuarão preenchidos.</p>
                 </template>
               </div>
               <span v-if="erros.entrega" class="passo-erro" data-test="grupo-erro-entrega">{{ erros.entrega }}</span>
@@ -236,7 +235,7 @@
       </template>
       <p v-else><strong>Os dados do grupo foram salvos.</strong></p>
       <p v-if="aindaFalta" data-test="grupo-confirmado-falta">{{ statusPedido === 'aguardando_documento' ? 'Ainda falta enviar o documento solicitado pela moderação.' : 'Ainda faltam dados do grupo. O formulário continua aberto para você completar.' }}</p>
-      <p v-if="faltaConectarMelhorEnvio" class="modal-sub">Falta conectar a conta do Melhor Envio do grupo para o despacho valer: o botão está na parte "Forma de entrega" do formulário.</p>
+      <p v-if="faltaConectarMelhorEnvio" class="modal-sub">Para ativar o envio por transportadora, volte a “Forma de entrega” e conecte a conta do grupo no Melhor Envio.</p>
       <n-button type="primary" block data-test="grupo-confirmado-ok" @click="fecharConfirmado">{{ aindaFalta ? 'Continuar preenchendo' : 'Entendi' }}</n-button>
     </div>
   </n-modal>
@@ -246,7 +245,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
-import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
+import AvisoVendaEmTeste, { TITULO_VENDA_EM_TESTE } from './AvisoVendaEmTeste.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { api } from '../utils/api'
 import CadastroFiscalForm, { type RascunhoFiscal } from './CadastroFiscalForm.vue'
@@ -255,6 +254,7 @@ import InputCpf from './InputCpf.vue'
 import InputTelefone from './InputTelefone.vue'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import EnviarIdentidade, { type StatusIdentidade } from './EnviarIdentidade.vue'
+import PreviaDocumento, { type PreviaDoDocumento } from './PreviaDocumento.vue'
 import { enviarDocumentoPedido } from '../utils/enviarDocumentoPedido'
 
 interface Status {
@@ -318,6 +318,8 @@ const identidadeEnviadaAgora = ref(false)
 /** O cadastro fiscal grava sozinho ao marcar: fica à vista até fechar, para dar tempo de trocar a opção. */
 const mostraFiscal = ref(false)
 const faltaAlgo = computed(() => faltaCampo.value || !solicitanteOk.value || mostraFiscal.value)
+/** O documento de identidade enviado agora, para mostrar a prévia no formulário. */
+const previaIdentidade = ref<PreviaDoDocumento | null>(null)
 function onIdentidadeMudou(novo: StatusIdentidade) {
   // O envio acabou de acontecer: reflete na hora, sem recarregar o formulário
   // (recarregar apagaria o que a pessoa já digitou nos outros campos).
@@ -540,7 +542,7 @@ async function confirmarTudo() {
     if (ok && (podePedir.value || !r.cadastro_fiscal_respondido)) {
       const gravou = fiscalRef.value?.salvarAgora ? await fiscalRef.value.salvarAgora() : r.cadastro_fiscal_respondido
       if (!gravou && !r.cadastro_fiscal_respondido) {
-        erros.value.fiscal = 'Responda o cadastro fiscal do grupo: marque uma das opções (se não tiver nenhum documento, marque "Nenhum")'
+        erros.value.fiscal = 'Responda o cadastro fiscal do grupo: marque uma das opções e informe o documento'
         ok = false
       }
     }

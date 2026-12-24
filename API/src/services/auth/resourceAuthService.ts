@@ -101,8 +101,20 @@ export class ResourceAuthService {
         return grant !== null;
     }
 
+    /**
+     * "Fui eu que criei" só vale enquanto a pessoa ainda faz parte (A01-4,
+     * revisão de 2026-12-21). Registro pessoal: é dela, sempre. Registro de
+     * GRUPO: quem saiu (ou teve o acesso revogado) não continua editando,
+     * apagando nem lendo a produção do grupo por ter sido a autora.
+     */
+    private static async autoraQueAindaFazParte(userId: string, row: AuthRow): Promise<boolean> {
+        if (row.created_by !== userId) return false;
+        if (!row.grupo_id) return true;
+        return GrupoAuthService.isMembro(userId, row.grupo_id);
+    }
+
     private static async canManageRow(userId: string, row: AuthRow): Promise<boolean> {
-        if (row.created_by === userId) return true;
+        if (await this.autoraQueAindaFazParte(userId, row)) return true;
         // Lens: records attached to a grupo are managed COLLECTIVELY — any
         // member with the grupo's `producao / gerenciar` grant (or a grupo
         // manager/creator) co-manages them regardless of who created them.
@@ -144,7 +156,7 @@ export class ResourceAuthService {
      */
     private static async isInsiderRow(userId: string | null, row: AuthRow): Promise<boolean> {
         if (!userId) return false;
-        if (row.created_by === userId) return true;
+        if (await this.autoraQueAindaFazParte(userId, row)) return true;
         if (await this.isRootAdmin(userId)) return true;
         if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar')) return true;
         return false;

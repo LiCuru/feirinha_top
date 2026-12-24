@@ -1,0 +1,144 @@
+/* Frete, tarifa, comissão e cores dos valores em Finanças. */
+/* Frete e tarifa ficam separados dos totais de produção. */
+.frete-card {
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    font-size: .9rem;
+}
+.frete-titulo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--janela-destaque);
+    font-size: .98rem;
+    border-bottom: 1px dashed var(--janela-borda);
+    margin-bottom: 4px;
+    padding-bottom: 10px;
+}
+.frete-titulo .icone-aba { font-size: 1.25rem; }
+.frete-linha {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px 12px;
+    padding: 6px 0;
+    overflow-wrap: anywhere;
+}
+.frete-linha strong, .frete-extrato-mov strong {
+    flex: none;
+    font-family: var(--janela-fonte);
+    white-space: nowrap;
+}
+.frete-saldo {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(128, 128, 128, 0.3);
+}
+.frete-extrato-toggle {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    margin-top: 10px;
+    padding: 6px 12px;
+    min-height: 38px;
+    width: 100%;
+    background: var(--janela-rodape);
+    border: 1px solid var(--janela-borda);
+    border-radius: 7px;
+    color: var(--cor-link, #70c0e8);
+    font: 500 .85rem var(--janela-fonte);
+    cursor: pointer;
+}
+.frete-extrato-toggle::before { content: '+'; }
+.frete-extrato-toggle[aria-expanded="true"]::before { content: '−'; }
+.frete-extrato-toggle:is(:hover, :focus-visible) { border-color: currentColor; }
+button.frete-extrato-pedido u { color: var(--cor-link, #70c0e8); }
+.frete-extrato {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+/* Cada bloco é um pedido e um botão (abre o modal) — reset para ler como
+   texto, com a referência do pedido sublinhada como única affordance de
+   toque. Os movimentos do pedido ficam pareados, recuados sob o cabeçalho. */
+.frete-extrato-pedido {
+    display: block;
+    width: 100%;
+    padding: 10px 0;
+    font-size: 0.86rem;
+    background: none;
+    border: none;
+    font-family: inherit;
+    color: inherit;
+    text-align: left;
+}
+button.frete-extrato-pedido { cursor: pointer; }
+.frete-extrato-pedido + .frete-extrato-pedido {
+    border-top: 1px dotted rgba(128, 128, 128, 0.25);
+}
+.frete-extrato-info {
+    opacity: 0.85;
+}
+.frete-extrato-mov {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 1px 0 1px 14px;
+}
+.frete-extrato-pendente {
+    font-style: italic;
+    opacity: 0.7;
+    white-space: nowrap;
+}
+/* Modal do pedido (visão financeira) — mesmas linhas do card de frete. */
+.pedido-frete-meta {
+    display: flex;
+    gap: 12px;
+    font-size: 0.82rem;
+    opacity: 0.75;
+    margin-bottom: 10px;
+}
+.pedido-frete-status {
+    margin-left: auto;
+    font-weight: 700;
+}
+.pedido-frete-itens {
+    margin-bottom: 10px;
+}
+.pedido-frete-total {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(128, 128, 128, 0.3);
+}
+.pedido-frete-frete {
+    padding-top: 6px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+.frete-entregador-link {
+    color: var(--cor-link);
+    text-decoration: none;
+}
+.frete-entregador-link:hover { text-decoration: underline; }
+.minha-producao-sub {
+    font-size: 0.72rem;
+    opacity: 0.65;
+    line-height: 1.35;
+}
+.frete-nota {
+    margin-top: 8px;
+    font-size: .83rem;
+    color: #bcc5c8;
+    line-height: 1.45;
+}
+/* Shared semantic colors: expenditures red, earnings green. */
+.val-gasto { color: #ff7a7a; font-variant-numeric: tabular-nums; }
+.val-earn { color: #63e2b7; font-variant-numeric: tabular-nums; }
+.comissao-linha { align-items: center; }
+.comissao-linha + .comissao-linha { border-top: 1px dotted var(--janela-borda); }
+.comissao-linha > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.comissao-linha > span:first-of-type { flex: 1; }
+.comissao-dono { margin-right: 8px; flex: none; }
+.comissao-sub { font-style: normal; font-size: 0.78rem; color: #bdc6c9; }

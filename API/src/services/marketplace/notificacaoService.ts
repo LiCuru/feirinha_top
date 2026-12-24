@@ -34,6 +34,8 @@ const PUSH_TIPOS = new Set([
     // Atraso (> 1 mês sem repassar o quinhão): cobrança à gestora, aviso à
     // moderação e aviso a quem está esperando o dinheiro (Termos 7.6).
     'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
+    // 2026-12-23: a conferência da noite achou conta que não fecha (moderação).
+    'conferencia_financas',
     // D53: escada de cobrança à gestora (do vencimento ao bloqueio), aviso ao
     // produtor no vencimento e lembretes para confirmar o lote.
     'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
@@ -56,8 +58,11 @@ const PUSH_TIPOS = new Set([
     // de identidade, pedido de sementes, denúncia).
     'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
     'moderacao_sementes_pedido', 'moderacao_denuncia', 'moderacao_denuncia_usuario',
+    'moderacao_entrega_sem_nota',
     // 2026-12-18: nasceu um alerta de segurança crítico ou de aviso (avisoSegurancaService.ts).
     'seguranca_alerta',
+    // A04-1 (2026-12-21): a chave Pix de recebimento mudou.
+    'chave_pix_alterada',
 ]);
 
 /**
@@ -84,6 +89,11 @@ const comEvento = (tipo: string) => tipo.startsWith('pedido_') || tipo === 'reem
  * (lembretes, repasses, avaliação de anúncio). Os demais caem na regra por
  * `ref_tipo` em `urlDe`.
  */
+/** Fila da Moderação com o pedido a abrir. Só id com cara de UUID entra no endereço. */
+function comPedido(url: string, id: string | null): string {
+    return id && /^[0-9a-f-]{36}$/i.test(id) ? `${url}&pedido=${id}` : url;
+}
+
 const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     // Rateio grupo→produtor: repasses têm aba própria (/repasses) — "Meus
     // repasses" (produtor confirma/recusa) e "Repasses do grupo" (admin), as
@@ -110,6 +120,8 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     quinhao_vencido: () => '/repasses?face=meus',
     // Moderação: fila de grupos com repasse atrasado (aviso de plataforma, sem lente).
     repasse_atraso_moderacao: () => '/moderacao?aba=repasses',
+    // Conferência da noite: sem tela própria; a aba de repasses é a mais próxima.
+    conferencia_financas: () => '/moderacao?aba=repasses',
     // Lembretes sem pedido específico → Vendas feitas.
     nota_lembrete: () => '/mercado?aba=vendas',
     // Avaliação de um anúncio → a página do produto, onde as notas aparecem.
@@ -128,14 +140,19 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     // "Correções de CPF" fica no topo); quem pediu, nas Configurações do perfil.
     cpf_correcao_pedida: () => '/moderacao?aba=vendedores',
     // D143: cada aviso de "chegou algo para conferir" abre a aba da fila dele.
-    moderacao_vendedor_pedido: () => '/moderacao?aba=vendedores',
-    moderacao_grupo_pedido: () => '/moderacao?aba=grupos',
-    moderacao_identidade_enviada: () => '/moderacao?aba=identidades',
+    // D160 (2026-12-20): o aviso leva o id do pedido (`pedido=`); a tela da
+    // Moderação abre na fila certa, com o cartão daquele pedido já aberto.
+    moderacao_vendedor_pedido: (id) => comPedido('/moderacao?aba=vendedores', id),
+    moderacao_grupo_pedido: (id) => comPedido('/moderacao?aba=grupos', id),
+    moderacao_identidade_enviada: (id) => comPedido('/moderacao?aba=identidades', id),
     moderacao_sementes_pedido: () => '/moderacao?aba=autorizacoes',
     moderacao_denuncia: () => '/moderacao?aba=denuncias',
     moderacao_denuncia_usuario: () => '/moderacao?aba=usuarios',
+    // 2026-12-22: entrega sem a nota exigida → o cartão fica na fila de Usuários.
+    moderacao_entrega_sem_nota: () => '/moderacao?aba=usuarios',
     // Alerta de segurança → a aba Segurança (abre em Alertas).
     seguranca_alerta: () => '/seguranca',
+    chave_pix_alterada: () => '/perfil',
     cpf_correcao_aprovada: () => '/perfil',
     cpf_correcao_recusada: () => '/perfil',
     // D125: a página do entregador mostra o estado do documento de qualquer
@@ -159,6 +176,7 @@ const TIPOS_SEMPRE_PESSOAIS: ReadonlySet<string> = new Set([
     'vendedor_documento_enviado', 'cpf_correcao_pedida',
     'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
     'moderacao_sementes_pedido', 'moderacao_denuncia', 'moderacao_denuncia_usuario',
+    'moderacao_entrega_sem_nota',
     // A aba Segurança também não existe sob lente de grupo.
     'seguranca_alerta',
 ]);
@@ -193,8 +211,14 @@ function urlDe(n: { id?: string; tipo: string; ref_tipo: string | null; ref_id: 
     // caindo na página do documento; a venda, na abertura do app, já na lente
     // do grupo quando a autorização é do grupo.
     if (n.tipo === 'identidade_aprovada') return comAviso('/entregador', n.id);
-    if ((n.tipo === 'vendedor_autorizado' || n.tipo === 'grupo_vendedor_autorizado') && n.dados?.evento === EVENTO_APROVADA) {
+    if (n.tipo === 'vendedor_autorizado' && n.dados?.evento === EVENTO_APROVADA) {
         return comAviso('/mercado?aba=inicio', n.id);
+    }
+    // 2026-12-20 (pedido dela): a venda do GRUPO aprovada abre direto o
+    // "Anunciar produto" na lente do grupo (`anunciar=novo` = formulário vazio;
+    // o Mercado confere o que ainda falta ao grupo antes de abrir).
+    if (n.tipo === 'grupo_vendedor_autorizado' && n.dados?.evento === EVENTO_APROVADA) {
+        return comAviso('/mercado?anunciar=novo', n.id);
     }
     const porTipo = URL_POR_TIPO[n.tipo];
     if (porTipo) return porTipo(n.ref_id);

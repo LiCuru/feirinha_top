@@ -107,6 +107,7 @@ export const updateGrupo = async (req: Request, res: Response): Promise<void> =>
         if (cnpj !== undefined) update.cnpj = typeof cnpj === 'string' ? cnpj : null;
         if (pix_key !== undefined) update.pix_key = typeof pix_key === 'string' ? pix_key : null;
         if (pix_key_type !== undefined) update.pix_key_type = typeof pix_key_type === 'string' ? pix_key_type : null;
+        if (typeof req.body?.senhaAtual === 'string') update.senhaAtual = req.body.senhaAtual;
         if (typeof is_vendedor === 'boolean') update.is_vendedor = is_vendedor;
         const { perfil_publico } = req.body ?? {};
         if (typeof perfil_publico === 'boolean') update.perfil_publico = perfil_publico;

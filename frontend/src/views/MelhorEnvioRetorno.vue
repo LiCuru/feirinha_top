@@ -9,13 +9,13 @@
     <n-spin v-if="fase === 'enviando'" />
     <template v-else-if="fase === 'ok'">
       <h2>Conta do Melhor Envio conectada ✓</h2>
-      <p>O frete do despacho passa a ser cotado na sua conta, e a etiqueta é gerada pelo pedido, na fila de Entregas.</p>
+      <p>Volte às Configurações e confira se o envio por transportadora está ativo em <strong>Entregas</strong>. Depois de cada venda, você pode gerar a etiqueta no pedido.</p>
     </template>
     <template v-else>
       <h2>Não foi possível conectar</h2>
       <p>{{ erro }}</p>
     </template>
-    <n-button v-if="fase !== 'enviando'" type="info" ghost class="me-retorno-voltar" data-test="melhor-envio-voltar" @click="voltar">{{ veioDoFormulario ? 'Voltar ao formulário do grupo' : 'Voltar às Configurações' }}</n-button>
+    <n-button v-if="fase !== 'enviando'" type="info" ghost class="me-retorno-voltar" data-test="melhor-envio-voltar" @click="voltar">{{ veioDoFormulario ? 'Voltar ao formulário do grupo' : voltaDaPessoa ? 'Voltar ao formulário' : 'Voltar às Configurações' }}</n-button>
   </div>
 </template>
 
@@ -25,6 +25,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NSpin } from 'naive-ui'
 import { api } from '../utils/api'
 import { grupoEsperandoVolta, pedirFormularioAberto } from '../utils/rascunhoVendaGrupo'
+import { pessoaEsperandoVolta } from '../utils/rascunhoVendaPessoa'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,8 +36,12 @@ const grupoId = ref<string | null>(null)
 // D145: a saída partiu do "Vender pelo grupo". A volta reabre o formulário com
 // o que estava preenchido, tendo conectado ou não.
 const veioDoFormulario = grupoEsperandoVolta()
+// D159: o mesmo para o "Quero vender" da pessoa. A tela de onde ela saiu
+// guarda o formulário aberto (persistRef), então basta voltar para lá.
+const voltaDaPessoa = veioDoFormulario ? null : pessoaEsperandoVolta()
 
 function voltar() {
+  if (voltaDaPessoa && !grupoId.value) { void router.replace(voltaDaPessoa); return }
   if (veioDoFormulario && (!grupoId.value || grupoId.value === veioDoFormulario)) {
     pedirFormularioAberto(veioDoFormulario)
     void router.replace(`/grupos/${veioDoFormulario}`)
@@ -64,6 +69,7 @@ onMounted(async () => {
       grupoId.value = typeof body?.grupo_id === 'string' ? body.grupo_id : null
       fase.value = 'ok'
       if (veioDoFormulario && veioDoFormulario === grupoId.value) voltar()
+      else if (voltaDaPessoa && !grupoId.value) voltar()
     } else {
       erro.value = body?.error ?? 'O servidor não aceitou a autorização.'
       fase.value = 'erro'

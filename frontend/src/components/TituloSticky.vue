@@ -43,34 +43,30 @@ function scrollTop() {
 </script>
 
 <style scoped lang="sass">
-$tablet: 640px
-
-// Mirrors NavVisitante's `.nav-visitante-faixa` geometry so the two read as the
-// same affordance: full-bleed dark strip on phones, capped to the app's
-// content width on tablet and up.
 .titulo-sticky
-  width: 100%
   display: flex
   align-items: center
   justify-content: center
-  padding: 6px 14px
-  background-color: rgb(24, 24, 28)
   cursor: pointer
   gap: 8px
-  @media (min-width: $tablet)
-    width: 45rem
-    margin: 0 auto
-
-// Mesmo tom do texto; 1.1em para o glifo ler no mesmo peso da fonte 600.
-.titulo-sticky-icone
-  font-size: 1.1em
-  color: rgba(255, 255, 255, 0.85)
-
-.titulo-sticky-texto
-  font-weight: 600
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.85)
-  white-space: nowrap
-  overflow: hidden
-  text-overflow: ellipsis
+  width: min(45rem, 100% - 24px)
+  margin: 4px auto 0
+  padding: 8px 10px
+  background: var(--janela-fundo)
+  border: 1px solid var(--janela-borda)
+  border-top: 3px solid var(--janela-destaque)
+  border-radius: 12px
+  color: var(--janela-destaque)
+  font: 600 clamp(.95rem, 4.5vw, 1.22rem)/1.3 var(--janela-fonte)
+  letter-spacing: -.025em
+  .titulo-sticky-icone
+    font-size: 1.1em
+  .titulo-sticky-texto
+    font: inherit
+    text-align: center
+    display: -webkit-box
+    -webkit-box-orient: vertical
+    -webkit-line-clamp: 2
+    overflow: hidden
+    overflow-wrap: anywhere
 </style>

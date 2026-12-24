@@ -12,31 +12,13 @@
           (subabas.ts).
         -->
         <Teleport to="#topmenu-actions-slot">
-            <n-tabs
+            <AbasMenu
                 :value="subabaAtiva"
-                type="line"
-                justify-content="space-evenly"
+                :abas="abasGrupo"
+                :ordem="SUBABAS_GRUPO"
                 class="grupo-subtabs"
                 @update:value="onSubabaChange"
-            >
-                <n-tab-pane name="perfil">
-                    <template #tab>
-                        <!-- O mesmo glifo de duas pessoas da aba do grupo no
-                             TopMenu: a vitrine é o perfil do grupo, espelho do
-                             "Meu perfil" (boneco) na faixa pessoal. -->
-                        <n-icon :size="20" title="Perfil do grupo" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <n-tab-pane name="configuracoes">
-                    <template #tab>
-                        <n-icon :size="20" title="Configurações do perfil" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-            </n-tabs>
+            />
         </Teleport>
 
         <!-- Subaba Perfil (a vitrine do grupo) — everything below is
@@ -64,6 +46,11 @@
             <div class="container">
                 <TituloSticky texto="Configurações do perfil" icone="configuracoes" />
             </div>
+
+            <IndiceConfiguracoes :secoes="[
+                'membros', 'entregas', 'bloqueados', 'dia-do-repasse', 'fiscal',
+                caixaMensalidade?.visivel ? 'mensalidade' : null, 'financeiro',
+            ]" />
 
             <!--
               ── Identidade ──
@@ -151,7 +138,7 @@
 
             <!-- ── Membros ── -->
             <div class="container">
-                <h2 class="subtitulo">Membros</h2>
+                <TituloSecaoPerfil secao="membros" />
             </div>
             <!-- 2026-10-22: o grupo depende de uma pessoa só. Mesmo aviso que
                  um banco dá sobre o código de backup: se ela faltar (doença,
@@ -199,6 +186,7 @@
                                             <span class="membro-nome" :class="{ 'is-link': !!m.username_slug }">{{ m.nome || m.email || m.username_slug || 'Membro' }}</span>
                                             <span v-if="m.nome && m.email" class="membro-email">{{ m.email }}</span>
                                         </div>
+                                        <n-tag v-if="m.id === String(authStore.user?.id)" type="success" size="small">Você</n-tag>
                                         <n-tag v-if="m.is_creator" type="success" size="small">
                                             Criador
                                         </n-tag>
@@ -217,7 +205,7 @@
                                         <!-- Convite ainda não respondido: a pessoa aparece
                                              aqui (senão some do radar de quem convidou),
                                              mas ainda não é membro. Fechar a tag cancela. -->
-                                        <n-tag v-else-if="m.pending" type="warning" size="small">
+                                        <n-tag v-if="m.pending" type="warning" size="small">
                                             Convite pendente
                                         </n-tag>
                                         <!-- D42: pessoa do grupo sem conta — está no quadro, não tem login. -->
@@ -235,7 +223,7 @@
                                             v-for="g in m.grants" :key="g.id"
                                             type="success"
                                             :closable="podeRevogar(g)"
-                                            :title="g.pending ? 'Convite pendente — fechar cancela' : 'Fechar remove a permissão'"
+                                            :title="g.pending ? 'Remover esta permissão do convite' : 'Fechar remove a permissão'"
                                             @close="pedirRevogar(m, g)"
                                         >
                                             {{ rotuloGrant(g.funcionalidade.funcionalidade, g.acesso.acesso) }}
@@ -301,7 +289,7 @@
                                                 vincular conta
                                             </n-button>
                                             <!-- Mesmo ícone de lixeira do "Excluir planta" em Minhas plantas. -->
-                                            <n-popconfirm @positive-click="excluirPessoa(m)">
+                                            <ConfirmarAntes titulo="Excluir do grupo?" @positive-click="excluirPessoa(m)">
                                                 <template #trigger>
                                                     <n-button
                                                         text
@@ -320,7 +308,7 @@
                                                 </template>
                                                 Excluir {{ m.nome }} do grupo? Os anúncios em nome dela são excluídos
                                                 (ficam só em "Anúncios excluídos", para auditoria); plantas e produtos ficam "do grupo".
-                                            </n-popconfirm>
+                                            </ConfirmarAntes>
                                         </div>
                                     </template>
                                 </n-space>
@@ -356,17 +344,22 @@
 
                         <!-- D42: pessoas sem conta — gestora cadastra pelo nome; vincula conta depois. -->
                         <div class="grupo-campo-titulo">Pessoas sem conta</div>
-                        <GrupoPessoasPainel ref="pessoasPainel" :grupo-id="grupoId" :can-manage="!!grupo.can_manage" @changed="loadMembers" />
+                        <GrupoPessoasPainel ref="pessoasPainel" :grupo-id="grupoId" :can-manage="!!grupo.can_manage" @changed="loadMembers()" />
 
                         <template v-if="grupo.can_manage">
-                            <div class="grupo-campo-titulo">Conceder acesso a um usuário</div>
-                            <n-form label-placement="top" style="margin-bottom: 12px;">
-                                <n-form-item label="Usuário">
+                            <div class="grupo-campo-titulo">Convidar ou adicionar permissão</div>
+                            <n-alert v-if="falhaCatalogo" type="warning" :show-icon="false">
+                                Não foi possível carregar as permissões.
+                                <n-button ghost type="warning" @click="loadCatalogs">Tentar de novo</n-button>
+                            </n-alert>
+                            <n-form v-else :disabled="grantSaving" label-placement="top" style="margin-bottom: 12px;">
+                                <n-form-item :show-feedback="false" style="margin-bottom: 14px" label="Usuário">
                                     <div style="width: 100%;">
                                         <n-auto-complete
                                             v-model:value="userSearchQuery"
                                             :options="userSearchOptions"
                                             :loading="userSearchLoading"
+                                            :disabled="grantSaving"
                                             placeholder="E-mail completo, @usuário ou nome"
                                             :input-props="{ autocomplete: 'off' }"
                                             data-test="busca-usuario"
@@ -378,7 +371,10 @@
                                              e-mail completo ou pelo @) ficava só no placeholder, que
                                              some ao digitar — a pessoa digitava o nome de alguém com
                                              perfil privado, nada aparecia e nada explicava. -->
-                                        <n-text v-if="userSearchSemResultado" depth="3" class="busca-dica busca-dica-vazia" data-test="busca-vazia">
+                                        <n-text v-if="falhaBusca" class="busca-dica busca-dica-vazia" role="alert">
+                                            A busca falhou. <n-button text type="warning" @click="onUserSearchInput(userSearchQuery)">Tentar de novo</n-button>
+                                        </n-text>
+                                        <n-text v-else-if="userSearchSemResultado" depth="3" class="busca-dica busca-dica-vazia" data-test="busca-vazia">
                                             <template v-if="buscaEhExata(userSearchSemResultado)">
                                                 Nenhuma conta com “{{ userSearchSemResultado }}”. Confira se está escrito certo e se a
                                                 pessoa já criou a conta na Feirinha. (Quem criou o grupo já tem tudo e não aparece.)
@@ -392,25 +388,25 @@
                                             Pelo nome só aparecem perfis públicos. Perfil privado: digite o e-mail completo ou o @usuário,
                                             e toque na pessoa na lista.
                                         </n-text>
-                                        <n-tag v-if="usuarioSelecionado" type="success" size="small" closable class="busca-selecionado" data-test="usuario-selecionado" @close="limparUsuarioSelecionado">
+                                        <n-tag v-if="usuarioSelecionado" type="success" size="small" :closable="!grantSaving" class="busca-selecionado" data-test="usuario-selecionado" @close="limparUsuarioSelecionado">
                                             {{ usuarioSelecionado.value }}
                                         </n-tag>
                                     </div>
                                 </n-form-item>
-                                <n-form-item label="Funcionalidade">
+                                <n-form-item :show-feedback="false" style="margin-bottom: 14px" label="Área do grupo">
                                     <n-select
                                         v-model:value="grantForm.funcionalidadeId"
                                         :options="funcionalidadeOptions"
-                                        placeholder="Selecione a funcionalidade"
+                                        placeholder="Escolha a área"
                                         clearable
                                         @update:value="onFuncionalidadeChange"
                                     />
                                 </n-form-item>
-                                <n-form-item label="Nível de acesso">
+                                <n-form-item :show-feedback="false" style="margin-bottom: 14px" label="Nível de acesso">
                                     <n-select
                                         v-model:value="grantForm.acessoId"
                                         :options="acessoOptions"
-                                        :placeholder="grantForm.funcionalidadeId ? 'Selecione o nível' : 'Escolha a funcionalidade primeiro'"
+                                        :placeholder="grantForm.funcionalidadeId ? 'Selecione o nível' : 'Escolha a área primeiro'"
                                         :disabled="!grantForm.funcionalidadeId"
                                         clearable
                                     />
@@ -425,8 +421,14 @@
                                         :disabled="!grantForm.targetUserId || !grantForm.funcionalidadeId || !grantForm.acessoId"
                                         @click="handleGrantAccess"
                                     >
-                                        Conceder acesso
+                                        {{ membroEscolhido ? 'Adicionar permissão' : 'Enviar convite' }}
                                     </n-button>
+                                </div>
+                                <div v-if="retornoPermissao" ref="avisoPermissao" class="retorno-permissao" role="status">
+                                    <!-- 2026-12-20: depois de adicionar, o campo da pessoa
+                                         volta vazio; o aviso diz quem foi e fica até a
+                                         próxima busca. -->
+                                    {{ retornoPermissao }} Para dar outra permissão, busque a pessoa de novo.
                                 </div>
                             </n-form>
                         </template>
@@ -439,22 +441,23 @@
                  da etiqueta é pequeno e fica ao lado de outras; um toque errado
                  tirava o acesso de alguém sem aviso. Mesmo desenho do
                  "Publicar anúncio?": Voltar / ação, e o Voltar do celular fecha. -->
-            <n-modal :mask-closable="false" v-model:show="revogarAberto" preset="card" :title="revogar?.pending ? 'Cancelar convite?' : 'Remover permissão?'" style="width: 92vw; max-width: 420px;" data-test="modal-revogar">
+            <n-modal :mask-closable="false" v-model:show="revogarAberto" preset="card" :title="revogar?.pending && revogar.ultimoGrant ? 'Cancelar convite?' : 'Remover permissão?'" style="width: 92vw; max-width: 420px;" data-test="modal-revogar">
                 <p v-if="revogar" class="campo-explicacao" style="margin-top: 0;">
-                    <template v-if="revogar.pending">
+                    <template v-if="revogar.pending && revogar.ultimoGrant">
                         Cancelar o convite de <strong>{{ revogar.nome }}</strong> para
                         <strong>{{ revogar.rotulo }}</strong>? A pessoa deixa de ver o convite.
                     </template>
                     <template v-else>
                         Remover <strong>{{ revogar.rotulo }}</strong> de <strong>{{ revogar.nome }}</strong>?
-                        A pessoa é avisada e perde o acesso na hora.
+                        <template v-if="revogar.pending">As outras permissões continuam no convite.</template>
+                        <template v-else>A pessoa é avisada e perde o acesso na hora.</template>
                         <template v-if="revogar.ultimoGrant"> Era a única permissão dela: ela sai do grupo.</template>
                     </template>
                 </p>
                 <n-space justify="end">
                     <n-button :disabled="revogando" @click="revogarAberto = false">Voltar</n-button>
                     <n-button type="error" :loading="revogando" data-test="modal-revogar-confirmar" @click="confirmarRevogar">
-                        {{ revogar?.pending ? 'Cancelar convite' : 'Remover' }}
+                        {{ revogar?.pending && revogar.ultimoGrant ? 'Cancelar convite' : 'Remover' }}
                     </n-button>
                 </n-space>
             </n-modal>
@@ -530,7 +533,7 @@
               salvar por este botão grava tudo, de propósito.
             -->
             <div class="container">
-                <h2 class="subtitulo">Forma de entrega</h2>
+                <TituloSecaoPerfil secao="entregas" />
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
@@ -594,25 +597,30 @@
                              Melhor Envio do grupo. A conta vem primeiro; a
                              chave só liga com ela conectada. -->
                         <!-- id: o aviso do seguro no card da venda traz para cá. -->
-                        <div id="melhor-envio" class="grupo-campo-titulo">Despacho por transportadora</div>
+                        <div id="melhor-envio" tabindex="-1" class="grupo-campo-titulo">Despacho por transportadora</div>
                         <MelhorEnvioConta :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" @estado="onEstadoMelhorEnvio" />
-                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || (!melhorEnvio.conectada && !basicForm.envio_correios)" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho por transportadora ligado' : 'Despacho por transportadora desligado')">
-                            Despachamos por transportadora, com etiqueta do Melhor Envio (produtos não perecíveis)
+                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || (!melhorEnvio.conectada && !basicForm.envio_correios)" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Envio por transportadora ativado' : 'Envio por transportadora desativado')">
+                            Oferecer envio de produtos não perecíveis
                         </n-checkbox>
                         <p v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" class="campo-explicacao" data-test="grupo-despacho-indisponivel">
-                            O despacho por transportadora não está disponível nesta feirinha.
+                            Esta feirinha ainda não oferece envio por transportadora.
                         </p>
                         <p v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" class="campo-explicacao" data-test="grupo-despacho-sem-conta">
-                            Conecte a conta do Melhor Envio do grupo acima para ligar o despacho.
+                            <template v-if="grupo.can_manage">Conecte a conta do grupo no Melhor Envio e depois marque esta opção.</template>
+                            <template v-else>Quem gerencia o grupo pode conectar a conta do Melhor Envio e ativar o envio.</template>
                         </p>
                         <!-- D112: grupo sem CNPJ pode despachar; a tela avisa do risco. -->
                         <p v-if="despachoSemNota" class="campo-explicacao" data-test="grupo-despacho-sem-nota">
-                            O grupo não tem CNPJ no cadastro fiscal. O pacote vai com
-                            declaração de conteúdo, em que quem envia declara que não é
-                            obrigado a emitir nota. Quem vende com frequência em geral é
-                            obrigado. A responsabilidade por essa declaração é do grupo,
-                            e a transportadora pode recusar o pacote ou o fisco pode
-                            retê-lo. A etiqueta pelo Melhor Envio exige o CNPJ do grupo.
+                            <strong>O Melhor Envio exige o CNPJ do grupo para gerar a etiqueta.</strong><br>
+                            {{ grupo.can_manage ? 'Informe o CNPJ' : 'Peça a quem gerencia o grupo para informar o CNPJ' }}
+                            em <strong>Cadastro fiscal</strong>.
+                        </p>
+                        <p v-if="despachoSemNota" class="campo-explicacao">
+                            A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
+                            Sem nota, o pedido não pode ser despachado e precisa ser reembolsado.
+                        </p>
+                        <p v-else class="campo-explicacao" data-test="grupo-despacho-com-nota">
+                            A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
                         </p>
 
                         <!-- Seguro do despacho (2026-12-07): mesma regra do perfil pessoal. -->
@@ -621,31 +629,11 @@
                                 :checked="seguroObrigatorio || basicForm.despacho_com_seguro"
                                 :disabled="!grupo.can_manage || basicSaving || seguroObrigatorio"
                                 data-test="grupo-entrega-seguro"
-                                @update:checked="(v: boolean) => { basicForm.despacho_com_seguro = v; gravarCampoGrupo({ despacho_com_seguro: v }, ['despacho_com_seguro'], () => { basicForm.despacho_com_seguro = !v }, v ? 'Despacho com seguro ligado' : 'Despacho com seguro desligado') }"
+                                @update:checked="(v: boolean) => { basicForm.despacho_com_seguro = v; gravarCampoGrupo({ despacho_com_seguro: v }, ['despacho_com_seguro'], () => { basicForm.despacho_com_seguro = !v }, v ? 'Seguro incluído no frete' : 'Seguro desativado') }"
                             >
-                                Despachamos com seguro (no valor dos produtos do pedido)
+                                Incluir seguro no valor dos produtos
                             </n-checkbox>
-                            <p v-if="seguroObrigatorio" class="campo-explicacao" data-test="grupo-entrega-seguro-obrigatorio">
-                                Como o grupo emite nota fiscal, o seguro vai em todo
-                                despacho: o Melhor Envio só gera a etiqueta de um
-                                pacote com nota se o valor segurado for o valor da
-                                nota. O frete que a pessoa paga já inclui o seguro.
-                            </p>
-                            <p v-else-if="basicForm.despacho_com_seguro" class="campo-explicacao">
-                                O frete que a pessoa paga já inclui o seguro. Se o
-                                pacote sumir ou chegar quebrado, a transportadora
-                                indeniza o valor dos produtos.
-                            </p>
-                            <p v-else class="campo-explicacao" data-test="grupo-entrega-seguro-desligado">
-                                Sem seguro o frete fica mais barato e aparecem os
-                                serviços com limite de valor (como o Mini Envios dos
-                                Correios). Mas, se o pacote sumir ou chegar quebrado,
-                                a transportadora devolve só o frete: o prejuízo do
-                                produto é do grupo. E se uma nota fiscal for anexada
-                                a um pedido vendido assim, a etiqueta sai com seguro
-                                (exigência do Melhor Envio) e custa mais do que o
-                                frete que foi cobrado.
-                            </p>
+                            <AvisoSeguroEnvio :obrigatorio="seguroObrigatorio" :ativo="!!basicForm.despacho_com_seguro" grupo />
                         </template>
 
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
@@ -671,22 +659,22 @@
               liberação; 15 dias depois do vencimento sem pagamento o grupo
               para de vender. Obrigatório para anunciar. perfil/gerenciar edita.
             -->
-            <div id="dia-do-repasse" class="container">
-                <h2 class="subtitulo">Compradores bloqueados</h2>
+            <div class="container">
+                <TituloSecaoPerfil secao="bloqueados" />
             </div>
             <div class="container">
                 <!-- D56: bloqueios feitos pelo grupo ao recusar comprovante. -->
                 <CompradoresBloqueados :grupo-id="grupoId" :can-manage="!!grupo.can_manage" />
             </div>
-            <div id="dia-do-repasse" class="container">
-                <h2 class="subtitulo">Dia do repasse</h2>
+            <div class="container">
+                <TituloSecaoPerfil secao="dia-do-repasse" />
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small" data-test="card-repasse">
                     <n-space vertical size="medium">
                         <n-alert v-if="!repasseDefinido" type="warning" :show-icon="false" data-test="repasse-sem-dia">
-                            Sem o dia do repasse o grupo <strong>não publica anúncios</strong>. Escolha quando o grupo
-                            paga quem produziu — é desse dia que o aplicativo conta o prazo e manda os avisos.
+                            Para publicar anúncios, escolha quando o grupo paga quem produziu ou selecione
+                            <strong>Sem repasse</strong> se todo o dinheiro fica com o grupo.
                         </n-alert>
                         <div class="grupo-campo-titulo sem-topo">Quando o grupo paga o quinhão a quem produziu</div>
                         <div class="repasse-campos">
@@ -725,10 +713,13 @@
                                 @update:value="handleSaveRepasse"
                             />
                         </div>
+                        <p v-if="repasseForm.ciclo && repasseForm.ciclo !== 'nenhum' && repasseForm.dia == null" role="status" class="busca-dica-vazia">
+                            Escolha o dia para salvar a mudança.
+                        </p>
                         <p v-if="repasseForm.ciclo === 'nenhum'" class="split-explicacao" style="margin: 0;" data-test="repasse-sem-repasse">
                             <strong>Sem repasse:</strong> todo o dinheiro das vendas fica na chave Pix do grupo. O site
                             não calcula parte a pagar a ninguém, nem vencimento, nem bloqueio. No máximo <strong>uma</strong>
-                            pessoa pode estar marcada como produtora (abaixo, em Pessoas).
+                            pessoa pode estar marcada como produtora em Membros.
                         </p>
                         <p v-else class="split-explicacao" style="margin: 0;">
                             Cada venda do grupo vence no primeiro dia de repasse depois de liberada (7 dias após a entrega).
@@ -747,7 +738,7 @@
               edita; os demais leem (mascarado pelo servidor).
             -->
             <div class="container">
-                <h2 class="subtitulo">Cadastro fiscal</h2>
+                <TituloSecaoPerfil secao="fiscal" />
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
@@ -772,15 +763,15 @@
             <!-- Mensalidade do grupo (D93, 2026-11-18): só quem administra o
                  grupo vê e paga. No grupo da plataforma a caixa não aparece. -->
             <template v-if="grupo.can_manage">
-                <div class="container">
-                    <h2 class="subtitulo">Mensalidade</h2>
+                <div v-if="caixaMensalidade?.visivel" class="container">
+                    <TituloSecaoPerfil secao="mensalidade" />
                 </div>
-                <div class="container">
-                    <MensalidadeCaixa class="grupo-card" :grupo-id="grupoId" />
+                <div v-show="caixaMensalidade?.visivel" class="container">
+                    <MensalidadeCaixa ref="caixaMensalidade" class="grupo-card" :grupo-id="grupoId" />
                 </div>
             </template>
             <div class="container">
-                <h2 class="subtitulo">Dados financeiros</h2>
+                <TituloSecaoPerfil secao="financeiro" />
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
@@ -885,11 +876,7 @@
                                      faltam aparecem aqui; o servidor recusa sem eles. -->
                                 <!-- Teste fechado (D100): só grupos convidados pela
                                      moderação pedem a autorização; o servidor recusa os outros. -->
-                                <p v-if="vendaGrupoFechada" class="split-explicacao" style="margin-top: 6px;" data-test="venda-grupo-fechada">
-                                    A {{ NOME_DA_FEIRINHA }} está em fase de teste: por enquanto só vendem os
-                                    grupos convidados. As inscrições para todos ainda estão sem data marcada.
-                                    O grupo continua funcionando para todo o resto.
-                                </p>
+                                <AvisoVendaEmTeste v-if="vendaGrupoFechada" com-titulo data-test="venda-grupo-fechada" />
                                 <template v-else-if="vendaGrupoStatus.pode_solicitar">
                                     <div v-if="vendaGrupoStatus.requisitos_solicitante && !solicitanteIdentificado" class="req-solicitante" data-test="venda-grupo-requisitos">
                                         <p class="split-explicacao">
@@ -972,13 +959,19 @@
           o Mercado usa, em vez de uma fila separada de grupo.
         -->
         <GrupoVendedorOnboarding v-model:show="showGrupoVendedorOnboarding" :grupo-id="grupoId" :grupo-nome="grupo?.nome ?? null" @mudou="carregarVendaGrupoStatus" />
+        <ConfirmarSenhaModal ref="senhaPix" texto="Trocar a chave Pix muda para onde vão os próximos pagamentos do grupo. Digite a sua senha para confirmar." />
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
-import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import AbasMenu from '../components/AbasMenu.vue'
+import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
+import ConfirmarAntes from '../components/ConfirmarAntes.vue'
+import AvisoVendaEmTeste from '../components/AvisoVendaEmTeste.vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
+import ConfirmarSenhaModal from '../components/ConfirmarSenhaModal.vue'
+import AvisoSeguroEnvio from '../components/AvisoSeguroEnvio.vue'
 import DeliveryPorKm from '../components/DeliveryPorKm.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import InputCpf from '../components/InputCpf.vue'
@@ -1008,6 +1001,9 @@ import GrupoPessoasPainel from '../components/GrupoPessoasPainel.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
+import IndiceConfiguracoes from '../components/IndiceConfiguracoes.vue'
+import TituloSecaoPerfil from '../components/TituloSecaoPerfil.vue'
+import { irParaSecao, rolarAte } from '../utils/secoesPerfil'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import GrupoVendedorOnboarding from '../components/GrupoVendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
@@ -1088,6 +1084,7 @@ interface AnuncioExcluido {
 const route     = useRoute()
 const router    = useRouter()
 const message   = useMessage()
+const caixaMensalidade = ref<InstanceType<typeof MensalidadeCaixa> | null>(null)
 const authStore = useAuthStore()
 
 const grupoId = computed(() => String(route.params.grupoId))
@@ -1098,6 +1095,10 @@ const isPerfilView = computed(() => route.name === 'grupo-perfil')
 
 // Faixa de subabas no topo: Perfil | Configurações. A subaba ativa vem da
 // rota (deep-link e Voltar funcionam sem estado próprio).
+const abasGrupo = {
+    perfil: { icone: 'grupos', rotulo: 'Perfil do grupo' },
+    configuracoes: { icone: 'configuracoes', rotulo: 'Configurações', titulo: 'Configurações do perfil' },
+} as const
 const subabaAtiva = computed<SubabaGrupo>(() => (isPerfilView.value ? 'perfil' : 'configuracoes'))
 function irSubaba(aba: SubabaGrupo) {
     if (aba === subabaAtiva.value) return
@@ -1205,18 +1206,33 @@ function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
   // Desconectou: o servidor já desligou o despacho junto.
   if (!v.conectada) basicForm.value.envio_correios = false
 }
+const senhaPix = ref<InstanceType<typeof ConfirmarSenhaModal> | null>(null)
 async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBasic[], reverter: () => void, okMsg: string) {
   const minha = ++sequenciaCampo
   try {
     const res = await api.put(`/auth/grupos/${grupoId.value}`, patch)
     const data = await res.json().catch(() => ({}))
     if (minha !== sequenciaCampo) return
+    const gravou = (d: { grupo?: Record<string, unknown> }) => {
+      if (grupo.value && d.grupo) Object.assign(grupo.value, d.grupo)
+      const orig = { ...originalBasic.value } as Record<string, unknown>
+      for (const k of chaves) orig[k] = (basicForm.value as Record<string, unknown>)[k]
+      originalBasic.value = orig as typeof originalBasic.value
+      message.success(okMsg)
+    }
+    // A04-1: trocar a chave Pix que já recebe pede a senha de quem troca.
+    if (!res.ok && data?.code === 'SENHA_EXIGIDA' && senhaPix.value) {
+      senhaPix.value.pedir(async (senha) => {
+        const r2 = await api.put(`/auth/grupos/${grupoId.value}`, { ...patch, senhaAtual: senha })
+        const d2 = await r2.json().catch(() => ({}))
+        if (!r2.ok) return { ok: false, erro: d2?.error ?? d2?.details?.[0] ?? 'Erro ao salvar' }
+        gravou(d2)
+        return { ok: true }
+      }, reverter)
+      return
+    }
     if (!res.ok) { reverter(); message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
-    if (grupo.value && data.grupo) Object.assign(grupo.value, data.grupo)
-    const orig = { ...originalBasic.value } as Record<string, unknown>
-    for (const k of chaves) orig[k] = (basicForm.value as Record<string, unknown>)[k]
-    originalBasic.value = orig as typeof originalBasic.value
-    message.success(okMsg)
+    gravou(data)
   } catch {
     if (minha !== sequenciaCampo) return
     reverter(); message.error('Erro de conexão')
@@ -1274,12 +1290,12 @@ async function handleSaveRepasse() {
   try {
     const res = await api.put(`/auth/grupos/${grupoId.value}`, { repasse_ciclo: repasseForm.value.ciclo, repasse_dia: repasseForm.value.dia })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
+    if (!res.ok) { repasseForm.value = { ...repasseOriginal.value }; message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
     if (grupo.value) Object.assign(grupo.value, data.grupo)
     repasseForm.value = { ciclo: data.grupo.repasse_ciclo ?? null, dia: data.grupo.repasse_dia ?? null }
     repasseOriginal.value = { ...repasseForm.value }
     message.success(repasseForm.value.ciclo === 'nenhum' ? 'Sem repasse: todo o dinheiro fica na conta do grupo' : repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
-  } catch { message.error('Erro de conexão') }
+  } catch { repasseForm.value = { ...repasseOriginal.value }; message.error('Erro de conexão') }
   finally { repasseSaving.value = false }
 }
 
@@ -1288,8 +1304,8 @@ async function handleSaveRepasse() {
 // O servidor continua exigindo o cadastro fiscal respondido.
 const perfilFiscalGrupo = ref<string>('nao_contribuinte')
 const despachoSemNota = computed(() => perfilFiscalGrupo.value === 'nao_contribuinte')
-// Grupo que emite nota despacha sempre com seguro (regra do servidor: despachoLevaSeguro).
-const seguroObrigatorio = computed(() => !!perfilFiscalGrupo.value && !despachoSemNota.value)
+// Todo despacho sai com nota, logo com seguro (regra do servidor: despachoLevaSeguro, D158).
+const seguroObrigatorio = computed(() => true)
 function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
   perfilFiscalGrupo.value = dto.perfil_fiscal
 }
@@ -1404,7 +1420,7 @@ const pixTypeOptions = [
 // ── Logo ──
 const logoUrl    = ref<string | null>(null)
 // Nome ou logo mudaram aqui (salvar o nome, trocar/remover a logo, recarregar):
-// a tarja "Atuando como" acompanha quando a lente está neste grupo.
+// o seletor de perfil acompanha quando a lente está neste grupo.
 watch(() => [grupo.value?.nome ?? null, logoUrl.value] as const, ([nome, logo]) => {
   if (grupo.value) sincronizarContextoDoGrupo(grupo.value.id, { nome, logo_url: logo })
 })
@@ -1437,6 +1453,11 @@ const {
 const members             = ref<Member[]>([])
 const membersLoading      = ref(true)
 const grantSaving         = ref(false)
+const falhaCatalogo = ref(false)
+const falhaBusca = ref(false)
+const retornoPermissao = ref('')
+const avisoPermissao = ref<HTMLElement | null>(null)
+const membroEscolhido = computed(() => members.value.find(m => m.id === grantForm.value.targetUserId))
 const catalogo            = ref<CatalogoItem[]>([])
 const userSearchQuery     = ref('')
 const userSearchOptions   = ref<{ label: string; value: string; userId: string }[]>([])
@@ -1472,8 +1493,8 @@ function onFuncionalidadeChange() {
 function explicacaoFuncionalidade(nome: string): string {
   switch (nome) {
     case 'producao': return 'Produção do grupo: visualizar lê plantas e produções do grupo; gerenciar cria e edita.'
-    case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
-    case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
+    case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar permite ver as vendas e liberar anúncios dos outros membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
+    case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar também confirma Pix com comprovante, registra repasses, edita lançamentos e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, autorização de venda, e também produção, anúncios, finanças e entregas. Quem tem este acesso concede e remove; a última pessoa com ele não pode ser removida, para o grupo nunca ficar sem ninguém. Dê a quem coordena o grupo com você — e a pelo menos uma pessoa além de você.'
     case 'entrega_local': return 'Delivery: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Despachos por transportadora: entregar gera a etiqueta e dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
@@ -1575,8 +1596,8 @@ async function loadLogo() {
   } catch {/* ignore */}
 }
 
-async function loadMembers() {
-  membersLoading.value = true
+async function loadMembers(silencioso = false) {
+  if (!silencioso) membersLoading.value = true
   try {
     const res = await api.get(`/auth/grupos/${grupoId.value}/members`)
     if (!res.ok) { message.error('Erro ao carregar membros'); return }
@@ -1588,8 +1609,10 @@ async function loadMembers() {
 async function loadCatalogs() {
   try {
     const res = await api.get('/auth/grupos/permissoes-catalogo')
-    if (res.ok) catalogo.value = await res.json()
-  } catch {/* ignore — picker will be empty */}
+    if (!res.ok) { falhaCatalogo.value = true; return }
+    catalogo.value = await res.json()
+    falhaCatalogo.value = !catalogo.value.length
+  } catch { falhaCatalogo.value = true }
 }
 
 // ── Save handlers — basic + nome ──
@@ -1627,16 +1650,16 @@ async function handleSaveSlug(valor: string) {
   const slug = valor.trim().toLowerCase()
   if (slug === (grupo.value?.username_slug ?? '')) return
   if (slug.length < 2 || !/^[a-z0-9-]+$/.test(slug)) {
-    message.error('Slug inválido — apenas letras minúsculas, números e hifens (mínimo 2)')
+    message.error('O @ precisa ter pelo menos 2 letras ou números')
     return
   }
   slugSaving.value = true
   try {
     const res = await api.put(`/auth/grupos/${grupoId.value}`, { slug })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar slug'); return }
+    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar o @'); return }
     if (grupo.value) grupo.value.username_slug = data.grupo?.username_slug ?? slug
-    message.success('Slug atualizado')
+    message.success('@ atualizado')
   } catch { message.error('Erro de conexão') }
   finally  { slugSaving.value = false }
 }
@@ -1699,8 +1722,9 @@ async function handleTrocarLogo(original: File) {
     const deviceInfo = getDeviceInfo()
     const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
       method: 'POST',
+      credentials: CREDENCIAIS_DA_SESSAO,
       headers: {
-        'Authorization': `Bearer ${authStore.sessionToken}`,
+        ...cabecalhoDeSessao(),
         'x-device-info': JSON.stringify({
           user_agent:         deviceInfo.user_agent,
           device_type:        deviceInfo.device_type,
@@ -1933,13 +1957,25 @@ async function atualizarGestores() {
 const userSearchSemResultado = ref<string | null>(null)
 /** A pessoa escolhida (a tag verde abaixo do campo) — é o que o botão "Conceder acesso" usa. */
 const usuarioSelecionado = computed(() => userSearchOptions.value.find((o) => o.userId === grantForm.value.targetUserId) ?? null)
+let buscaAtual = 0
+function cancelarBusca() {
+  buscaAtual++
+  if (userSearchTimer) clearTimeout(userSearchTimer)
+  userSearchLoading.value = false
+}
+onBeforeUnmount(cancelarBusca)
 function limparUsuarioSelecionado() {
-  grantForm.value.targetUserId = null
+  cancelarBusca()
+  retornoPermissao.value = ''
+  grantForm.value = { targetUserId: null, funcionalidadeId: null, acessoId: null }
   userSearchQuery.value = ''
   userSearchOptions.value = []
 }
 function onUserSearchInput(value: string) {
-  if (userSearchTimer) clearTimeout(userSearchTimer)
+  cancelarBusca()
+  const busca = buscaAtual
+  falhaBusca.value = false
+  retornoPermissao.value = ''
   userSearchSemResultado.value = null
   // Picking an option also fires update:value (with the option's full label),
   // AFTER @select already stored the user id — blindly nulling here wiped the
@@ -1948,21 +1984,22 @@ function onUserSearchInput(value: string) {
   const match = userSearchOptions.value.find((o) => o.value === value)
   grantForm.value.targetUserId = match?.userId ?? null
   if (match) return
-  if (!value || value.trim().length < 2) {
-    userSearchOptions.value = []
-    return
-  }
+  userSearchOptions.value = []
+  if (!value || value.trim().length < 3) return
   const q = value.trim()
   userSearchTimer = setTimeout(async () => {
     userSearchLoading.value = true
     try {
       const res = await api.get(`/auth/grupos/${grupoId.value}/members/search?q=${encodeURIComponent(q)}`)
-      if (!res.ok) { userSearchOptions.value = []; return }
+      if (busca !== buscaAtual) return
+      if (!res.ok) { falhaBusca.value = true; return }
       const users: { id: string; email: string; nome: string | null; membro?: boolean }[] = await res.json()
+      if (busca !== buscaAtual) return
       // Quem já é membro aparece marcado (2026-10-22): escolher soma uma permissão.
       userSearchOptions.value = users.map((u) => {
         const base = u.nome ? `${u.nome} (${u.email})` : u.email
-        const texto = u.membro ? `${base} — já é membro` : base
+        const membro = members.value.find(m => m.id === u.id)
+        const texto = membro?.pending ? `${base} — convite pendente` : u.membro ? `${base} — já é membro` : base
         return { label: texto, value: texto, userId: u.id }
       })
       // Só a busca que a pessoa ainda está vendo conta como "vazia".
@@ -1971,8 +2008,8 @@ function onUserSearchInput(value: string) {
       // conta — já fica escolhida, sem exigir o toque na lista (era aí que
       // "não consigo adicionar": o botão seguia desligado).
       if (buscaEhExata(q) && users.length === 1) grantForm.value.targetUserId = users[0]!.id
-    } catch { userSearchOptions.value = [] }
-    finally  { userSearchLoading.value = false }
+    } catch { if (busca === buscaAtual) falhaBusca.value = true }
+    finally { if (busca === buscaAtual) userSearchLoading.value = false }
   }, 300)
 }
 function onUserSelected(value: string) {
@@ -1982,7 +2019,11 @@ function onUserSelected(value: string) {
 }
 
 async function handleGrantAccess() {
-  if (!grantForm.value.targetUserId || !grantForm.value.funcionalidadeId || !grantForm.value.acessoId) return
+  if (grantSaving.value || !grantForm.value.targetUserId || !grantForm.value.funcionalidadeId || !grantForm.value.acessoId) return
+  const area = funcionalidadeSelecionadaNome.value
+  const acesso = acessoOptions.value.find(a => a.value === grantForm.value.acessoId)
+  if (!area || !acesso) return
+  retornoPermissao.value = ''
   grantSaving.value = true
   try {
     const res = await api.post(`/auth/grupos/${grupoId.value}/grants`, {
@@ -1992,15 +2033,22 @@ async function handleGrantAccess() {
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao conceder acesso'); return }
-    // First grant for a non-member creates a pending invitation — the user
-    // only appears in the members list after accepting it in /grupos.
-    if (data?.pending) message.success('Convite enviado — a pessoa foi avisada e pode aceitá-lo em Perfil → Meus grupos')
-    else message.success('Acesso concedido')
+    const pendente = data.grant?.pending === true
+    const permissao = rotuloGrant(area, acesso.label)
+    const acao = membroEscolhido.value ? 'Permissão adicionada ao convite' : 'Convite enviado'
+    // O nome vai no aviso porque o campo da pessoa é apagado logo abaixo.
+    const quem = usuarioSelecionado.value?.value ?? membroEscolhido.value?.nome ?? null
+    const para = quem ? ` para ${quem}` : ''
     void atualizarGestores()
-    grantForm.value = { targetUserId: null, funcionalidadeId: null, acessoId: null }
-    userSearchQuery.value = ''
-    userSearchOptions.value = []
-    await loadMembers()
+    // Pedido dela (2026-12-20): adicionada a pessoa, o campo volta vazio —
+    // a busca, a pessoa escolhida, a área e o nível.
+    limparUsuarioSelecionado()
+    retornoPermissao.value = pendente
+      ? `${acao}${para} (${permissao}). A pessoa precisa aceitar em Meus grupos.`
+      : `Permissão ativa${para} (${permissao}).`
+    await loadMembers(true)
+    await nextTick()
+    if (avisoPermissao.value) rolarAte(avisoPermissao.value, 'nearest')
   } catch { message.error('Erro de conexão') }
   finally  { grantSaving.value = false }
 }
@@ -2016,7 +2064,7 @@ function pedirRevogar(m: Member, g: MemberGrant) {
     nome: m.nome ?? m.username_slug ?? m.email,
     rotulo: rotuloGrant(g.funcionalidade.funcionalidade, g.acesso.acesso),
     pending: !!g.pending,
-    ultimoGrant: !g.pending && m.grants.length === 1 && !m.is_creator,
+    ultimoGrant: m.grants.length === 1 && !m.is_creator,
   }
   revogarAberto.value = true
 }
@@ -2024,7 +2072,7 @@ async function confirmarRevogar() {
   if (!revogar.value) return
   revogando.value = true
   try {
-    const ok = await handleRevokeGrant(revogar.value.grantId, revogar.value.pending)
+    const ok = await handleRevokeGrant(revogar.value.grantId, revogar.value.pending && revogar.value.ultimoGrant)
     if (ok) { revogarAberto.value = false; revogar.value = null }
   } finally { revogando.value = false }
 }
@@ -2033,6 +2081,7 @@ async function handleRevokeGrant(grantId: string, pending = false): Promise<bool
     const res = await api.delete(`/auth/grupos/${grupoId.value}/grants/${grantId}`)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao revogar'); return false }
+    retornoPermissao.value = ''
     message.success(pending ? 'Convite cancelado' : 'Permissão removida')
     await loadMembers()
     void atualizarGestores()
@@ -2066,16 +2115,9 @@ onMounted(async () => {
       loadCatalogs(),
       carregarVendaGrupoStatus(),
     ])
-    // Link vindo do aviso "dia do repasse não definido" (RepassePoliticaInfo):
-    // chega com #dia-do-repasse e a página rola até o card, já carregado.
-    if (route.hash === '#dia-do-repasse') {
+    if (route.hash === '#dia-do-repasse' || route.hash === '#melhor-envio') {
       await nextTick()
-      document.getElementById('dia-do-repasse')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-    // Idem para o aviso do seguro no card da venda (#melhor-envio).
-    if (route.hash === '#melhor-envio') {
-      await nextTick()
-      document.getElementById('melhor-envio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      irParaSecao(route.hash.slice(1))
     }
   } else {
     enderecosLoading.value = false
@@ -2130,37 +2172,16 @@ h1
     font-size: 1.3rem
     margin-top: 2.5rem
 
-// Section titles now carry the divider mark themselves: a horizontal rule on
-// each side of the heading (── Título ──), the same look the in-card dividers
-// used to have. `::before`/`::after` are flex:1 so they fill whatever space the
-// label leaves. Width mirrors `.grupo-card` so the lines span the content column.
-.subtitulo
-    display: flex
-    align-items: center
-    justify-content: center
-    gap: 12px
-    width: 100%
-    max-width: 600px
-    // Título longo quebra em duas linhas no celular: sem isto a segunda
-    // linha encosta à esquerda da caixa (mesma regra de AtualizarPerfil).
-    text-align: center
-    // 16px side padding so the flanking lines end where the card content does —
-    // the horizontal padding of naive's `.n-card__content` at size="small"
-    // (`paddingSmall: 12px 16px 12px`). box-sizing keeps that 16px inside the
-    // 600px, matching the card's total width.
-    box-sizing: border-box
-    padding: 0 16px
-    color: white
-    font-weight: bold
-    font-size: 1.45rem
-    margin-top: 2rem
+.retorno-permissao
+    color: #91e9b2
+    padding: 10px 14px
+    border-left: 2px solid currentColor
+    background: #16271f
+    line-height: 1.5
+    margin-top: 12px
 
-    &::before,
-    &::after
-        content: ''
-        flex: 1
-        height: 1px
-        background-color: rgba(255, 255, 255, 0.2)
+#melhor-envio
+    scroll-margin-top: 2rem
 
 // Cards read as plain panels now — no outline box. Applies to the section cards
 // AND the item cards nested inside them (members, endereços, redes, WhatsApp);
@@ -2252,23 +2273,12 @@ h1
     color: #f5b350
 .busca-selecionado
     margin-top: 6px
-
-// Faixa de subabas teleportada ao TopMenu — mesma forma de
-// MinhasPlantas / AtualizarPerfil. CSS escopado chega lá porque o Vue carimba
-// o atributo de escopo antes do Teleport. Sem padding embaixo para caber na
-// altura da linha de ícones; o painel vazio que o n-tabs injeta fica oculto
-// (o conteúdo real é o GrupoPerfil / as configurações abaixo).
-.grupo-subtabs
-    flex: 1
-    min-width: 0
-    :deep(.n-tabs-nav)
-        padding-bottom: 0
-    :deep(.n-tabs-tab)
-        padding-left: 6px
-        padding-right: 6px
-        font-size: 0.82rem
-    :deep(.n-tab-pane)
-        display: none
+.grupo-card :deep(.n-tag)
+    max-width: 100%
+    height: auto
+    min-height: 26px
+    white-space: normal
+    overflow-wrap: anywhere
 
 @media (max-width: $tablet)
     .container
@@ -2314,6 +2324,7 @@ h1
 // nome, e-mail em segunda linha), para uma pessoa ler igual em toda a app.
 .membro-linha
     display: flex
+    flex-wrap: wrap
     align-items: center
     gap: 10px
 
@@ -2333,7 +2344,7 @@ h1
     display: flex
     flex-direction: column
     min-width: 0
-    flex: 1
+    flex: 1 1 110px
 
 .membro-nome
     font-size: 0.9rem

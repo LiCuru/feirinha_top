@@ -65,7 +65,12 @@ describe('D81 — denúncia de anúncio', () => {
         expect(conta.map((i) => i.acao)).toEqual(expect.arrayContaining(['denuncia_recebida', 'produto_removido']));
         expect(conta.find((i) => i.acao === 'produto_removido')?.produto_id).toBe(produtoId);
     });
-    it('reativar o anúncio depois aparece na linha do tempo como "ativado", após a retirada', async () => {
+    // A01-1 (2026-12-21): a dona NÃO religa o que a moderação retirou; só
+    // depois de a moderação devolver o anúncio.
+    it('a dona não reativa o anúncio retirado; depois da devolução pela moderação, sim — e aparece como "ativado"', async () => {
+        await expect(ProdutoVendaService.update(produtoId, vendedorId, { ativo: true } as any)).rejects.toThrow(/retirado pela moderação/);
+        expect((await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { ativo: true } }))!.ativo).toBe(false);
+        await ProdutoVendaService.devolverPelaModeracao(produtoId, moderadorId, 'engano na retirada');
         await ProdutoVendaService.update(produtoId, vendedorId, { ativo: true } as any);
         const anuncio = await ModeracaoEventoService.linhaDoTempo('produto', produtoId);
         expect(anuncio[0]!.acao).toBe('ativado');

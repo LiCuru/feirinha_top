@@ -81,7 +81,11 @@ CREATE TABLE usuario (
     conta_anterior_id UUID,
     conta_anterior_vinculada_em TIMESTAMP(3),
     conta_anterior_vinculada_por UUID,
-    two_factor_secret VARCHAR(64),
+    -- Semente do TOTP cifrada (`v1:` + AES-256-GCM, chave TWO_FACTOR_SECRET_KEY
+    -- do env) e último passo de 30 s aceito (o mesmo código não vale duas
+    -- vezes). Ver migracao_2026-12-21_semente_2fa_cifrada.sql.
+    two_factor_secret VARCHAR(255),
+    two_factor_ultimo_passo INTEGER,
     two_factor_backup_codes TEXT,
     two_factor_used_backup_codes TEXT,
     two_factor_recovery_token VARCHAR(64),
@@ -2414,6 +2418,9 @@ CREATE TABLE pagamento_pix (
     -- (PIX_BANCO_*). NULL = Pix estático.
     cobranca_banco VARCHAR(20),
     cobranca_banco_encerrada_em TIMESTAMP(3),
+    -- 2026-12-22 (migracao_2026-12-22_tarifa_do_banco.sql): tarifa ESTIMADA que o
+    -- banco cobrou por este Pix (valor × PIX_BANCO_<n>_TARIFA_PERCENTUAL do dia).
+    tarifa_banco NUMERIC(14,4),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_pagamento_pix_cobranca_banco_aberta
@@ -2642,7 +2649,7 @@ COMMENT ON TABLE notificacao IS 'Per-user notifications (order events, reviews, 
 CREATE INDEX idx_notificacao_usuario_unread ON notificacao (usuario_id, lida, created_at DESC);
 
 -- usuario_email_opt_out (D53) — quem pediu para NÃO receber e-mail de uma
--- categoria de aviso (hoje só 'repasses'). Os avisos vão por e-mail por
+-- categoria de aviso ('repasses', 'identidade', 'postagem'). Os avisos vão por e-mail por
 -- padrão (execução dos termos); cada e-mail traz o link de descadastro, que
 -- grava uma linha aqui. Apagar a linha religa.
 CREATE TABLE usuario_email_opt_out (
@@ -4424,7 +4431,7 @@ ALTER TABLE compra
 ADD CONSTRAINT fk_compra_endereco_id
     FOREIGN KEY (endereco_id)
     REFERENCES endereco(id)
-    ON DELETE CASCADE;
+    ON DELETE SET NULL;
 
 ALTER TABLE compra_status_evento
 ADD CONSTRAINT fk_compra_status_evento_compra_id
@@ -5710,3 +5717,45 @@ CREATE TABLE mensalidade_preco (
 );
 CREATE INDEX idx_mensalidade_preco_alvo ON mensalidade_preco (alvo, created_at DESC);
 COMMENT ON TABLE mensalidade_preco IS 'D93: tabela de preços da mensalidade, append-only. Vale a linha mais nova de cada alvo; sem linha, o preço ainda não foi definido.';
+
+-- ───────────────────────────────────────────────────────────────────────────
+-- Chaves estrangeiras que faltavam (2026-12-20,
+-- migracao_2026-12-20_chaves_estrangeiras_que_faltavam.sql). CASCADE onde a
+-- linha só existe por causa do dono; SET NULL onde a coluna diz quem fez algo.
+-- SEM chave de propósito: mensalidade*, grupo_repasse_lote.pago_por e
+-- grupo_repasse_comprovante (registro financeiro: sobrevive a qualquer
+-- apagamento de conta), vitrine_visita, e as colunas que apontam para
+-- "qualquer tabela" ou para fora do sistema.
+-- ───────────────────────────────────────────────────────────────────────────
+ALTER TABLE usuario_identidade
+    ADD CONSTRAINT fk_usuario_identidade_usuario_id FOREIGN KEY (usuario_id) REFERENCES usuario (id) ON DELETE CASCADE;
+ALTER TABLE usuario_identidade
+    ADD CONSTRAINT fk_usuario_identidade_imagem_id FOREIGN KEY (imagem_id) REFERENCES imagem (id) ON DELETE CASCADE;
+ALTER TABLE usuario_identidade
+    ADD CONSTRAINT fk_usuario_identidade_reviewed_by FOREIGN KEY (reviewed_by) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE atividade_financeira
+    ADD CONSTRAINT fk_atividade_financeira_grupo_id FOREIGN KEY (grupo_id) REFERENCES grupo (id) ON DELETE SET NULL;
+ALTER TABLE carrinho_item
+    ADD CONSTRAINT fk_carrinho_item_usuario_id FOREIGN KEY (usuario_id) REFERENCES usuario (id) ON DELETE CASCADE;
+ALTER TABLE entrega_local_cidade
+    ADD CONSTRAINT fk_entrega_local_cidade_usuario_id FOREIGN KEY (usuario_id) REFERENCES usuario (id) ON DELETE CASCADE;
+ALTER TABLE entrega_local_cidade
+    ADD CONSTRAINT fk_entrega_local_cidade_grupo_id FOREIGN KEY (grupo_id) REFERENCES grupo (id) ON DELETE CASCADE;
+ALTER TABLE feirinha_confiada
+    ADD CONSTRAINT fk_feirinha_confiada_created_by FOREIGN KEY (created_by) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE feirinha_confiada
+    ADD CONSTRAINT fk_feirinha_confiada_cortada_por FOREIGN KEY (cortada_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE anuncio_federado
+    ADD CONSTRAINT fk_anuncio_federado_oculto_por FOREIGN KEY (oculto_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE compra_bloqueio_comprador
+    ADD CONSTRAINT fk_compra_bloqueio_comprador_revogado_por FOREIGN KEY (revogado_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE usuario_vendedor_autorizacao
+    ADD CONSTRAINT fk_usuario_vendedor_autorizacao_documento_pedido_por FOREIGN KEY (documento_pedido_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE grupo_vendedor_autorizacao
+    ADD CONSTRAINT fk_grupo_vendedor_autorizacao_documento_pedido_por FOREIGN KEY (documento_pedido_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE produto_venda
+    ADD CONSTRAINT fk_produto_venda_aprovado_por FOREIGN KEY (aprovado_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE produto_venda
+    ADD CONSTRAINT fk_produto_venda_reprovado_por FOREIGN KEY (reprovado_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE usuario
+    ADD CONSTRAINT fk_usuario_compra_bloqueada_por FOREIGN KEY (compra_bloqueada_por) REFERENCES usuario (id) ON DELETE SET NULL;

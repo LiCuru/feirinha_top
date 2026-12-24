@@ -898,6 +898,22 @@ describe('freios contra comprovante falso que trava estoque (D56)', () => {
         } finally { delete process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES; }
     });
 
+    it('A04-2: teto de UNIDADES em pedidos não pagos vale desde o primeiro pedido', async () => {
+        process.env.MARKETPLACE_MAX_UNIDADES_EM_ABERTO = '3';
+        try {
+            const p1 = await novoProdutoComum();
+            const p2 = await novoProdutoComum();
+            // Antes, o primeiro carrinho passava inteiro (até 50 × 9.999 unidades).
+            await expect(CompraService.createFromCart(comprador.id, linha(p1.default_tipo_id, 4), endereco.id))
+                .rejects.toThrow(/limite de 3 unidades/);
+            await CompraService.createFromCart(comprador.id, linha(p1.default_tipo_id, 2), endereco.id);
+            await expect(CompraService.createFromCart(comprador.id, linha(p2.default_tipo_id, 2), endereco.id))
+                .rejects.toThrow(/2 unidades reservadas/);
+            // Refazer o mesmo carrinho não conta as próprias unidades duas vezes.
+            await expect(CompraService.createFromCart(comprador.id, linha(p1.default_tipo_id, 2), endereco.id)).resolves.toBeTruthy();
+        } finally { delete process.env.MARKETPLACE_MAX_UNIDADES_EM_ABERTO; }
+    });
+
     it('terceira recusa cancela o pedido e devolve o estoque (o reenvio não zera mais o relógio)', async () => {
         const p = await novoProdutoComum(); // 3 unidades
         const { c, comprovanteId } = await pedidoComComprovante(p.default_tipo_id, 2);

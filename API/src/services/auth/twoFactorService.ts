@@ -1,5 +1,6 @@
 import { nomeDaFeirinha } from '../../utils/nomeDaFeirinha';
 import speakeasy from 'speakeasy';
+import { cifrarSemente, conferirTotp } from '../../utils/semente2fa';
 import QRCode from 'qrcode';
 import bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
@@ -86,7 +87,7 @@ export class TwoFactorService {
         await prisma.usuario.update({
             where: { id: usuarioId },
             data: {
-                two_factor_secret: secret.base32,
+                two_factor_secret: cifrarSemente(secret.base32),
                 two_factor_backup_codes: JSON.stringify(hashedBackupCodes),
             }
         });
@@ -133,12 +134,8 @@ export class TwoFactorService {
         }
 
         // Verify TOTP token
-        const verified = speakeasy.totp.verify({
-            secret: user.two_factor_secret,
-            encoding: 'base32',
-            token: token,
-            window: 2 // Allow 2 time steps before/after for clock skew
-        });
+        // ±30 s de folga de relógio; o código aceito não vale de novo (A07-9).
+        const verified = await conferirTotp(usuarioId, user.two_factor_secret, token);
 
         // Log verification attempt with device detail
         const attempt = await prisma.twoFactorAttempt.create({
@@ -191,12 +188,7 @@ export class TwoFactorService {
         }
 
         // Try TOTP verification first
-        const verified = speakeasy.totp.verify({
-            secret: user.two_factor_secret,
-            encoding: 'base32',
-            token: token,
-            window: 2
-        });
+        const verified = await conferirTotp(usuarioId, user.two_factor_secret, token);
 
         let method: 'totp' | 'backup_code' = 'totp';
         let successful = verified;
@@ -288,9 +280,7 @@ export class TwoFactorService {
         });
         if (!user?.two_factor_secret) return { ok: false };
 
-        const totpOk = speakeasy.totp.verify({
-            secret: user.two_factor_secret, encoding: 'base32', token, window: 2,
-        });
+        const totpOk = await conferirTotp(usuarioId, user.two_factor_secret, token);
         if (totpOk) return { ok: true, metodoUsado: 'totp' };
 
         if (await this.verifyBackupCode(usuarioId, token)) return { ok: true, metodoUsado: 'backup_code' };
@@ -507,6 +497,15 @@ export class TwoFactorService {
             return;
         }
 
+        // Teto por CONTA (A07-3, 2026-12-21): cada pedido novo cancela o link
+        // anterior, e o limite era só por IP — quem soubesse o e-mail ficava
+        // cancelando o link da dona. No máximo 3 pedidos a cada 24 h; acima
+        // disso nada acontece (e o link que já foi enviado continua valendo).
+        const pedidosRecentes = await prisma.twoFactorAttempt.count({
+            where: { usuario_id: user.id, attempt_type: 'recovery_request', created_at: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+        });
+        if (pedidosRecentes >= 3) return;
+
         // Expire any existing pending recovery records for this user
         await prisma.twoFactorRecovery.updateMany({
             where: { usuario_id: user.id, status: 'pending' },
@@ -522,13 +521,14 @@ export class TwoFactorService {
 
         const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-        await prisma.twoFactorRecovery.create({
+        const registro = await prisma.twoFactorRecovery.create({
             data: {
                 usuario_id: user.id,
                 token_hash: tokenHash,
                 expires_at: expiresAt,
                 status: 'pending',
-            }
+            },
+            select: { id: true },
         });
 
         await prisma.twoFactorAttempt.create({
@@ -541,7 +541,10 @@ export class TwoFactorService {
         });
 
         const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
-        const recoveryUrl = `${frontendBaseUrl}/2fa-recovery?token=${rawToken}`;
+        // O link leva o id da linha + o segredo (A07-3): a conferência vai direto
+        // à linha certa e faz UMA comparação, em vez de comparar com todas as
+        // recuperações pendentes do sistema.
+        const recoveryUrl = `${frontendBaseUrl}/2fa-recovery?token=${registro.id}.${rawToken}`;
 
         try {
             const { sendTwoFactorRecoveryEmail } = await import('../infra/emailService');
@@ -564,22 +567,17 @@ export class TwoFactorService {
         success: boolean;
         message: string;
     }> {
-        // Find all non-expired pending recovery records and check each token
-        const pending = await prisma.twoFactorRecovery.findMany({
-            where: {
-                status:     'pending',
-                expires_at: { gt: new Date() },
-            },
-            select: { id: true, usuario_id: true, token_hash: true }
-        });
-
-        let matchedRecord: typeof pending[number] | null = null;
-        for (const record of pending) {
-            if (await bcrypt.compare(token, record.token_hash)) {
-                matchedRecord = record;
-                break;
-            }
-        }
+        // Formato `<id da linha>.<segredo>` (A07-3). Antes: bcrypt contra TODAS
+        // as recuperações pendentes do sistema a cada tentativa, sem login.
+        const [registroId, segredo] = String(token ?? '').split('.', 2);
+        const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        const candidato = registroId && segredo && UUID.test(registroId) && segredo.length <= 100
+            ? await prisma.twoFactorRecovery.findFirst({
+                where: { id: registroId, status: 'pending', expires_at: { gt: new Date() } },
+                select: { id: true, usuario_id: true, token_hash: true, created_at: true },
+            })
+            : null;
+        const matchedRecord = candidato && (await bcrypt.compare(segredo, candidato.token_hash)) ? candidato : null;
 
         if (!matchedRecord) {
             throw new UnauthorizedError('Token de recuperação inválido ou expirado');
@@ -616,6 +614,15 @@ export class TwoFactorService {
                     failure_reason:   'Invalid password',
                 }
             });
+            // Senha errada queima o link na terceira vez (A07-3): este era um
+            // lugar para adivinhar a senha sem nunca bloquear a conta.
+            const erros = await prisma.twoFactorAttempt.count({
+                where: { usuario_id: userId, attempt_type: 'recovery_verify', success: false, created_at: { gte: matchedRecord.created_at } },
+            });
+            if (erros >= 3) {
+                await prisma.twoFactorRecovery.updateMany({ where: { id: matchedRecord.id, status: 'pending' }, data: { status: 'expired' } });
+                throw new UnauthorizedError('Muitas tentativas com a senha errada. Peça um novo link de recuperação.');
+            }
             throw new UnauthorizedError('Senha incorreta');
         }
 

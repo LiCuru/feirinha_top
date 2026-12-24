@@ -1,3 +1,4 @@
+import { recusarDecisaoSobreSiMesma } from '../security/protecaoDeOperador';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { fetchUserProfiles } from './marketplaceUtils';
@@ -53,6 +54,7 @@ export class VendedorContatoService {
         const temUsuario = !!alvo.usuario_id;
         const temGrupo = !!alvo.grupo_id;
         if (temUsuario === temGrupo) throw new ValidationError('Informe a pessoa ou o grupo (um dos dois)');
+        await recusarDecisaoSobreSiMesma(alvo.usuario_id, moderadorId, 'registrar uma conversa com você mesma');
         if (!(CONTATO_TIPOS as readonly string[]).includes(input.tipo)) {
             throw new ValidationError(`Tipo inválido (use: ${CONTATO_TIPOS.join(', ')})`);
         }

@@ -63,7 +63,7 @@
     @after-leave="desligarTeclado"
   >
     <div class="eo-form" data-test="porta-do-carrinho" @focusin="onFocoNoCampo" @focusout="onFocoSaiu">
-      <p class="eo-texto" data-test="eo-texto">{{ texto }}</p>
+      <p v-if="texto" class="eo-texto" data-test="eo-texto">{{ texto }}</p>
 
       <template v-if="precisaNome">
         <n-input
@@ -90,9 +90,6 @@
           data-test="eo-cpf"
           @update:value="onCpfInput"
         />
-        <p class="eo-hint" data-test="eo-cpf-porque">
-          O CPF fica no pedido: quem vende usa para emitir a nota fiscal e declarar a venda.
-        </p>
         <p v-if="erroCpf" class="eo-erro" data-test="eo-cpf-erro">{{ erroCpf }}</p>
       </template>
 
@@ -162,14 +159,17 @@
     preset="dialog"
     type="info"
     :title="precisaWhatsapp || precisaCpf || precisaNome ? 'Confirmar cadastro?' : 'Confirmar endereço?'"
-    :content="textoConfirmacao"
     positive-text="Cadastrar"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'info', ghost: true, size: 'small', style: 'background-color: rgb(24, 24, 28)', loading: salvando, disabled: salvando }"
     :z-index="3100"
     data-test="eo-confirmar"
     @positive-click="submeter"
-  />
+  >
+    <!-- Uma informação por linha (pedido dela, 2026-12-22): antes vinha tudo
+         numa frase só, separado por "·". -->
+    <div v-for="(linha, n) in linhasConfirmacao" :key="n" data-test="eo-confirmar-linha" style="overflow-wrap: anywhere; margin: 2px 0;">{{ linha }}</div>
+  </n-modal>
 </template>
 
 <script setup lang="ts">
@@ -213,18 +213,12 @@ const oQueFalta = computed(() => {
 })
 /** Mais de um item entre os que entraram em 22/11 (nome, CPF) e os antigos. */
 const variosItens = computed(() => [props.precisaNome, props.precisaCpf, props.precisaWhatsapp, props.precisaEndereco].filter(Boolean).length > 1)
-const titulo = computed(() => {
-  if (props.precisaNome || props.precisaCpf) {
-    if (variosItens.value) return `${oQueFalta.value[0].toUpperCase()}${oQueFalta.value.slice(1)}`
-    return props.precisaNome ? 'Nome para o pedido' : 'CPF para o pedido'
-  }
-  if (props.precisaEndereco && props.precisaWhatsapp) return 'WhatsApp e endereço'
-  if (props.precisaWhatsapp) return 'WhatsApp para o pedido'
-  return 'Endereço de entrega'
-})
+// Título único (2026-12-22): o que falta já está nos campos e no botão.
+const titulo = 'Cadastro para compra'
 const texto = computed(() => {
   if (props.precisaNome || props.precisaCpf) {
-    if (variosItens.value) return `Para comprar, informe ${oQueFalta.value}`
+    // Vários itens: sem frase (2026-12-22) — os campos e o botão já dizem o que falta.
+    if (variosItens.value) return ''
     return props.precisaNome ? 'Para comprar, informe seu nome — é ele que aparece no pedido para quem vende' : 'Para comprar, informe seu CPF'
   }
   if (props.precisaEndereco && props.precisaWhatsapp) return 'Para comprar, informe seu WhatsApp (é por ele que o vendedor combina a entrega) e seu endereço de entrega'
@@ -279,13 +273,14 @@ const salvando = ref(false)
 // Diálogo de confirmação — Voltar do celular fecha só ele.
 const confirmando = ref(false)
 useBackButtonClose(confirmando)
-const textoConfirmacao = computed(() => {
+/** O que a pessoa preencheu, uma informação por linha, na ordem dos campos. */
+const linhasConfirmacao = computed(() => {
   const c = form.value.complemento.trim()
-  const partes = [preview.value, c || null, `CEP ${form.value.cep}`]
+  const partes: (string | null)[] = props.precisaEndereco ? [preview.value, c || null, `CEP ${form.value.cep}`] : []
   if (props.precisaWhatsapp) partes.unshift(`WhatsApp ${whatsapp.value}`)
   if (props.precisaCpf) partes.unshift(`CPF ${cpf.value}`)
   if (props.precisaNome) partes.unshift(nome.value.trim())
-  return partes.filter(Boolean).join(' · ')
+  return partes.filter(Boolean) as string[]
 })
 
 /** O botão único só liga quando TUDO que falta está preenchido e válido. */

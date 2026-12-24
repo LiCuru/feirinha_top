@@ -1,8 +1,10 @@
+import { NotificacaoService } from '../marketplace/notificacaoService';
 import { prisma } from '../../prismaClient';
 import { MelhorEnvioService } from '../marketplace/melhorEnvioService';
 import { normalizarChavePix } from '../../utils/chavePix';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
+import { exigirSenhaAtual } from '../security/confirmacaoDeSenha';
 import { RotaService } from '../marketplace/rotaService';
 import { GrupoAuthService } from './grupoAuthService';
 import { ehGrupoPlataforma, grupoPlataformaId } from './plataforma';
@@ -33,6 +35,8 @@ interface UpdateGrupoInput {
     cnpj?: string | null;
     pix_key?: string | null;
     pix_key_type?: string | null;
+    /** A04-1: senha de quem troca uma chave Pix que já existe. */
+    senhaAtual?: string | null;
     is_vendedor?: boolean;
     perfil_publico?: boolean;
     /** D116: anúncios do grupo no catálogo lido por outras feirinhas. */
@@ -621,6 +625,11 @@ export class GrupoService {
             const chave = input.pix_key !== undefined ? (data.pix_key as string | null) : atual?.pix_key ?? null;
             const tipo = input.pix_key_type !== undefined ? (data.pix_key_type as string | null) : atual?.pix_key_type ?? null;
             data.pix_key = normalizarChavePix(chave, tipo);
+            // A04-1: trocar ou tirar a chave que já recebe pede a senha de
+            // quem está trocando. A primeira chave do grupo não.
+            if (atual?.pix_key && atual.pix_key !== data.pix_key) {
+                await exigirSenhaAtual(userId, input.senhaAtual, 'trocar a chave Pix do grupo');
+            }
         }
         if (input.is_vendedor !== undefined) {
             data.is_vendedor = input.is_vendedor;
@@ -677,7 +686,28 @@ export class GrupoService {
             const anterior = input.slug !== undefined
                 ? (await prisma.grupo.findUnique({ where: { id: grupoId }, select: { username_slug: true } }))?.username_slug ?? null
                 : null;
+            const pixAntes = data.pix_key !== undefined
+                ? (await prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true } }))?.pix_key ?? null
+                : undefined;
             await prisma.grupo.update({ where: { id: grupoId }, data });
+            // A04-1 (2026-12-21): a chave Pix do grupo mudou — todas as gestoras
+            // e quem cuida do financeiro ficam sabendo (uma segunda gestora
+            // trocava a chave em silêncio).
+            if (pixAntes !== undefined && pixAntes !== (data.pix_key ?? null)) {
+                const avisar = new Set<string>([
+                    ...(await GrupoAuthService.gestores(grupoId)),
+                    ...(await GrupoAuthService.usuariosComGrant(grupoId, 'financeiro', 'gerenciar')),
+                ]);
+                for (const usuarioId of avisar) {
+                    await NotificacaoService.emit({
+                        usuarioId, grupoId,
+                        tipo: 'chave_pix_alterada',
+                        titulo: 'A chave Pix de recebimento do grupo foi alterada',
+                        corpo: 'Os próximos pagamentos do grupo irão para a chave nova. Se a troca não foi combinada, confira nas configurações do grupo.',
+                        refTipo: 'grupo', refId: grupoId, createdBy: userId,
+                    });
+                }
+            }
             if (input.slug !== undefined) await this.registrarTrocaDeSlug(grupoId, anterior, (data.username_slug as string | null) ?? null, userId);
         }
 

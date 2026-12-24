@@ -1,11 +1,4 @@
-/**
- * The app's top block (`.app-top` in App.vue) is the TopMenu plus, in grupo
- * context, the "Atuando como <grupo>" lens banner beneath it.
- *
- * Anything that pins itself to the bottom edge of that block has to measure it
- * — `.containerDoContainer` alone is the menu only, and using it parked
- * TituloSticky's opaque strip right on top of the banner.
- */
+/** O bloco do menu no topo acompanha a animação de recolhimento. */
 export const APP_TOP_SELECTOR = '.app-top'
 
 /** Fired when the top block changes height for a reason `resize` won't catch. */

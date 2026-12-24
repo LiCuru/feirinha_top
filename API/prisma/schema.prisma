@@ -69,7 +69,10 @@ model Usuario {
   conta_anterior_id            String?   @db.Uuid
   conta_anterior_vinculada_em  DateTime? @db.Timestamp(3)
   conta_anterior_vinculada_por String?   @db.Uuid
-  two_factor_secret            String?   @db.VarChar(64)
+  // Cifrada (`v1:` + AES-256-GCM) desde 2026-12-21; ver utils/semente2fa.ts.
+  two_factor_secret            String?   @db.VarChar(255)
+  // Último passo de 30 s do TOTP aceito: o mesmo código não vale duas vezes.
+  two_factor_ultimo_passo      Int?
   two_factor_backup_codes      String?   @db.Text
   two_factor_used_backup_codes String?   @db.Text
   two_factor_recovery_token    String?   @db.VarChar(64)
@@ -2294,6 +2297,10 @@ model PagamentoPix {
   // no banco (paga e conferida, removida após cancelamento, ou vencida).
   cobranca_banco              String?   @db.VarChar(20)
   cobranca_banco_encerrada_em DateTime? @db.Timestamp(3)
+  // 2026-12-22: tarifa ESTIMADA do banco neste Pix (valor × percentual da
+  // conta em PIX_BANCO_<n>_TARIFA_PERCENTUAL no dia da confirmação). NULL =
+  // sem tarifa (Pix com comprovante ou conta sem percentual).
+  tarifa_banco                Decimal?  @db.Decimal(14, 4)
   created_at             DateTime? @default(now()) @db.Timestamp(3)
 
   compra       Compra                    @relation(fields: [compra_id], references: [id], onDelete: Cascade)
@@ -2587,9 +2594,10 @@ model AvaliacaoVendedor {
 
 // Persistent shopping cart — one row per (usuario, produto). The cart
 // survives reloads / re-logins so the client never holds anything
-// critical purely in memory. `usuario_id` is a scalar uuid (matches the
-// codebase pattern — no FK on usuario), but `produto_id` cascades on
-// listing delete so a cart never references a removed produto.
+// critical purely in memory. `usuario_id` is a scalar uuid with no Prisma
+// relation; the database has the FK (ON DELETE CASCADE, since 2026-12-20).
+// `produto_id` cascades on listing delete so a cart never references a
+// removed produto.
 // `quantidade` is the *desired* count; the actual checkout still re-checks
 // `produto.quantidade_disponivel` via `CompraService.createFromCart`.
 model CarrinhoItem {

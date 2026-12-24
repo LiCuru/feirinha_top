@@ -1,0 +1,928 @@
+/* Estilos da tela de Finanças (GastosResumo.vue). Os cartões partilhados com
+   as partes da tela ficam em cartoes.css. */
+.pa-renomear {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.pa-renomear .n-input { width: 100%; }
+/* Edição no lugar (nome, descrição): botões numa linha própria, centralizados, abaixo do campo. */
+.edicao-inline-acoes { margin-top: 6px; width: 100%; }
+
+.gastos-resumo {
+    display: block;
+    box-sizing: border-box;
+    max-width: 45rem;
+    margin: 0 auto;
+    padding: 12px 12px 36px;
+    /* Naive's darkTheme only colors its own components; plain HTML here would
+       inherit the browser default (black) on the dark page. Set a light base
+       so every descendant span/div/heading reads against the dark background. */
+    color: rgba(255, 255, 255, 0.9);
+}
+.titulo {
+    color: #fff;
+    text-align: center;
+    font-weight: bold;
+    font-size: 1.3rem;
+    margin-top: 2.5rem;
+}
+/* D107: aviso da prestação de contas — informa, não é ação (sem azul). */
+.prestacao-aviso {
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 10px;
+}
+.prestacao-texto {
+    margin: 0;
+    font-size: 0.9em;
+}
+/* Minha parte (lente de grupo): bloco por pedido — o MESMO desenho dos blocos
+   do extrato de frete, mas como texto (não abre modal, então sem cursor). */
+.minha-parte-pedido {
+    display: block;
+    width: 100%;
+    padding: 4px 0;
+    font-size: 0.82rem;
+}
+.minha-parte-pedido + .minha-parte-pedido {
+    border-top: 1px dotted rgba(128, 128, 128, 0.25);
+}
+/* "QUINHÃO" não cabe nos 3rem do rótulo das linhas de espécie — só esta face
+   alarga a coluna (as barras continuam alinhadas entre si dentro do bloco). */
+.minha-parte-bars {
+    margin: 6px 0 4px;
+}
+.minha-parte-bars .bar-rotulo {
+    width: 4rem;
+}
+/* Venda clicável (2026-10-17): abre o pedido em Vendas. Azul info = ação,
+   como em todo link da tela (convenção de 2026-10-05). */
+.minha-parte-pedido--link,
+.venda-compra-linha--link {
+    cursor: pointer;
+    border-radius: 6px;
+}
+.minha-parte-pedido--link:hover,
+.minha-parte-pedido--link:focus-visible,
+.venda-compra-linha--link:hover,
+.venda-compra-linha--link:focus-visible {
+    background: rgba(112, 192, 232, 0.08);
+    outline: none;
+}
+.venda-link-texto { color: var(--cor-link, #70c0e8); }
+/* Etapa do pedido pago e ainda não entregue — mesma voz do "a receber" do frete. */
+.venda-etapa {
+    margin-left: 6px;
+    font-style: italic;
+    font-size: 0.74rem;
+    color: #e8a24a;
+}
+.minha-venda-abrir {
+    display: block;
+    text-align: right;
+    font-size: 0.72rem;
+    color: var(--cor-link, #70c0e8);
+    padding-top: 2px;
+}
+/* Bloco "Minhas vendas no grupo" dentro do card do produto (face própria). */
+.minhas-vendas-bloco {
+    margin: 8px 0 4px;
+    padding: 8px 10px;
+    border: 1px dashed rgba(128, 128, 128, 0.3);
+    border-radius: 8px;
+}
+.minhas-vendas-produto + .minhas-vendas-produto {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dotted rgba(128, 128, 128, 0.25);
+}
+.minhas-vendas-cab {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.minhas-vendas-titulo {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.75;
+}
+.minhas-vendas-unidades {
+    font-size: 0.78rem;
+    opacity: 0.7;
+}
+.minhas-vendas-totais {
+    margin: 4px 0 2px;
+}
+.minhas-vendas-vazio {
+    font-size: 0.8rem;
+    opacity: 0.7;
+    text-align: center;
+}
+/* Vendas discriminadas no drawer da lente pessoal — separadas do resumo. */
+.venda-compras {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+.venda-compra-linha {
+    font-size: 0.8rem;
+    opacity: 0.9;
+}
+
+/* Menu inferior — mesmo desenho/cores do RepassesGrupo e do Mercado: toggle de
+   duas opções, ativo em verde (#7fe7c4) com risco de 2px na borda superior;
+   sob a lente de grupo o acento vira o âmbar do topo (#e8a24a). */
+
+.bottom-action-bar {
+    width: 100%;
+    background-color: rgb(24, 24, 28);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    justify-content: space-evenly;
+    align-items: stretch;
+    height: 64px;
+}
+@media (min-width: 640px) { .bottom-action-bar { max-width: 45rem; margin: 0 auto; } }
+.bottom-action-btn {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: rgba(255, 255, 255, 0.75);
+    font-size: .84rem;
+    font-family: inherit;
+    padding: 0;
+    transition: background-color 0.15s, color 0.15s;
+}
+.bottom-action-btn::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background-color: transparent;
+    transition: background-color 0.15s;
+}
+.bottom-action-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #fff; }
+.bottom-action-btn:active { background-color: rgba(255, 255, 255, 0.1); }
+.bottom-action-btn.active { color: #7fe7c4; }
+.bottom-action-btn.active::before { background-color: #7fe7c4; }
+.secao-titulo {
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 22px 0 12px;
+    opacity: 0.9;
+}
+.gastos-filtro {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 8px 0 22px;
+}
+.filtro-presets {
+    display: flex;
+    gap: 6px;
+}
+.visoes-grupo, .ferramentas-lista {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 14px;
+    background: var(--janela-fundo);
+    border: 1px solid var(--janela-borda);
+    border-radius: 12px;
+}
+.filtro-presets .n-button:focus-visible,
+.especie-row .n-button:focus-visible {
+    outline: 2px solid var(--janela-destaque);
+    outline-offset: 2px;
+}
+.lista-cab, .busca-aviso {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: .84rem;
+    color: #c1c9cb;
+}
+.lista-cab { font-family: var(--janela-fonte); }
+.lista-cab h2 {
+    margin: 0;
+    color: var(--janela-destaque);
+    font-size: .96rem;
+    font-weight: 600;
+    letter-spacing: -.04em;
+}
+.ordem-cab { font-size: .78rem; margin-bottom: -4px; }
+.ordenar-linha { flex-wrap: wrap; }
+.ordenar-linha .n-button { min-width: max-content; }
+@media (max-width: 520px) {
+    .ordenar-linha .hora-extenso { display: none; }
+    .ordenar-linha .n-button { --n-padding: 0 4px !important; }
+}
+.hora-extenso, .ordem-seta { margin-inline: 3px; }
+.ferramentas-lista :deep(.n-input__placeholder), .filtro-dono :deep(.n-base-selection-placeholder) {
+    color: #b3bdc0;
+}
+@media (min-width: 640px) {
+    .ferramentas-lista { grid-template-columns: 1fr 1fr; }
+    .ferramentas-lista > :not(.visao-lista-linha, .n-input) { grid-column: 1 / -1; }
+}
+.tags-filtro-aviso, .busca-aviso { overflow-wrap: anywhere; }
+/* Comprovante do gasto: miniaturas + "comprovante", ou o aviso âmbar. */
+.comprovante-linha { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: rgba(255, 255, 255, 0.6); }
+.comprovante-linha.sem-comprovante { color: #e8a24a; }
+.foto-pdf { display: flex; align-items: center; justify-content: center; min-height: 120px; padding: 16px; color: #cfd8dc; }
+.sem-comprovante-resumo {
+    display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+    margin: 0 0 14px; padding: 8px 12px; border-radius: 8px;
+    background: rgba(232, 162, 74, 0.1); color: #e8a24a; font-size: 0.85rem;
+}
+.sem-comprovante-resumo.ok { background: rgba(127, 231, 196, 0.08); color: #7fe7c4; }
+.sem-comprovante-resumo .n-button {
+    min-height: 34px;
+    font-family: var(--janela-fonte);
+    color: var(--cor-link);
+    text-decoration: underline;
+}
+/* A faixa compartilha o espaço entre os nomes e as ações. */
+.card-cab {
+    display: flex;
+    align-items: flex-start;
+    margin: -12px calc(-1 * var(--recuo)) 10px;
+    padding: 4px 8px;
+    background: var(--janela-rodape);
+    border-radius: 10px 10px 0 0;
+    border-bottom: 1px solid var(--janela-borda);
+}
+.card-donos {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    text-align: left;
+}
+.card-dono { padding: 5px 4px; gap: 10px; }
+.card-topo-acoes { display: flex; align-items: center; }
+.card-topo-acoes :deep(.n-button), .categoria-acoes .n-button, .linha-descricao-lapis {
+    min-width: 34px;
+    min-height: 36px;
+}
+.card-dono.pessoa-avatar-link:hover { background-color: rgba(255, 255, 255, 0.06); }
+.filtro-datas {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.filtro-data { flex: 1; min-width: 0; }
+/* Na faixa fixa do topo (teleportado para #app-filtro-slot): mesmo fundo e
+   mesma largura do TituloSticky, sem as margens de página. */
+.gastos-filtro--faixa {
+    margin: 0;
+    gap: 6px;
+    padding: 2px 14px 8px;
+    background-color: rgb(24, 24, 28);
+}
+.gastos-filtro--faixa .filtro-presets { margin: 0; }
+@media (min-width: 640px) {
+    .gastos-filtro--faixa { width: 45rem; margin: 0 auto; }
+}
+.trocar-dono-topo { opacity: 0.9; }
+.trocar-dono-topo:hover { opacity: 1; }
+.trocar-dono-nota { margin: 0 0 10px; font-size: 0.85rem; opacity: 0.75; }
+/* Modal "De quem é" com várias produções: "aplicar a todos" destacado em
+   cima, lista de itens (rótulo + seletor) embaixo, rolável. */
+.trocar-dono-todos { padding: 10px; margin-bottom: 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+.trocar-dono-lista { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow-y: auto; }
+.trocar-dono-item { display: flex; flex-direction: column; gap: 4px; }
+.trocar-dono-item-rotulo { font-size: 0.85rem; opacity: 0.85; }
+
+/* Título do ledger próprio na face "Minhas finanças" da lente. */
+.minhas-ledger-titulo { margin-top: 30px; text-align: center; }
+
+.filtro-sep {
+    opacity: 0.5;
+    flex-shrink: 0;
+}
+.especie-list {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin-bottom: 16px;
+}
+.especie-row {
+    --recuo: clamp(10px, 3vw, 16px);
+    display: flex;
+    flex-direction: column;
+    padding: 12px var(--recuo);
+    position: relative;
+}
+.especie-processos-wrap {
+    border-top: 1px dashed var(--janela-borda);
+    margin-top: 12px;
+    padding-top: 10px;
+}
+.especie-processos-wrap :deep(.n-collapse-item__header-main) { min-height: 32px; }
+/* Photo-preview carousel for the "+ Atividade" modal (Mercado's anúncio shape). */
+.novo-foto-carousel {
+    width: 100%;
+    min-height: 200px;
+    /* Preview inside a modal, which scrolls — keep the photo well short of
+       filling it so the form fields below stay reachable. */
+    --carousel-fit-max-h: min(42vh, 300px);
+    border-radius: 8px;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+/* Photo previews take the uploaded photo's own aspect ratio via
+   ``, so the user previews a portrait shot uncropped instead of
+   seeing a landscape crop of it. Sizing lives in the global `.carousel-fit*`
+   classes. */
+.novo-foto-remove {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(208, 48, 80, 0.9);
+    color: #fff;
+    cursor: pointer;
+    line-height: 1;
+    font-size: 1.1rem;
+}
+/* "+ foto" dos formulários (BotaoAdicionarFoto): 40px acima e 60px abaixo —
+   separa o bloco de fotos do resto do form. */
+.foto-add-atividade {
+    margin-top: 40px;
+    margin-bottom: 60px;
+}
+/* Same photo carousel as the MinhasPlantas planta/produto cards. The frame
+   takes each photo's own aspect ratio (see the `.carousel-fit*` rules in
+   style.css); 240px is only the
+   resting height until the first photo reports its size. */
+.planta-carousel {
+    width: 100%;
+    min-height: 240px;
+    border-radius: 6px;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.05);
+    margin-top: 8px;
+}
+/* No height here: a hard 240px forced every photo into a landscape strip, which
+   is what kept portrait shots looking small even after the carousel grew. The
+   photo sizes itself via the global `.carousel-fit-slide > img` rule. */
+/* No height: the slide takes the photo's, via the global `.carousel-fit-slide`
+   rule. Pinning it to 240px here outranked that rule (scoped selectors carry an
+   extra attribute, so they win on specificity) and clamped every photo back
+   into a landscape strip. */
+.planta-carousel-slide {
+    position: relative;
+    width: 100%;
+}
+/* Processes nested under their species. */
+.especie-processos {
+    margin-top: 8px;
+    padding-left: 10px;
+}
+/* Drop Naive's default indent on the inner (nested) collapse items. */
+.especie-processos-wrap :deep(.n-collapse-item .n-collapse-item) {
+    margin-left: 0;
+}
+/* Divisória no TOPO de cada item da lista de detalhes (2026-11-29; antes a
+   lista fechava com uma linha embaixo do último). O Naive já põe a linha em
+   cima do segundo item em diante; aqui o primeiro ganha a mesma, com o mesmo
+   respiro, e nenhum item tem linha embaixo. */
+.especie-processos > :deep(.n-collapse-item:first-child) {
+    border-top: 1px solid var(--n-divider-color);
+}
+/* O Naive zera o respiro do cabeçalho do primeiro item; com a linha em cima
+   ele volta a ser o dos outros. */
+.especie-processos > :deep(.n-collapse-item:first-child > .n-collapse-item__header) {
+    padding-top: 16px;
+}
+.especie-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 12px 0 4px;
+}
+/* Label + track on one row. */
+.bar-linha {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+/* Fixed width, so every track starts at the same x regardless of the word in
+   front of it. Right-aligned so the gap to each bar is identical too. */
+.bar-rotulo {
+    flex: none;
+    width: 3.25rem;
+    font-family: var(--janela-fonte);
+    text-align: left;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: .025em;
+    color: #c1c9cb;
+}
+.bar-track {
+    /* Was a block child filling .especie-bars; inside the flex row it has to be
+       told to take the remaining width. */
+    flex: 1;
+    min-width: 0;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--janela-rodape);
+    overflow: hidden;
+    position: relative;
+}
+/* Divisões de régua sobre as barras, preservando a largura proporcional. */
+.bar-track::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(90deg, transparent 0 7px, var(--janela-fundo) 7px 9px);
+}
+.bar-fill {
+    height: 100%;
+    transition: width 0.3s ease;
+    /* Cores fixas: o force-dark do Chrome e o "economia de tinta" de alguns
+       navegadores não devem reescrever o gradiente. */
+    color-scheme: dark;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+/* Barras em tom CLARO de ponta a ponta — o gradiente antigo saía de um tom
+   escuro (#b34040 / #36ad6a) e, em celular com tela menos brilhante, a barra
+   praticamente sumia no fundo. O mesmo #ff7a7a / #63e2b7 dos valores, com um
+   leve brilho na ponta. */
+.bar-gasto { background: linear-gradient(90deg, #ff7a7a, #ffa3a3); }
+.bar-earn { background: linear-gradient(90deg, #63e2b7, #9df0d3); }
+/* Saldo: mesma cor cheia (nada de opacity, que era o que a apagava) — o que a
+   distingue das barras de gasto/ganho é a listra diagonal. */
+.bar-saldo {
+    background-image: repeating-linear-gradient(
+        135deg,
+        rgba(0, 0, 0, 0.22) 0 4px,
+        transparent 4px 8px
+    ), linear-gradient(90deg, #63e2b7, #9df0d3);
+}
+.bar-saldo.bar-gasto {
+    background-image: repeating-linear-gradient(
+        135deg,
+        rgba(0, 0, 0, 0.22) 0 4px,
+        transparent 4px 8px
+    ), linear-gradient(90deg, #ff7a7a, #ffa3a3);
+}
+.especie-nome {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    word-break: break-word;
+    /* Título e subtítulo centralizados no card. */
+    text-align: center;
+}
+.especie-titulo {
+    font-size: 1.05rem;
+    font-weight: 600;
+    opacity: 0.95;
+}
+/* Etiquetas (2026-10-26) */
+/* Centralizado (pedido de 2026-10-26): chips e o lápis de adicionar no meio do card. */
+.especie-nome .linha-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; gap: 6px; margin: 4px 0 2px; text-align: center; }
+/* O n-dynamic-tags alinha à esquerda por estilo embutido (inline): só o !important vence. */
+.especie-nome .linha-tags .n-dynamic-tags { width: 100%; justify-content: center !important; }
+.linha-tags-vazio { font-size: 0.78rem; color: #888; }
+.tag-chip { cursor: pointer; }
+
+.tags-filtro-aviso { margin: 0 0 10px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.especie-sci {
+    font-style: italic;
+    opacity: 0.62;
+}
+.especie-totais {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-size: clamp(.87rem, 3.8vw, 1rem);
+    /* Breathing room under the bars, so the figures read as their own block
+       rather than as a fourth bar row. .especie-row is a flex column, so this
+       does NOT collapse with .especie-bars' 4px bottom margin — the two add up
+       to a 14px break, well clear of the 4px gap between the bars themselves. */
+    margin-top: 10px;
+    /* Safety net, same as .resumo-total: with non-shrinking columns an absurd
+       amount pushes a column onto a second line instead of overlapping. */
+    flex-wrap: wrap;
+}
+/* One capped column per amount — the row-level echo of .resumo-col at the top
+   of the view. Content-sized and non-shrinking for the same reason: squashing
+   a column doesn't shorten the unbreakable currency string inside, it just
+   pushes it onto the neighbouring figure. */
+.totais-col {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 0 0 auto;
+    font-family: var(--janela-fonte);
+}
+.totais-col-center {
+    align-items: center;
+    text-align: center;
+}
+.totais-col-right {
+    align-items: flex-end;
+    text-align: right;
+}
+/* Marker class on the middle column: saldo (ganhos − gastos), whose value
+   inherits the val-gasto/val-earn semantic colour from its sign. Layout comes
+   from .totais-col — this stays as the hook that identifies the saldo figure. */
+.totais-cap {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: .025em;
+    color: #c1c9cb;
+}
+.processos-toggle {
+    font: 500 .86rem var(--janela-fonte);
+    color: var(--cor-link);
+}
+.proc-header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+}
+.proc-badge {
+    align-self: flex-start;
+    font-size: 0.72em;
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    white-space: nowrap;
+}
+.proc-producao { background: rgba(54, 173, 106, 0.25); }
+.proc-atividade { background: rgba(91, 141, 239, 0.25); }
+.proc-link { font-size: 0.78rem; color: #63e2b7; text-decoration: none; margin-left: 2px; }
+.proc-link:hover { text-decoration: underline; }
+.proc-venda { background: rgba(99, 226, 183, 0.3); }
+/* Horas trabalhadas: neutro — tempo, não dinheiro. */
+.proc-horas { background: rgba(255, 255, 255, 0.18); }
+.proc-rotulo { font-weight: 600; }
+.proc-especie { font-style: italic; opacity: 0.75; font-size: 0.88em; }
+.proc-data { opacity: 0.55; font-size: 0.82em; }
+.proc-total {
+    font-variant-numeric: tabular-nums;
+}
+.venda-form-linha { display: flex; gap: 8px; }
+.venda-form-linha .campo { flex: 1; min-width: 0; }
+.venda-form-linha .campo-largo { flex: 1.4; }
+/* Título dos modais no desenho dos botões que os abrem (+ gasto / + hr
+   trabalhada / + ganho): ícone grande em cima, dizeres menores embaixo,
+   centralizados; o alvo (espécie/produto) vira uma linha discreta. Mesmo
+   desenho do .modal-titulo-menu dos modais de cadastro em MinhasPlantas. */
+.modal-titulo-menu {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+.modal-titulo-menu-texto {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+.modal-titulo-menu-alvo {
+    font-size: 0.75rem;
+    font-weight: 400;
+    opacity: 0.6;
+    /* O nome do produto/planta fica neutro (branco esmaecido) mesmo quando o
+       título ao redor carrega a cor de gasto/ganho. */
+    color: #fff;
+}
+/* Mesmo código de cores dos botões e dos valores da tela: gasto vermelho,
+   ganho verde (val-gasto/val-earn); horas fica neutro. */
+.modal-titulo-gasto { color: #ff7a7a; }
+.modal-titulo-ganho { color: #63e2b7; }
+/* Botões "+ gasto / + hr trabalhada / + ganho" no mesmo desenho do título dos
+   modais que abrem: ícone em cima, dizeres menores embaixo. O n-button small
+   tem altura fixa — libera pra coluna caber. */
+.atv-add-btn {
+    height: auto;
+    flex: 1;
+    min-width: 0;
+    padding: 8px 2px;
+}
+.atv-add-btn-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font: 500 .78rem var(--janela-fonte);
+    white-space: normal;
+    line-height: 1.2;
+}
+/* Rodapé de ações dos modais (Cancelar + salvar/criar): 30px de respiro acima
+   da linha e rótulos em negrito. */
+.modal-acoes {
+    margin-top: 30px;
+}
+.modal-acoes :deep(.n-button) {
+    font-weight: bold;
+}
+/* Label above the box, outside it. <label> wraps so a tap on the text focuses the input. */
+.campo { display: flex; flex-direction: column; gap: 4px; }
+/* 30px acima do rótulo — separa o campo do input anterior no modal
+   (soma ao gap do .atividade-form). */
+.campo-rotulo { font-size: 0.82em; opacity: 0.75; margin-top: 30px; }
+.campo :deep(.n-input-number), .campo :deep(.n-input) { width: 100%; }
+
+.venda-line {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 1px 0;
+}
+/* Lente de grupo: quem cadastrou o item e quando — a mesma tag dos cards
+   de planta/produto em Nossa produção. */
+.cadastrado-por {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    opacity: 0.85;
+    margin: 2px 0;
+}
+.proc-itens {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.proc-item {
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.proc-item-main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+}
+.proc-item-nome { width: 100%; white-space: normal; word-break: break-word; }
+.proc-item-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+}
+.proc-item-data { font-size: 0.8em; opacity: 0.6; }
+.proc-item-valor { font-variant-numeric: tabular-nums; margin-left: auto; }
+.proc-item-descricao { margin-top: 4px; font-size: 0.86em; opacity: 0.78; white-space: pre-wrap; }
+/* Descrição e fotos da entidade da linha (2026-10-23). */
+/* Linha flex: texto à esquerda (centralizado pelo pai) e o lápis colado no
+   canto superior direito — sem depender de position no botão do Naive. */
+.linha-descricao { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 0.9em; line-height: 1.4; }
+/* Em edição vira coluna: o campo ocupa a largura toda e os botões ficam embaixo, não ao lado. */
+.linha-descricao--editando { flex-direction: column; align-items: stretch; }
+/* Justificado, reto nas duas bordas (pedido da operadora, 2026-10-23). O bloco do
+   título centraliza tudo (.especie-nome), então o alinhamento é redefinido aqui;
+   `pre-line` mantém as quebras de linha da pessoa mas deixa os espaços esticarem
+   (com `pre-wrap` o navegador não justifica); a última linha fica à esquerda. */
+.linha-descricao { text-align: justify; text-align-last: left; }
+.linha-descricao-texto { display: block; width: 100%; white-space: pre-line; opacity: 0.9; flex: 1 1 auto; text-align: justify; text-align-last: left; hyphens: auto; -webkit-hyphens: auto; }
+.linha-descricao-vazia { opacity: 0.55; font-style: italic; flex: 1 1 auto; }
+.linha-descricao-lapis { flex: 0 0 auto; margin-left: auto; align-self: flex-start; }
+.linha-descricao .n-input { flex: 1 1 100%; }
+/* Lixeira sobre a foto do carrossel: o slide é o pai posicionado. */
+.planta-carousel-slide { position: relative; }
+.linha-fotos { display: flex; justify-content: center; margin: 8px 0 4px; }
+/* Drawer de gasto (um por gasto): a linha "a que processo pertence" —
+   badge do tipo + rótulo da atividade/planta + "ver", lado a lado. */
+.gasto-vinculo {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.86em;
+    opacity: 0.85;
+}
+.gasto-vinculo .proc-item-nome { width: auto; }
+
+/* Atividades avulsas (manual "+ Atividade" entries) — the category rows reuse
+   the .especie-row/.especie-bars classes above; these rules cover the
+   lançamento rows inside the details drawers and the add modal. */
+.atv-gasto { background: rgba(179, 64, 64, 0.3); }
+.atv-ganho { background: rgba(99, 226, 183, 0.3); }
+/* Edit/remove actions inside an expanded lançamento or gasto detail body. */
+.lancamento-acoes {
+    margin-top: 6px;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 14px;
+}
+/* Same yellow-pencil edit affordance as the planta cards in MinhasPlantas. */
+.inline-edit-pencil {
+    opacity: 0.6;
+}
+.inline-edit-pencil:hover {
+    opacity: 1;
+}
+/* Rename/delete icons beside an atividade avulsa's title. */
+.categoria-titulo-row {
+    /* 2026-10-23: o título ocupa a linha inteira e quebra em várias linhas se
+       precisar; o lápis fica na ponta direita da mesma linha, sem roubar
+       espaço do nome (pedido da operadora). */
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.categoria-titulo-row .especie-titulo {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.categoria-titulo-row .categoria-acoes {
+    flex: 0 0 auto;
+}
+.categoria-acoes {
+    display: flex;
+    gap: 4px;
+    opacity: 0.85;
+}
+/* "ver excluídos" link + the trash modal's rows. */
+.excluidos-link {
+    margin-top: 12px;
+    text-align: center;
+    opacity: 0.75;
+}
+.excluidos-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.excluido-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.excluido-info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+}
+.excluido-nome {
+    font-weight: 600;
+    word-break: break-word;
+}
+.excluido-meta {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 0.85em;
+}
+/* Ícones em máscara dos botões do menu inferior de MinhasPlantas — mesmos
+   assets públicos, replicados aqui porque as classes de lá são scoped. */
+.planta-solo-icon {
+    display: inline-block;
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+    -webkit-mask: url('/planta_solo.svg') no-repeat center / contain;
+    mask: url('/planta_solo.svg') no-repeat center / contain;
+}
+.produto-artesanal-icon {
+    display: inline-block;
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+    -webkit-mask: url('/handmade.png') no-repeat center / contain;
+    mask: url('/handmade.png') no-repeat center / contain;
+}
+.especie-sem-lancamento {
+    font-size: 0.85em;
+    opacity: 0.65;
+    font-style: italic;
+    padding: 4px 2px 6px;
+}
+.horas-horario {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.horas-horario-sep { opacity: 0.6; font-size: 0.85rem; }
+.horas-dica-erro { color: #e88080; }
+.especie-horas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    text-align: center;
+    gap: 4px 8px;
+    margin: 20px 0;
+    font-size: 0.9em;
+    opacity: 0.9;
+}
+.especie-horas-sep { opacity: 0.5; }
+.horas-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 4px;
+}
+.horas-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(127, 127, 127, 0.08);
+    font-size: 0.9em;
+}
+.horas-item-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    min-width: 0;
+}
+.horas-item-horas { font-weight: 600; }
+.horas-item-nota { opacity: 0.85; }
+/* Data do registro sempre na linha de baixo (o main tem flex-wrap). */
+.horas-item-main > .proc-item-data { flex-basis: 100%; }
+.horas-dica {
+    font-size: 0.82em;
+    opacity: 0.7;
+}
+.atv-add-row {
+    display: flex;
+    gap: 6px;
+    margin: 10px calc(-1 * var(--recuo)) -12px;
+    padding: 10px var(--recuo);
+    background: var(--janela-rodape);
+    border-radius: 0 0 11px 11px;
+    border-top: 1px solid var(--janela-borda);
+}
+.atv-add-row .n-button :deep(.n-button__content) { min-width: 0; }
+.atividade-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* Mobile tuning (matches the app's 640px breakpoint). The row stacking above is
+   unconditional; here we only trim spacing/sizes for small screens. */
+@media (max-width: 640px) {
+    .gastos-resumo { padding-bottom: 24px; }
+    .secao-titulo { font-size: 1rem; margin: 18px 0 10px; }
+}
+
+/* Mover despesas (2026-10-23) */
+/* Tudo centralizado; 30px de folga abaixo dos botões. */
+.mover-barra {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 30px;
+    text-align: center;
+}
+.mover-barra-acoes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+/* Seleção ligada: a caixa numa coluna à esquerda, o título e os dados à direita. */
+.proc-header.proc-header--sel {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    row-gap: 3px;
+}
+.proc-header--sel > .mover-check { grid-column: 1; grid-row: 1 / span 4; }
+.proc-header--sel > :not(.mover-check) { grid-column: 2; justify-self: start; }
+/* Caixa antes do título do drawer, 20px de cada lado. */
+.mover-check { display: inline-flex; align-items: center; margin: 0 20px; flex: none; }

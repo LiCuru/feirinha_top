@@ -5,6 +5,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import naive, { NMessageProvider } from 'naive-ui'
 import { createPinia } from 'pinia'
 import GastosResumo from '../GastosResumo.vue'
+import FinancasFrete from '../financas/FinancasFrete.vue'
 import { setGrupoContexto } from '../../stores/GrupoContexto'
 
 // Router mínimo: o componente usa useRouter() para levar ao perfil público do
@@ -236,6 +237,55 @@ describe('GastosResumo — aviso da prestação de contas', () => {
     })
 })
 
+describe('GastosResumo — navegação da lista', () => {
+    it('mostra as ações sem abrir detalhes e mantém o gráfico recolhível', async () => {
+        const { wrapper, state } = await mountResumo()
+        const card = wrapper.get('[data-test="card-produto"]')
+        expect(card.find('.especie-processos').exists()).toBe(false)
+        const acoes = card.get('[data-test="atv-add-row"]')
+        expect(acoes.findAll('button').map(b => b.text())).toEqual(['+ gasto', '+ horas', '+ venda'])
+        const grafico = wrapper.get('.hdb-alternar')
+        expect(grafico.attributes('aria-expanded')).toBe('false')
+        await grafico.trigger('click')
+        expect(grafico.attributes('aria-expanded')).toBe('true')
+        await acoes.get('[data-test="btn-horas"]').trigger('click')
+        expect(state.showHoras).toBe(true)
+        expect(state.horasForm.produtoArtesanalId).toBe('pa-tomate')
+        wrapper.unmount()
+    })
+
+    it('uma resposta atrasada não substitui os totais do período mais recente', async () => {
+        const { wrapper, state } = await mountResumo()
+        let entregar!: (r: ReturnType<typeof ok>) => void
+        const anterior = new Promise<ReturnType<typeof ok>>(resolve => { entregar = resolve })
+        apiMock.get.mockImplementation((url: string) => {
+            if (url.startsWith('/auth/gastos/resumo?')) return anterior
+            if (url === '/auth/gastos/resumo') return ok({ ...RESUMO, total_earned: 200 })
+            return ok([])
+        })
+        state.applyPreset(7)
+        state.applyPreset('all')
+        await flushPromises()
+        entregar(ok(RESUMO))
+        await flushPromises()
+        expect(wrapper.get('.resumo-total').text()).toContain(brl(200))
+        expect(wrapper.get('.resumo-total').text()).toContain('Todo o período')
+        wrapper.unmount()
+    })
+
+    it('oferece nova tentativa se a carga falhar, sem exibir o saldo anterior', async () => {
+        const { wrapper, state } = await mountResumo()
+        apiMock.get.mockResolvedValueOnce(fail())
+        state.applyPreset('all')
+        await flushPromises()
+        expect(wrapper.find('.resumo-total').exists()).toBe(false)
+        await wrapper.get('.n-alert button').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('.resumo-total').text()).toContain(brl(75))
+        wrapper.unmount()
+    })
+})
+
 describe('GastosResumo — rankear pelo valor da hora', () => {
     it('ordena por R$/h (desc, depois asc no re-clique) com as linhas sem horas por último', async () => {
         const base = RESUMO.por_especie[0]!
@@ -376,7 +426,7 @@ describe('GastosResumo — totais do período (cabeçalho)', () => {
         const { wrapper, state } = await mountResumo()
         // Abre nos últimos 30 dias (default) — o qualificador já está lá,
         // numa linha própria centrada acima das três colunas.
-        expect(wrapper.find('.resumo-periodo').text()).toBe('no período selecionado')
+        expect(wrapper.find('.resumo-periodo').text()).toBe(new Date(state.fromDate).toLocaleDateString('pt-BR') + ' – ' + new Date(state.toDate).toLocaleDateString('pt-BR'))
         const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
         expect(caps).toEqual(['Gastos', 'Saldo', 'Ganhos'])
 
@@ -427,37 +477,21 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         return todas[todas.length - 1] ?? null
     }
 
-    // "+ produção" (2026-10-13; simplificado em 2026-10-14): um botão na barra
-    // que abre DIRETO o cadastro de uma produção — sem escolha de tipo.
-    it('personal lens: bottom bar carries one "+ produção" button that opens the produção modal directly', async () => {
+    // 2026-12-23 (pedido dela): não se cadastra mais produção solta. O botão
+    // "+ adicionar produção" e o modal saíram; a produção nasce pelo
+    // "+ produção" do card de um produto já cadastrado, na aba Produção.
+    it('personal lens: there is no "+ adicionar produção" bar any more', async () => {
         const { state } = await mountResumo()
-        const bar = barra()!
-        expect(bar).not.toBeNull()
-        expect(bar.classList.contains('lens-grupo')).toBe(false)
-        const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
-        expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ adicionar produção'])
-        expect(document.querySelector('.escolha-producao')).toBeNull()
-        ;(botoes[0] as HTMLElement).click()
-        await nextTick()
-        expect(state.showNovaAtividade).toBe(true)
-        expect(state.novoProdutoNome).toBe('')
+        expect(barra()).toBeNull()
+        expect(document.body.textContent).not.toContain('+ adicionar produção')
+        expect(state.showNovaAtividade).toBeUndefined()
     })
 
-    it('grupo lens: bottom bar carries only the lens-permitted add button (the Nossas/Minhas toggle is a top sub-tab now)', async () => {
+    it('grupo lens: no add-production bar either (the Nossas/Minhas toggle is a top sub-tab)', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
-            const { state } = await mountResumo()
-            const bar = barra()!
-            expect(bar).not.toBeNull()
-            expect(bar.classList.contains('lens-grupo')).toBe(true)
-            const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
-            // Nada de alternância: Finanças do grupo / Minhas finanças são abas
-            // do top menu (MinhasPlantas) desde 2026-10-13. Gestor (can_manage):
-            // a produção nasce do grupo (producao/gerenciar).
-            expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ adicionar produção'])
-            ;(botoes[0] as HTMLElement).click()
-            await nextTick()
-            expect(state.showNovaAtividade).toBe(true)
+            await mountResumo()
+            expect(barra()).toBeNull()
         } finally {
             setGrupoContexto(null)
         }
@@ -623,18 +657,16 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         expect(state.showGastoModal || state.showAtividadeModal).toBe(true)
     })
 
-    // 2026-10-14: a face "Minhas finanças" passou a ter o ledger próprio
-    // (dono = eu) — e, com ele, a barra "+ produção" para cadastrar o que é
-    // meu (produção com producao/gerenciar — o gestor do beforeEach tem).
-    it('grupo lens: the Minhas finanças face (/minhas-financas) carries the "+ produção" bar — the member registers what is theirs', async () => {
+    // 2026-10-14: a face "Minhas finanças" tem o ledger próprio (dono = eu).
+    // 2026-12-23: sem a barra "+ adicionar produção" (cadastro de produção solta saiu).
+    it('grupo lens: the Minhas finanças face (/minhas-financas) has no add-production bar', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             mockMinhaParte()
             await mountResumo()
             await router.push({ name: 'minhas-financas' })
             await flushPromises()
-            expect(barra()).not.toBeNull()
-            expect(barra()!.textContent).toContain('+ adicionar produção')
+            expect(barra()).toBeNull()
         } finally {
             setGrupoContexto(null)
         }
@@ -849,6 +881,53 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
         })
     }
 
+    it('busca por nome sem acentos e sem mudar totais ou recarregar o resumo', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockLente()
+            const { wrapper } = await mountResumo()
+            const total = wrapper.get('.resumo-total').text()
+            const chamadas = chamadasResumo()
+            const campo = wrapper.get('[data-test="buscar-lista"] input')
+            await campo.setValue(' FUBA ')
+            expect(wrapper.findAll('.especie-titulo').map(c => c.text())).toEqual(['Bolo de fubá'])
+            expect(wrapper.get('.resumo-total').text()).toBe(total)
+            await campo.setValue('Feira')
+            expect(wrapper.findAll('.especie-titulo').map(c => c.text())).toEqual(['Feira'])
+            await campo.setValue('abacaxi')
+            expect(wrapper.text()).toContain('Nenhum resultado')
+            await wrapper.get('[data-test="limpar-busca"]').trigger('click')
+            expect(wrapper.findAll('.especie-titulo')).toHaveLength(4)
+            expect(chamadasResumo()).toEqual(chamadas)
+            wrapper.unmount()
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
+    it('carrega o frete de todo o grupo e restaura a pessoa ao voltar à produção', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockLente()
+            const { wrapper, state } = await mountResumo()
+            state.donoFiltro = 'p-cida'
+            state.onDonoChange()
+            await flushPromises()
+            const abas = wrapper.findAll('.visao-linha button')
+            await abas[2]!.trigger('click')
+            await flushPromises()
+            expect(wrapper.find('[data-test="filtro-dono"]').exists()).toBe(false)
+            expect(ultimaChamadaResumo()).not.toMatch(/dono=/)
+            await abas[0]!.trigger('click')
+            await flushPromises()
+            expect(ultimaChamadaResumo()).toMatch(/dono=p-cida/)
+            expect(wrapper.get('[data-test="filtro-dono"]').text()).toContain('Dona Cida')
+            wrapper.unmount()
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
     it('face do grupo: o seletor "De quem é" lista as pessoas e "do grupo"; escolher recarrega com dono=<id>, limpar volta sem dono', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
@@ -925,22 +1004,8 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
         }
     }, 20000)
 
-    it('face do grupo: "+ produção" sob a lente manda responsavel_pessoa_id', async () => {
-        try {
-            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
-            mockLente()
-            const { state } = await mountResumo()
-            state.abrirNovaAtividade()
-            expect(state.novaProducaoResponsavelId).toBeNull()
-            state.novaProducaoResponsavelId = 'p-cida'
-            state.novoProdutoNome = 'Geleia'
-            await state.criarProdutoArtesanal()
-            expect(apiMock.post).toHaveBeenLastCalledWith('/auth/produtos-artesanais', expect.objectContaining({ nome: 'Geleia', responsavel_pessoa_id: 'p-cida' }))
-        } finally {
-            setGrupoContexto(null)
-        }
-    }, 20000)
-
+    // 2026-12-23: o teste do "+ produção" desta tela saiu junto com o cadastro
+    // de produção solta. O "de quem é" de uma produção vem do card do produto.
     it('face "Minhas finanças": o ledger vem com dono=eu, os cards têm + gasto/+ ganho em MEU nome e o gasto com atividade vai como lançamento manual', async () => {
         try {
             // Outra lente (g2): o store de permissões guarda as da g1 (gestor)
@@ -981,10 +1046,7 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
             const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
             state.abrirLancamentoCategoria(feira, 'ganho')
             expect(state.lancForm.responsavelPessoaId).toBe('p-eu')
-            // "+ produção" nesta face nasce em meu nome (a barra em si some:
-            // sem producao/gerenciar não há o que cadastrar).
-            state.abrirNovaAtividade()
-            expect(state.novaProducaoResponsavelId).toBe('p-eu')
+            // Sem barra de cadastro de produção (saiu em 2026-12-23).
             expect(document.querySelector('#app-bottom-slot .bottom-action-bar')).toBeNull()
         } finally {
             setGrupoContexto(null)
@@ -994,6 +1056,8 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
 
 
 describe('GastosResumo — card de frete: saldo e extrato', () => {
+    // O card de frete e o modal do pedido moram em FinancasFrete (2026-12-23).
+    const freteState = (w: VueWrapper) => (w.findComponent(FinancasFrete).vm as any).$.setupState
     // Recebido 30 (Correios) + 5 (local) − pago 21,50 = saldo +13,50. O pedido
     // c3333333 foi pago mas ainda não postado → linha "postagem pendente".
     // No pedido local (c1111111) o grupo já repassou os R$ 5 do frete ao
@@ -1063,6 +1127,29 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
         expect(saldoNeg.classes()).toContain('val-gasto')
     })
 
+    // 2026-12-22: tarifa estimada do banco (Pix conferido pelo banco), card próprio.
+    it('card "Tarifa do banco": recebido, tarifa, líquido e a lista de pedidos; sem tarifa no resumo, não aparece', async () => {
+        const sem = await mountResumo()
+        expect(sem.wrapper.find('[data-test="tarifa-banco"]').exists()).toBe(false)
+
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, tarifa_banco: { recebido: 100, tarifa: 1.19, pedidos: [{ compra_id: 'c9999999-0000-0000-0000-000000000000', data: '2026-12-20T12:00:00.000Z', recebido: 100, tarifa: 1.19 }] } })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+        const { wrapper } = await mountResumo()
+        const card = wrapper.find('[data-test="tarifa-banco"]')
+        expect(card.text()).toContain('Tarifa do banco (estimada)')
+        expect(card.find('[data-test="tarifa-banco-recebido"]').text()).toBe(brl(100))
+        expect(card.find('[data-test="tarifa-banco-tarifa"]').text()).toBe(`−${brl(1.19)}`)
+        expect(card.find('[data-test="tarifa-banco-liquido"]').text()).toBe(brl(98.81))
+        expect(card.findAll('[data-test="tarifa-banco-pedido"]')).toHaveLength(0)
+        await card.find('[data-test="tarifa-banco-ver"]').trigger('click')
+        expect(card.find('[data-test="tarifa-banco-pedido"]').text()).toContain('Pedido #c9999999')
+    })
+
     it('lists "Pago ao entregador" as its own outflow line on the card', async () => {
         mockWith(FRETE)
         const { wrapper } = await mountResumo()
@@ -1122,12 +1209,12 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
 
     it('tapping a line opens the financial view of that pedido', async () => {
         mockWith(FRETE)
-        const { wrapper, state } = await mountResumo()
+        const { wrapper } = await mountResumo()
         await wrapper.find('.frete-extrato-toggle').trigger('click')
 
         await wrapper.findAll('.frete-extrato-pedido')[0]!.trigger('click')
-        expect(state.showPedidoFrete).toBe(true)
-        expect(state.pedidoFrete.compra_id).toBe('c2222222-0000-0000-0000-000000000000')
+        expect(freteState(wrapper).showPedidoFrete).toBe(true)
+        expect(freteState(wrapper).pedidoFrete.compra_id).toBe('c2222222-0000-0000-0000-000000000000')
 
         // n-modal teleporta o corpo para fora do wrapper — ler o document. O
         // ÚLTIMO .pedido-frete é o desta montagem (modais de testes anteriores
@@ -1156,10 +1243,10 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
 
     it('shows the entregador payout in the modal and nets it into the pedido saldo', async () => {
         mockWith(FRETE)
-        const { wrapper, state } = await mountResumo()
+        const { wrapper } = await mountResumo()
         await wrapper.find('.frete-extrato-toggle').trigger('click')
         await wrapper.findAll('.frete-extrato-pedido')[1]!.trigger('click')
-        expect(state.pedidoFrete.compra_id).toBe('c1111111-0000-0000-0000-000000000000')
+        expect(freteState(wrapper).pedidoFrete.compra_id).toBe('c1111111-0000-0000-0000-000000000000')
         await nextTick()
         const modais = document.querySelectorAll('.pedido-frete')
         const modal = modais[modais.length - 1]!
@@ -1176,7 +1263,7 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
 
     it('the entregador name links to their public profile and closes the modal', async () => {
         mockWith(FRETE)
-        const { wrapper, state } = await mountResumo()
+        const { wrapper } = await mountResumo()
         await wrapper.find('.frete-extrato-toggle').trigger('click')
         await wrapper.findAll('.frete-extrato-pedido')[1]!.trigger('click')
         await nextTick()
@@ -1190,16 +1277,16 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
         await flushPromises()
         // O modal fecha ANTES da navegação (ver irPerfilEntregador) e a rota
         // é o perfil público do entregador.
-        expect(state.showPedidoFrete).toBe(false)
+        expect(freteState(wrapper).showPedidoFrete).toBe(false)
         expect(router.currentRoute.value.fullPath).toBe('/u/maria-da-silva')
     })
 
     it('shows "postagem pendente" in the modal when the correios order was not posted yet', async () => {
         mockWith(FRETE)
-        const { wrapper, state } = await mountResumo()
+        const { wrapper } = await mountResumo()
         await wrapper.find('.frete-extrato-toggle').trigger('click')
         await wrapper.findAll('.frete-extrato-pedido')[2]!.trigger('click')
-        expect(state.pedidoFrete.compra_id).toBe('c3333333-0000-0000-0000-000000000000')
+        expect(freteState(wrapper).pedidoFrete.compra_id).toBe('c3333333-0000-0000-0000-000000000000')
         await nextTick()
         const modais = document.querySelectorAll('.pedido-frete')
         const modal = modais[modais.length - 1]!
@@ -1211,6 +1298,24 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
 })
 
 describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
+    // 2026-12-23: devolução parcial — a linha mostra o que ficou e avisa quantas voltaram.
+    it('marks the units that came back on a partially returned sale', async () => {
+        const venda = { ...VENDA_PRODUTO, unidades: 2, receita: 40, compras: [{ ...VENDA_PRODUTO.compras[0]!, quantidade: 2, receita: 40, status: 'entregue', devolvidas: 1 }] }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, por_especie: [{ ...RESUMO.por_especie[0]!, vendas: [venda] }] })
+            return ok([])
+        })
+        const { wrapper } = await mountResumo()
+        await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
+        await nextTick()
+        const header = wrapper.findAll('[data-test="venda-drawer"]')[0]!.find('.proc-header')
+        expect(header.text()).toContain('2 unidades')
+        expect(header.find('[data-test="venda-devolvidas"]').text()).toBe('1 devolvida')
+        expect(wrapper.findAll('[data-test="venda-drawer"]')[0]!.find('.proc-total').text()).toBe(brl(40))
+    })
+
     // 2026-10-19: um drawer POR VENDA (compra), não por produto — o cabeçalho
     // antigo repetia o título do anúncio logo abaixo do nome do card.
     it('one drawer per compra: header = data · cliente · unidades · valor; body opens the pedido', async () => {
@@ -1579,7 +1684,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         // O botão mora no drawer, ao lado de "+ Gasto"/"+ Ganho".
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
         await nextTick()
-        expect(wrapper.find('[data-test="btn-horas"]').text()).toBe('+ hr trabalhada')
+        expect(wrapper.find('[data-test="btn-horas"]').text()).toBe('+ horas')
     })
 
     it('mostra as horas do período e o R$/h derivado pelo servidor, fora dos totais', async () => {
@@ -1977,7 +2082,9 @@ describe('GastosResumo — etiquetas', () => {
         expect(texto).toContain('R$ 15,00')
         expect(cards[0]!.find('[data-test="donos-linha"]').exists()).toBe(true)
         // "Ver os produtos desta etiqueta" em Festa: volta à lista, só o Brigadeiro; "ver tudo" desfaz.
-        await cards[1]!.find('[data-test="tag-card-ver"]').trigger('click')
+        await wrapper.get('[data-test="buscar-lista"] input').setValue('festa')
+        expect(wrapper.findAll('.tag-card-nome').map(c => c.text())).toEqual(['Festa'])
+        await wrapper.get('[data-test="tag-card-ver"]').trigger('click')
         await flushPromises()
         expect(state.visaoLista).toBe('produtos')
         expect(state.tagFiltro).toBe('tag-festa')

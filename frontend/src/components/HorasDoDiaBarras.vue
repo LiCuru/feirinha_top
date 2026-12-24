@@ -11,10 +11,18 @@
     -->
     <div class="hdb" data-test="horas-barras">
         <div class="hdb-topo">
-            <span class="hdb-titulo">⏱ Horas trabalhadas na semana</span>
-            <!-- 2026-10-24: o total é só da semana mostrada — o título diz isso. -->
-            <span class="hdb-total" data-test="horas-total-semana">{{ fmtHoras(totalPeriodo) }}</span>
+            <button type="button" class="hdb-alternar" :aria-expanded="aberto" @click="aberto = !aberto">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="m5 2 6 6-6 6" />
+                </svg>
+                <span>
+                    <span class="hdb-titulo">Horas da semana</span>
+                    <span class="hdb-periodo">{{ rotuloSemana }} · <strong class="hdb-total" data-test="horas-total-semana">{{ fmtHoras(totalPeriodo) }}</strong></span>
+                </span>
+            </button>
+            <slot />
         </div>
+        <div v-show="aberto">
         <!-- Card em destaque (2026-10-24): as horas dele ficam acesas, as outras apagadas. -->
         <div v-if="destaque" class="hdb-destaque" data-test="horas-destaque">
             Destacando <strong>{{ destaqueNome }}</strong> · {{ fmtHoras(totalDestaque) }} na semana
@@ -123,6 +131,7 @@
                 </div>
             </div>
         </template>
+        </div>
     </div>
 </template>
 
@@ -192,6 +201,7 @@ function fmtHoras(h: number): string {
     return mm ? `${hh}h${String(mm).padStart(2, '0')}` : `${hh}h`
 }
 
+const aberto = ref(false)
 const hojeIso = iso(hoje())
 
 /** Segunda-feira da semana de `ms`. */
@@ -357,18 +367,21 @@ const totalPeriodo = computed(() => dias.value.reduce((t, d) => t + d.total, 0))
 const totalSemHorario = computed(() => dias.value.reduce((t, d) => t + d.semHorario, 0))
 const detalhe = computed(() => dias.value.find((d) => d.iso === diaAberto.value) ?? null)
 
+let versaoCarga = 0
 async function carregar() {
+    const versao = ++versaoCarga
     carregando.value = true
     try {
         const { de, ate } = janela.value
         const res = await api.get(`/auth/gastos/horas/periodo?de=${iso(de)}&ate=${iso(ate)}`)
-        registros.value = res.ok ? await res.json() : []
+        const lista = res.ok ? await res.json() : []
+        if (versao === versaoCarga) registros.value = lista
     } catch {
-        registros.value = []
+        if (versao === versaoCarga) registros.value = []
     } finally {
-        carregando.value = false
+        if (versao === versaoCarga) carregando.value = false
     }
-    if (diaAberto.value && !dias.value.some((d) => d.iso === diaAberto.value)) diaAberto.value = null
+    if (versao === versaoCarga && diaAberto.value && !dias.value.some((d) => d.iso === diaAberto.value)) diaAberto.value = null
 }
 
 watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immediate: true })
@@ -376,8 +389,8 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
 
 <style scoped>
 .hdb {
-    margin: 14px 0 18px;
-    padding: 12px 12px 10px;
+    margin: 0 0 14px;
+    padding: 8px 12px;
     border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.02);
@@ -385,12 +398,28 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
 .hdb-topo {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
 }
-.hdb-titulo { font-weight: 600; font-size: 0.95rem; }
+.hdb-alternar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: none;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    color: var(--janela-destaque);
+    cursor: pointer;
+    font-family: var(--janela-fonte);
+}
+.hdb-alternar[aria-expanded="true"] svg { transform: rotate(90deg); }
+.hdb-periodo { display: block; color: #c1c9cb; font-size: .8rem; }
+.hdb-titulo { font-weight: 600; font-size: .87rem; }
+.hdb-topo :deep(.n-button) { min-height: 36px; margin-left: auto; }
 .hdb-total { font-variant-numeric: tabular-nums; color: #63e2b7; font-weight: 600; }
-.hdb-semana-nav { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.hdb-semana-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .hdb-nav {
     width: 32px; height: 32px; border-radius: 6px;
     border: 1px solid rgba(112, 192, 232, 0.5); background: none; color: #70c0e8;

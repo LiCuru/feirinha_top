@@ -230,7 +230,31 @@ describe('ALT-6 — o IP do cliente não vem de cabeçalho', () => {
 });
 
 describe('ALT-7 / MED-4 / BAI-6 — configuração insegura não passa em silêncio', () => {
-    const base = { NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 'k', FRONTEND_BASE_URL: 'https://x.example', EMAIL_VERIFY_SECRET: 's' } as NodeJS.ProcessEnv;
+    // Segredos de verdade (≥ 32 caracteres) e os peppers: desde 2026-12-21 a
+    // trava também os exige (A05-2).
+    const SEG = (c: string) => c.repeat(40);
+    const base = { NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 'k', FRONTEND_BASE_URL: 'https://x.example', EMAIL_VERIFY_SECRET: SEG('s'), PASSWORD_PEPPER: SEG('p'), SESSION_TOKEN_PEPPER: SEG('t'), TWO_FACTOR_SECRET_KEY: 'ab'.repeat(32) } as NodeJS.ProcessEnv;
+
+    it('A05-1: NODE_ENV vazio ou desconhecido não sobe; chave de desenvolvimento ligada em produção não sobe', () => {
+        expect(problemasDeConfiguracao({} as NodeJS.ProcessEnv).join()).toMatch(/NODE_ENV/);
+        expect(problemasDeConfiguracao({ ...base, NODE_ENV: 'prod' }).join()).toMatch(/NODE_ENV/);
+        expect(problemasDeConfiguracao({ ...base, NODE_ENV: 'Production' }).join()).toMatch(/NODE_ENV/);
+        expect(problemasDeConfiguracao({ NODE_ENV: 'test' } as NodeJS.ProcessEnv)).toEqual([]);
+        for (const chave of ['PERMISSIVE_DEV_CORS', 'DEBUG_FORCE_PERMISSIVE', 'DEV_DISABLE_RATE_LIMIT', 'FEDERACAO_DEV_INSEGURO', 'PIX_BANCO_SIMULADOR', 'PIX_BANCO_2_SIMULADOR', 'CORS_DEBUG', 'ENABLE_DEBUG_ROUTES', 'DEBUG_HTTP']) {
+            expect(problemasDeConfiguracao({ ...base, [chave]: 'true' }).join()).toContain(chave);
+        }
+        expect(problemasDeConfiguracao({ ...base, DEV_CORS_ALLOW_ORIGINS: 'https://x.trycloudflare.com' }).join()).toMatch(/DEV_CORS_ALLOW_ORIGINS/);
+        expect(problemasDeConfiguracao({ ...base, IDENTIDADE_EXIGIR: 'false' }).join()).toMatch(/IDENTIDADE_EXIGIR/);
+        expect(problemasDeConfiguracao({ ...base, PERMISSIVE_DEV_CORS: 'false' })).toEqual([]);
+    });
+
+    it('A05-2: segredo de exemplo, segredo curto e pepper ausente não sobem', () => {
+        expect(problemasDeConfiguracao({ ...base, EMAIL_VERIFY_SECRET: 'crie_uma_secret_extensa_e_aleatoria' }).join()).toMatch(/EMAIL_VERIFY_SECRET.*exemplo/);
+        expect(problemasDeConfiguracao({ ...base, EMAIL_VERIFY_SECRET: 'curto' }).join()).toMatch(/EMAIL_VERIFY_SECRET.*32/);
+        expect(problemasDeConfiguracao({ ...base, PASSWORD_PEPPER: '' }).join()).toMatch(/PASSWORD_PEPPER ausente/);
+        expect(problemasDeConfiguracao({ ...base, SESSION_TOKEN_PEPPER: '' }).join()).toMatch(/SESSION_TOKEN_PEPPER/);
+        expect(problemasDeConfiguracao({ ...base, SESSION_TOKEN_PEPPER: '', ARGON2_PEPPER: SEG('a') })).toEqual([]);
+    });
 
     it('em development nada é exigido; em production/staging cada falta é apontada', () => {
         expect(problemasDeConfiguracao({ NODE_ENV: 'development' } as NodeJS.ProcessEnv)).toEqual([]);

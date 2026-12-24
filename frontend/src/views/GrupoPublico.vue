@@ -30,31 +30,13 @@
       logged-out visitors have no TopMenu to teleport into.
     -->
     <Teleport v-if="authStore.isAuthenticated" to="#topmenu-actions-slot">
-      <n-tabs value="produtos" type="line" justify-content="space-evenly" class="grupo-mercado-subtabs" @update:value="onMercadoSubtab">
-        <n-tab-pane name="produtos">
-          <template #tab>
-            <!-- "produtos" já é a sub-aba ativa aqui, e o n-tabs não emite
-                 nada ao tocar na aba ativa — o logo não levava a lugar nenhum.
-                 O click direto manda à feirinha geral. -->
-            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;" @click="onMercadoSubtab('produtos')">
-              <!-- Icon version of /favicon.png — same brand mark Mercado's
-                   "Produtos" sub-tab and UserProfile's strip use. -->
-              <svg viewBox="0 0 24 24">
-                <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
-              </svg>
-            </n-icon>
-          </template>
-        </n-tab-pane>
-        <n-tab-pane name="compras">
-          <template #tab>
-            <n-icon :size="20" title="Minhas Compras" style="vertical-align: middle;">
-              <!-- Stacked-cash glyph — same one Mercado's "Compras"/"Minhas
-                   vendas" sub-tabs use. -->
-              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
-            </n-icon>
-          </template>
-        </n-tab-pane>
-      </n-tabs>
+      <AbasMenu
+        value="produtos"
+        :abas="abasCompra"
+        class="grupo-mercado-subtabs"
+        @update:value="onMercadoSubtab"
+        @repetir="onMercadoSubtab"
+      />
     </Teleport>
 
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
@@ -94,11 +76,23 @@
         <!-- D48: com repasse atrasado a vitrine esconde os anúncios do grupo;
              dizer "ainda não tem anúncios" seria mentira. Sem valores: a
              dívida do grupo é assunto de quem gere (Repasses do grupo). -->
+        <!-- Filtros de preço e de etiqueta (2026-12-20), os mesmos da
+             vitrine da pessoa e da feirinha. -->
+        <FiltrosDoPerfil
+          class="grupo-filtros"
+          v-if="temAnuncios || temFiltroAtivo(filtros)"
+          v-model="filtros"
+          :etiquetas="etiquetasDoGrupo"
+          @mudou="carregarProdutos"
+        />
+        <n-spin v-if="carregandoProdutos" />
         <n-empty
-          v-if="produtos.length === 0"
-          :description="grupo.vendas_suspensas
-            ? 'Os anúncios deste grupo estão suspensos no momento'
-            : 'Este grupo ainda não tem anúncios'"
+          v-else-if="produtos.length === 0"
+          :description="temFiltroAtivo(filtros)
+            ? 'Nenhum anúncio com esses filtros'
+            : grupo.vendas_suspensas
+              ? 'Os anúncios deste grupo estão suspensos no momento'
+              : 'Este grupo ainda não tem anúncios'"
         />
         <div v-else class="grupo-produtos">
           <!-- O card traz o controle de quantidade, como no Mercado;
@@ -114,6 +108,8 @@
             :grupo-da-pagina="slug"
             show-compartilhar
             :compartilhar-pagina="!authStore.isAuthenticated"
+            etiquetas-filtram
+            @filtrar-etiqueta="filtrarPelaEtiquetaDoCard"
             @ver-produto="verProduto"
             @ver-provenancia="onVerProvenancia"
             @go-vendedor="goToVendedor"
@@ -142,13 +138,16 @@
 </template>
 
 <script setup lang="ts">
+import AbasMenu, { abasCompra } from '../components/AbasMenu.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, NSpin, NTabs, NTabPane, NIcon, NAvatar, useMessage } from 'naive-ui'
+import { NEmpty, NSpin, NAvatar, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import API_BASE from '../environment/environment'
 import { useAuthStore } from '../stores/AuthStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import FiltrosDoPerfil, { paramsDosFiltros, temFiltroAtivo, type FiltrosDoPerfilValor } from '../components/FiltrosDoPerfil.vue'
+import type { EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import NavVisitante from '../components/NavVisitante.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
@@ -187,6 +186,43 @@ const authStore = useAuthStore()
 const slug = computed(() => String(route.params.slug ?? ''))
 const grupo = ref<GrupoPublicoInfo | null>(null)
 const produtos = ref<any[]>([])
+// Filtros da vitrine do grupo (2026-12-20): preço e etiqueta. `temAnuncios`
+// lembra que o grupo TEM anúncios mesmo quando o filtro esvazia a lista.
+const filtros = ref<FiltrosDoPerfilValor>({ precoMin: null, precoMax: null, etiqueta: null })
+const etiquetasDoGrupo = ref<EtiquetaDaFeira[]>([])
+const temAnuncios = ref(false)
+const carregandoProdutos = ref(false)
+function filtrarPelaEtiquetaDoCard(nome: string) {
+  filtros.value = { ...filtros.value, etiqueta: nome.trim().replace(/\s+/g, ' ').toLowerCase() }
+  void carregarProdutos()
+}
+/** Busca só os anúncios (a troca de filtro não recarrega a página do grupo). */
+async function buscarProdutos() {
+  const filtrando = temFiltroAtivo(filtros.value)
+  try {
+    const qs = `grupo_slug=${encodeURIComponent(slug.value)}&page_size=60${paramsDosFiltros(filtros.value)}`
+    // Same split UserProfile uses: authed viewers get the authed endpoint (it
+    // carries per-viewer extras), logged-out visitors the public one.
+    let data: any = { items: [] }
+    if (authStore.isAuthenticated) {
+      const res = await api.get(`/auth/produtos?${qs}`)
+      if (res.ok) data = await res.json()
+    } else {
+      const res = await fetch(`${API_BASE}/produtos?${qs}`)
+      if (res.ok) data = await res.json()
+    }
+    produtos.value = data.items ?? []
+    etiquetasDoGrupo.value = Array.isArray(data.etiquetas) ? data.etiquetas : []
+    if (filtros.value.etiqueta && typeof data.etiqueta_chave === 'string') filtros.value = { ...filtros.value, etiqueta: data.etiqueta_chave }
+    if (!filtrando) temAnuncios.value = produtos.value.length > 0
+  } catch {
+    produtos.value = []
+  }
+}
+async function carregarProdutos() {
+  carregandoProdutos.value = true
+  try { await buscarProdutos() } finally { carregandoProdutos.value = false }
+}
 const loading = ref(true)
 
 const nome = computed(() => grupo.value?.nome ?? grupo.value?.username_slug ?? 'Grupo')
@@ -281,21 +317,10 @@ async function carregar() {
     return
   }
 
+  // Outro grupo (troca de @): os filtros do anterior não valem aqui.
+  filtros.value = { precoMin: null, precoMax: null, etiqueta: null }
   try {
-    const qs = `grupo_slug=${encodeURIComponent(slug.value)}&page_size=60`
-    // Same split UserProfile uses: authed viewers get the authed endpoint (it
-    // carries per-viewer extras), logged-out visitors the public one.
-    let data: any = { items: [] }
-    if (authStore.isAuthenticated) {
-      const res = await api.get(`/auth/produtos?${qs}`)
-      if (res.ok) data = await res.json()
-    } else {
-      const res = await fetch(`${API_BASE}/produtos?${qs}`)
-      if (res.ok) data = await res.json()
-    }
-    produtos.value = data.items ?? []
-  } catch {
-    produtos.value = []
+    await buscarProdutos()
   } finally {
     loading.value = false
   }
@@ -320,19 +345,6 @@ $tablet: 640px
 
 .grupo-publico
   padding: 20px 0
-
-// Teleported into the TopMenu — mirrors UserProfile's `.perfil-mercado-subtabs`
-// (scoped styles travel with teleported markup, so they must live here).
-.grupo-mercado-subtabs
-  flex: 1
-  min-width: 0
-
-  :deep(.n-tabs-nav)
-    padding-bottom: 0
-
-  :deep(.n-tabs-tab)
-    padding-left: 6px
-    padding-right: 6px
 
 .grupo-nome
   color: white
@@ -372,6 +384,12 @@ $tablet: 640px
   width: 100%
   max-width: 600px
   margin: 0 auto
+
+// Os filtros na mesma largura da coluna de anúncios.
+.grupo-filtros
+  width: 100%
+  max-width: 600px
+  margin: 0 auto 12px
 
 .grupo-produtos
   display: flex

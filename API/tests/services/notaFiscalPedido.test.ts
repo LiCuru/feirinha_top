@@ -52,8 +52,13 @@ async function novoProduto(opts: { enviavel?: boolean } = {}) {
     return created.variantes[0].id as string;
 }
 async function setPerfil(userId: string, perfil: 'nao_contribuinte' | 'mei_dispensado_pf' | 'produtor_ie' | 'obrigado_sempre') {
-    const docs = perfil === 'nao_contribuinte' ? {}
-        : perfil === 'mei_dispensado_pf' ? { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }
+    // "Só CPF" não é mais aceito no cadastro (D161): para testar pedidos de
+    // quem ficou assim antes da regra, a linha é gravada direto no banco.
+    if (perfil === 'nao_contribuinte') {
+        await prisma.usuario.update({ where: { id: userId }, data: { cnpj: null, razao_social: null, mei: null, inscricao_estadual: null, inscricao_estadual_uf: null, perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: new Date() } });
+        return;
+    }
+    const docs = perfil === 'mei_dispensado_pf' ? { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }
         : perfil === 'produtor_ie' ? { inscricaoEstadual: '1234567850', inscricaoEstadualUf: 'PR' }
         : { cnpj: CNPJ_OK, razaoSocial: 'Coop X', mei: false };
     await FiscalService.atualizarCadastro({ usuarioId: userId }, docs, userId);
@@ -244,12 +249,28 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         expect(((await CompraService.marcarEntregue(idLivre, vendedor.id)) as any).status).toBe('entregue');
         expect(await prisma.compraStatusEvento.count({ where: { compra_id: idLivre, acao: 'entregue_sem_nota' } })).toBe(0);
 
+        // 2026-12-22: a moderação é avisada quando a entrega sai sem a nota
+        // exigida — e só nesse caso. `terceiro` vira moderadora só neste trecho.
+        const [func, acesso] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
+        ]);
+        const grant = await prisma.usuarioFuncionalidadeAcesso.create({ data: { usuario_id: terceiro.id, funcionalidade_id: func!.id, acesso_id: acesso!.id, granted_by: terceiro.id } });
+        const avisosDe = (compraId: string) => prisma.notificacao.findMany({ where: { usuario_id: terceiro.id, tipo: 'moderacao_entrega_sem_nota', ref_id: compraId } });
+        expect(await avisosDe(idLivre)).toHaveLength(0);
+
         const idPedida = await pedidoPago(await novoProduto());
         await CompraService.solicitarNotaFiscal(idPedida, comprador.id);
         expect(((await CompraService.getById(idPedida, vendedor.id)) as any).nota_fiscal.mensagem).toMatch(/comprador pediu nota fiscal/);
         expect(((await CompraService.marcarEntregue(idPedida, vendedor.id)) as any).status).toBe('entregue');
         const evPedida = await prisma.compraStatusEvento.findFirst({ where: { compra_id: idPedida, acao: 'entregue_sem_nota' } });
         expect(evPedida?.nota).toMatch(/aviso: solicitada/);
+        const avisos = await avisosDe(idPedida);
+        expect(avisos).toHaveLength(1);
+        expect(avisos[0]).toMatchObject({ titulo: 'Entrega sem a nota exigida', ref_tipo: 'compra' });
+        // O aviso vira push: nada de nome, documento ou valor no texto.
+        expect(avisos[0].corpo).toBe('Um pedido foi marcado como entregue sem a nota fiscal exigida. Veja na fila de Usuários.');
+        await prisma.usuarioFuncionalidadeAcesso.delete({ where: { id: grant.id } });
 
         // D117: o despacho só existe com a conta do Melhor Envio conectada.
         ligarMelhorEnvioDeTeste();
@@ -258,12 +279,12 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         const idCorreios = await pedidoPago(await novoProduto({ enviavel: true }), 'correios');
         const dto: any = await CompraService.getById(idCorreios, vendedor.id);
         expect(dto.nota_fiscal.motivo).toBe('correios');
-        expect(dto.nota_fiscal.mensagem).toMatch(/Correios: a lei exige nota fiscal/);
+        expect(dto.nota_fiscal.mensagem).toMatch(/etiqueta só é gerada com a nota fiscal/);
         // A nota não trava a baixa; o que a baixa do despacho exige é a etiqueta.
         await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
-        // Pedido antigo (cotado antes da D117): a postagem digitada segue exigindo rastreio, custo e recibo.
+        // 2026-12-20: nem o pedido antigo (cotado antes da D117) despacha sem etiqueta.
         await prisma.compra.update({ where: { id: idCorreios }, data: { frete_me_servico_id: null } });
-        await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/comprovante dos Correios/);
+        await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/Gere a etiqueta pelo Melhor Envio/);
         await desconectarMelhorEnvioDeTeste({ usuarioId: vendedor.id });
         desligarMelhorEnvioDeTeste();
     });

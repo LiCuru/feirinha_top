@@ -1,0 +1,206 @@
+/* A moldura dos modais também identifica os painéis da página. Os modais
+   ficam fora de #app-scroll e mantêm suas próprias medidas e cores de aviso. */
+#app-scroll .telaPrincipal .container {
+  max-width: 100%;
+}
+
+/* Nas configurações o título vem antes do cartão. A moldura separaria
+   o título dos campos da própria seção, tanto na pessoa quanto no grupo. */
+#app-scroll :is(
+  .n-card--bordered:not(
+    .n-card--bordered .n-card, .alert-card,
+    .perfil-card, .grupo-card, .senha-card, .twofa-card, .terms-card
+  ),
+  .mp-cartao, .detail-card, .produto-card, .colheita, .pin-convite,
+  .zarc-hub-opcao, .resumo-total, .especie-row, .hdb,
+  .compartilhado, .me-retorno, .nao-encontrado
+) {
+  background: var(--janela-fundo);
+  border: 1px solid var(--janela-borda);
+  border-top: 3px solid var(--janela-destaque);
+  border-radius: 12px;
+}
+
+#app-scroll :is(.ph-header, .seller-header) {
+  /* Sem a moldura (2026-12-22, pedido dela): o cabeçalho do perfil, com
+     avatar, nome e @, fica só com o fundo do painel. Fora da lista
+     da moldura acima: lá a regra pesa mais e um `border: none` aqui não vencia. */
+  background: var(--janela-fundo);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+#app-scroll :is(.me-retorno, .nao-encontrado) {
+  padding-block: 16px;
+}
+#app-scroll .zarc-hub-opcao:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--janela-destaque) 10%, var(--janela-fundo));
+  border-color: var(--janela-destaque);
+}
+
+/* Painéis secundários. As linhas de repasse mantêm o filete de pendência. */
+#app-scroll :is(.lista > .batch-card, .hist-filtro, .atividades-filtro, .frete-card, .repasse-card, .mp-item) {
+  background: var(--janela-fundo);
+  border: 1px solid var(--janela-borda);
+  border-radius: 12px;
+}
+#app-scroll .repasse-card-deve-comprovante {
+  border-left: 3px solid #7fe7c4;
+}
+#app-scroll .lista > .batch-card {
+  overflow: hidden;
+}
+#app-scroll .lista > .batch-card:is(.aberto, .entregador-ativo) {
+  border-color: var(--janela-destaque);
+}
+#app-scroll .n-card > :is(.n-card__footer, .n-card__action) {
+  background: var(--janela-rodape);
+  border-radius: 0 0 11px 11px;
+}
+
+/* Reservar a fonte monoespaçada aos títulos e controles curtos. */
+#app-scroll :is(
+  .n-card-header__main, .colheita-titulo, .estados-titulo, .produto-titulo,
+  .entregas-contador, .convite-topo strong, .ph-nome, .seller-nome, .grupo-subtitulo, .grupos-card .grupo-nome,
+  .titulo-dedicado-nome, .titulo-nome, .zarc-hub-titulo, .resultado-titulo,
+  .especie-titulo, .secao-titulo, .repasse-titulo, .repasse-secao-titulo,
+  .por-pessoa-titulo, .ajuda h1, .ajuda h2, .me-retorno h2, .compartilhado h2,
+  .nao-encontrado h2, .hdb-titulo, .grupo-acesso-painel .painel-titulo, .mp-subtitulo, .dimp-titulo, .dimp-subtitulo
+),
+#topmenu-actions-slot :is(.titulo-da-aba-text, .moderacao-titulo-text) {
+  font-family: var(--janela-fonte);
+  font-weight: 600;
+  letter-spacing: -.025em;
+  color: var(--janela-destaque);
+  overflow-wrap: anywhere;
+}
+#app-scroll .produto-titulo.clickable:hover {
+  text-decoration: underline;
+}
+#app-scroll :is(.grupo-campo-titulo, .mens-titulo, .frete-titulo, .resumo-cap, .n-data-table-th) {
+  font-family: var(--janela-fonte);
+  letter-spacing: -.025em;
+}
+
+#app-scroll .n-empty__description {
+  color: #aeb7bb;
+  text-align: center;
+}
+#app-scroll .n-empty__icon {
+  color: #889397;
+}
+
+/* Filtros de período nas páginas e na faixa recolhível de Finanças. */
+#app-scroll :is(.hist-filtro, .atividades-filtro) {
+  padding: 12px;
+}
+#app-filtro-slot .gastos-filtro--faixa {
+  max-width: 100%;
+  background: var(--janela-rodape);
+  padding-block: 8px;
+  border-bottom: 1px solid var(--janela-borda);
+}
+:is(#app-scroll, #app-filtro-slot) :is(.filtro-presets, .anunciar-row, .vendas-csv) .n-button {
+  font-family: var(--janela-fonte);
+  border-radius: 7px;
+}
+:is(#app-scroll, #app-filtro-slot) .filtro-presets .n-button {
+  flex: 1;
+  min-height: 34px;
+}
+@media (max-width: 350px) {
+  :is(#app-scroll, #app-filtro-slot) :is(.filtro-datas, .filtro-presets) {
+    gap: 4px;
+  }
+}
+
+/* As filas administrativas usam cores próprias para seleção e pendências. */
+#app-scroll :is(.subaba-botao, .seg-aba-botao, .n-tabs:not(.abas-menu) > .n-tabs-nav .n-tabs-tab) {
+  font-family: var(--janela-fonte);
+  letter-spacing: -.03em;
+}
+#app-scroll :is(.subaba-botao, .seg-aba-botao):not(.ativa) {
+  background: var(--janela-fundo);
+}
+#app-scroll :is(.subaba-botao, .seg-aba-botao).ativa {
+  box-shadow: inset 0 2px #70c0e8;
+}
+#app-scroll .dashboard .n-tabs-tab--active {
+  color: var(--janela-destaque);
+}
+
+/* As ações permanecem fora da área de rolagem. */
+#app-bottom-slot .bottom-action-bar {
+  background: var(--janela-rodape);
+  border-color: var(--janela-borda);
+}
+#app-bottom-slot .bottom-action-btn {
+  font-family: var(--janela-fonte);
+  font-weight: 500;
+  letter-spacing: -.025em;
+}
+#app-bottom-slot .bottom-action-btn.active {
+  color: var(--janela-destaque);
+  background: color-mix(in srgb, currentColor 9%, var(--janela-rodape));
+}
+#app-bottom-slot .bottom-action-btn.active::before {
+  background: currentColor;
+  height: 3px;
+}
+#app-bottom-slot .bottom-action-btn:focus-visible {
+  outline: 2px solid var(--janela-destaque);
+  outline-offset: -3px;
+}
+
+/* ── Botões de período (Hoje / 7 dias / 30 dias / Tudo): letra maior e a
+   cara das abas do app (2026-12-22, pedido dela) ───────────────────────────
+   Vale para todo `.filtro-presets` (Finanças, Repasses, Compras, Vendas,
+   Histórico de entregas, Produção, Visitas da vitrine, Segurança), dentro ou
+   fora de #app-scroll — menos o seletor pendentes/entregues de Vendas
+   (.vendas-toggle), que só empresta a classe.
+   A letra sobe de 10,5px para 13,125px, a mesma dos filtros do feed. O
+   escolhido deixa de ser um bloco verde cheio com letra preta: fica como a
+   aba ativa do menu — fundo escuro tingido, contorno e filete de cima na cor
+   de destaque (verde; âmbar sob a lente do grupo) e letra nessa cor.
+   !important porque o Naive injeta as variáveis por instância. */
+.filtro-presets:not(.vendas-toggle) .n-button {
+  --n-font-size: 13.125px !important;
+  --n-padding: 0 8px !important;
+  --n-color: var(--janela-fundo) !important;
+  --n-color-hover: var(--janela-fundo) !important;
+  --n-color-pressed: var(--janela-fundo) !important;
+  --n-color-focus: var(--janela-fundo) !important;
+  --n-text-color: #dfe5e2 !important;
+  --n-text-color-hover: var(--janela-destaque) !important;
+  --n-text-color-pressed: var(--janela-destaque) !important;
+  --n-text-color-focus: #dfe5e2 !important;
+  --n-border: 1px solid var(--janela-borda) !important;
+  --n-border-hover: 1px solid var(--janela-destaque) !important;
+  --n-border-pressed: 1px solid var(--janela-destaque) !important;
+  --n-border-focus: 1px solid var(--janela-borda) !important;
+  --n-ripple-color: var(--janela-destaque) !important;
+  flex: 1;
+  min-height: 36px;
+  font-family: var(--janela-fonte);
+  font-size: 13.125px !important;
+  font-weight: 600;
+  letter-spacing: -.03em;
+  border-radius: 7px;
+}
+.filtro-presets:not(.vendas-toggle) .n-button.n-button--primary-type,
+.filtro-presets:not(.vendas-toggle) .n-button.n-button--primary-type .n-button__content {
+  --n-text-color: var(--janela-destaque) !important;
+  --n-text-color-hover: var(--janela-destaque) !important;
+  --n-text-color-pressed: var(--janela-destaque) !important;
+  --n-text-color-focus: var(--janela-destaque) !important;
+  color: var(--janela-destaque) !important;
+}
+.filtro-presets:not(.vendas-toggle) .n-button.n-button--primary-type {
+  --n-color: color-mix(in srgb, var(--janela-destaque) 14%, var(--janela-fundo)) !important;
+  --n-color-hover: color-mix(in srgb, var(--janela-destaque) 14%, var(--janela-fundo)) !important;
+  --n-color-pressed: color-mix(in srgb, var(--janela-destaque) 14%, var(--janela-fundo)) !important;
+  --n-color-focus: color-mix(in srgb, var(--janela-destaque) 14%, var(--janela-fundo)) !important;
+  --n-border: 1px solid var(--janela-destaque) !important;
+  --n-border-focus: 1px solid var(--janela-destaque) !important;
+  box-shadow: inset 0 3px var(--janela-destaque);
+}

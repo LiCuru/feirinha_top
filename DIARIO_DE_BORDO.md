@@ -19,6 +19,12 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-29 — Esteira de testes: o cache do job de auditoria e um teste que só falha no GitHub
+
+- **O que apareceu:** com o `parse5` corrigido, a auditoria passou, mas o job ficou vermelho no passo "Post Setup Node.js" ("Path Validation Error"). E os testes da API já vinham falhando no GitHub desde antes (pelo menos desde 24/12), sempre em `tests/services/vendasSemNota.test.ts`, com "Engine is not yet connected" na limpeza final.
+- **Cache:** o job de auditoria não instala pacotes, mas o `setup-node@v5` tentava guardar o cache do pnpm no fim; quando o `pnpm-lock.yaml` muda, a pasta não existe e o job reprova. `package-manager-cache: false` nesse job (`.github/workflows/ci-cd.yml`).
+- **Teste (hipótese, não reproduzida no computador):** o último teste do arquivo dispara um registro de atividade sem esperar; o `afterAll` geral desliga o Prisma antes da limpeza do arquivo, e em máquina lenta a limpeza pegava o desligamento em curso. `await prisma.$connect()` no começo da limpeza do arquivo. No computador o arquivo passava antes e continua passando; a confirmação é a próxima execução no GitHub.
+
 ## 2026-12-29 — Auditoria de dependências vermelha (parse5) e a construção das telas que parava
 
 - **O que apareceu:** depois do push da esteira, o job de auditoria da esteira de testes falhou: `parse5` 7.3.0 (GHSA-wp8c-jm64-5g84, alta), vindo por `vite-ssg` > `unhead` 2.1.19. O aviso é novo; não veio das mudanças do dia.

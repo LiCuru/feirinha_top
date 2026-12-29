@@ -178,6 +178,11 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
+          # Este job não instala pacote nenhum (o script lê o pnpm-lock.yaml),
+          # então não existe pasta de cache para guardar. Sem esta linha, o
+          # setup-node tenta guardar o cache no fim e REPROVA o job toda vez
+          # que o pnpm-lock.yaml muda ("Path Validation Error").
+          package-manager-cache: false
 
       # The scan logic lives in scripts/security/audit-deps.sh (same pattern
       # as deploy-staging: workflow installs tools, script owns the logic).

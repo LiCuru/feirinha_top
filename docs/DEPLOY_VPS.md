@@ -204,8 +204,15 @@ mesma chave do servidor.
 cd /srv/feirinha
 openssl rand -hex 32 > secrets/db-password.txt    # a senha do banco (só letras e números)
 openssl rand -base64 48                           # rode uma vez para CADA segredo do .env
-chmod 600 .env secrets/*
+chmod 600 .env
+chmod 700 secrets
+chmod 644 secrets/db-password.txt
 ```
+
+A senha do banco fica legível (`644`) dentro de uma pasta fechada (`700`). O
+contêiner do banco roda com um usuário próprio, diferente do seu, e lê esse
+arquivo de dentro do contêiner: com `600` ele não consegue abrir e o banco
+não sobe. Quem protege o arquivo dos outros usuários do servidor é a pasta.
 
 ### 5.2 O `.env`
 

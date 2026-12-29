@@ -39,13 +39,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    // O último teste tenta entrar com senha errada, e o login grava o registro
-    // de atividade sem esperar. O afterAll geral (tests/setup.ts) roda antes
-    // deste e desliga o Prisma; num computador lento (o do GitHub) o
-    // desligamento ainda está em curso aqui, e a primeira consulta falhava com
-    // "Engine is not yet connected". O $connect espera o desligamento terminar
-    // e religa.
-    await prisma.$connect();
     const ids = [vendedora.id, outra.id, compradora.id, moderadora.id];
     await prisma.compra.deleteMany({ where: { usuario_comprador_id: compradora.id } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });

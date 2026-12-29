@@ -31,8 +31,14 @@ module.exports = {
     '/dist/',
     '/src/generated/'
   ],
-  // Handle async operations better
-  detectOpenHandles: true,
+  // `detectOpenHandles` saiu daqui em 2026-12-29. Ligado, ele obriga o Jest a
+  // rodar todos os arquivos num processo só, e aí o `workerIdleMemoryLimit`
+  // do fim deste arquivo não vale. A memória crescia a cada arquivo de teste
+  // até os 4 GB do Node, e a suíte inteira morria no fim com "heap out of
+  // memory" (era por isso que os testes da API falhavam no GitHub). Sem ele,
+  // o Jest usa UM processo auxiliar, um arquivo por vez (maxWorkers: 1), e o
+  // troca por um novo quando passa de 1 GB. Para caçar conexão esquecida num
+  // arquivo só:  pnpm test -- --detectOpenHandles tests/o-arquivo.test.ts
   forceExit: true,
   // Force sequential execution to prevent database conflicts
   maxWorkers: 1,

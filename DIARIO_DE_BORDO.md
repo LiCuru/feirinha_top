@@ -19,6 +19,13 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-29 — Auditoria de dependências vermelha (parse5) e a construção das telas que parava
+
+- **O que apareceu:** depois do push da esteira, o job de auditoria da esteira de testes falhou: `parse5` 7.3.0 (GHSA-wp8c-jm64-5g84, alta), vindo por `vite-ssg` > `unhead` 2.1.19. O aviso é novo; não veio das mudanças do dia.
+- **Conserto:** regra em `pnpm.overrides` do `package.json` da raiz (`parse5@>=7.0.0 <8.1.1` → `>=8.1.1 <9`) e `pnpm-lock.yaml` refeito. `pnpm audit --prod` voltou a "No known vulnerabilities found". O `osv-scanner` não foi rodado no computador.
+- **Achado ao provar o conserto:** a imagem de produção das telas não construía. O `.dockerignore` tira todo `.md` do contexto, e a tela de Segurança importa `frontend/src/docs/GUIA_ALERTAS_SEGURANCA.md`. Exceção aberta no `.dockerignore` para `frontend/src/**/*.md`. Sem isso, a primeira execução da esteira de deploy pararia na construção das telas.
+- **Conferido:** imagem de produção das telas construída com o arquivo de versões novo e respondendo 200 na página inicial; 933 testes das telas passando (com os módulos já instalados no computador, não reinstalados).
+
 ## 2026-12-29 — D181: esteira de deploy, o servidor busca a versão
 
 - **Pedido:** a operadora preferiu começar o primeiro deploy já pela esteira, em vez de construir e enviar as imagens à mão.

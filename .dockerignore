@@ -37,3 +37,7 @@ scripts
 
 # Docs.
 **/*.md
+# Exceção: texto em Markdown que uma TELA importa (import '...md?raw'). Sem
+# ele a construção das telas para. Hoje é só o guia dos alertas, mostrado no
+# painel de Segurança.
+!frontend/src/**/*.md

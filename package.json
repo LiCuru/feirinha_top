@@ -45,8 +45,10 @@
       "glob@>=9.0.0 <13.0.7": ">=13.0.7",
       "glob@>=13.0.5 <=14.0.5": ">=14.0.6",
       "minimatch@>=7.4.0 <=11.0.7": ">=11.0.8",
-      "glob@<=14.0.5": ">=14.0.6"
+      "glob@<=14.0.5": ">=14.0.6",
+      "parse5@>=7.0.0 <8.1.1": ">=8.1.1 <9"
     }
   },
+  "//pnpm-overrides-2026-12-29": "parse5 <8.1.1 (GHSA-wp8c-jm64-5g84, negação de serviço ao analisar HTML): vinha por vite-ssg > unhead 2.1.19, que pede parse5 ^7 e não tem versão 2.x mais nova. Só roda na construção das telas, sobre HTML do próprio projeto. Tirar quando o vite-ssg subir para um unhead sem parse5 7.",
   "//pnpm-overrides-2026-10-21": "Faixas vulneráveis do pnpm audit de 2026-10-21 (proxy-addr é a crítica: spoofing de IP via IPv6 mapeado sob trust proxy). Tirar cada linha quando o pacote pai subir sozinho."
 }

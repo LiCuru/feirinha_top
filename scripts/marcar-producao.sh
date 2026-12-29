@@ -24,6 +24,10 @@
 #     migrações aplicar;
 #   · DEPOIS que o deploy passou na conferência: `marcar`.
 #
+# Com a esteira (docs/DEPLOY_VPS.md, seção 10.1) a ordem muda: `ver`, depois
+# `marcar` e enviar. É o envio da branch `producao` que dispara o deploy; a
+# conferência vem depois, no servidor já atualizado.
+#
 # O `marcar` não envia nada para o GitHub sozinho: no fim ele pergunta.
 #
 set -euo pipefail
@@ -129,6 +133,9 @@ Versão das imagens (IMAGE_TAG): $(git rev-parse --short "$commit")
     local remotos; remotos="$(git remote)"
     if [ -n "$remotos" ]; then
         echo
+        echo "Com a esteira ligada (docs/DEPLOY_VPS.md, seção 10.1), enviar a branch"
+        echo "$RAMO é o que DISPARA o deploy: o GitHub constrói as imagens e o servidor"
+        echo "busca a versão nova em alguns minutos."
         read -r -p "Enviar a branch e a etiqueta para: $(echo $remotos)? [s/N] " resp
         case "$resp" in
             s|S|sim|Sim)

@@ -1,0 +1,25 @@
+# deploy/vps/feirinha-atualizar.service — uma conferência do atualizar.sh.
+# Quem chama de tempos em tempos é o feirinha-atualizar.timer.
+#
+# Instalação no servidor (uma vez), depois do `atualizar.sh primeira-vez`:
+#   sudo cp /srv/feirinha/feirinha-atualizar.service /srv/feirinha/feirinha-atualizar.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now feirinha-atualizar.timer
+#
+# Para ver o que ele fez:   sudo journalctl -u feirinha-atualizar -n 50
+# Para ver o próximo toque: systemctl list-timers feirinha-atualizar.timer
+[Unit]
+Description=Feirinha: busca a versão nova das imagens e atualiza
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/feirinha
+ExecStart=/srv/feirinha/atualizar.sh
+# 3 = versão nova esperando migração; 4 = versão nova recusada e a anterior de
+# volta. São resultados esperados do script, não falha do serviço.
+SuccessExitStatus=3 4
+# Backup + troca + espera da saúde cabem com folga.
+TimeoutStartSec=30min

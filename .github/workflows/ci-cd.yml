@@ -9,8 +9,8 @@ on:
 env:
   NODE_VERSION: '22.x'
 
-# Só testes e auditoria: leem o código. A publicação de imagens e o deploy de
-# cada instância ficam fora do repositório público (2026-11-02).
+# Só testes e auditoria: leem o código. A construção das imagens de quem tem
+# servidor fica em deploy.yml, que só roda na branch `producao` (2026-12-29).
 permissions:
   contents: read
 

@@ -19,6 +19,29 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-29 — D181: esteira de deploy, o servidor busca a versão
+
+- **Pedido:** a operadora preferiu começar o primeiro deploy já pela esteira, em vez de construir e enviar as imagens à mão.
+- **Decisões dela:** o servidor busca a versão nova (o GitHub não entra nele); o arquivo da esteira fica no repositório público.
+- **Arquivos novos:** `.github/workflows/deploy.yml` (constrói e publica as imagens a cada push na branch `producao`); `deploy/vps/atualizar.sh` (primeira-vez, conferir, migrar, estado, voltar, pausar, retomar); `deploy/vps/feirinha-atualizar.service` e `.timer` (a cada 5 minutos).
+- **Arquivos mudados:** `API/Dockerfile` (a imagem de produção leva o arquivo de criação do banco e as migrações em `/repo/banco`); `deploy/vps/compose.yaml` (endereço das imagens vem de `IMAGE_REPO` no `.env`); `scripts/marcar-producao.sh` (avisa que o envio dispara o deploy); `docs/DEPLOY_VPS.md` (seção 10.1 nova; seções 4, 5, 6 e 15 ajustadas); `.github/workflows/ci-cd.yml` (comentário).
+- **Conferido:** a imagem de produção da API foi construída no computador e traz as 29 migrações; o script do servidor passou por 11 casos numa bancada local com registro de imagens e servidor de mentira. O arquivo do GitHub só foi conferido como YAML: nunca rodou.
+- **Não feito ainda:** ambiente `producao` no GitHub, primeira execução, instalação no servidor. Checklist: item 98 reescrito e posto junto do 35.
+
+## 2026-12-29 — Checklist: saiu o item 32
+
+- **Pedido:** a operadora achou a conferência das chaves `MOTOBOY` e `ZARC_E_CLIMA` no computador um excesso e pediu para cortar.
+- **O que ficou decidido:** sai só o item da lista. As duas chaves continuam no código e desligadas no servidor (D126); o item 38 e o teste automático cobrem.
+- **Conferido antes de cortar:** com as duas linhas comentadas no `compose.yaml`, a API respondeu `/recursos` com `motoboy` e `zarc_e_clima` em `false`. O arquivo voltou ao que era.
+- **Achado e consertado no mesmo dia:** `scripts/subir.sh` parava na Feirinha B, ao reaplicar `migracao_2026-12-27_denuncia_de_grupo.sql` num banco que já tinha a coluna. Em `scripts/federacao-dev.sh`: (1) as linhas `BEGIN;` e `COMMIT;` do arquivo de migração são tiradas antes de aplicar, para a migração e a anotação dela entrarem na mesma transação; (2) migração recusada porque o que ela cria já existe (códigos 42701, 42P07, 42710) é só anotada, com aviso, e o `subir` segue. Rodado duas vezes: a primeira anotou as duas migrações de 27/12, a segunda não teve nada a fazer. Não se sabe como as duas foram parar no banco da B sem anotação.
+
+## 2026-12-29 — O servidor contratado e fechado (itens 33 e 34)
+
+- **Feito pela operadora, com acompanhamento:** servidor contratado, domínio apontado pela Cloudflare (dois registros `A`, com proxy), firewall no painel do provedor (22 só do IP de administração; 80 e 443 só das faixas da Cloudflare; o resto descartado), usuário próprio com `sudo`, entrada só por chave, root e senha desligados, `fail2ban` e atualizações automáticas.
+- **Checklist:** itens 33 e 34 marcados. 24 de 77 até a primeira venda.
+- **Registro:** o que foi configurado nessa instalação fica anotado num arquivo da pasta privada, sem segredos.
+- **Ainda não feito:** nada roda no servidor; o Docker e o sistema entram no item 35. Próximo item: 32.
+
 ## 2026-12-29 — Checklist: item 98, a esteira de deploy
 
 - **Pedido:** a operadora quer que, depois do primeiro deploy à mão, a maior parte das atualizações saia de um push.

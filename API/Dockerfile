@@ -79,6 +79,11 @@ COPY API/src ./src
 COPY API/tsconfig.json ./tsconfig.json
 COPY API/public ./public
 COPY API/data ./data
+# O arquivo de criação do banco e as migrações viajam dentro da imagem, em
+# /repo/banco: é de lá que o deploy/vps/atualizar.sh, no servidor, sabe quais
+# migrações a versão nova traz e de onde tira o SQL para aplicar. São arquivos
+# públicos do repositório; a API não os usa para rodar.
+COPY API/banco_de_dados/criacao_das_tabelas.sql API/banco_de_dados/migracao_*.sql /repo/banco/
 # Generate Prisma client with explicit OpenSSL engine
 # Os dois motores do Prisma: o de processador Intel/AMD (x64) e o de ARM
 # (Mac com processador Apple, Raspberry Pi, servidores ARM). Sem o segundo, a

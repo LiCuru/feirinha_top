@@ -1,0 +1,137 @@
+name: Deploy
+
+# Constrói as duas imagens (API e telas) e publica no registro do GitHub
+# (GHCR). É SÓ isso: este arquivo não entra em servidor nenhum e não guarda
+# chave de servidor. Quem busca a versão nova é o próprio servidor, com o
+# deploy/vps/atualizar.sh (docs/DEPLOY_VPS.md, seção 10.1).
+#
+# Quando roda: a cada push na branch `producao`. A `main` anda todo dia e não
+# dispara nada aqui. Quem move a `producao` é o scripts/marcar-producao.sh.
+#
+# O que configurar no GitHub (Settings → Environments → New environment):
+# um ambiente chamado `producao`, com estas VARIÁVEIS (aba "Environment
+# variables", não "secrets": nada disto é segredo, tudo é baixado pelo
+# navegador de quem abre o site):
+#
+#   VITE_API_URL              obrigatória   https://api.SEU-DOMINIO
+#   VITE_TURNSTILE_SITE_KEY   obrigatória   a chave PÚBLICA do Turnstile
+#   VITE_NOME_DA_FEIRINHA     opcional      o nome da sua feirinha
+#   VITE_GOOGLE_CLIENT_ID     opcional      liga o "Entrar com Google"
+#   VITE_POSTHOG_KEY          opcional
+#   VITE_POSTHOG_HOST         opcional
+#
+# No mesmo ambiente, recomendado:
+#   · "Deployment branches and tags" → só a branch `producao`;
+#   · "Required reviewers" → você mesma. Cada deploy passa a esperar o seu
+#     toque em "Approve" no GitHub antes de construir.
+#
+# Segredo nenhum entra aqui nem nas imagens. Os segredos da feirinha ficam só
+# no .env do servidor.
+
+on:
+  push:
+    branches: [producao]
+  # Para refazer as imagens do mesmo commit (por exemplo, depois de trocar uma
+  # variável do ambiente): Actions → Deploy → Run workflow, na branch producao.
+  workflow_dispatch:
+
+# Um deploy por vez; o segundo espera o primeiro terminar.
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  imagens:
+    name: Construir e publicar as imagens
+    # Disparado à mão a partir de outra branch, não faz nada.
+    if: github.ref == 'refs/heads/producao'
+    runs-on: ubuntu-latest
+    environment: producao
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+      VITE_NOME_DA_FEIRINHA: ${{ vars.VITE_NOME_DA_FEIRINHA }}
+      VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+      VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+      VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Conferir as variáveis do ambiente
+        run: |
+          falta=0
+          for nome in VITE_API_URL VITE_TURNSTILE_SITE_KEY; do
+            if [ -z "${!nome}" ]; then
+              echo "::error::Falta a variável $nome no ambiente 'producao' (Settings → Environments)."
+              falta=1
+            fi
+          done
+          case "$VITE_API_URL" in
+            https://*) ;;
+            *) echo "::error::VITE_API_URL precisa começar com https://"; falta=1 ;;
+          esac
+          exit "$falta"
+
+      - name: Nome e versão das imagens
+        run: |
+          # O GHCR só aceita o nome do dono em minúsculas.
+          dono="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "REPO=ghcr.io/$dono"
+            echo "TAG=$(git rev-parse --short HEAD)"
+          } >> "$GITHUB_ENV"
+
+      - name: Construir a imagem da API
+        run: |
+          docker build --file API/Dockerfile --target production \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --tag "$REPO/feirinha-api:$TAG" \
+            --tag "$REPO/feirinha-api:producao" .
+
+      - name: Construir a imagem das telas
+        run: |
+          docker build --file frontend/dockerfile_production/Dockerfile \
+            --build-arg "VITE_API_URL=$VITE_API_URL" \
+            --build-arg "VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY" \
+            --build-arg "VITE_NOME_DA_FEIRINHA=$VITE_NOME_DA_FEIRINHA" \
+            --build-arg "VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID" \
+            --build-arg "VITE_POSTHOG_KEY=$VITE_POSTHOG_KEY" \
+            --build-arg "VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --tag "$REPO/feirinha-frontend:$TAG" \
+            --tag "$REPO/feirinha-frontend:producao" .
+
+      - name: Publicar no registro do GitHub
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Primeiro as duas com o nome do commit, por último as duas com o
+          # nome `producao`: é este que o servidor acompanha, e ele só deve
+          # mudar quando as duas imagens já estão publicadas.
+          docker push "$REPO/feirinha-api:$TAG"
+          docker push "$REPO/feirinha-frontend:$TAG"
+          docker push "$REPO/feirinha-api:producao"
+          docker push "$REPO/feirinha-frontend:producao"
+
+      - name: Resumo
+        run: |
+          {
+            echo "### Imagens publicadas"
+            echo
+            echo "- Versão (commit): \`$TAG\`"
+            echo "- \`$REPO/feirinha-api:producao\`"
+            echo "- \`$REPO/feirinha-frontend:producao\`"
+            echo
+            echo "O servidor busca a versão nova sozinho, na próxima conferência do \`atualizar.sh\`."
+            echo "Se esta versão traz migração de banco, ele para e avisa: aplique com \`sudo ./atualizar.sh migrar\`."
+          } >> "$GITHUB_STEP_SUMMARY"

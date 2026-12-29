@@ -2,7 +2,9 @@
 # está em docs/DEPLOY_VPS.md.
 #
 # Mora em /srv/feirinha/compose.yaml no servidor. A cópia do repo é a canônica:
-# no servidor só se troca o endereço das imagens (ghcr.io/SEU-USUARIO).
+# no servidor nada se edita nela. O endereço das imagens vem do .env:
+#   IMAGE_REPO=ghcr.io/seu-usuario      (em minúsculas)
+#   IMAGE_TAG=producao                  (com a esteira; ou o commit, à mão)
 #
 # Diferenças em relação ao plano de 2026-08-17: o Postgres roda NA MESMA máquina
 # (KVM 1 da Hostinger, 4 GB — cabe com folga; banco dev ≈ 2,2 GB) em vez de
@@ -45,7 +47,7 @@ services:
     logging: *logging
 
   api:
-    image: ghcr.io/SEU-USUARIO/feirinha-api:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REPO:-ghcr.io/SEU-USUARIO}/feirinha-api:${IMAGE_TAG:-latest}
     container_name: api
     restart: unless-stopped
     # O processo não ganha privilégio novo depois de iniciado (setuid etc.).
@@ -79,7 +81,7 @@ services:
     logging: *logging
 
   frontend:
-    image: ghcr.io/SEU-USUARIO/feirinha-frontend:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REPO:-ghcr.io/SEU-USUARIO}/feirinha-frontend:${IMAGE_TAG:-latest}
     container_name: frontend
     restart: unless-stopped
     # O processo não ganha privilégio novo depois de iniciado (setuid etc.).

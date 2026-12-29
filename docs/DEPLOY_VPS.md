@@ -120,6 +120,10 @@ O repositório não publica imagens prontas: cada feirinha constrói as suas,
 porque o endereço da API, a chave do captcha e o nome da feirinha ficam
 gravados dentro da imagem das telas.
 
+Há dois caminhos. **Pela esteira** (seção 10.1), o GitHub constrói e publica
+as imagens a cada push na branch `producao`, e você pula o resto desta
+seção. **À mão**, é como segue.
+
 No seu computador, na raiz do repositório (o contexto de construção é a
 raiz, não as subpastas):
 
@@ -176,14 +180,18 @@ Do seu computador, na raiz do repositório:
 ```sh
 DESTINO=USUARIO@IP-DO-SERVIDOR
 scp deploy/vps/compose.yaml deploy/vps/Caddyfile deploy/vps/backup.sh \
-    deploy/vps/capacidade.sh deploy/vps/testar-restauracao.sh $DESTINO:/srv/feirinha/
+    deploy/vps/capacidade.sh deploy/vps/testar-restauracao.sh \
+    deploy/vps/atualizar.sh deploy/vps/feirinha-atualizar.service \
+    deploy/vps/feirinha-atualizar.timer $DESTINO:/srv/feirinha/
 scp API/banco_de_dados/criacao_das_tabelas.sql $DESTINO:/srv/feirinha/init/
 scp API/exemplo.env.docker $DESTINO:/srv/feirinha/.env
 ssh $DESTINO 'chmod +x /srv/feirinha/*.sh'
 ```
 
-No `compose.yaml` que ficou no servidor, troque `ghcr.io/SEU-USUARIO` pelo
-endereço das suas imagens (duas linhas).
+O `compose.yaml` não se edita no servidor: o endereço das imagens vem do
+`.env` (`IMAGE_REPO`, logo abaixo). Pela esteira, a linha do
+`criacao_das_tabelas.sql` pode ser pulada: o `atualizar.sh primeira-vez`
+tira esse arquivo de dentro da imagem, na versão certa.
 
 ### 5.1 Os segredos
 
@@ -211,7 +219,8 @@ Acrescente no topo (usadas pelo compose e pelo Caddy):
 APP_DOMAIN=SEU-DOMINIO
 API_DOMAIN=api.SEU-DOMINIO
 ACME_EMAIL=um-email-seu          # a autoridade do certificado avisa por ele
-IMAGE_TAG=o-TAG-da-secao-4
+IMAGE_REPO=ghcr.io/seu-usuario   # de onde vêm as imagens, em minúsculas
+IMAGE_TAG=producao               # pela esteira; à mão, o TAG da seção 4
 CSP_IMG_SRC=https://ENDERECO-PUBLICO-DAS-FOTOS https://i.ytimg.com
 ```
 
@@ -265,6 +274,18 @@ docker compose up -d
 docker compose ps            # tudo "running", api e database "healthy"
 curl -s https://api.SEU-DOMINIO/health
 ```
+
+**Pela esteira**, no lugar das três primeiras linhas:
+
+```sh
+cd /srv/feirinha
+sudo ./atualizar.sh primeira-vez
+```
+
+Ele baixa as imagens, tira de dentro delas o arquivo que cria o banco, sobe
+tudo, espera a API ficar saudável e anota as migrações que a versão já traz.
+Se a API não ficar saudável, o motivo está em `sudo docker compose logs api`
+(quase sempre uma variável do `.env`).
 
 Na primeira subida, com o volume do banco vazio, o Postgres cria todas as
 tabelas a partir de `init/criacao_das_tabelas.sql`. Isso acontece **uma vez
@@ -456,6 +477,134 @@ aplicou migração, a volta completa é restaurar o backup do passo 3.
 **Nunca** rode `rebuild-db-from-schema.sh` num banco com dados de pessoas
 reais. É ferramenta de computador pessoal.
 
+## 10.1 A esteira: o servidor busca a versão nova
+
+A seção 10 é o caminho à mão. Este é o automático. Ele foi testado numa
+bancada (registro de imagens local e um servidor de mentira), não num
+servidor de verdade.
+
+```
+seu computador ──push na branch producao──▶ GitHub
+                                             │ constrói as duas imagens
+                                             ▼
+                                   registro de imagens (GHCR)
+                                             ▲
+              servidor ── pergunta a cada 5 minutos se há versão nova
+```
+
+**O GitHub nunca entra no servidor.** Nenhuma porta se abre para ele e
+nenhuma chave do servidor fica guardada lá: o firewall da seção 2 continua
+como está. Quem busca é o servidor, e só para baixar imagem.
+
+### As três peças
+
+| Peça | Onde fica | O que faz |
+|---|---|---|
+| [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | no GitHub | A cada push na branch `producao`, constrói as imagens e publica com dois nomes: o do commit e `producao`. |
+| [`deploy/vps/atualizar.sh`](../deploy/vps/atualizar.sh) | no servidor | Vê se o nome `producao` aponta para imagens novas. Se sim: backup, troca, confere a saúde; se a versão nova não ficar saudável, volta à anterior. |
+| `feirinha-atualizar.timer` | no servidor | O relógio que roda o script a cada 5 minutos. |
+
+### Configurar no GitHub, uma vez
+
+Em **Settings → Environments → New environment**, crie o ambiente `producao`
+e ponha nele, como **variáveis** (não como segredos: tudo isto é baixado pelo
+navegador de quem abre o site):
+
+| Variável | Valor |
+|---|---|
+| `VITE_API_URL` | `https://api.SEU-DOMINIO` (obrigatória) |
+| `VITE_TURNSTILE_SITE_KEY` | a chave pública do Turnstile (obrigatória) |
+| `VITE_NOME_DA_FEIRINHA` | o nome da sua feirinha (opcional) |
+| `VITE_GOOGLE_CLIENT_ID` | liga o "Entrar com Google" (opcional) |
+
+No mesmo ambiente:
+
+- **Deployment branches and tags:** só a branch `producao`.
+- **Required reviewers:** você. Cada deploy passa a esperar o seu toque em
+  "Approve" antes de construir. É a trava contra alguém que consiga empurrar
+  para a `producao` sem ser você.
+
+Segredo nenhum vai para o GitHub. Os segredos da feirinha ficam só no `.env`
+do servidor.
+
+**Os pacotes de imagem.** Depois da primeira execução, as duas imagens
+aparecem no seu perfil do GitHub, em *Packages*, como privadas. Escolha:
+
+- **Deixar privadas:** o servidor precisa de `sudo docker login ghcr.io`, com
+  um token do GitHub só de leitura de pacotes (`read:packages`).
+- **Tornar públicas:** o servidor baixa sem credencial nenhuma. As imagens só
+  trazem o código, que já é público, e os valores das variáveis acima.
+
+### Configurar no servidor, uma vez
+
+Com a pasta montada e o `.env` preenchido (seção 5), com
+`IMAGE_REPO=ghcr.io/seu-usuario` e `IMAGE_TAG=producao`:
+
+```sh
+cd /srv/feirinha
+sudo ./atualizar.sh primeira-vez
+sudo cp feirinha-atualizar.service feirinha-atualizar.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now feirinha-atualizar.timer
+```
+
+### O deploy de cada dia
+
+No seu computador:
+
+```sh
+scripts/marcar-producao.sh ver       # o que vai entrar e quais migrações traz
+scripts/marcar-producao.sh marcar    # move a branch producao e envia
+```
+
+Responder "sim" ao envio é o que dispara a esteira. Aprove a execução no
+GitHub, se ligou os revisores. Em alguns minutos o servidor troca a versão e,
+se o canal de aviso estiver configurado (`ALERTA_URL` no `backup.env`, o
+mesmo do aviso de limite da seção 9), avisa no celular.
+
+### Quando a versão traz migração de banco
+
+**Migração nunca entra sozinha.** O script vê que a versão nova traz uma
+migração que este banco não recebeu, não troca nada e avisa. No servidor:
+
+```sh
+cd /srv/feirinha
+sudo ./atualizar.sh migrar
+```
+
+Ele mostra a lista, pede confirmação, faz o backup, aplica uma por uma (cada
+uma inteira ou nada) e só então troca a versão. As migrações viajam dentro
+da imagem da API, em `/repo/banco`, então não é preciso copiar arquivo. As
+recebidas ficam anotadas em `/srv/feirinha/migracoes-aplicadas.txt`.
+
+### Os outros comandos
+
+```sh
+sudo ./atualizar.sh estado     # versão rodando, migrações, o que está pendente
+sudo ./atualizar.sh agora      # confere já, sem esperar o relógio
+sudo ./atualizar.sh voltar     # volta à versão anterior (não desfaz o banco)
+sudo ./atualizar.sh pausar     # o relógio roda, mas não troca nada
+sudo ./atualizar.sh retomar    # desfaz o pausar e o voltar
+sudo journalctl -u feirinha-atualizar -n 50    # o que o relógio fez
+```
+
+### O que a esteira não faz
+
+- **Não copia os arquivos de `deploy/vps/`.** Se o `compose.yaml`, o
+  `Caddyfile` ou um script mudou no repositório, copie à mão (seção 5) e rode
+  `sudo docker compose up -d`.
+- **Não toca no `.env`.** Variável nova do `API/exemplo.env.docker` entra à
+  mão.
+- **Não roda os testes.** Eles rodam na `main` (`ci-cd.yml`). Só marque para
+  a `producao` um commit que passou.
+- **Não desfaz migração.** Voltar a versão volta o código; a volta completa é
+  restaurar o backup (seção 8).
+
+Quem pode empurrar para a branch `producao`, ou publicar no seu registro de
+imagens, põe código para rodar no seu servidor em minutos. Por isso as duas
+etapas da conta do GitHub e os revisores do ambiente fazem parte da
+segurança do servidor.
+
 ## 11. O que nunca pode estar ligado no servidor
 
 Variáveis que existem para facilitar o desenvolvimento. Cada uma abre uma
@@ -615,10 +764,14 @@ O que cada prova quer dizer: `docs/COMO_CONFERIR_AS_CONTAS.md`.
 Coisas que este guia sabe que não resolve:
 
 - **Ninguém percorreu este caminho inteiro** (ver o aviso do topo).
-- **Não há automação de deploy neste repositório**: os passos são à mão.
-- **Não há tabela de migrações aplicadas** no banco (seção 10, passo 4). O
-  `scripts/marcar-producao.sh` cobre isso pelo git, desde que cada deploy
-  seja marcado.
+- **A esteira (seção 10.1) só foi testada numa bancada**, com imagens de
+  mentira: instalação nova, atualização, migração pendente, migração com
+  erro, versão que não fica saudável e volta atrás. Falta o primeiro uso num
+  servidor de verdade.
+- **Não há tabela de migrações aplicadas** no banco (seção 10, passo 4). À
+  mão, o `scripts/marcar-producao.sh` cobre isso pelo git, desde que cada
+  deploy seja marcado. Pela esteira, a lista fica num arquivo do servidor
+  (`migracoes-aplicadas.txt`), que entra no backup da pasta, não no do banco.
 - **O Pix conferido pelo banco (13.1) nunca foi ligado a uma conta de
   Produção.** Em 25/12/2026 o caminho inteiro (cobrança, pagamento, pedido
   fechado, com e sem o aviso do banco) funcionou com o Efí em Homologação,

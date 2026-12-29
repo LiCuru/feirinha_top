@@ -4198,3 +4198,36 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   - **Banco:** `denuncia.grupo_id` (`migracao_2026-12-27_denuncia_de_grupo.sql`).
   - **A conferir com advogada:** os Termos 4.3 falam em denunciar "uma conta" e
     não citam grupo.
+- **D181 — Esteira de deploy: o GitHub constrói, o servidor busca
+  (2026-12-29).** Pedido da operadora, ao começar o primeiro deploy: em vez de
+  construir e enviar as imagens à mão, uma esteira desde o início.
+  - **Decisões dela:** (1) quem busca a versão nova é o servidor; (2) o arquivo
+    da esteira fica neste repositório, público. Isto desfaz a parte de
+    02/11/2026 que deixava a construção das imagens fora do repositório.
+  - **Como ficou:** `.github/workflows/deploy.yml` roda a cada push na branch
+    `producao`, constrói as duas imagens e publica no registro do GitHub com o
+    nome do commit e o nome `producao`. No servidor, `deploy/vps/atualizar.sh`,
+    chamado por um timer a cada 5 minutos, vê a versão nova, faz o backup,
+    troca e confere a saúde; se a versão não ficar saudável, volta à anterior.
+  - **Por que o servidor busca:** o firewall só deixa o SSH entrar do
+    endereço de quem administra. Assim nenhuma porta se abre para o GitHub e
+    nenhuma chave do servidor fica guardada lá.
+  - **Migração de banco não entra sozinha:** a versão que traz migração fica
+    esperando `atualizar.sh migrar`, rodado por uma pessoa. As migrações e o
+    arquivo de criação do banco passam a viajar dentro da imagem da API
+    (`/repo/banco`); as recebidas ficam anotadas num arquivo do servidor.
+  - **Nada específico de uma instalação no arquivo:** endereço, chave pública
+    do captcha e nome vêm de variáveis do ambiente `producao` do GitHub.
+    Nenhuma é segredo. Outra feirinha usa o mesmo arquivo no próprio fork.
+  - **Escolhas do agente, a confirmar:** conferência a cada 5 minutos; 240
+    segundos de espera pela saúde; revisora obrigatória no ambiente
+    (recomendada no guia, não imposta); a esteira não copia os arquivos de
+    `deploy/vps/` nem roda os testes.
+  - **Risco aceito:** quem conseguir empurrar para a `producao`, ou publicar
+    no registro de imagens da conta, põe código no servidor em minutos. As
+    duas etapas do GitHub e a revisão do ambiente passam a ser parte da
+    segurança do servidor.
+  - **Testado:** numa bancada local, com imagens de mentira (instalação nova,
+    atualização, migração pendente, migração com erro, versão não saudável,
+    volta atrás, pausa, versão fixada). Nunca num servidor de verdade nem no
+    GitHub.

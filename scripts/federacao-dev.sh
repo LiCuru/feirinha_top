@@ -79,7 +79,21 @@ sql_b() { docker exec -i -e PGPASSWORD=feirinha_b_dev database-b psql -h 127.0.0
 #     criação; de dia posterior é aplicada; do mesmo dia não dá para saber,
 #     então é tentada, e se o banco recusar é porque já tinha;
 #   · daí em diante: aplica as que não estão anotadas.
-# Cada migração roda inteira numa transação: ou entra toda, ou não entra.
+# Cada migração roda inteira numa transação, junto com a anotação dela: ou
+# entram as duas, ou nenhuma. Para isso as linhas `BEGIN;` e `COMMIT;` do
+# próprio arquivo são tiradas antes (sem_transacao_propria): com elas, o
+# `COMMIT` do arquivo fechava a transação antes da anotação. Só saem linhas
+# que são exatamente `BEGIN;` ou `COMMIT;`: o `BEGIN` e o `END;` de um bloco
+# DO ficam.
+#
+# Migração que o banco recusa porque o que ela cria JÁ EXISTE (coluna, tabela,
+# índice ou restrição) foi aplicada por fora deste script, por exemplo à mão.
+# Ela é só anotada, com um aviso, e o `subir` segue. Qualquer outro erro para
+# o `subir`, como antes.
+sem_transacao_propria() { sed -E '/^[[:space:]]*(BEGIN|COMMIT)[[:space:]]*;[[:space:]]*(--.*)?$/Id' "$1"; }
+# Códigos do Postgres: 42701 coluna, 42P07 tabela ou índice, 42710 restrição
+# ou outro objeto, todos "já existe". O VERBOSITY=verbose põe o código no erro.
+ja_existia() { grep -qE 'ERROR:[[:space:]]+(42701|42P07|42710):' "$1"; }
 ATUALIZOU=0
 atualizar_banco_da_b() {
     local novo="$1" volume="$2" modo=anotado criado="" ja arq nome data fazer
@@ -110,12 +124,14 @@ atualizar_banco_da_b() {
             fi
         fi
         if [ "$fazer" != anotar ]; then
-            if { cat "$arq"; printf "\nINSERT INTO federacao_dev_migracao (arquivo) VALUES ('%s');\n" "$nome"; } | sql_b -1 -f - > "$REGISTRO.migracao" 2>&1; then
+            if { sem_transacao_propria "$arq"; printf "\nINSERT INTO federacao_dev_migracao (arquivo) VALUES ('%s');\n" "$nome"; } | sql_b -v VERBOSITY=verbose -1 -f - > "$REGISTRO.migracao" 2>&1; then
                 ATUALIZOU=$((ATUALIZOU + 1))
                 echo "  aplicada no banco da B: $nome"
                 continue
             fi
-            if [ "$fazer" = aplicar ]; then
+            if [ "$fazer" = aplicar ] && ja_existia "$REGISTRO.migracao"; then
+                echo "  já estava no banco da B (aplicada por fora deste script): $nome. Só anotei."
+            elif [ "$fazer" = aplicar ]; then
                 cat "$REGISTRO.migracao" >&2
                 echo "A migração $nome não entrou no banco da B (nada dela ficou pela metade). Para começar de um banco novo: scripts/federacao-dev.sh apagar" >&2
                 exit 1

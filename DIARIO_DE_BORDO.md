@@ -19,6 +19,19 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-29 — Checklist: item 98, a esteira de deploy
+
+- **Pedido:** a operadora quer que, depois do primeiro deploy à mão, a maior parte das atualizações saia de um push.
+- **O que entrou:** item 98 em `privado/CHECKLIST_DO_TESTE.md`, na fase 3, depois do 39. Deploy a partir da branch `producao` (não da `main`), migração de banco aplicada à mão antes do código, chave do GitHub só para o deploy. Nada foi construído ainda: é só o item da lista.
+- **Lista:** 98 itens, 77 até a primeira venda.
+
+## 2026-12-28 — Checklist: o servidor primeiro
+
+- **Pedido:** depois de um ano sem deploy, a operadora quis ver o sistema no ar antes das conferências que faltavam.
+- **O que mudou:** em `privado/CHECKLIST_DO_TESTE.md`, a fase 3 ficou só com o servidor no ar, vazio (itens 33 a 44), e passou a ser a próxima. Os itens 21 e 23 (cancelamentos e reembolsos) e os de produção do Melhor Envio e do Pix (45 a 51 e 89) foram para a fase 4, feita já no servidor. Nenhum item entrou ou saiu; os números continuam os mesmos.
+- **Também atualizado:** o plano privado (prioridade, conferência de 1º de março e marcos: servidor em janeiro), a página da checklist vista no celular e as barras de andamento do `README.md` (falta o commit).
+- **Próximo item:** 33, contratar o servidor e apontar o domínio.
+
 ## 2026-12-28 — Confirmações da Feirinha
 
 - As confirmações seguem o visual das configurações do perfil, com botões maiores e espaço para os textos quebrarem de linha no celular. Nas compras e vendas, o grupo aparece separado da pergunta.

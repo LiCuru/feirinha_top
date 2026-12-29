@@ -35,35 +35,36 @@ Estimativa refeita em dezembro de 2026. O sistema só vai ser considerado pronto
 | Passo | O que é | Previsão |
 |---|---|---|
 | 1. Servidor no ar, vazio | Só eu uso, com contas inventadas. Serve para ensaiar o deploy e para o teste de segurança | fevereiro de 2027 |
-| 2. Teste fechado com uma pessoa que vende sozinha | Só vende quem foi convidado. Entra com as jornadas de comprar e de vender como pessoa percorridas | a partir de 11 de abril de 2027; pelo ritmo atual, até agosto de 2027 |
-| 3. Teste fechado com um grupo | Entra depois que a primeira pessoa tiver feito uma venda inteira, e com as jornadas de grupo e de repasse percorridas | de junho a outubro de 2027 |
+| 2. Teste fechado com o primeiro grupo | Só vende quem foi convidado. A primeira venda é do grupo, sem repasse | a partir de 11 de abril de 2027; pelo ritmo atual, até agosto de 2027 |
+| 3. Teste fechado com um segundo grupo | Entra depois da primeira venda do grupo de teste, das jornadas de moderação e do ensaio dos repasses | de junho a outubro de 2027 |
 | 4. Abertura ao público | Todas as 43 jornadas percorridas e o scan de vulnerabilidade completo | 25 de março de 2028 |
 
 **Andamento da lista de conferência:** cada fase abaixo é um pedaço da lista que decide os passos da tabela. As barras são refeitas a cada item conferido.
 
 <!-- ANDAMENTO:INICIO -->
-Atualizado em 28/12/2026.
+Atualizado em 29/12/2026.
 
-Até entrar a primeira pessoa de fora: **22 de 91** itens conferidos.
+Até a primeira venda do grupo de teste: **22 de 77** itens conferidos.
 
 ```
-█████░░░░░░░░░░░░░░░
+██████░░░░░░░░░░░░░░
 ```
 
 | Fase | Andamento | Feitos |
 |---|---|---|
 | 0. Pedidos e decisões que dependem de fora | `██████████` | 4 de 4 ✔ |
 | 1. Jornadas: o grupo do teste vira vendedor | `██████████` | 14 de 14 ✔ |
-| 2. Vendas individuais e em grupo, devoluções, repasses, avisos e finanças | `██░░░░░░░░` | 4 de 26 |
-| 3. O servidor no ar, vazio | `░░░░░░░░░░` | 0 de 20 |
-| 4. A conferência e o código parado | `░░░░░░░░░░` | 0 de 2 |
+| 2. Venda do grupo, cancelamentos e reembolsos | `██████████` | 4 de 4 ✔ |
+| 3. O servidor no ar, vazio | `░░░░░░░░░░` | 0 de 14 |
+| 4. Conferências essenciais para a primeira venda | `░░░░░░░░░░` | 0 de 17 |
 | 5. Segurança | `░░░░░░░░░░` | 0 de 9 |
-| 6. Papéis em ordem e ensaio do grupo com repasse | `░░░░░░░░░░` | 0 de 8 |
-| 7. Entra a primeira pessoa de fora | `░░░░░░░░░░` | 0 de 8 |
-| 8. Entra o segundo grupo | `░░░░░░░░░░` | 0 de 2 |
-| 9. Até a abertura ao público | `░░░░░░░░░░` | 0 de 4 |
+| 6. Documentos e combinados do teste | `░░░░░░░░░░` | 0 de 7 |
+| 7. Primeira venda do grupo de teste | `░░░░░░░░░░` | 0 de 8 |
+| 8. Moderação antes de novos convites | `░░░░░░░░░░` | 0 de 4 |
+| 9. Repasses e entrada do segundo grupo | `░░░░░░░░░░` | 0 de 9 |
+| 10. Até a abertura ao público | `░░░░░░░░░░` | 0 de 8 |
 
-Lista inteira, até a abertura ao público: 22 de 97.
+Lista inteira, até a abertura ao público: 22 de 98.
 <!-- ANDAMENTO:FIM -->
 
 **O que precisa estar conferido antes de entrar a primeira pessoa de fora** (a lista completa, explicada item por item para quem está começando, está em [`docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md)):

@@ -25,6 +25,29 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 - **Cache:** o job de auditoria não instala pacotes, mas o `setup-node@v5` tentava guardar o cache do pnpm no fim; quando o `pnpm-lock.yaml` muda, a pasta não existe e o job reprova. `package-manager-cache: false` nesse job (`.github/workflows/ci-cd.yml`).
 - **Testes da API (a primeira hipótese estava errada):** religar o Prisma na limpeza de `vendasSemNota.test.ts` não resolveu, e a mudança foi desfeita. A causa está no fim do registro do GitHub: "JavaScript heap out of memory" aos 4 GB, depois de uns 19 minutos. O `detectOpenHandles: true` do `API/jest.config.js` obriga o Jest a rodar os 161 arquivos num processo só, e com isso o `workerIdleMemoryLimit` não vale; a memória cresce a cada arquivo. O arquivo que aparecia como culpado era só o que rodava quando a memória acabava. `detectOpenHandles` saiu da configuração (conferido no código do Jest instalado: sem ele e com o limite de memória, usa um processo auxiliar reciclado a 1 GB, um arquivo por vez).
 
+## 2026-12-29 — Checklist em dia e guia do primeiro deploy na biblioteca
+
+- **Checklist:** item 39 marcado (a versão do servidor está marcada no git, etiqueta `producao-2026-12-29`). Anotações de andamento nos itens 37, 38, 41, 51, 63 e 98. 26 de 76 até a primeira venda.
+- **Visto de fora, no servidor:** `/recursos` com motoboy, ZARC e federação desligados; rota do ZARC respondendo 404; cabeçalhos de segurança presentes na página inicial.
+- **Biblioteca privada:** guia 33, "O primeiro deploy" (as fases, a configuração do servidor e do provedor de DNS, a esteira em resumo, o que o caminho ensinou e o que falta). Índice, pacote e servidor da biblioteca atualizados.
+
+## 2026-12-29 — Termos de Uso e Política de Privacidade postos em dia com o sistema
+
+- **Pedido:** atualizar os dois textos para publicar no servidor.
+- **Termos (`frontend/src/legal/termos-de-uso.txt`):** senha para quem vende ou cria grupo e código de confirmação (3.1, 3.4; D165 a D167, D170, D173); denúncia de pessoa e de grupo, sem o motivo "sementes ilegais" (4.3; D180); as três medidas da moderação no lugar da suspensão (4.4, 4.5, 6.6, 15.4; D178); limite de vendas pagas e não entregues no lugar da quarentena (4.6; D179); não se vende só com CPF, conversa antes de aprovar, WhatsApp do grupo (5.1; D132, D144, D161); sementes na conversa de autorização (5.3; D177); nota atrasada avisa a moderação aos 7 dias (5.6); Pix conferido pelo banco, item novo 6.1-A, e a baixa do grupo só com o financeiro (6.3; D123, D131, D164); etiqueta sem exceção, com seguro, e rastreio por e-mail (7.3; D156, D158); "Não recebi" avisa a moderação (8.5); membros do grupo e "sem repasse" (9.1, 9.6; D170 a D172).
+- **Política (`politica-de-privacidade.txt`):** os mesmos pontos do lado dos dados (segunda etapa, registro de consultas da moderação, entregas sem nota, Pix pelo banco, reclamação de entrega, limite de vendas, denúncia de grupo, conta bloqueada no lugar de suspensa), mais o provedor de hospedagem e a cópia de segurança fora do servidor em "com quem compartilhamos".
+- **Não incluído de propósito:** nenhuma promessa de reembolso pela operadora (D179 diz que ela assume a perda, mas isso está entre as perguntas à advogada); os valores e degraus do teto.
+- **Sem advogada.** São rascunhos escritos a partir do código e do registro de decisões. Data de redação: 29/12/2026.
+- **Conferido:** campos a preencher intactos, nenhuma referência cruzada quebrada entre os dois textos, teste da página de privacidade passando.
+
+## 2026-12-29 — O primeiro deploy: a Feirinha Top no ar, no servidor vazio (item 35)
+
+- **O que aconteceu:** a esteira de deploy rodou pela primeira vez no GitHub (verde, commit `c14568f`), e o servidor subiu com `atualizar.sh primeira-vez`. O site e a API respondem no domínio; a operadora criou a conta dela, recebeu as permissões de plataforma e ligou o relógio de 5 minutos.
+- **O que o caminho revelou, além dos consertos já anotados hoje:** os pacotes de imagem já existiam de deploys antigos (o da API público, o das telas privado e ligado a outro repositório); o endereço com `www` dava erro 525, porque o servidor só atende o domínio e o `api`, e foi resolvido com redirecionamento no provedor de DNS.
+- **Decisão da operadora:** pacote das telas público.
+- **Checklist:** item 35 marcado. O 98 continua aberto: falta provar um deploy de mudança pequena e a volta atrás.
+- **Ainda não conferido:** nenhuma tela foi vista por mim; o relógio ainda não fez nenhuma troca de versão de verdade.
+
 ## 2026-12-29 — Testes das telas vermelhos no GitHub com todos os testes passando
 
 - **O que apareceu:** 933 testes passam, mas o Vitest reprova a execução por 7 erros soltos, "document is not defined", em `rolarAteCompra` (`frontend/src/views/mercado/useMercadoCarrinho.ts`). A função procura o card da compra por até 2 segundos; no GitHub, o arquivo de teste terminava e desmontava a página antes de a procura acabar. Depende de tempo: passou em execuções anteriores.

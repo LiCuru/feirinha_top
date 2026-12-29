@@ -44,10 +44,10 @@ Estimativa refeita em dezembro de 2026. O sistema só vai ser considerado pronto
 <!-- ANDAMENTO:INICIO -->
 Atualizado em 29/12/2026.
 
-Até a primeira venda do grupo de teste: **24 de 76** itens conferidos.
+Até a primeira venda do grupo de teste: **26 de 76** itens conferidos.
 
 ```
-██████░░░░░░░░░░░░░░
+███████░░░░░░░░░░░░░
 ```
 
 | Fase | Andamento | Feitos |
@@ -55,7 +55,7 @@ Até a primeira venda do grupo de teste: **24 de 76** itens conferidos.
 | 0. Pedidos e decisões que dependem de fora | `██████████` | 4 de 4 ✔ |
 | 1. Jornadas: o grupo do teste vira vendedor | `██████████` | 14 de 14 ✔ |
 | 2. Venda do grupo, cancelamentos e reembolsos | `██████████` | 4 de 4 ✔ |
-| 3. O servidor no ar, vazio | `██░░░░░░░░` | 2 de 13 |
+| 3. O servidor no ar, vazio | `███░░░░░░░` | 4 de 13 |
 | 4. Conferências essenciais para a primeira venda | `░░░░░░░░░░` | 0 de 17 |
 | 5. Segurança | `░░░░░░░░░░` | 0 de 9 |
 | 6. Documentos e combinados do teste | `░░░░░░░░░░` | 0 de 7 |
@@ -64,7 +64,7 @@ Até a primeira venda do grupo de teste: **24 de 76** itens conferidos.
 | 9. Repasses e entrada do segundo grupo | `░░░░░░░░░░` | 0 de 9 |
 | 10. Até a abertura ao público | `░░░░░░░░░░` | 0 de 8 |
 
-Lista inteira, até a abertura ao público: 24 de 97.
+Lista inteira, até a abertura ao público: 26 de 97.
 <!-- ANDAMENTO:FIM -->
 
 **O que precisa estar conferido antes de entrar a primeira pessoa de fora** (a lista completa, explicada item por item para quem está começando, está em [`docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md)):

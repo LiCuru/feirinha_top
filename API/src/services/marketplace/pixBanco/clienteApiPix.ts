@@ -1,15 +1,18 @@
 import https from 'https';
 import axios, { type AxiosRequestConfig } from 'axios';
-import type { ConfigPixBanco } from './configPixBanco';
+import { ESCOPOS_NECESSARIOS, ESCOPO_DO_WEBHOOK, escoposPermitidos, type ConfigPixBanco } from './configPixBanco';
+import { bancoDoEndereco, conferirCopiaECola, CopiaEColaRecusado } from './bancosAceitos';
 
 /**
  * Cliente da API Pix do Banco Central — só a cobrança imediata (`cob`).
  *
  * Nasceu em 2026-10-21 (D68), saiu com o fim da mensalidade (D78) e voltou em
  * 2026-12-09 (D123) mais magro: token OAuth2 (com certificado, se o banco
- * usa mTLS), criar cobrança com o NOSSO txid, consultar e remover. Não fala
- * webhook, devolução nem envio de Pix — este código não tem como mover
- * dinheiro, e a ligação é recusada se a credencial puder (pixBancoService).
+ * usa mTLS), criar cobrança com o NOSSO txid, consultar e remover. Desde
+ * D164 (2026-12-25) também cadastra no banco o endereço de aviso (webhook)
+ * da conta. Não fala devolução nem envio de Pix — este código não tem como
+ * mover dinheiro, e a ligação é recusada se a credencial puder
+ * (a cada token, inclusive na renovação).
  *
  * O transporte é injetável para os testes e para o banco de mentira
  * exercitarem o fluxo inteiro sem rede.
@@ -24,7 +27,26 @@ export type Transporte = (req: {
     agent: https.Agent;
 }) => Promise<RespostaHttp>;
 
-export interface TokenBanco { accessToken: string; expiraEm: number; /** null = o banco não disse quais escopos concedeu. */ escopos: string[] | null }
+export interface TokenBanco { accessToken: string; expiraEm: number; escopos: readonly string[] }
+
+export class ErroEscopos extends Error {}
+export class SemPermissaoWebhook extends Error {}
+
+/** A conferência acontece antes de guardar ou usar qualquer token, inclusive nas renovações. */
+function conferirEscopos(scope: unknown, cfg: ConfigPixBanco): string[] {
+    if (typeof scope !== 'string' || !scope.trim()) {
+        throw new ErroEscopos('o banco não informou as permissões do token');
+    }
+    const escopos = scope.trim().split(/\s+/);
+    const faltam = ESCOPOS_NECESSARIOS.filter((e) => !escopos.includes(e));
+    if (faltam.length) throw new ErroEscopos(`a credencial não tem a permissão ${faltam.join(', ')}`);
+    const permitidos = escoposPermitidos(cfg.webhookSegredo);
+    const demais = escopos.filter((e) => !permitidos.includes(e));
+    if (demais.length) {
+        throw new ErroEscopos(`permissão não permitida (${demais.join(', ')}). Use apenas ${permitidos.join(', ')}`);
+    }
+    return escopos;
+}
 
 export interface CobCriada { txid: string; status: string; pixCopiaECola: string }
 
@@ -100,6 +122,9 @@ export class ClienteApiPix {
 
     private async chamar(method: 'GET' | 'PUT' | 'PATCH', caminho: string, body?: unknown): Promise<any> {
         const tk = await this.obterToken();
+        if (caminho.startsWith('/webhook/') && !tk.escopos.includes(ESCOPO_DO_WEBHOOK)) {
+            throw new SemPermissaoWebhook(`a credencial não tem a permissão ${ESCOPO_DO_WEBHOOK}`);
+        }
         const r = await this.transporte({
             method, url: `${this.cfg.urlApi}${caminho}`, body,
             headers: { ...this.cfg.cabecalhos, Authorization: `Bearer ${tk.accessToken}`, 'Content-Type': 'application/json' },
@@ -138,9 +163,7 @@ export class ClienteApiPix {
                 : mensagemDoErro(r.status, r.data));
         }
         const expiresIn = Number(r.data.expires_in ?? 300);
-        const escopos = typeof r.data.scope === 'string' && r.data.scope.trim()
-            ? r.data.scope.split(/\s+/).map((s: string) => s.trim()).filter(Boolean)
-            : null;
+        const escopos = conferirEscopos(r.data.scope, this.cfg);
         this.token = {
             accessToken: String(r.data.access_token),
             expiraEm: Date.now() + Math.max(0, (Number.isFinite(expiresIn) ? expiresIn : 300) - 60) * 1000,
@@ -167,6 +190,19 @@ export class ClienteApiPix {
             } catch { /* cai no erro abaixo */ }
         }
         if (!copiaECola) throw new ErroBanco(502, 'O banco criou a cobrança mas não devolveu o código Pix (copia e cola)');
+        // 2026-12-26: o código é conferido antes de ser gravado e mostrado a
+        // quem compra. O banco de mentira (só fora de produção) devolve um
+        // endereço de simulação no lugar do código e fica fora da conferência.
+        if (!this.cfg.simulador) {
+            const banco = bancoDoEndereco(this.cfg.urlApi);
+            try {
+                if (!banco) throw new CopiaEColaRecusado('o endereço do banco desta conta não está na lista aceita');
+                conferirCopiaECola(copiaECola, banco);
+            } catch (e) {
+                if (e instanceof CopiaEColaRecusado) throw new ErroBanco(502, `Código Pix recusado: ${e.message}`);
+                throw e;
+            }
+        }
         return { txid: String(data?.txid ?? txid), status: String(data?.status ?? 'ATIVA'), pixCopiaECola: copiaECola };
     }
 
@@ -182,6 +218,14 @@ export class ClienteApiPix {
                 .filter((p: any) => p && typeof p.endToEndId === 'string')
                 .map((p: any) => ({ endToEndId: String(p.endToEndId), valor: String(p.valor ?? ''), horario: p.horario ? String(p.horario) : null })),
         };
+    }
+
+    /**
+     * `PUT /webhook/{chave}` — diz ao banco para onde mandar o aviso de Pix
+     * recebido nesta chave. Repetir com o mesmo endereço não muda nada.
+     */
+    async registrarWebhook(webhookUrl: string): Promise<void> {
+        await this.chamar('PUT', `/webhook/${encodeURIComponent(this.cfg.chave)}`, { webhookUrl });
     }
 
     /** `PATCH /cob/{txid}` — remove uma cobrança ainda ativa (pedido cancelado). */

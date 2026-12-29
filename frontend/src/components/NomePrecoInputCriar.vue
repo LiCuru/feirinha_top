@@ -73,10 +73,10 @@
         
         // Show a confirmation dialog
         dialog.warning({
-          title: 'Criar Produto',
-          content: 'Tem certeza que quer criar esse produto?',
-          positiveText: 'Sim',
-          negativeText: 'Não',
+          title: 'Criar produto?',
+          content: `Vamos cadastrar “${produtoEditado.value.nome}”.`,
+          positiveText: 'Criar produto',
+          negativeText: 'Cancelar',
           draggable: true,
           onPositiveClick: () => {
             criarProduto();

@@ -29,6 +29,8 @@ export interface OpcoesAbaNoEndereco<T extends string> {
     validas: readonly T[]
     /** A que vale quando o endereço não diz nenhuma. */
     padrao: T
+    /** Nomes antigos que ainda chegam por aviso já entregue → sub-aba de hoje. */
+    apelidos?: Readonly<Record<string, T>>
     /** Chamado quando a sub-aba muda POR CAUSA do endereço (carga preguiçosa dos dados da aba). */
     aoMudarPeloEndereco?: (aba: T) => void
 }
@@ -37,7 +39,10 @@ export function useAbaNoEndereco<T extends string>(aba: Ref<T>, o: OpcoesAbaNoEn
     const route = useRoute()
     const router = useRouter()
 
-    const doEndereco = (): T => o.validas.find((v) => v === String(route.query[o.chave] ?? '')) ?? o.padrao
+    const doEndereco = (): T => {
+        const v = String(route.query[o.chave] ?? '')
+        return o.validas.find((x) => x === v) ?? o.apelidos?.[v] ?? o.padrao
+    }
 
     function seguirOEndereco(): void {
         if (route.name !== o.rota) return

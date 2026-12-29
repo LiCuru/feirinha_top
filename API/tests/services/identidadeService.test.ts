@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { Request } from 'express';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
+import { ImageService } from '../../src/services/content/imageService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { resolveGrupoContexto } from '../../src/middleware/grupoContexto';
 
@@ -110,6 +111,19 @@ describe('IdentidadeService — ciclo enviar → aprovar/rejeitar', () => {
         expect(await consultas()).toBe(1);
         await IdentidadeService.arquivo(linha.id, moderador.id).catch(() => undefined);
         expect(await consultas()).toBe(2);
+
+        // 2026-12-26: se o registro da consulta falhar, o arquivo NÃO sai.
+        const lerArquivo = jest.spyOn(ImageService, 'resolveArquivoPrivado');
+        const gravar = jest.spyOn(prisma.moderacaoEvento, 'create').mockRejectedValueOnce(new Error('banco fora') as never);
+        try {
+            lerArquivo.mockClear();
+            await expect(IdentidadeService.arquivo(linha.id, moderador.id)).rejects.toThrow(/registrar esta consulta/);
+            expect(lerArquivo).not.toHaveBeenCalled();
+            expect(await consultas()).toBe(2);
+        } finally {
+            gravar.mockRestore();
+            lerArquivo.mockRestore();
+        }
 
         // a própria pessoa vê o que é dela sem registro de consulta
         await IdentidadeService.arquivo(linha.id, membro.id).catch(() => undefined);

@@ -6,6 +6,7 @@ import { ligarMelhorEnvioDeTeste, desligarMelhorEnvioDeTeste, conectarMelhorEnvi
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { FiscalService } from '../../src/services/fiscal/fiscalService';
+import { NotificacaoService } from '../../src/services/marketplace/notificacaoService';
 import { montarChaveNFe } from '../../src/services/fiscal/documentos';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
@@ -249,28 +250,15 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         expect(((await CompraService.marcarEntregue(idLivre, vendedor.id)) as any).status).toBe('entregue');
         expect(await prisma.compraStatusEvento.count({ where: { compra_id: idLivre, acao: 'entregue_sem_nota' } })).toBe(0);
 
-        // 2026-12-22: a moderação é avisada quando a entrega sai sem a nota
-        // exigida — e só nesse caso. `terceiro` vira moderadora só neste trecho.
-        const [func, acesso] = await Promise.all([
-            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
-            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
-        ]);
-        const grant = await prisma.usuarioFuncionalidadeAcesso.create({ data: { usuario_id: terceiro.id, funcionalidade_id: func!.id, acesso_id: acesso!.id, granted_by: terceiro.id } });
-        const avisosDe = (compraId: string) => prisma.notificacao.findMany({ where: { usuario_id: terceiro.id, tipo: 'moderacao_entrega_sem_nota', ref_id: compraId } });
-        expect(await avisosDe(idLivre)).toHaveLength(0);
-
         const idPedida = await pedidoPago(await novoProduto());
         await CompraService.solicitarNotaFiscal(idPedida, comprador.id);
         expect(((await CompraService.getById(idPedida, vendedor.id)) as any).nota_fiscal.mensagem).toMatch(/comprador pediu nota fiscal/);
         expect(((await CompraService.marcarEntregue(idPedida, vendedor.id)) as any).status).toBe('entregue');
         const evPedida = await prisma.compraStatusEvento.findFirst({ where: { compra_id: idPedida, acao: 'entregue_sem_nota' } });
         expect(evPedida?.nota).toMatch(/aviso: solicitada/);
-        const avisos = await avisosDe(idPedida);
-        expect(avisos).toHaveLength(1);
-        expect(avisos[0]).toMatchObject({ titulo: 'Entrega sem a nota exigida', ref_tipo: 'compra' });
-        // O aviso vira push: nada de nome, documento ou valor no texto.
-        expect(avisos[0].corpo).toBe('Um pedido foi marcado como entregue sem a nota fiscal exigida. Veja na fila de Usuários.');
-        await prisma.usuarioFuncionalidadeAcesso.delete({ where: { id: grant.id } });
+
+        // D178: a moderação não é avisada na entrega, só 7 dias depois (vendasSemNota.test.ts).
+        expect(await prisma.notificacao.count({ where: { tipo: { startsWith: 'moderacao_' }, ref_id: idPedida } })).toBe(0);
 
         // D117: o despacho só existe com a conta do Melhor Envio conectada.
         ligarMelhorEnvioDeTeste();
@@ -315,6 +303,23 @@ describe('lembrete e CSV', () => {
         const n = await prisma.notificacao.findFirst({ where: { usuario_id: vendedor.id, tipo: 'nota_lembrete' }, orderBy: { created_at: 'desc' } });
         expect(n?.titulo).toMatch(/2 pedidos aguardando nota fiscal/);
         expect(await CompraService.lembrarNotasPendentes()).toBe(0); // dedupe
+    });
+
+    it('lembrete de venda do grupo vai separado e abre Vendas na lente do grupo', async () => {
+        await prisma.notificacao.deleteMany({ where: { usuario_id: vendedor.id, tipo: 'nota_lembrete' } });
+        await setPerfil(vendedor.id, 'obrigado_sempre');
+        const g: any = await GrupoService.create(vendedor.id, { nome: 'Grupo da nota' });
+        const id = await pedidoPago(await novoProduto());
+        await pedidoPago(await novoProduto());
+        await prisma.compra.update({ where: { id }, data: { grupo_vendedor_id: g.id } });
+        try {
+            expect(await CompraService.lembrarNotasPendentes()).toBe(2);
+            const avisos: any[] = (await NotificacaoService.list(vendedor.id, {})).filter((n: any) => n.tipo === 'nota_lembrete');
+            expect(avisos.map((n) => n.lente).sort()).toEqual(['eu', g.id].sort());
+            expect(avisos.every((n) => n.url === '/mercado?aba=vendas')).toBe(true);
+            expect(avisos.find((n) => n.lente === g.id).titulo).toBe('1 pedido aguardando nota fiscal');
+            expect(await CompraService.lembrarNotasPendentes()).toBe(0);
+        } finally { await prisma.grupo.delete({ where: { id: g.id } }); }
     });
 
     it('linhasCsvFiscal traz vendedor/comprador/chave por período', async () => {

@@ -39,7 +39,11 @@ export function useDialogoComVoltar<T extends ApiDeDialogo>(api: T): T {
 
   const embrulhar = (abrir: Abrir): Abrir => (opcoes) => {
     const aoSair = opcoes.onAfterLeave
-    const d: DialogReactive = abrir({ ...opcoes, onAfterLeave: () => { saiu(d); aoSair?.() } })
+    const d: DialogReactive = abrir({
+      ...opcoes,
+      negativeButtonProps: { ghost: false, secondary: true, ...opcoes.negativeButtonProps },
+      onAfterLeave: () => { saiu(d); aoSair?.() },
+    })
     abertas.push(d)
     haAberta.value = true
     return d

@@ -10,12 +10,10 @@ import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVende
 import { NotificacaoService } from '../services/marketplace/notificacaoService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { ImageService } from '../services/content/imageService';
-import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
 import { TesteFechadoService } from '../services/marketplace/testeFechadoService';
 import { VendedorContatoService } from '../services/marketplace/vendedorContatoService';
-import { GrupoSuspensaoService } from '../services/grupo/grupoSuspensaoService';
 import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
 import { TagProdutoService, chaveDaTag, MAX_POR_ANUNCIO } from '../services/marketplace/tagProdutoService';
 import { compraPorGrupoAtiva, COMPRA_POR_GRUPO_DESLIGADA, recursosDoApp } from '../services/marketplace/recursos';
@@ -102,9 +100,7 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       registro_sanitario: typeof b.registro_sanitario === 'string' ? b.registro_sanitario : null,
       ...(typeof b.do_grupo === 'boolean' ? { do_grupo: b.do_grupo } : {}),
       descricao: b.descricao ?? null,
-      semente_crioula: b.semente_crioula === true,
       is_doacao: b.is_doacao === true,
-      compliance_attested: b.compliance_attested === true,
       enviavel_correios: b.enviavel_correios === true,
       perecivel: typeof b.perecivel === 'boolean' ? b.perecivel : null,
       peso_gramas: b.peso_gramas ?? null,
@@ -418,6 +414,8 @@ export const listMinhasVendas = async (req: Request, res: Response): Promise<voi
     const userId = requireAuth(req, res); if (!userId) return;
     // Lens: grupo context lists sales of the grupo's listings only.
     const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    // D171: comissão sem dia de repasse trava a aba Vendas do grupo.
+    if (grupoId) await GrupoRepasseService.exigirRepasseComComissao(grupoId);
     const recorte = parseRecortePedidos(req);
     res.json(recorte
       ? await CompraService.listSales(userId, grupoId, recorte)
@@ -725,13 +723,6 @@ export const getGrupoRepassePolitica = async (req: Request, res: Response): Prom
   } catch (e) { handleServiceError(e, res); }
 };
 
-/** Moderação: grupos com repasse atrasado (grant moderacao/gerenciar na rota). */
-export const listRepassesAtrasadosModeracao = async (_req: Request, res: Response): Promise<void> => {
-  try {
-    res.json(await GrupoRepasseService.listarAtrasos());
-  } catch (e) { handleServiceError(e, res); }
-};
-
 export const listGrupoRepasses = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -865,6 +856,14 @@ export const conferirCompra = async (req: Request, res: Response): Promise<void>
     // formato e posse da imagem validados no service.
     const imagemId = typeof req.body?.imagem_id === 'string' ? req.body.imagem_id : null;
     res.json(await CompraService.marcarConferido(req.params.compraId, userId, imagemId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** "Não recebi" do pedido inteiro: avisa quem vende e a moderação (D179). */
+export const naoRecebiCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.naoRecebi(req.params.compraId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1167,76 +1166,6 @@ export const getPagamentoStatus = async (_req: Request, res: Response): Promise<
   res.json({ pix_configurado: true });
 };
 
-// ── Sementes — autorização de vendedor (Lei 10.711/2003) ───────────────────
-
-/** Submit a new seed-seller authorization request with attached documents. */
-export const requestSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    const b = req.body ?? {};
-    res.status(201).json(await SementesAutorizacaoService.request(userId, {
-      categoria: typeof b.categoria === 'string' ? b.categoria : '',
-      documentos: Array.isArray(b.documentos) ? b.documentos : [],
-      observacao: typeof b.observacao === 'string' ? b.observacao : null,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-/** Caller's own request history — used by the perfil page's "Minhas autorizações" panel. */
-export const listMinhasSementesAutorizacoes = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await SementesAutorizacaoService.list({ usuarioId: userId }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-/** "Am I currently authorized?" check — Mercado.vue calls this to decide whether
- *  to render the "sou autorizado a vender sementes" path on the produto-create modal. */
-export const getSementesAutorizacaoStatus = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json({ authorized: await SementesAutorizacaoService.isAuthorized(userId) });
-  } catch (e) { handleServiceError(e, res); }
-};
-
-/** Moderator queue. Filters by `status` query param. */
-export const listSementesAutorizacoes = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    const status = typeof req.query.status === 'string' ? req.query.status : null;
-    res.json(await SementesAutorizacaoService.list({ status }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const approveSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await SementesAutorizacaoService.approve(req.params.autorizacaoId, userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const rejectSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await SementesAutorizacaoService.reject(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const revokeSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await SementesAutorizacaoService.revoke(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-/** Moderador reverte uma revogação de sementes (revogada → aprovada), com motivo. */
-export const reactivateSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await SementesAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
-  } catch (e) { handleServiceError(e, res); }
-};
-
 // ── Vendedor — fila de aprovação manual (Tier 0 do onboarding) ─────────────
 
 /** Submete a solicitação de cadastro de vendedor com documentos anexados. */
@@ -1317,8 +1246,7 @@ export const dadosGrupoVendedorAutorizacao = async (req: Request, res: Response)
     const userId = requireAuth(req, res); if (!userId) return;
     if (!UUID_DADOS.test(req.params.autorizacaoId ?? '')) { res.status(404).json({ error: 'Solicitação não encontrada' }); return; }
     const a: any = await GrupoVendedorAutorizacaoService.porId(req.params.autorizacaoId);
-    const comConversas = await VendedorContatoService.anexarAFila([a], 'grupo_id', (x: any) => x.grupo?.id);
-    const [completa] = await GrupoSuspensaoService.anexarAFila(comConversas, (x: any) => x.grupo?.id);
+    const [completa] = await VendedorContatoService.anexarAFila([a], 'grupo_id', (x: any) => x.grupo?.id);
     await ConsultaDadosService.registrarPessoa(userId, a.solicitante?.id ?? null, `Pedido de venda do grupo ${a.grupo?.nome ?? 'sem nome'}: dados do grupo, de quem pediu e conversas`);
     res.json(completa);
   } catch (e) { handleServiceError(e, res); }

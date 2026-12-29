@@ -3,8 +3,7 @@ import { ImageService } from '../content/imageService';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchOrigensUsuarios, isValidCpf, origemDoDono, municipioResolvivel, estadoDaEntrega, formaDeEntregaExigida } from './marketplaceUtils';
-import { NotificacaoService } from './notificacaoService';
-import { SementesAutorizacaoService } from './sementesAutorizacaoService';
+import { NotificacaoService, EVENTO_REATIVADA } from './notificacaoService';
 import { TermsService } from '../user/termsService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { TesteFechadoService } from './testeFechadoService';
@@ -22,10 +21,10 @@ import { moderadores, avisarModeracao } from '../security/avisoModeracaoService'
  *   Tier 1 (receber)   : chave Pix configurada no perfil. Checada no checkout
  *                        — um vendedor aprovado sem Pix pode anunciar, mas os
  *                        compradores não conseguem fechar pedido.
- *   Tier 2 (categorias): filas específicas por categoria restrita — hoje só
- *                        sementes crioulas (UsuarioSementesAutorizacao).
+ *   Sementes: sem fila própria (D177, 2026-12-27). A triagem é feita aqui, na
+ *   conversa com a pessoa e, se preciso, em "Pedir documento".
  *
- * Mesmo shape/fluxo da fila de sementes: request → listPending → approve/
+ * Fluxo: request → listPending → approve/
  * reject → (revoke). "Está aprovado?" = última linha por submitted_at com
  * status='aprovada'.
  *
@@ -288,7 +287,7 @@ export class VendedorAutorizacaoService {
         await avisarModeracao({
             tipo: 'moderacao_vendedor_pedido',
             titulo: 'Novo pedido para vender',
-            corpo: `${(await nomeAtual(userId)) ?? 'Uma pessoa'} pediu para vender na feirinha. O pedido está na fila de Vendedores.`,
+            corpo: `${(await nomeAtual(userId)) ?? 'Uma pessoa'} pediu para vender na feirinha. O pedido está na fila de Usuários vendedores.`,
             refTipo: 'usuario_vendedor_autorizacao',
             refId: created,
             createdBy: userId,
@@ -460,7 +459,7 @@ export class VendedorAutorizacaoService {
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_documento_pedido',
             titulo: `A moderação pediu um documento: ${doc}`,
-            corpo: `${msg} Envie a foto do documento em "Quero vender".`,
+            corpo: `${msg} Envie a foto ou o PDF do documento em "Quero vender".`,
             refTipo: 'usuario_vendedor_autorizacao',
             refId: id,
             createdBy: moderatorId,
@@ -476,7 +475,7 @@ export class VendedorAutorizacaoService {
     static async enviarDocumentoPedido(id: string, userId: string, imagens: string | string[]) {
         // D146: um documento pode ter mais de uma foto.
         const imagemIds = [...new Set(Array.isArray(imagens) ? imagens : [imagens])];
-        if (imagemIds.length === 0) throw new ValidationError('Envie ao menos uma foto do documento');
+        if (imagemIds.length === 0) throw new ValidationError('Envie ao menos uma foto ou um PDF do documento');
         const existing = await prisma.usuarioVendedorAutorizacao.findUnique({
             where: { id },
             select: { id: true, usuario_id: true, status: true, documento_pedido: true },
@@ -543,16 +542,9 @@ export class VendedorAutorizacaoService {
         // só a linha da autorização mudava e os anúncios seguiam à venda,
         // recebendo Pix. Ficam pausados (não apagados); voltam pela mão da
         // dona depois de uma nova aprovação.
-        const pausados = await prisma.produtoVenda.findMany({
-            where: { usuario_vendedor_id: existing.usuario_id, grupo_vendedor_id: null, ativo: true },
-            select: { id: true },
-        });
-        if (pausados.length > 0) {
-            await prisma.produtoVenda.updateMany({ where: { id: { in: pausados.map((p) => p.id) } }, data: { ativo: false, updated_at: new Date() } });
-            await prisma.produtoEvento.createMany({
-                data: pausados.map((p) => ({ produto_id: p.id, tipo: 'desativado', detalhe: 'autorização de venda revogada', created_by: moderatorId })),
-            });
-        }
+        // D178: e cancela os pedidos sem pagamento, para ninguém pagar a quem
+        // perdeu a autorização.
+        const vendas = await this.tirarDoAr(existing.usuario_id, moderatorId, 'autorização de venda revogada');
         await NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_autorizado',
@@ -562,7 +554,45 @@ export class VendedorAutorizacaoService {
             refId: id,
             createdBy: moderatorId,
         });
-        return this.getById(id, moderatorId, { allowOwner: true });
+        return { ...(await this.getById(id, moderatorId, { allowOwner: true }) as any), pedidos_cancelados: vendas.cancelados };
+    }
+
+    /** Pausa os anúncios em nome da pessoa e encerra as vendas dela (compraCancelamento.encerrarVendas). */
+    private static async tirarDoAr(usuarioId: string, moderatorId: string, detalhe: string, contaBloqueada = false) {
+        const pausados = await prisma.produtoVenda.findMany({
+            where: { usuario_vendedor_id: usuarioId, grupo_vendedor_id: null, ativo: true },
+            select: { id: true },
+        });
+        if (pausados.length > 0) {
+            await prisma.produtoVenda.updateMany({ where: { id: { in: pausados.map((p) => p.id) } }, data: { ativo: false, updated_at: new Date() } });
+            await prisma.produtoEvento.createMany({
+                data: pausados.map((p) => ({ produto_id: p.id, tipo: 'desativado', detalhe, created_by: moderatorId })),
+            });
+        }
+        // Require tardio: os serviços de pedido importam este.
+        const { CompraService } = require('./compraService') as typeof import('./compraService');
+        const vendas = await CompraService.encerrarVendas({ usuario_vendedor_id: usuarioId, grupo_vendedor_id: null }, moderatorId, { contaBloqueada });
+        return { pausados: pausados.length, ...vendas };
+    }
+
+    /**
+     * D178 (2026-12-27): a conta foi bloqueada PARA SEMPRE na Segurança. O
+     * bloqueio só impedia de entrar; os anúncios seguiam no ar recebendo Pix.
+     * Agora a venda da pessoa cai junto: autorização revogada (se havia),
+     * anúncios pausados, vendas não pagas canceladas, quem já pagou avisado, e
+     * as compras não pagas dela canceladas (soltam o estoque dos outros).
+     * Anúncio de grupo é do grupo: sai revogando o grupo.
+     */
+    static async encerrarContaBloqueada(usuarioId: string, adminId: string, motivo: string) {
+        // Primeiro as vendas, com o aviso próprio do bloqueio; depois a revogação.
+        const vendas = await this.tirarDoAr(usuarioId, adminId, 'conta bloqueada', true);
+        const aut = await prisma.usuarioVendedorAutorizacao.findFirst({
+            where: { usuario_id: usuarioId, status: 'aprovada' }, orderBy: { submitted_at: 'desc' }, select: { id: true },
+        });
+        if (aut) await this.revoke(aut.id, adminId, motivo);
+        const { CompraService } = require('./compraService') as typeof import('./compraService');
+        const compras = await CompraService.cancelarPendentesDoComprador(usuarioId, 'A conta de quem comprou foi bloqueada.', 'sistema', { atorId: adminId });
+        return { anuncios_pausados: vendas.pausados, vendas_canceladas: vendas.cancelados, compradores_avisados: vendas.avisados, compras_canceladas: compras, venda_revogada: !!aut };
     }
 
     /**
@@ -610,6 +640,7 @@ export class VendedorAutorizacaoService {
             corpo: `A revogação foi revertida pela moderação: ${trimmed}. Você já pode publicar anúncios de novo.`,
             refTipo: 'usuario_vendedor_autorizacao',
             refId: id,
+            dados: { evento: EVENTO_REATIVADA },
             createdBy: moderatorId,
         });
         return this.getById(id, moderatorId, { allowOwner: true });
@@ -631,7 +662,7 @@ export class VendedorAutorizacaoService {
      * vender" do frontend. Cada tier diz o que falta em vez de só bloquear.
      */
     static async tierStatus(userId: string) {
-        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem, testeFechado, nome, entrega] = await Promise.all([
+        const [usuario, consent, aprovado, ultimaSolicitacao, origem, testeFechado, nome, entrega] = await Promise.all([
             prisma.usuario.findUnique({
                 where: { id: userId },
                 select: {
@@ -655,7 +686,6 @@ export class VendedorAutorizacaoService {
                 orderBy: { submitted_at: 'desc' },
                 select: { id: true, status: true, submitted_at: true, rejection_reason: true, documento_pedido: true, documento_pedido_mensagem: true, documento_pedido_em: true },
             }),
-            SementesAutorizacaoService.isAuthorized(userId),
             origemDoDono(userId, null),
             TesteFechadoService.estadoPessoa(userId),
             nomeAtual(userId),
@@ -731,10 +761,6 @@ export class VendedorAutorizacaoService {
                 respondido: FiscalService.respondido(usuario),
                 exigido: FiscalService.cadastroExigido(),
                 grace_ate: FiscalService.graceAte(),
-            },
-            // Tier 2 — categorias restritas.
-            categorias: {
-                sementes_crioulas: sementes,
             },
         };
     }

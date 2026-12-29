@@ -25,19 +25,19 @@
       </template>
     </div>
     <template #footer>
-      <n-space justify="center">
-        <n-button @click="responderConfirmacao(false)">Escolher outro</n-button>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="responderConfirmacao(false)">Escolher outro</n-button>
         <n-button type="primary" @click="responderConfirmacao(true)">
           {{ opcoesDaConfirmacao.confirmar ?? 'É este, enviar' }}
         </n-button>
-      </n-space>
+      </div>
     </template>
   </n-modal>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NModal, NButton, NSpace } from 'naive-ui'
+import { NModal, NButton } from 'naive-ui'
 import { arquivosEmConfirmacao as arquivos, opcoesDaConfirmacao, confirmacaoAberta, responderConfirmacao, adicionarArquivos, tirarArquivo, fotosDeFora } from '../utils/confirmarArquivo'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import PreviaArquivo from './PreviaArquivo.vue'

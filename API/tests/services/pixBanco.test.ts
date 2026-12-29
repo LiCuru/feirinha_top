@@ -9,7 +9,12 @@ import { ProdutoVendaService } from '../../src/services/marketplace/produtoVenda
 import { PixBancoService } from '../../src/services/marketplace/pixBanco/pixBancoService';
 import { BancoSimulador } from '../../src/services/marketplace/pixBanco/bancoSimulador';
 import { lerConfigPixBanco, lerContasPixBanco } from '../../src/services/marketplace/pixBanco/configPixBanco';
+import { receberAvisoPixBanco } from '../../src/controllers/pixSimulador.controllers';
+import { PixBancoAvisoService } from '../../src/services/marketplace/pixBanco/pixBancoAvisoService';
 import type { Transporte } from '../../src/services/marketplace/pixBanco/clienteApiPix';
+import { bancoDoEndereco, conferirCopiaECola } from '../../src/services/marketplace/pixBanco/bancosAceitos';
+import { conferirLigacaoDasContas, impressaoDaLigacao } from '../../src/services/marketplace/pixBanco/pixBancoLigacao';
+import { crc16, PixManualService } from '../../src/services/marketplace/pixManualService';
 
 process.env.IDENTIDADE_EXIGIR = 'false';
 
@@ -21,6 +26,16 @@ process.env.IDENTIDADE_EXIGIR = 'false';
  */
 const CHAVE_BANCO = 'conta-do-grupo@banco.example';
 const CHAVE_GRUPO = 'grupo@pix.example';
+/** Um "copia e cola" de COBRANÇA bem formado, apontando para `endereco` (domínio/caminho). */
+function codigoDeCobranca(endereco: string): string {
+    const campo = (id: string, v: string) => `${id}${String(v.length).padStart(2, '0')}${v}`;
+    const semCrc = campo('00', '01') + campo('01', '12') + campo('26', campo('00', 'BR.GOV.BCB.PIX') + campo('25', endereco))
+        + campo('52', '0000') + campo('53', '986') + campo('58', 'BR') + campo('59', 'BANCO') + campo('60', 'SAOPAULO')
+        + campo('62', campo('05', '***')) + '6304';
+    return semCrc + crc16(semCrc);
+}
+const CODIGO_BOM = codigoDeCobranca('cobrancas.banco.example/v2/' + 'a'.repeat(32));
+
 /** Apaga todo PIX_BANCO_* do ambiente (blocos numerados inclusive). */
 function limparVars() {
     for (const v of Object.keys(process.env)) if (v.startsWith('PIX_BANCO_')) delete process.env[v];
@@ -286,7 +301,7 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         expect(await CompraService.varrerPixDoBanco()).toEqual({ conferidos: 0, confirmados: 0 });
     });
 
-    it('banco que não diz as permissões do token: recusado, a menos que quem instalou assuma', async () => {
+    it('recusa token sem permissões mesmo com a antiga exceção ativada', async () => {
         const semEscopo: Transporte = async (req) => {
             const r = await BancoSimulador.transporte(req);
             if (req.method === 'POST' && r.data?.access_token) delete r.data.scope;
@@ -298,7 +313,52 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         expect(est.ligado === false && est.motivo).toBe('recusado');
         ligar({ PIX_BANCO_ACEITAR_SEM_ESCOPOS: 'true' });
         PixBancoService.reiniciar(semEscopo);
+        expect(await PixBancoService.estado(conta())).toMatchObject({ ligado: false, motivo: 'recusado' });
+        expect((await pedidoDoGrupo()).pix.confirmacao_automatica).toBe(false);
+    });
+
+    it('a lista é fixa mesmo em conta numerada que omite scope no pedido de token', async () => {
+        limparVars();
+        Object.assign(process.env, {
+            PIX_BANCO_1_GRUPO_ID: grupoId, PIX_BANCO_1_CHAVE: CHAVE_BANCO,
+            PIX_BANCO_1_URL_API: 'https://banco.example/v2', PIX_BANCO_1_URL_TOKEN: 'https://banco.example/oauth/token',
+            PIX_BANCO_1_CLIENT_ID: 'cliente', PIX_BANCO_1_CLIENT_SECRET: 'segredo-do-banco',
+            PIX_BANCO_1_TOKEN_FORMATO: 'json', PIX_BANCO_1_ESCOPOS: 'nenhum',
+            PIX_BANCO_1_ACEITAR_SEM_ESCOPOS: 'true', PIX_BANCO_1_ESCOPOS_PERMITIDOS: 'cob.read cob.write pix.send pix.read',
+        });
+        for (const scope of [undefined, '', '  ', ['cob.read', 'cob.write'], 'cob.read', 'cob.write',
+            'cob.write cob.read pix.send', 'cob.write cob.read pix.read', 'cob.write cob.read webhook.write',
+            'cob.write cob.read webhook.read', 'cob.write cob.read cobv.read', 'cob.write cob.read payloadlocation.write']) {
+            PixBancoService.reiniciar(async () => ({ status: 200, data: { access_token: 'tk', scope } }));
+            expect(await PixBancoService.estado(conta())).toMatchObject({ ligado: false, motivo: 'recusado' });
+        }
+        PixBancoService.reiniciar(async (req) => {
+            expect(req.body).toEqual({ grant_type: 'client_credentials' });
+            return { status: 200, data: { access_token: 'tk', scope: 'cob.read cob.write' } };
+        });
         expect((await PixBancoService.estado(conta())).ligado).toBe(true);
+
+        process.env.PIX_BANCO_1_ESCOPOS = 'cob.read cob.write pix.send';
+        expect(lerContasPixBanco().invalidas[0]?.problemas.join(' ')).toMatch(/PIX_BANCO_1_ESCOPOS/);
+    });
+
+    it('revalida cada renovação antes da consulta, remoção, criação ou cadastro do aviso', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        const chamadas: string[] = [];
+        PixBancoService.reiniciar(async (req) => {
+            chamadas.push(req.method);
+            const scope = chamadas.length === 1 ? 'cob.write cob.read webhook.write' : 'cob.write cob.read webhook.write pix.write';
+            return { status: 200, data: { access_token: 'tk', expires_in: 30, scope } };
+        });
+        const c = conta()!;
+        const txid = 'a'.repeat(32);
+        expect((await PixBancoService.estado(c)).ligado).toBe(true);
+        await expect(PixBancoService.consultar(c, txid)).rejects.toThrow(/pix\.write/);
+        await expect(PixBancoService.remover(c, txid)).rejects.toThrow(/pix\.write/);
+        expect(await PixBancoAvisoService.registrarNoBanco(c)).toMatchObject({ resultado: 'falhou' });
+        expect(await PixBancoService.criarCobranca(c, { txid, valorCentavos: 100, expiracaoSegundos: 3600 })).toBeNull();
+        expect(await PixBancoService.estado(c)).toMatchObject({ ligado: false, motivo: 'recusado' });
+        expect(chamadas).toEqual(['POST', 'POST', 'POST', 'POST', 'POST']);
     });
 
     it('banco fora do ar: o pedido sai pelo Pix estático e a venda não para', async () => {
@@ -315,8 +375,8 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         const vistos: any[] = [];
         const falso: Transporte = async (req) => {
             vistos.push(req);
-            if (req.url === 'https://banco.example/oauth/token') return { status: 200, data: { access_token: 'tk', expires_in: 600, scope: 'cob.write cob.read pix.read' } };
-            if (req.method === 'PUT') return { status: 201, data: { txid: 'x', status: 'ATIVA', pixCopiaECola: '000201...' } };
+            if (req.url === 'https://banco.example/oauth/token') return { status: 200, data: { access_token: 'tk', expires_in: 600, scope: 'cob.write cob.read' } };
+            if (req.method === 'PUT') return { status: 201, data: { txid: 'x', status: 'ATIVA', pixCopiaECola: CODIGO_BOM } };
             return { status: 404, data: {} };
         };
         ligar({
@@ -326,7 +386,7 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         PixBancoService.reiniciar(falso);
         const txid = 'a'.repeat(32);
         const r = await PixBancoService.criarCobranca(conta()!, { txid, valorCentavos: 1250, expiracaoSegundos: 3600 });
-        expect(r?.pixCopiaCola).toBe('000201...');
+        expect(r?.pixCopiaCola).toBe(CODIGO_BOM);
         const [token, put] = vistos;
         expect(token.headers.Authorization).toBe(`Basic ${Buffer.from('cid:sec').toString('base64')}`);
         expect(token.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
@@ -336,6 +396,73 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         expect(put.body).toMatchObject({ chave: CHAVE_BANCO, valor: { original: '12.50' }, calendario: { expiracao: 3600 } });
         // Cobrança que o banco não conhece (404) não é erro: é "não existe".
         expect(await PixBancoService.consultar(conta()!, txid)).toBeNull();
+    });
+
+    // 2026-12-26 (S5 do mapa de riscos): só o arquivo de ambiente não aponta a conta para um banco falso.
+    it('endereço de banco fora da lista do código não liga a conta', () => {
+        limparVars();
+        Object.assign(process.env, {
+            PIX_BANCO_GRUPO_ID: grupoId, PIX_BANCO_CHAVE: CHAVE_BANCO, PIX_BANCO_CLIENT_ID: 'cid', PIX_BANCO_CLIENT_SECRET: 'sec',
+            PIX_BANCO_URL_API: 'https://banco-do-invasor.test/v2', PIX_BANCO_URL_TOKEN: 'https://banco-do-invasor.test/oauth/token',
+        });
+        const l = lerConfigPixBanco();
+        expect(l.estado).toBe('invalido');
+        expect(l.estado === 'invalido' ? l.problemas.join(' | ') : '').toMatch(/PIX_BANCO_URL_API não é de um banco da lista aceita/);
+        // Parecido não vale: sufixo colado, usuário no endereço e porta são recusados.
+        for (const url of ['https://pix.api.efipay.com.br.invasor.test/v2', 'https://falsoefipay.com.br/v2', 'https://x@pix.api.efipay.com.br/v2', 'https://pix.api.efipay.com.br:8443/v2', 'http://pix.api.efipay.com.br/v2']) {
+            expect(bancoDoEndereco(url)).toBeNull();
+        }
+        expect(bancoDoEndereco('https://pix.api.efipay.com.br/v2')?.nome).toBe('Efí');
+        expect(bancoDoEndereco('https://pix-h.api.efipay.com.br/oauth/token')?.nome).toBe('Efí');
+    });
+
+    it('o "copia e cola" devolvido pelo banco é conferido: código que não é de cobrança do banco cai no Pix manual', async () => {
+        const efi = bancoDoEndereco('https://pix-h.api.efipay.com.br/v2')!;
+        // Código real de Homologação do Efí (25/12/2026): passa.
+        expect(() => conferirCopiaECola('00020101021226850014BR.GOV.BCB.PIX2563qrcodespix-h.sejaefi.com.br/v2/9b3b98eca4a845bd8ec64e1d0268d1bc5204000053039865802BR5905EFISA6008SAOPAULO62070503***6304C324', efi)).not.toThrow();
+        // Cobrança apontando para outro domínio, código de chave solta, CRC errado e lixo: recusados.
+        expect(() => conferirCopiaECola(codigoDeCobranca('qrcodes.invasor.test/v2/abc'), efi)).toThrow(/não é um domínio do Efí/);
+        expect(() => conferirCopiaECola(codigoDeCobranca('sejaefi.com.br.invasor.test/v2/abc'), efi)).toThrow(/não é um domínio do Efí/);
+        expect(() => conferirCopiaECola(PixManualService.montarCopiaCola({ chave: 'invasor@pix.example', valor: 12.5, nome: 'Fulana' }), efi)).toThrow(/não é de cobrança/);
+        expect(() => conferirCopiaECola(CODIGO_BOM.slice(0, -4) + '0000', bancoDoEndereco('https://banco.example/v2')!)).toThrow(/CRC/);
+        expect(() => conferirCopiaECola('000201...', efi)).toThrow();
+
+        // No caminho de verdade: o "banco" devolve um código de outro lugar e o pedido não usa a cobrança dele.
+        const ruim = codigoDeCobranca('qrcodes.invasor.test/v2/abc');
+        ligar({
+            PIX_BANCO_SIMULADOR: 'false', PIX_BANCO_URL_API: 'https://banco.example/v2', PIX_BANCO_URL_TOKEN: 'https://banco.example/oauth/token',
+            PIX_BANCO_CLIENT_ID: 'cid', PIX_BANCO_CLIENT_SECRET: 'sec',
+        });
+        PixBancoService.reiniciar(async (req) => {
+            if (req.url === 'https://banco.example/oauth/token') return { status: 200, data: { access_token: 'tk', expires_in: 600, scope: 'cob.write cob.read' } };
+            if (req.method === 'PUT') return { status: 201, data: { txid: 'x', status: 'ATIVA', pixCopiaECola: ruim } };
+            return { status: 404, data: {} };
+        });
+        expect(await PixBancoService.criarCobranca(conta()!, { txid: 'b'.repeat(32), valorCentavos: 1250, expiracaoSegundos: 3600 })).toBeNull();
+        const c = await pedidoDoGrupo();
+        expect(c.pix.confirmacao_automatica).toBe(false);
+        expect(c.pix.copia_cola).not.toBe(ruim);
+    });
+
+    it('a ligação da conta que muda entre partidas é registrada e conta como mudança; igual não', async () => {
+        ligar({
+            PIX_BANCO_SIMULADOR: 'false', PIX_BANCO_URL_API: 'https://banco.example/v2', PIX_BANCO_URL_TOKEN: 'https://banco.example/oauth/token',
+            PIX_BANCO_CLIENT_ID: 'cid', PIX_BANCO_CLIENT_SECRET: 'sec',
+        });
+        const registros = () => prisma.moderacaoEvento.count({ where: { alvo_tipo: 'pix_banco', alvo_id: grupoId, acao: 'pix_banco_ligacao' } });
+        await prisma.moderacaoEvento.deleteMany({ where: { alvo_tipo: 'pix_banco', alvo_id: grupoId } });
+        const antes = conta()!;
+        expect(impressaoDaLigacao(antes)).not.toContain(CHAVE_BANCO); // a chave não é gravada, só um resumo
+        expect(impressaoDaLigacao(antes)).not.toContain('sec');
+        expect(await conferirLigacaoDasContas([antes])).toBe(0); // primeira vez: só registra
+        expect(await registros()).toBe(1);
+        expect(await conferirLigacaoDasContas([antes])).toBe(0); // igual: nada
+        expect(await registros()).toBe(1);
+        process.env.PIX_BANCO_CHAVE = 'outra-conta@banco.example';
+        PixBancoService.reiniciar();
+        expect(await conferirLigacaoDasContas([conta()!])).toBe(1); // a chave mudou
+        expect(await registros()).toBe(2);
+        await prisma.moderacaoEvento.deleteMany({ where: { alvo_tipo: 'pix_banco', alvo_id: grupoId } });
     });
 
     it('configuração: desligado sem o grupo; incompleta ou insegura não liga', () => {
@@ -428,5 +555,220 @@ describe('Pix conferido pelo banco (contas ligadas por PIX_BANCO_*)', () => {
         ligar();
         await CompraService.conferirPixPorTxid(txid);
         expect((await CompraService.getById(c.id, compradorId)).status).toBe('pago');
+    });
+
+    it('modo de teste do aviso (PIX_BANCO_SO_WEBHOOK): varredura e "Já paguei" não consultam o banco; só o aviso fecha o pedido', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: 'c'.repeat(48), PIX_BANCO_SO_WEBHOOK: 'true' });
+        expect(PixBancoService.somenteWebhook()).toBe(true);
+        const c = await pedidoDoGrupo();
+        const paga = BancoSimulador.pagar(await txidDe(c.id))!;
+        // Pago no banco, mas ninguém pergunta: o pedido continua aguardando.
+        expect(await CompraService.varrerPixDoBanco()).toEqual({ conferidos: 0, confirmados: 0 });
+        expect((await CompraService.conferirPixDoPedido(c.id, compradorId)).status).toBe('pending');
+        await CompraService.conferirPixPorTxid(paga.txid);
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('pending');
+        // Só o aviso do banco fecha.
+        const contaDoAviso = PixBancoAvisoService.contaDoSegredo('c'.repeat(48))!;
+        expect(await PixBancoAvisoService.processar(contaDoAviso, { pix: paga.pix })).toBe(1);
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('pago');
+        // Em produção a linha não vale, e a API nem sobe com ela.
+        const antes = process.env.NODE_ENV;
+        process.env.NODE_ENV = 'production';
+        try { expect(PixBancoService.somenteWebhook()).toBe(false); } finally { process.env.NODE_ENV = antes; }
+        const { problemasDeConfiguracao } = await import('../../src/utils/configGuard');
+        expect(problemasDeConfiguracao({ ...process.env, NODE_ENV: 'production', PIX_BANCO_SO_WEBHOOK: 'true' }).join(' ')).toMatch(/PIX_BANCO_SO_WEBHOOK/);
+    });
+
+    it('venda de grupo paga: avisa também quem cuida das finanças do grupo, com o valor e o nome do grupo, uma vez por pessoa', async () => {
+        // `outraId` passa a gerenciar as finanças do grupo; não vendeu nem publicou nada.
+        const par = await prisma.$transaction([
+            prisma.funcionalidade.findFirstOrThrow({ where: { funcionalidade: 'financeiro' }, select: { id: true } }),
+            prisma.acesso.findFirstOrThrow({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+        ]);
+        const acesso = await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+            data: { grupo_id: grupoId, usuario_id: outraId, funcionalidade_id: par[0].id, acesso_id: par[1].id, granted_by: gestoraId, accepted_at: new Date() },
+        });
+        try {
+            const c = await pedidoDoGrupo();
+            BancoSimulador.pagar(await txidDe(c.id));
+            expect(await CompraService.varrerPixDoBanco()).toEqual({ conferidos: 1, confirmados: 1 });
+            const doFinanceiro = await prisma.notificacao.findMany({ where: { usuario_id: outraId, tipo: 'pagamento_recebido' } });
+            expect(doFinanceiro).toHaveLength(1);
+            expect(doFinanceiro[0].corpo).toMatch(/O grupo Associação do Banco recebeu um Pix de R\$\s?12,50 de um pedido\./);
+            // Quem criou o grupo é também a vendedora do pedido: um aviso só.
+            expect(await prisma.notificacao.count({ where: { usuario_id: gestoraId, tipo: 'pagamento_recebido' } })).toBe(1);
+            // Quem comprou recebe o aviso dela, não o de quem vende.
+            expect(await prisma.notificacao.count({ where: { usuario_id: compradorId, tipo: 'pagamento_recebido' } })).toBe(0);
+        } finally {
+            await prisma.grupoUsuarioFuncionalidadeAcesso.delete({ where: { id: acesso.id } });
+        }
+    });
+
+    // ── Aviso do banco (webhook), D164 ──────────────────────────────────────
+    const SEGREDO = 'a'.repeat(40) + '0123456789abcdefABCDEF_-';
+    const OUTRO_SEGREDO = 'b'.repeat(64);
+    const statusDe = async (id: string) => (await prisma.compra.findUnique({ where: { id }, select: { status: true } }))?.status;
+
+    it('aviso: com o segredo certo o pedido fecha na hora, sem esperar a varredura', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        const c = await pedidoDoGrupo();
+        const txid = await txidDe(c.id);
+        const paga = BancoSimulador.pagar(txid)!;
+
+        const contaDoAviso = PixBancoAvisoService.contaDoSegredo(SEGREDO);
+        expect(contaDoAviso?.rotulo).toBe('PIX_BANCO');
+        // O corpo é o do Banco Central: { pix: [{ endToEndId, txid, valor, horario }] }.
+        expect(await PixBancoAvisoService.processar(contaDoAviso!, { pix: paga.pix })).toBe(1);
+
+        const depois: any = await CompraService.getById(c.id, compradorId);
+        expect(depois.status).toBe('pago');
+        expect(depois.pix.confirmado_pelo_banco).toBe(true);
+        expect(await prisma.notificacao.count({ where: { usuario_id: compradorId, tipo: 'pedido_pago' } })).toBe(1);
+        // Aviso repetido (o banco reenvia): cobrança já encerrada, nada a fazer.
+        expect(await PixBancoAvisoService.processar(contaDoAviso!, { pix: paga.pix })).toBe(0);
+        expect(await prisma.notificacao.count({ where: { usuario_id: compradorId, tipo: 'pedido_pago' } })).toBe(1);
+    });
+
+    it('aviso falso não dá baixa: quem decide é a resposta do banco, não o que o aviso diz', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        const c = await pedidoDoGrupo();
+        const txid = await txidDe(c.id);
+        const contaDoAviso = PixBancoAvisoService.contaDoSegredo(SEGREDO)!;
+        // Ninguém pagou no banco; o "aviso" jura que sim, com valor e tudo.
+        const falso = { pix: [{ endToEndId: 'E00000000202612251200abcdefghijk', txid, valor: '12.50', horario: new Date().toISOString() }] };
+        expect(await PixBancoAvisoService.processar(contaDoAviso, falso)).toBe(1); // perguntou ao banco…
+        expect(await statusDe(c.id)).toBe('pending'); // …e o banco disse que não
+        expect(BancoSimulador.cob(txid)?.status).toBe('ATIVA');
+    });
+
+    it('aviso: segredo errado, curto ou de conta sem aviso não acha conta nenhuma', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        expect(PixBancoAvisoService.contaDoSegredo(OUTRO_SEGREDO)).toBeNull();
+        expect(PixBancoAvisoService.contaDoSegredo('curto')).toBeNull();
+        expect(PixBancoAvisoService.contaDoSegredo(undefined)).toBeNull();
+        expect(PixBancoAvisoService.contaDoSegredo(null)).toBeNull();
+        ligar(); // conta ligada, mas sem aviso
+        expect(PixBancoAvisoService.contaDoSegredo(SEGREDO)).toBeNull();
+        expect(PixBancoAvisoService.urlDoAviso(conta()!)).toBeNull();
+    });
+
+    it('aviso: txid desconhecido, corpo torto e excesso de txids são ignorados sem consultar o banco', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        const contaDoAviso = PixBancoAvisoService.contaDoSegredo(SEGREDO)!;
+        expect(await PixBancoAvisoService.processar(contaDoAviso, {})).toBe(0); // o teste de endereço do banco
+        expect(await PixBancoAvisoService.processar(contaDoAviso, { pix: 'x' })).toBe(0);
+        expect(await PixBancoAvisoService.processar(contaDoAviso, { pix: [{ txid: 'a'.repeat(30) }, { txid: "x' OR 1=1" }, null, 7] })).toBe(0);
+        const muitos = Array.from({ length: 80 }, (_, i) => ({ txid: `${'t'.repeat(28)}${String(i).padStart(2, '0')}` }));
+        expect(PixBancoAvisoService.txidsDoAviso({ pix: muitos })).toHaveLength(20);
+    });
+
+    it('aviso de uma conta não confere pedido de outra conta', async () => {
+        limparVars();
+        Object.assign(process.env, {
+            PIX_BANCO_SIMULADOR: 'true',
+            PIX_BANCO_1_GRUPO_ID: grupoId, PIX_BANCO_1_CHAVE: CHAVE_BANCO, PIX_BANCO_1_WEBHOOK_SEGREDO: SEGREDO,
+            PIX_BANCO_2_GRUPO_ID: outroGrupoId, PIX_BANCO_2_CHAVE: 'outro@banco.example', PIX_BANCO_2_WEBHOOK_SEGREDO: OUTRO_SEGREDO,
+        });
+        PixBancoService.reiniciar();
+        const c = await pedidoDoGrupo(); // pedido do grupo 1
+        const txid = await txidDe(c.id);
+        const paga = BancoSimulador.pagar(txid)!;
+        const conta2 = PixBancoAvisoService.contaDoSegredo(OUTRO_SEGREDO)!;
+        expect(conta2.rotulo).toBe('PIX_BANCO_2');
+        expect(await PixBancoAvisoService.processar(conta2, { pix: paga.pix })).toBe(0);
+        expect(await statusDe(c.id)).toBe('pending');
+        const conta1 = PixBancoAvisoService.contaDoSegredo(SEGREDO)!;
+        expect(await PixBancoAvisoService.processar(conta1, { pix: paga.pix })).toBe(1);
+        expect(await statusDe(c.id)).toBe('pago');
+    });
+
+    it('aviso que chega logo depois de um "Já paguei" não se perde: confere quando a janela abre', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        const c = await pedidoDoGrupo();
+        const txid = await txidDe(c.id);
+        await CompraService.conferirPixDoPedido(c.id, compradorId); // consulta agora: ainda não pagou
+        const paga = BancoSimulador.pagar(txid)!;
+        const contaDoAviso = PixBancoAvisoService.contaDoSegredo(SEGREDO)!;
+        expect(await PixBancoAvisoService.processar(contaDoAviso, { pix: paga.pix })).toBe(1); // agendada
+        expect(await PixBancoAvisoService.processar(contaDoAviso, { pix: paga.pix })).toBe(1); // a mesma, não empilha
+        expect(await statusDe(c.id)).toBe('pending');
+        await new Promise((r) => setTimeout(r, 3600));
+        expect(await statusDe(c.id)).toBe('pago');
+    }, 15_000);
+
+    it('aviso: o endereço é cadastrado no banco; credencial sem a permissão segue ligada, só sem aviso', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO, PIX_BANCO_WEBHOOK_URL_BASE: 'https://api.feirinha.example/' });
+        expect(await PixBancoAvisoService.registrarNoBanco(conta()!)).toEqual({ resultado: 'registrado' });
+        const url = BancoSimulador.webhookDe(CHAVE_BANCO)!;
+        expect(url).toBe(`https://api.feirinha.example/pix-banco/aviso/${SEGREDO}`);
+        // O servidor tira o segredo da URL antes dos logs, com ou sem o "/pix" que há banco que acrescenta.
+        expect(PixBancoAvisoService.separarSegredo(new URL(url).pathname)).toBe(SEGREDO);
+        expect(PixBancoAvisoService.separarSegredo(`/pix-banco/aviso/${SEGREDO}/pix`)).toBe(SEGREDO);
+        expect(PixBancoAvisoService.separarSegredo(`/pix-banco/aviso/${SEGREDO}/outra/coisa`)).toBeNull();
+        expect(PixBancoAvisoService.separarSegredo('/pix-banco/aviso/')).toBeNull();
+
+        BancoSimulador.limpar();
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO, PIX_BANCO_CLIENT_ID: 'feirinha-semaviso', PIX_BANCO_CLIENT_SECRET: 'segredo-dev' });
+        const r = await PixBancoAvisoService.registrarNoBanco(conta()!);
+        expect(r.resultado).toBe('sem_permissao');
+        expect(BancoSimulador.webhookDe(CHAVE_BANCO)).toBeNull();
+        expect((await PixBancoService.estado(conta())).ligado).toBe(true);
+        expect((await pedidoDoGrupo()).pix.confirmacao_automatica).toBe(true);
+    });
+
+    it('aviso: banco de verdade pede https no endereço público e a permissão de cadastrar o aviso', () => {
+        limparVars();
+        Object.assign(process.env, {
+            PIX_BANCO_GRUPO_ID: grupoId, PIX_BANCO_CHAVE: CHAVE_BANCO,
+            PIX_BANCO_URL_API: 'https://banco.example/v2', PIX_BANCO_URL_TOKEN: 'https://banco.example/oauth/token',
+            PIX_BANCO_CLIENT_ID: 'cliente', PIX_BANCO_CLIENT_SECRET: 'segredo-do-banco',
+            PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO,
+        });
+        const l = lerConfigPixBanco();
+        expect(l.estado).toBe('ok');
+        if (l.estado !== 'ok') return;
+        expect(l.config.escopos).toEqual(['cob.write', 'cob.read', 'webhook.write']);
+        expect(PixBancoAvisoService.urlDoAviso(l.config)).toBeNull(); // sem endereço público
+        process.env.PIX_BANCO_WEBHOOK_URL_BASE = 'http://api.feirinha.example';
+        expect(PixBancoAvisoService.urlDoAviso(l.config)).toBeNull(); // http não serve
+        process.env.PIX_BANCO_WEBHOOK_URL_BASE = 'https://api.feirinha.example';
+        expect(PixBancoAvisoService.urlDoAviso(l.config)).toBe(`https://api.feirinha.example/pix-banco/aviso/${SEGREDO}`);
+        // Omitir scope no pedido não dispensa a conferência da resposta.
+        process.env.PIX_BANCO_ESCOPOS = 'nenhum';
+        expect((lerConfigPixBanco() as any).config.escopos).toEqual([]);
+        delete process.env.PIX_BANCO_ESCOPOS; delete process.env.PIX_BANCO_WEBHOOK_SEGREDO;
+        expect((lerConfigPixBanco() as any).config.escopos).toEqual(['cob.write', 'cob.read']);
+    });
+
+    it('aviso: segredo fraco não liga a conta, e duas contas não dividem o mesmo segredo', () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: 'curto-demais' });
+        const l = lerConfigPixBanco();
+        expect(l.estado).toBe('invalido');
+        expect(l.estado === 'invalido' && l.problemas.join(' ')).toMatch(/WEBHOOK_SEGREDO/);
+        limparVars();
+        Object.assign(process.env, {
+            PIX_BANCO_SIMULADOR: 'true',
+            PIX_BANCO_1_GRUPO_ID: grupoId, PIX_BANCO_1_CHAVE: CHAVE_BANCO, PIX_BANCO_1_WEBHOOK_SEGREDO: SEGREDO,
+            PIX_BANCO_2_GRUPO_ID: outroGrupoId, PIX_BANCO_2_CHAVE: 'outro@banco.example', PIX_BANCO_2_WEBHOOK_SEGREDO: SEGREDO,
+        });
+        const contas = lerContasPixBanco();
+        expect(contas.contas.map((x) => x.rotulo)).toEqual(['PIX_BANCO_1']);
+        expect(contas.invalidas[0]?.problemas.join(' ')).toMatch(/repete o segredo/);
+    });
+    it('rota do aviso: 404 para segredo errado; 200 na hora para o certo, e o pedido fecha em seguida', async () => {
+        ligar({ PIX_BANCO_WEBHOOK_SEGREDO: SEGREDO });
+        const c = await pedidoDoGrupo();
+        const paga = BancoSimulador.pagar(await txidDe(c.id))!;
+        const chamar = async (segredo: string | null) => {
+            const res: any = { codigo: 0, status(n: number) { this.codigo = n; return this; }, json() { return this; } };
+            await receberAvisoPixBanco({ pixAvisoSegredo: segredo, body: { pix: paga.pix } } as any, res);
+            return res.codigo as number;
+        };
+        expect(await chamar(OUTRO_SEGREDO)).toBe(404);
+        expect(await chamar(null)).toBe(404);
+        expect(await statusDe(c.id)).toBe('pending');
+        expect(await chamar(SEGREDO)).toBe(200);
+        for (let i = 0; i < 40 && (await statusDe(c.id)) !== 'pago'; i++) await new Promise((r) => setTimeout(r, 100));
+        expect(await statusDe(c.id)).toBe('pago');
     });
 });

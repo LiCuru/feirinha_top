@@ -11,26 +11,39 @@
   <n-modal :mask-closable="false"
     v-model:show="entregaCheckoutOpen"
     preset="card"
-    :title="tituloComGrupo(entregaToCheckout?.frete_metodo === 'correios' ? 'Confirmar postagem?' : 'Confirmar entrega?')"
-    style="width: min(92vw, 420px);"
+    :title="tituloCheckout"
+    :aria-label="tituloCheckout"
+    aria-describedby="resumo-entrega aviso-entrega"
+    style="width: min(440px, 94vw);"
+    content-style="padding: 12px var(--janela-recuo) 18px;"
     size="small"
     :bordered="false"
   >
-    <div class="confirm-form">
-      <span class="confirm-hint">
-        O pedido de <strong>{{ nomeUser(entregaToCheckout?.comprador ?? null) }}</strong>
-        ({{ metodoLabel(entregaToCheckout?.frete_metodo ?? null) }})
-        será marcado como <strong data-test="checkout-estado">{{ entregaToCheckout?.frete_metodo === 'correios' ? 'postado' : 'entregue' }}</strong>
-        e o comprador será avisado<template v-if="entregaToCheckout?.frete_metodo === 'correios'"> de que o pacote foi postado</template>.
-      </span>
+    <div v-if="entregaToCheckout" class="confirm-form">
+      <ResumoEntrega id="resumo-entrega" :comprador="entregaToCheckout.comprador" data-test="checkout-resumo">
+        <span>{{ entregaToCheckout.itens_count }} {{ entregaToCheckout.itens_count === 1 ? 'item' : 'itens' }}</span>
+        <span v-if="entregaToCheckout.total != null">Total <strong class="total-entrega">{{ formatBRL(entregaToCheckout.total) }}</strong></span>
+      </ResumoEntrega>
+      <p id="aviso-entrega" class="aviso-entrega">
+        Vamos marcar o pedido como <strong data-test="checkout-estado">{{ postagem ? 'postado' : 'entregue' }}</strong>
+        e avisar quem comprou.
+      </p>
+      <AvisoConfiguracao v-if="!postagem" tipo="info" detalhes="Como desfazer?" data-test="checkout-desfazer-aviso">
+        Dá para desfazer em até <strong>{{ DESFAZER_ENTREGA_MINUTOS_HISTORICO }} minutos</strong>.
+        <template #detalhes>
+          <template v-if="podeGerenciarEntregas">
+            <p>No <strong>Histórico de entregas</strong>, abra o pedido e toque em <strong>Desfazer entrega</strong>.</p>
+            <p>Ou, em <strong>Vendas</strong>, desmarque <strong>Entregue</strong>.</p>
+          </template>
+          <p v-else>Peça a quem gerencia as entregas do grupo para desfazer a confirmação no <strong>Histórico de entregas</strong>.</p>
+        </template>
+      </AvisoConfiguracao>
       <!-- Correios: a baixa é a POSTAGEM — quem postou cola aqui o código
            de rastreio do comprovante. Obrigatório (como o valor e o
            recibo): é a resposta do comprador para "cadê meu pedido?". -->
-      <span v-if="entregaToCheckout?.frete_metodo === 'correios' && entregaToCheckout?.etiqueta" class="confirm-hint" data-test="checkout-com-etiqueta">
-        Este pedido tem etiqueta do Melhor Envio: o rastreio e o valor pago
-        vêm dela, sem recibo para anexar. Confirme quando o pacote tiver
-        saído (coletado ou postado).
-      </span>
+      <AvisoConfiguracao v-else-if="entregaToCheckout.etiqueta" tipo="info" data-test="checkout-com-etiqueta">
+        Confirme só depois da coleta ou postagem. A etiqueta do Melhor Envio já informa o rastreio e o valor pago. Não precisa anexar recibo.
+      </AvisoConfiguracao>
       <template v-if="precisaDadosDoBalcao(entregaToCheckout)">
         <n-input
           v-model:value="rastreioCheckout"
@@ -79,21 +92,22 @@
       <!-- Nota fiscal NÃO entra aqui (2026-10-12): a baixa da entrega é só
            a entrega. A nota continua em Vendas feitas (bloco 🧾 da venda)
            e o aviso de pendência fica no topo de Entregas pendentes. -->
-      <div class="confirm-acoes">
-        <n-button size="small" secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
-          Voltar
+    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
+          Cancelar
         </n-button>
         <n-button
-          size="small"
           type="primary"
           :loading="checkoutPendente !== null"
           :disabled="(precisaDadosDoBalcao(entregaToCheckout) && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem || (!!grupoContexto && !custoPagoPorCheckout))) || freteComprovanteUploading"
           @click="confirmarCheckout"
         >
-          {{ entregaToCheckout?.frete_metodo === 'correios' ? 'Confirmar postagem' : 'Confirmar entrega' }}
+          Confirmar
         </n-button>
       </div>
-    </div>
+    </template>
   </n-modal>
 
 
@@ -105,12 +119,12 @@
   <n-modal
     v-model:show="naoEntregueOpen"
     preset="card"
-    :title="tituloComGrupo('Não conseguiu entregar?')"
-    header-style="text-align: center;"
-    style="width: min(92vw, 420px);"
+    title="Não conseguiu entregar?"
+    style="width: min(440px, 94vw);"
     size="small"
     :bordered="false"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <div class="confirm-form" data-test="nao-entregue-form">
       <span class="confirm-hint">
         O pedido de <strong>{{ nomeUser(entregaNaoFeita?.comprador ?? null) }}</strong>
@@ -129,13 +143,11 @@
         maxlength="500"
         :placeholder="naoEntregueMotivo === 'outro' ? 'Conte o que aconteceu' : 'Quer acrescentar algum detalhe? (opcional)'"
       />
-      <div class="confirm-acoes">
-        <n-button size="small" secondary :disabled="naoEntregueEnviando" @click="entregaNaoFeita = null">
-          Voltar
-        </n-button>
-        <n-button
-          size="small"
-          type="primary"
+    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="naoEntregueEnviando" @click="entregaNaoFeita = null">Cancelar</n-button>
+        <n-button type="primary"
           :loading="naoEntregueEnviando"
           :disabled="!naoEntregueMotivo || (naoEntregueMotivo === 'outro' && !naoEntregueNota.trim())"
           data-test="nao-entregue-confirmar"
@@ -144,24 +156,33 @@
           Registrar
         </n-button>
       </div>
-    </div>
+    </template>
   </n-modal>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { grupoContexto } from '../../stores/GrupoContexto'
+import AvisoConfiguracao from '../../components/AvisoConfiguracao.vue'
 import FreteComprovanteBotao from '../../components/FreteComprovanteBotao.vue'
 import InputDecimalMascara from '../../components/InputDecimalMascara.vue'
+import ResumoEntrega from './ResumoEntrega.vue'
 import { useMercadoCtx } from './useMercado'
-import { nomeUser, tituloComGrupo } from './useMercadoBase'
-import { metodoLabel, precisaDadosDoBalcao } from './useMercadoEntregas'
+import { formatBRL, nomeUser } from './useMercadoBase'
+import { DESFAZER_ENTREGA_MINUTOS_HISTORICO, metodoLabel, precisaDadosDoBalcao } from './useMercadoEntregas'
 
 const {
   checkoutPendente, confirmarCheckout, confirmarNaoEntregue, custoCorreiosCheckout,
   custoPagoPorCheckout, entregaCheckoutOpen, entregaNaoFeita, entregaToCheckout,
   freteComprovanteUploading, motivosNaoEntregue, naoEntregueEnviando, naoEntregueMotivo,
-  naoEntregueNota, naoEntregueOpen, rastreioCheckout, rastreioCheckoutOk,
+  naoEntregueNota, naoEntregueOpen, podeGerenciarEntregas, rastreioCheckout, rastreioCheckoutOk,
 } = useMercadoCtx()
+
+const postagem = computed(() => entregaToCheckout.value?.frete_metodo === 'correios')
+const tituloCheckout = computed(() => {
+  if (postagem.value) return 'Confirmar postagem?'
+  return entregaToCheckout.value?.frete_metodo === 'retirada' ? 'Confirmar retirada?' : 'Confirmar entrega?'
+})
 </script>
 
 <style scoped lang="sass">
@@ -199,6 +220,13 @@ const {
   flex-direction: column
   gap: 12px
 
+.total-entrega
+  color: var(--janela-destaque)
+
+.aviso-entrega
+  margin: 0
+  font-size: .9rem
+
 .confirm-hint
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.75)
@@ -210,22 +238,6 @@ const {
   gap: 4px
   margin-top: 8px
 
-.confirm-acoes
-  display: flex
-  justify-content: space-around
-  align-items: center
-  gap: 8px
-
-// Confirm de cancelar pedido (Minhas Compras): título centrado e 35px de
-// respiro acima e abaixo do texto explicativo e acima dos botões. Só este
-// confirm — os outros .confirm-form seguem com o gap de 12px.
-// O .confirm-form já separa os filhos com gap de 12px, então as margens
-// internas são 35 − 12 = 23px para o respiro total dar exatos 35px.
-.confirm-form-cancelar
-  .confirm-hint
-    margin: 35px 0 23px
-  .confirm-acoes
-    margin-top: 23px
 
 // Picker do comprovante no modal de reembolso (mesmo visual do FreteComprovanteBotao).
 .fc-bloco

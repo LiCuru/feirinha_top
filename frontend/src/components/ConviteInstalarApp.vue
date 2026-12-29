@@ -184,9 +184,7 @@ onBeforeUnmount(() => {
     <!-- Introdução só no ramo instrucional (iPhone) — no Chromium o texto
          do convite é o do ramo v-else abaixo. -->
     <p v-if="ehIos" class="convite-texto">
-      Instalada, a Feirinha abre direto da tela inicial — e no Android o
-      comprovante do Pix pode ser <strong>compartilhado do app do banco
-      direto para ela</strong>, como no WhatsApp.
+      Abra a Feirinha direto da tela inicial.
     </p>
     <template v-if="ehIos">
       <p class="convite-texto">
@@ -201,10 +199,12 @@ onBeforeUnmount(() => {
         Instale o aplicativo {{ NOME_DA_FEIRINHA }} para receber notificações e enviar
         comprovante Pix.
       </p>
-      <n-button block type="primary" style="margin-top: 8px;" :loading="instalando" @click="instalar">
-        Instalar
-      </n-button>
-      <n-button block tertiary style="margin-top: 8px;" @click="dispensar">Agora não</n-button>
+    </template>
+    <template v-if="!ehIos" #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="dispensar">Agora não</n-button>
+        <n-button type="primary" :loading="instalando" @click="instalar">Instalar</n-button>
+      </div>
     </template>
   </n-modal>
 </template>

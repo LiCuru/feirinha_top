@@ -131,7 +131,7 @@ Percorra no celular, do começo ao fim, o que essas pessoas vão usar:
   arrepender em 7 dias, e isso pode acontecer na primeira semana.
 - **Avisos:** F7. Sino, push e e-mail, com o app fechado.
 - **Termos e Política:** F5.
-- **Suspender uma conta:** F9. É o freio de emergência; puxe uma vez
+- **Revogar a venda e bloquear uma conta:** F9. É o freio de emergência; puxe uma vez
   antes de precisar.
 - **Apagar a conta:** A5. Pedir para apagar os próprios dados é um
   direito garantido pela LGPD desde o primeiro dia.
@@ -358,7 +358,7 @@ com o que segue. O grupo não entra pela metade.
 - **Vendas e entregas do grupo:** D7 e D11.
 - **Repasse:** D8, D9 e D10. É aqui que o grupo paga a cada pessoa o
   que é dela.
-- **Suspender um grupo:** F10.
+- **Revogar a venda de um grupo:** F10.
 - **Uma devolução numa venda de grupo,** para ver o repasse diminuir.
 
 ### B2. Duas pessoas para mexer com dinheiro

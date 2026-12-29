@@ -30,6 +30,18 @@ function botaoDoDialogo(texto: string): HTMLButtonElement {
 describe('PerfilHeader — endereço e remoção de contatos', () => {
     beforeEach(() => { document.body.innerHTML = '' })
 
+    it('mantém a escolha de exibir um contato ao publicar o perfil', async () => {
+        const w = montar()
+        await w.setProps({ perfilPublico: false, whatsapps: [{ id: 'w1', numero: '11999998888', publico: true }] })
+        const chave = w.get('[data-test="ph-publico-whatsapp"]')
+        expect(chave.attributes('aria-checked')).toBe('true')
+        expect(chave.element.closest('a')).toBeNull()
+        expect(w.get('.ph-publico').text()).toBe('Ao publicar')
+        await w.setProps({ perfilPublico: true })
+        expect(w.get('.ph-publico').text()).toBe('Público')
+        w.unmount()
+    })
+
     it('consulta os oito dígitos sem sair do campo e descarta a resposta de um CEP anterior', async () => {
         const w = montar()
         let terminar!: (texto: string) => void

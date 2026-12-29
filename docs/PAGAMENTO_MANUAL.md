@@ -7,7 +7,11 @@ nenhum dinheiro passando pela plataforma. Nasceu para o piloto com vendedores
 reais antes da formalização e virou a **arquitetura permanente** (D40,
 `MONETIZACAO.md`): a receita é a assinatura de quem vende, não comissão. A
 plataforma **não é intermediadora financeira**; a única confirmação de Pix
-recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
+recebido por ela é a da mensalidade (comprovante conferido à mão por quem
+opera as mensalidades).
+
+Visão geral dos dois jeitos de pagar e de cada variável de ambiente:
+[`COMO_FUNCIONA_O_PAGAMENTO.md`](COMO_FUNCIONA_O_PAGAMENTO.md).
 
 ## Como funciona
 
@@ -58,11 +62,9 @@ recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
    relógio para sempre: a **terceira recusa** no mesmo pedido cancela e libera
    o estoque (`MARKETPLACE_MAX_RECUSAS_COMPROVANTE`, 3). O teto de pedidos
    pendentes (`MARKETPLACE_MAX_PEDIDOS_PENDENTES`, 10) conta também os COM
-   comprovante. Recusa por **2+ vendedores distintos em 30 dias**
-   (`MARKETPLACE_QUARENTENA_VENDEDORES_DISTINTOS`, `_JANELA_DIAS`) põe a conta
-   em **quarentena de compra**: não fecha pedido novo, pedidos presos cancelados,
-   alerta no painel de segurança; a moderação libera ou suspende (e a suspensão
-   agora cancela os pedidos pendentes). Na recusa, o vendedor pode **denunciar**
+   comprovante. A quarentena
+   de compra automática saiu na D178 (2026-12-27).
+   Na recusa, o vendedor pode **denunciar**
    (a denúncia leva o pedido; a moderação abre os comprovantes, com registro) e
    **bloquear o comprador** (cancela só os pedidos pendentes do par, devolve o
    estoque, esconde os anúncios e barra carrinho/checkout; reversível em
@@ -81,8 +83,9 @@ recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
 
 Não há variável para ligar ou desligar: o Pix manual é o modo de todo mundo.
 (As `PIX_BANCO_<n>_*` ligam a conferência pelo banco, uma conta por grupo ou pessoa, D123/D124.)
-A plataforma NÃO retém comissão (D40) nem cobra mensalidade (D78); não há
-variável para isso — o split de cada compra só separa grupo, frete e produtores.
+A plataforma NÃO retém comissão das vendas (D40); a mensalidade de quem vende
+(D93) é paga à parte, por Pix com comprovante, e não entra no pedido. Não há
+variável para comissão — o split de cada compra só separa grupo, frete e produtores.
 
 Requisitos do vendedor: **chave Pix** cadastrada no perfil (o checkout já
 exige na venda pessoal) e, idealmente, um **WhatsApp público** para receber
@@ -100,7 +103,7 @@ produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
   (`grupo_repasse_lote`, com comprovante e confirmação do favorecido), e
   quinhão liberado há mais de 30 dias sem repasse trava anúncio novo do grupo.
 - Cobrança expira em 24h (não 1h): a confirmação depende de gente, não de
-  webhook.
+  aviso do banco. (O aviso do banco, D164, só existe na exceção abaixo.)
 - **Exceção única, ligada por quem instala (D123/D124, 2026-12-09):** um
   grupo, ou uma pessoa que vende em nome próprio, pode ter os pedidos
   conferidos pelo próprio banco, com a cobrança criada na conta dele. Quantas
@@ -113,7 +116,7 @@ produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
   saiu porque exigia credencial criada no computador e deixava a plataforma
   guardando, no banco de dados, um token que move dinheiro. O que voltou
   (D124) é diferente nos dois pontos: quem configura é quem instala, e a
-  credencial fica fora do banco de dados e não move dinheiro. Só a MENSALIDADE é
-  confirmada por API, na conta da plataforma (`docs/CONFIRMACAO_AUTOMATICA_PIX.md`).
+  credencial fica fora do banco de dados e não move dinheiro. A mensalidade
+  não usa API: é Pix com comprovante, conferido à mão.
 - Reembolso é transferência manual do vendedor, com o comprovante anexado ao
   pedido.

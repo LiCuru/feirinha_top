@@ -8,6 +8,7 @@ import { GrupoPessoaService } from '../../src/services/grupo/grupoPessoaService'
 import { GrupoRepasseService } from '../../src/services/marketplace/grupoRepasseService';
 import { FiscalService } from '../../src/services/fiscal/fiscalService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
+import { listMinhasVendas } from '../../src/controllers/marketplace.controllers';
 import { validarCiclo, descreverCiclo, semRepasse, cicloDefinido } from '../../src/utils/repasseCiclo';
 
 // A política do repasse passa pelo portão da lente (identidade aprovada); aqui o assunto é outro.
@@ -94,7 +95,7 @@ describe('"Sem repasse"', () => {
         await GrupoPessoaService.atualizar(grupoId, dona.id, pessoaDona, { produtora_autorizada: true });
         await expect(GrupoService.update(grupoId, dona.id, { repasse_ciclo: 'nenhum', repasse_dia: null } as any)).rejects.toThrow(/único produtor/);
         await GrupoPessoaService.atualizar(grupoId, dona.id, cida, { produtora_autorizada: false });
-        await GrupoService.update(grupoId, dona.id, { repasse_ciclo: 'nenhum', repasse_dia: null } as any);
+        await GrupoService.setComissao(grupoId, dona.id, 0, { repasse_ciclo: 'nenhum', repasse_dia: null });
         const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { repasse_ciclo: true, repasse_dia: true } });
         expect(g).toEqual({ repasse_ciclo: 'nenhum', repasse_dia: null });
     });
@@ -135,6 +136,53 @@ describe('"Sem repasse"', () => {
         expect(comMarca).toMatchObject({ do_grupo: false, responsavel_pessoa_id: pessoaDona });
         const devolvido: any = await ProdutoVendaService.setResponsavel(comMarca.id, dona.id, { do_grupo: true });
         expect(devolvido).toMatchObject({ do_grupo: true, responsavel: null });
+    });
+
+    it('D172: comissão e repasse só gravam juntos; um sem o outro é recusado e nada muda', async () => {
+        const g = (await GrupoService.create(dona.id, { nome: 'Grupo do par' })).id;
+        const estado = async () => {
+            const r = await prisma.grupo.findUnique({ where: { id: g }, select: { repasse_ciclo: true, repasse_dia: true } });
+            return { ...r, comissao: await GrupoRepasseService.comissaoDefinida(g) };
+        };
+        const vazio = { repasse_ciclo: null, repasse_dia: null, comissao: null };
+        // Comissão sozinha; comissão com "sem repasse"; repasse sozinho (as duas rotas).
+        await expect(GrupoService.setComissao(g, dona.id, 15)).rejects.toMatchObject({ statusCode: 400, code: 'FALTA_REPASSE' });
+        await expect(GrupoService.setComissao(g, dona.id, 0)).rejects.toMatchObject({ code: 'FALTA_REPASSE' });
+        await expect(GrupoService.setComissao(g, dona.id, 15, { repasse_ciclo: 'nenhum', repasse_dia: null })).rejects.toMatchObject({ code: 'FALTA_REPASSE' });
+        await expect(GrupoService.update(g, dona.id, { repasse_ciclo: 'semanal', repasse_dia: 5 } as any)).rejects.toMatchObject({ code: 'FALTA_COMISSAO' });
+        await expect(GrupoService.update(g, dona.id, { repasse_ciclo: 'nenhum', repasse_dia: null } as any)).rejects.toMatchObject({ code: 'FALTA_COMISSAO' });
+        expect(await estado()).toEqual(vazio);
+        // Os dois juntos gravam.
+        expect(await GrupoService.setComissao(g, dona.id, 15, { repasse_ciclo: 'semanal', repasse_dia: 5 })).toMatchObject({ percentual_grupo: 15, repasse_ciclo: 'semanal', repasse_dia: 5 });
+        // Com o par completo, mudar um só vale; mudar só o dia não repete o histórico da comissão.
+        await GrupoService.setComissao(g, dona.id, 15, { repasse_ciclo: 'mensal', repasse_dia: 10 });
+        expect(await prisma.grupoCommission.count({ where: { grupo_id: g } })).toBe(1);
+        await GrupoService.setComissao(g, dona.id, 20);
+        expect(await estado()).toEqual({ repasse_ciclo: 'mensal', repasse_dia: 10, comissao: 20 });
+        // Tirar o repasse, ou ir para "sem repasse", com comissão ligada: recusado.
+        await expect(GrupoService.update(g, dona.id, { repasse_ciclo: null, repasse_dia: null } as any)).rejects.toMatchObject({ code: 'FALTA_REPASSE' });
+        await expect(GrupoService.update(g, dona.id, { repasse_ciclo: 'nenhum', repasse_dia: null } as any)).rejects.toMatchObject({ code: 'FALTA_REPASSE' });
+        // 0% e 100% combinam com "sem repasse".
+        for (const pct of [0, 100]) {
+            await GrupoService.setComissao(g, dona.id, pct, { repasse_ciclo: 'nenhum', repasse_dia: null });
+            expect(await estado()).toEqual({ repasse_ciclo: 'nenhum', repasse_dia: null, comissao: pct });
+        }
+    });
+
+    it('D171: grupo que já estava com comissão e sem dia continua com a aba Vendas travada até completar o par', async () => {
+        const res = () => { const r: any = { codigo: 200, corpo: null, status(n: number) { r.codigo = n; return r; }, json(b: any) { r.corpo = b; return r; } }; return r; };
+        const vendas = async () => { const r = res(); await listMinhasVendas({ user: { id: dona.id }, headers: { 'x-grupo-contexto': grupoId }, header: (h: string) => (h.toLowerCase() === 'x-grupo-contexto' ? grupoId : undefined), get: (h: string) => (h.toLowerCase() === 'x-grupo-contexto' ? grupoId : undefined), query: {} } as any, r); return r; };
+        expect((await vendas()).codigo).toBe(200);
+        // Gravado antes da D172: comissão com o grupo em "sem repasse".
+        await prisma.grupoCommission.create({ data: { grupo_id: grupoId, commission_percent: 15, created_by: dona.id } });
+        const travada = await vendas();
+        expect(travada.codigo).toBe(403);
+        expect(travada.corpo.code).toBe('REPASSE_NAO_CADASTRADO');
+        await expect(GrupoRepasseService.exigirCicloDefinido(grupoId)).rejects.toThrow(/cobra comissão/);
+        await GrupoService.setComissao(grupoId, dona.id, 15, { repasse_ciclo: 'semanal', repasse_dia: 5 });
+        expect((await vendas()).codigo).toBe(200);
+        await GrupoService.setComissao(grupoId, dona.id, 0, { repasse_ciclo: 'nenhum', repasse_dia: null });
+        expect((await vendas()).codigo).toBe(200);
     });
 
     // "Nenhum" (só CPF) saiu da lista: o cadastro não o aceita mais (D161).

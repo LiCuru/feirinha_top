@@ -119,6 +119,46 @@ describe('Mercado — item da entrega pendente abre o anúncio', () => {
     })
 })
 
+describe('Mercado — confirmação da entrega', () => {
+    it('mostra os dados da retirada e o prazo, com as instruções recolhidas, e permite cancelar', async () => {
+        fila = [entrega({ frete_metodo: 'retirada', itens_count: 1, total: 5 })]
+        const { wrapper, vm } = await abrirFila()
+        try {
+            await clicar(document.querySelector('[data-test="entrega-registrar"]'))
+            const modal = document.querySelector('.n-modal[aria-label="Confirmar retirada?"]')!
+            const resumo = modal.querySelector('[data-test="checkout-resumo"]')!.textContent!
+            expect(resumo).toContain('Pedido de Maria Compradora')
+            expect(resumo).toContain('1 item')
+            expect(resumo).toMatch(/R\$\s*5,00/)
+            expect(modal.querySelector('[data-test="checkout-estado"]')!.textContent).toBe('entregue')
+            const aviso = modal.querySelector('[data-test="checkout-desfazer-aviso"]')!
+            expect(aviso.textContent).toContain('30 minutos')
+            expect(aviso.querySelector('details')!.open).toBe(false)
+            await clicar(aviso.querySelector('summary'))
+            expect(aviso.querySelector('details')!.open).toBe(true)
+            expect(aviso.textContent).toContain('Desfazer entrega')
+            expect(aviso.textContent).toContain('Vendas')
+            await clicar(modal.querySelector('.acoes-confirmacao button'))
+            expect(vm.entregaToCheckout).toBeNull()
+            expect(apiMock.post).not.toHaveBeenCalledWith('/auth/compras/e1/entregar', expect.anything())
+        } finally { wrapper.unmount() }
+    })
+
+    it('confirma a entrega local mesmo quando o total não foi informado', async () => {
+        fila = [entrega({ total: null })]
+        const { wrapper } = await abrirFila()
+        try {
+            await clicar(document.querySelector('[data-test="entrega-registrar"]'))
+            const modal = document.querySelector('.n-modal[aria-label="Confirmar entrega?"]')!
+            const resumo = modal.querySelector('[data-test="checkout-resumo"]')!.textContent!
+            expect(resumo).toContain('2 itens')
+            expect(resumo).not.toContain('Total')
+            await clicar(modal.querySelector('.acoes-confirmacao button:last-child'))
+            expect(apiMock.post).toHaveBeenCalledWith('/auth/compras/e1/entregar', {})
+        } finally { wrapper.unmount() }
+    })
+})
+
 // 2026-12-13: no despacho por transportadora a baixa é a POSTAGEM, não a entrega.
 describe('Mercado — despacho: "postagem" no lugar de "entrega"', () => {
     it('despacho: o botão e a janela de confirmação falam em postagem; entrega na cidade continua "entrega"', async () => {
@@ -133,6 +173,8 @@ describe('Mercado — despacho: "postagem" no lugar de "entrega"', () => {
             await clicar(document.querySelectorAll('[data-test="entrega-registrar"]')[0])
             expect(document.body.textContent).toContain('Confirmar postagem?')
             expect(document.querySelector('[data-test="checkout-estado"]')!.textContent).toBe('postado')
+            expect(document.querySelector('[data-test="checkout-desfazer-aviso"]')).toBeNull()
+            expect(document.querySelector('[data-test="checkout-com-etiqueta"]')!.textContent).toContain('Melhor Envio')
         } finally { wrapper.unmount() }
     })
 })

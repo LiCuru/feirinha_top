@@ -44,7 +44,7 @@
     </n-alert>
   </div>
 
-  <div v-if="localizacao.temPin" class="container">
+  <div v-if="localizacao.temPin" class="container container-produtos">
     <FiltroEtiquetas :etiquetas="etiquetasFeed" :model-value="etiquetaFiltro" @update:model-value="filtrarPorEtiqueta" />
     <n-spin v-if="loadingProdutos" />
     <n-empty
@@ -118,6 +118,7 @@ const {
 
 <style scoped lang="sass">
 $tablet: 640px
+$desktop: 900px // o mesmo corte do App.vue
 
 .mercado
   // App.vue's global `.filler` (5.5rem) is sized for a non-Mercado TopMenu —
@@ -141,6 +142,14 @@ $tablet: 640px
     width: 100vw
   @media (min-width: $tablet)
     width: 45rem
+
+// Tela cheia (2026-12-24, pedido dela): a parte dos produtos ocupa a largura
+// toda da área do app, a mesma da aba Segurança (80vw, ver App.vue). Busca e
+// filtros continuam na coluna estreita.
+.container-produtos
+  @media (min-width: $desktop)
+    width: 100%
+    box-sizing: border-box
 
 // Per-view title at the top of each tab's content (Produtos, Minhas
 // compras, Meus anúncios, Minhas vendas). Same values AtualizarPlanta.vue
@@ -207,6 +216,10 @@ $tablet: 640px
   // the full viewport width instead of squeezing into a 2-column layout.
   @media (max-width: $tablet)
     grid-template-columns: 1fr
+  // Tela cheia: a grade é larga, então cabem mais anúncios por linha. O
+  // mínimo de 20rem mantém cada card do tamanho que tinha com dois por linha.
+  @media (min-width: $desktop)
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr))
 
 .produto-card
   position: relative

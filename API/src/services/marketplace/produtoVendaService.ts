@@ -6,14 +6,12 @@ import { TagProdutoService, chaveDeJuncao, etiquetasDaFeira } from './tagProduto
 import { AnuncioFederadoService } from '../federacao/anuncioFederadoService';
 import { MelhorEnvioService } from './melhorEnvioService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
-import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { ImageService } from '../content/imageService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, exigirFormaDeEntrega, resolveUnidadeId, decToNum, areaCobreDestino, municipioResolvivel, origemDoDono, LocalRef } from './marketplaceUtils';
 import { horaAtualBrasil, diaAtualBrasil, dentroDaJanela } from '../../utils/horarioComercial';
 import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
-import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from './grupoVendedorAutorizacaoService';
 import { IdentidadeService } from '../user/identidadeService';
@@ -44,13 +42,7 @@ interface CreateProdutoInput {
     tags?: string[] | null;
     descricao?: string | null;
     destaque?: boolean | null;
-    semente_crioula?: boolean | null;
     is_doacao?: boolean | null;
-    /**
-     * Self-attestation that the listing complies with Lei 10.711/2003. Forced
-     * when `semente_crioula` is true; the service rejects un-attested ones.
-     */
-    compliance_attested?: boolean | null;
     /** D80: produto de origem animal exige o registro da inspeção sanitária. */
     origem_animal?: boolean | null;
     registro_sanitario?: string | null;
@@ -508,10 +500,6 @@ export class ProdutoVendaService {
      * 'disponivel' status) + its first title/descrição. Single transaction.
      */
     static async create(userId: string, input: CreateProdutoInput, grupoId: string | null = null) {
-        // D103: grupo suspenso pela moderação não publica anúncio novo.
-        if (grupoId && (await GrupoSuspensaoService.estaSuspenso(grupoId))) {
-            throw new ForbiddenError('O grupo está suspenso pela moderação e não pode publicar anúncios no momento.');
-        }
         // Tier 0 do onboarding de vendedor: todo anúncio exige a aprovação
         // manual na fila usuario_vendedor_autorizacao (documentos + revisão de
         // moderador). Desligável em dev via MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false.
@@ -530,6 +518,7 @@ export class ProdutoVendaService {
                         'O grupo ainda não tem autorização de venda. Quem criou o grupo precisa solicitá-la na página do grupo e aguardar a aprovação da plataforma.',
                     );
                 }
+                await GrupoVendedorAutorizacaoService.exigirVendaLigada(grupoId);
                 await IdentidadeService.exigirAprovada(userId, grupoId);
             } else if (!(await VendedorAutorizacaoService.isApproved(userId))) {
                 throw new ForbiddenError(
@@ -550,13 +539,8 @@ export class ProdutoVendaService {
         // D93: mensalidade do dono da venda. O primeiro anúncio começa o mês
         // de teste; suspenso (vencida há mais que a tolerância) não publica.
         await MensalidadeService.exigirLiberada(grupoId ? { grupoId } : { usuarioId: userId });
-        // D53: anunciar pelo grupo exige o dia do repasse definido. Grupo com
-        // quinhão vencido há mais de ATRASO_DIAS sem repasse não anuncia de
-        // novo até pagar quem já produziu (a obrigação por trás do alerta).
-        if (grupoId) {
-            await GrupoRepasseService.exigirCicloDefinido(grupoId);
-            await GrupoRepasseService.exigirSemAtraso(grupoId);
-        }
+        // D53: anunciar pelo grupo exige o dia do repasse definido.
+        if (grupoId) await GrupoRepasseService.exigirCicloDefinido(grupoId);
         const origem = await origemDoDono(grupoId ? null : userId, grupoId);
         if (!municipioResolvivel(origem)) {
             throw new ValidationError(
@@ -572,12 +556,6 @@ export class ProdutoVendaService {
 
         const titulo = (input.titulo ?? '').trim();
         if (titulo.length < 2) throw new ValidationError('Título do produto é obrigatório');
-        // Whether this listing is a semente crioula is the seller's choice. Only
-        // crioula listings go through the family-farmer authorization + Lei
-        // 10.711/2003 compliance gate below; ordinary listings skip it.
-        // `is_doacao` stays caller-controlled — sale and donation/troca are both
-        // supported.
-        const isSementeCrioula = input.semente_crioula === true;
         const isDoacao = input.is_doacao === true;
 
         if (!Array.isArray(input.unidades_tipo) || input.unidades_tipo.length === 0) {
@@ -597,20 +575,6 @@ export class ProdutoVendaService {
             throw new ValidationError('Nenhuma variante com preço positivo.');
         }
 
-        if (isSementeCrioula) {
-            const ok = await SementesAutorizacaoService.isAuthorized(userId);
-            if (!ok) {
-                throw new ForbiddenError(
-                    'Você precisa solicitar autorização para vender sementes crioulas antes de publicar este anúncio.',
-                );
-            }
-            if (input.compliance_attested !== true) {
-                throw new ValidationError(
-                    'Você precisa declarar conformidade com a Lei 10.711/2003 para publicar uma semente crioula.',
-                );
-            }
-        }
-        const complianceAttestedAt = isSementeCrioula && input.compliance_attested === true ? new Date() : null;
 
         // Validate ownership of any provenance links and promote those records
         // to public (so buyers can open them) *before* the transaction —
@@ -660,9 +624,7 @@ export class ProdutoVendaService {
                     do_grupo: doGrupo,
                     ativo: true,
                     destaque: false,
-                    semente_crioula: isSementeCrioula,
                     is_doacao: isDoacao,
-                    compliance_attested_at: complianceAttestedAt,
                     origem_animal: input.origem_animal === true,
                     registro_sanitario: registroSanitario,
                     // Frete: perecível (default) não vai pelos Correios.
@@ -889,10 +851,8 @@ export class ProdutoVendaService {
         if (!produto || produto.grupo_vendedor_id !== grupoId) throw new NotFoundError('Anúncio');
         if (produto.aprovado_em) throw new ValidationError('Este anúncio já foi aprovado');
         await this.exigirPodeIrAoAr(produtoId);
-        // D48: aprovar é o que põe o anúncio à venda — passa pela mesma trava
-        // do anunciar. Sem isso, editar + re-aprovar contornava o atraso.
+        // Aprovar é o que põe o anúncio à venda: passa pela mesma trava do anunciar.
         await GrupoRepasseService.exigirCicloDefinido(grupoId);
-        await GrupoRepasseService.exigirSemAtraso(grupoId);
         // D93: mesma trava do anunciar — aprovar é o que põe à venda.
         await MensalidadeService.exigirLiberada({ grupoId });
         await prisma.$transaction(async (tx) => {
@@ -1207,8 +1167,6 @@ export class ProdutoVendaService {
 
         // Vendedor suspenso pela moderação: os anúncios dele saem da vitrine.
         const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
-        // D103: grupo suspenso pela moderação — os anúncios do grupo também saem.
-        const gruposSuspensos = await GrupoSuspensaoService.idsSuspensos();
         // D56: vendedor/grupo que bloqueou ESTE visitante também some para ele.
         const bloqueadores = args.forUserId ? await CompraBloqueioService.bloqueadoresDe(args.forUserId) : { vendedores: [], grupos: [] };
         // D93: dono da venda com a mensalidade suspensa sai da vitrine até
@@ -1247,7 +1205,6 @@ export class ProdutoVendaService {
                     ] }] : []),
                     { OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }] },
                     ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
-                    ...(gruposSuspensos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: gruposSuspensos } }] }] : []),
                     ...(bloqueadores.vendedores.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: bloqueadores.vendedores } }] }] : []),
                     ...(bloqueadores.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: bloqueadores.grupos } }] }] : []),
                     ...(semMensalidade.usuarios.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: semMensalidade.usuarios } }] }] : []),
@@ -1286,11 +1243,7 @@ export class ProdutoVendaService {
         );
         const agora = horaAtualBrasil();
         const hoje = diaAtualBrasil();
-        // D48: grupo com repasse atrasado sai da vitrine inteiro (o checkout
-        // recusa também — isto evita o comprador só descobrir na hora de pagar).
-        const gruposAtrasados = await GrupoRepasseService.gruposEmAtraso(rowsAll.map((r) => r.grupo_vendedor_id));
         const rows = rowsAll.filter((r) => {
-            if (r.grupo_vendedor_id && gruposAtrasados.has(r.grupo_vendedor_id)) return false;
             const janela = r.grupo_vendedor_id
                 ? janelas.grupos.get(r.grupo_vendedor_id)
                 : (r.usuario_vendedor_id ? janelas.usuarios.get(r.usuario_vendedor_id) : null);
@@ -1386,10 +1339,8 @@ export class ProdutoVendaService {
      * link compartilhado continuava abrindo. Aqui ele some como o apagado.
      */
     static async getParaVisitante(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {
-        const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true } });
+        const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true } });
         if (dono && (await UsuarioSuspensaoService.estaSuspenso(dono.usuario_vendedor_id))) throw new NotFoundError('Produto');
-        // D103: o mesmo para anúncio de grupo suspenso.
-        if (dono && (await GrupoSuspensaoService.estaSuspenso(dono.grupo_vendedor_id))) throw new NotFoundError('Produto');
         return this.getById(id, forUserId, comprador);
     }
 
@@ -1801,6 +1752,7 @@ export class ProdutoVendaService {
                 ? await GrupoVendedorAutorizacaoService.isApproved(row.grupo_vendedor_id)
                 : !!row.usuario_vendedor_id && (await VendedorAutorizacaoService.isApproved(row.usuario_vendedor_id));
             if (!autorizado) throw new ForbiddenError('A autorização de venda não está aprovada; o anúncio não pode ir ao ar.');
+            if (row.grupo_vendedor_id) await GrupoVendedorAutorizacaoService.exigirVendaLigada(row.grupo_vendedor_id);
         }
     }
 
@@ -1863,12 +1815,26 @@ export class ProdutoVendaService {
             where: { id },
             select: {
                 ativo: true, destaque: true, aprovado_em: true,
+                excluido_em: true, reprovado_em: true,
                 responsavel_pessoa_id: true, do_grupo: true,
                 atividades: { select: { atividade_id: true } },
                 enviavel_correios: true, peso_gramas: true, perecivel: true,
                 origem_animal: true, registro_sanitario: true,
             },
         });
+        // 2026-12-25: o anúncio estava em "Anúncios excluídos" por estar
+        // reprovado ou sem estoque (o excluído de verdade sai pelo `restaurar`)?
+        // Se esta edição o tirar de lá, o histórico ganha a linha "recuperado".
+        const estoqueAgora = async () => {
+            const tipos = await prisma.produtoUnidadeTipo.findMany({ where: { produto_id: id, deleted_at: null }, select: { id: true } });
+            const counts = await countDisponivelPerTipo(tipos.map((t) => t.id));
+            return [...counts.values()].reduce((soma, n) => soma + n, 0);
+        };
+        let naLixeiraPor: 'reprovado' | 'esgotado' | null = null;
+        if (antes && !antes.excluido_em) {
+            if (grupoVendedorId && antes.reprovado_em) naLixeiraPor = 'reprovado';
+            else if ((!grupoVendedorId || antes.aprovado_em) && (await estoqueAgora()) === 0) naLixeiraPor = 'esgotado';
+        }
 
         // "Perecível" decide dois direitos de pedidos JÁ FEITOS: o
         // arrependimento do comprador (CDC art. 49 não alcança perecíveis) e a
@@ -2095,6 +2061,11 @@ export class ProdutoVendaService {
         if (input.enviavel_correios === true) {
             const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true } });
             await this.ligarCorreiosDoDono(dono?.usuario_vendedor_id ?? null, dono?.grupo_vendedor_id ?? null);
+        }
+        // Saiu de "Anúncios excluídos" por esta edição: o de grupo sempre sai
+        // (volta à fila de aprovação); o pessoal sem estoque só sai com estoque.
+        if (naLixeiraPor && (grupoVendedorId || naLixeiraPor === 'reprovado' || (await estoqueAgora()) > 0)) {
+            await this.registrarEvento(prisma as any, id, 'restaurado', userId, naLixeiraPor === 'reprovado' ? 'estava reprovado' : 'estava sem estoque');
         }
         // Etiquetas (2026-10-26): substitui o conjunto quando vier no body.
         if (input.tags !== undefined && input.tags !== null) await TagProdutoService.definirDoAnuncio(id, input.tags, userId);

@@ -33,7 +33,6 @@ const tier = (teste_fechado: Record<string, boolean> | undefined, extra: { aprov
         solicitacao: extra.solicitacao ?? null,
     },
     receber: { liberado: true, pix_configurado: true },
-    categorias: { sementes_crioulas: false },
 })
 
 beforeEach(() => {

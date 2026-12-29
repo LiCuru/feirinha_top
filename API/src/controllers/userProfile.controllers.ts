@@ -1,4 +1,6 @@
 import { Request, Response } from 'express';
+import { estaConfirmada } from '../services/security/confirmacaoEmDuasEtapas';
+import { doisFatoresExigidos } from '../middleware/doisFatoresParaAlterar';
 import { UserProfileService } from '../services/user/userProfileService';
 import { CpfCorrecaoService } from '../services/user/cpfCorrecaoService';
 import { getClientIP } from '../utils/getClientIP';
@@ -85,7 +87,11 @@ export const updateEntrega = async (req: Request, res: Response): Promise<void> 
 export const updateRecebimento = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
-        const result = await UserProfileService.updateRecebimento(String(req.user.id), req.body ?? {});
+        // `senhaConfirmada` nunca vem do corpo: é o que a sessão confirmou (D167).
+        const result = await UserProfileService.updateRecebimento(String(req.user.id), {
+            ...(req.body ?? {}),
+            senhaConfirmada: doisFatoresExigidos() && estaConfirmada(req.sessionId, String(req.user.id), { senha: true }),
+        });
         res.status(200).json({ message: 'Dados de recebimento atualizados', ...result });
     } catch (error) {
         handleServiceError(error, res);

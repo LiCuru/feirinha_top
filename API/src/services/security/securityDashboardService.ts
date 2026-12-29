@@ -1,3 +1,4 @@
+import { BLOQUEIO_PERMANENTE } from '../auth/bloqueioPermanente';
 import { prisma } from '../../prismaClient';
 import { motivoParaTela } from './motivoBloqueio';
 import { Prisma } from '@prisma/client';
@@ -229,8 +230,8 @@ export interface ComprovanteRecusadoEntry {
   vendedoresDistintosComprador: number;
   recusasVendedor: number;
   /** D56: estado atual da conta do comprador — para a ação certa na linha. */
-  compradorQuarentena: boolean;
-  compradorSuspenso: boolean;
+  /** Conta com bloqueio permanente (Segurança → Gerenciar Acessos). */
+  compradorBloqueado: boolean;
 }
 
 export interface ReembolsoContestadoEntry {
@@ -769,10 +770,9 @@ export class SecurityDashboardService {
     });
     if (!rows.length) return [];
     const userIds = Array.from(new Set(rows.flatMap(r => [r.pagamento.compra.usuario_comprador_id, r.pagamento.compra.usuario_vendedor_id, r.rejeitado_por]).filter((x): x is string => !!x)));
-    const usuarios = await prisma.usuario.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, banned: true, compra_bloqueada_em: true } });
+    const usuarios = await prisma.usuario.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, usuario_lockouts: { where: BLOQUEIO_PERMANENTE(), select: { id: true }, take: 1 } } });
     const email = new Map(usuarios.map(u => [u.id, u.email]));
-    const quarentena = new Set(usuarios.filter(u => u.compra_bloqueada_em).map(u => u.id));
-    const suspensos = new Set(usuarios.filter(u => u.banned).map(u => u.id));
+    const bloqueados = new Set(usuarios.filter(u => u.usuario_lockouts.length > 0).map(u => u.id));
     const porComprador = new Map<string, number>();
     const vendedoresPorComprador = new Map<string, Set<string>>();
     const porVendedor = new Map<string, number>();
@@ -805,8 +805,7 @@ export class SecurityDashboardService {
         recusasComprador: porComprador.get(c.usuario_comprador_id) ?? 0,
         vendedoresDistintosComprador: vendedoresPorComprador.get(c.usuario_comprador_id)?.size ?? 0,
         recusasVendedor: ladoVendedor ? (porVendedor.get(ladoVendedor) ?? 0) : 0,
-        compradorQuarentena: quarentena.has(c.usuario_comprador_id),
-        compradorSuspenso: suspensos.has(c.usuario_comprador_id),
+        compradorBloqueado: bloqueados.has(c.usuario_comprador_id),
       };
     });
   }

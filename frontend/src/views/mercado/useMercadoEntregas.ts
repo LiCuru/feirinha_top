@@ -12,6 +12,9 @@ import { useBackButtonClose } from '../../utils/backButtonClose'
 import type {
   EntregaFeita, EntregaPendente, EntregadorResumo, MotivoNaoEntregue, Produto,
 } from './tipos'
+import { usePeriodoFiltro } from '../../utils/usePeriodoFiltro'
+import { useBuscaPedidos } from './buscaPedidos'
+import { DIA_MS, VENDAS_STATUS_OPTIONS, entregaNaEtapa } from './useMercadoCompras'
 import type { MercadoBase } from './useMercadoBase'
 import type { MercadoCompras } from './useMercadoCompras'
 import type { MercadoVendas } from './useMercadoVendas'
@@ -21,6 +24,18 @@ export const ENTREGA_METODO_LABEL: Record<string, string> = {
   local: 'Delivery', correios: 'Despacho', retirada: 'Retirada',
 }
 export const ENTREGA_METODO_ICONE: Record<string, string> = { local: '🛵', correios: '📦', retirada: '🏠' }
+/** Mesmo número do servidor (CompraEntrega.DESFAZER_ENTREGA_MINUTOS). */
+export const DESFAZER_ENTREGA_MINUTOS_HISTORICO = 30
+/**
+ * A entrega do Histórico ainda pode ser desfeita como engano? Só Delivery e
+ * retirada (despacho não) e só até 30 minutos depois de marcada. O servidor
+ * confere o resto (repasse pago, devolução, "não recebi", avaliação).
+ */
+export function entregaAindaDesfazivel(e: { frete_metodo: string | null; entregue_em: string | null }, agora = Date.now()): boolean {
+  if (!e.entregue_em || e.frete_metodo === 'correios') return false
+  return agora - new Date(e.entregue_em).getTime() < DESFAZER_ENTREGA_MINUTOS_HISTORICO * 60_000
+}
+
 export function metodoLabel(m: string | null): string { return m ? (ENTREGA_METODO_LABEL[m] ?? m) : '—' }
 export function metodoIcone(m: string | null): string { return m ? (ENTREGA_METODO_ICONE[m] ?? '') : '' }
 /** Per-order gate for the "Registrar entrega" button: the grant of THAT method. */
@@ -58,8 +73,8 @@ export function useMercadoEntregas(parteBase: MercadoBase, parteCompras: Mercado
     message, venderView,
   } = parteBase
   const {
-    entregasHistorico, histFiltro, histFromDate, histMetodoFiltro, histPreset, histToDate,
-    historicoPeriodo, historicoPorMetodo, pendentesAprovacao,
+    entregasHistorico, histEtapaFiltro, historicoPorEtapa, histPagoPorFiltro, histFiltro, histFromDate, histMetodoFiltro, histPreset, histToDate,
+    historicoBuscado, historicoPeriodo, historicoPorMetodo, pendentesAprovacao,
   } = parteCompras
   const {
     entregas, loadEntregas,
@@ -99,25 +114,53 @@ export function useMercadoEntregas(parteBase: MercadoBase, parteCompras: Mercado
   /** Under the lens, grants known, and no `gerenciar` on any method: the locked door. */
   const semAcessoHistoricoEntregas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeGerenciarEntregas.value)
 
-  const entregasFilterOptions = computed(() => ([
-    { label: 'Todas', value: null as 'local' | 'correios' | 'retirada' | null, count: entregas.value.length },
-    { label: 'Retirada', value: 'retirada' as const, count: entregas.value.filter((e) => e.frete_metodo === 'retirada').length },
-    { label: 'Despacho', value: 'correios' as const, count: entregas.value.filter((e) => e.frete_metodo === 'correios').length },
-    { label: 'Delivery', value: 'local' as const, count: entregas.value.filter((e) => e.frete_metodo === 'local').length },
-  ]))
-  const entregasFiltradas = computed(() =>
-    entregasFiltro.value ? entregas.value.filter((e) => e.frete_metodo === entregasFiltro.value) : entregas.value,
-  )
-  const histFilterOptions = computed(() => ([
-    { label: 'Todos os tipos de entrega', value: null as 'local' | 'correios' | 'retirada' | null, count: historicoPeriodo.value.length },
-    { label: 'Retirada', value: 'retirada' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'retirada').length },
-    { label: 'Despacho', value: 'correios' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'correios').length },
-    { label: 'Delivery', value: 'local' as const, count: historicoPeriodo.value.filter((e) => e.frete_metodo === 'local').length },
-  ]))
+  // Período da fila (2026-12-28), pela data do último estado, a mesma que o
+  // card mostra. Abre em "Tudo", e não em 7 dias como as outras listas: um
+  // pedido parado há semanas não pode sumir da fila de quem entrega.
+  const { preset: entregasPreset, from: entregasFromDate, to: entregasToDate, aplicar: aplicarEntregasPreset, aoMudarData: onEntregasDateChange } = usePeriodoFiltro()
+  aplicarEntregasPreset('all')
+  const entregasPeriodo = computed(() => {
+    const from = entregasFromDate.value
+    const to = entregasToDate.value
+    return entregas.value.filter((e) => {
+      const t = new Date(e.estado_em ?? e.criado_em).getTime()
+      return (from == null || t >= from) && (to == null || t < to + DIA_MS)
+    })
+  })
+  const { busca: buscaEntregas, resultados: filaBuscada } = useBuscaPedidos(entregasPeriodo)
+  // Etapa e nota fiscal: as opções de Vendas feitas que existem em cada tela.
+  // Os números contam o que os outros filtros já deixaram passar.
+  const entregasEtapaFiltro = ref<string | null>(null)
+  function opcoesEtapa(lista: (EntregaPendente | EntregaFeita)[], valores: string[]) {
+    return VENDAS_STATUS_OPTIONS.filter(o => o.value == null || valores.includes(o.value)).map(o => ({
+      ...o, count: o.value == null ? lista.length : lista.filter(e => entregaNaEtapa(e, o.value!)).length,
+    }))
+  }
+  const doMetodo = <T extends { frete_metodo: string | null }>(lista: T[], metodo: string | null) =>
+    metodo ? lista.filter(e => e.frete_metodo === metodo) : lista
+  const filaPorEtapa = computed(() =>
+    entregasEtapaFiltro.value ? filaBuscada.value.filter(e => entregaNaEtapa(e, entregasEtapaFiltro.value!)) : filaBuscada.value)
+  const entregasEtapaOptions = computed(() =>
+    opcoesEtapa(doMetodo(filaBuscada.value, entregasFiltro.value), ['pago', 'separado', 'conferido', 'com_nota', 'sem_nota']))
+  const histEtapaOptions = computed(() => opcoesEtapa(
+    doMetodo(historicoBuscado.value, histMetodoFiltro.value)
+      .filter(e => !histPagoPorFiltro.value || e.frete_custo_pago_por === histPagoPorFiltro.value),
+    ['com_nota', 'sem_nota']))
+  function opcoesMetodo(lista: { frete_metodo: string | null }[]) {
+    return [
+      { label: 'Todas', value: null, count: lista.length },
+      ...(['retirada', 'correios', 'local'] as const).map(value => ({
+        label: metodoLabel(value), value, count: lista.filter(e => e.frete_metodo === value).length,
+      })),
+    ]
+  }
+  const entregasFilterOptions = computed(() => opcoesMetodo(filaPorEtapa.value))
+  const entregasFiltradas = computed(() => doMetodo(filaPorEtapa.value, entregasFiltro.value))
+  const histFilterOptions = computed(() => opcoesMetodo(historicoPorEtapa.value))
   // Só conta postagens com resposta (venda de grupo pelos Correios); sem
   // nenhuma no recorte a fileira de chips nem aparece.
   const pagoPorFilterOptions = computed(() => {
-    const base = histMetodoFiltro.value ? historicoPeriodo.value.filter((e) => e.frete_metodo === histMetodoFiltro.value) : historicoPeriodo.value
+    const base = doMetodo(historicoPorEtapa.value, histMetodoFiltro.value)
     const bolso = base.filter((e) => e.frete_custo_pago_por === 'membro').length
     const grupo = base.filter((e) => e.frete_custo_pago_por === 'grupo').length
     if (bolso + grupo === 0) return [] as Array<{ label: string; value: 'membro' | 'grupo' | null; count: number }>
@@ -145,7 +188,9 @@ export function useMercadoEntregas(parteBase: MercadoBase, parteCompras: Mercado
       if (e.frete_metodo === 'correios' && e.frete_custo_pago_por === 'membro') r.a_receber = Math.round((r.a_receber + (e.frete_custo_real ?? 0)) * 100) / 100
       por.set(chave, r)
     }
-    return [...por.values()].sort((a, b) => b.total - a.total)
+    // A lista vem da entrega mais recente para a mais antiga: quem entregou por
+    // último aparece primeiro.
+    return [...por.values()]
   })
   // O recorte completo é período + método (+ quem pagou a postagem); o
   // entregador não filtra mais — cada um tem o próprio card com as entregas
@@ -361,10 +406,47 @@ export function useMercadoEntregas(parteBase: MercadoBase, parteCompras: Mercado
     }
   }
 
+  // ── Desfazer a entrega marcada por engano (D169, 2026-12-26) ────────────────
+  // Botão na gaveta de cada entrega do Histórico. A tela só oferece dentro
+  // dos 30 minutos e fora do despacho; as outras travas são do servidor.
+  const desfazerEntregaAlvo = ref<EntregaFeita | null>(null)
+  const desfazerEntregaOpen = ref(false)
+  const desfazendoEntrega = ref<string | null>(null)
+  useBackButtonClose(desfazerEntregaOpen)
+  function entregaDoHistoricoDesfazivel(e: { frete_metodo: string | null; entregue_em: string | null }, agora = Date.now()): boolean {
+    return entregaAindaDesfazivel(e, agora)
+  }
+  function pedirDesfazerEntrega(e: EntregaFeita) {
+    if (desfazendoEntrega.value) return
+    desfazerEntregaAlvo.value = e
+    desfazerEntregaOpen.value = true
+  }
+  async function confirmarDesfazerEntrega() {
+    const alvo = desfazerEntregaAlvo.value
+    if (!alvo || desfazendoEntrega.value) return
+    desfazerEntregaOpen.value = false
+    desfazendoEntrega.value = alvo.id
+    try {
+      const r = await api.post(`/auth/compras/${alvo.id}/reverter`, {})
+      if (r.ok) {
+        message.success('Entrega desfeita. O pedido voltou para as entregas pendentes.')
+        await Promise.all([loadHistoricoEntregas(), loadEntregas()])
+      } else {
+        const err = await r.json().catch(() => ({}))
+        message.error(err?.error ?? 'Não foi possível desfazer a entrega')
+      }
+    } catch { message.error('Erro de conexão') }
+    finally { desfazendoEntrega.value = null }
+  }
+
   return {
+    confirmarDesfazerEntrega, desfazendoEntrega, desfazerEntregaAlvo, desfazerEntregaOpen,
+    entregaDoHistoricoDesfazivel, pedirDesfazerEntrega,
     anuncioToAprovar, aprovandoId, checkoutPendente, confirmarAprovar, confirmarCheckout,
     confirmarNaoEntregue, custoCorreiosCheckout, custoPagoPorCheckout, doAprovarConfirmed,
-    entregaCheckoutOpen, entregaNaoFeita, entregaToCheckout, entregadoresResumo, entregasFilterOptions,
+    buscaEntregas, entregaCheckoutOpen, entregaNaoFeita, entregaToCheckout, entregadoresResumo, entregasFilterOptions,
+    aplicarEntregasPreset, entregasEtapaFiltro, entregasEtapaOptions, entregasFromDate, entregasPreset, entregasToDate,
+    histEtapaOptions, onEntregasDateChange,
     entregasFiltradas, entregasFiltro, histFilterOptions, histTotalAReceber, histTotalCorreios,
     historicoFiltrado, irHistoricoEntregas, loadingHistoricoEntregas, motivosNaoEntregue,
     naoEntregueEnviando, naoEntregueMotivo, naoEntregueNota, naoEntregueOpen, nivelEntregas,

@@ -13,9 +13,12 @@ import type { Transporte } from './clienteApiPix';
  * ao banco e o pedido fecha sozinho — sem conta em banco nenhum.
  *
  * O que ele imita, no formato do BC: token client_credentials (com escopos) e
- * `PUT/GET/PATCH /v2/cob/{txid}`. Regras de brinquedo: Client ID terminado em
- * "-send" ganha o escopo `pix.send` (para ver a ligação ser recusada); chave
- * com "errada" é rejeitada na cobrança (como chave de outra conta).
+ * `PUT/GET/PATCH /v2/cob/{txid}` e, desde D164, `PUT /v2/webhook/{chave}`
+ * (guarda o endereço de aviso; quem "manda" o aviso é a página de pagar).
+ * Regras de brinquedo: Client ID terminado em "-send" ganha o escopo
+ * `pix.send` (para ver a ligação ser recusada); terminado em "-semaviso"
+ * fica sem `webhook.write`; chave com "errada" é rejeitada na cobrança
+ * (como chave de outra conta).
  *
  * Estado em memória, com cópia em `data/pix-simulador.json` para sobreviver
  * ao restart do nodemon (em dev a API reinicia a cada edição de código).
@@ -33,14 +36,18 @@ export interface CobSimulada {
 }
 
 function baseApi(): string {
-    return (process.env.API_BASE_URL || process.env.PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    // Com túnel, o endereço público da API chega em PIX_BANCO_WEBHOOK_URL_BASE
+    // (compose.federacao.tuneis.yaml): a página de pagar abre também no celular.
+    return (process.env.API_BASE_URL || process.env.PUBLIC_API_URL || process.env.PIX_BANCO_WEBHOOK_URL_BASE || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
 export class BancoSimulador {
     /** Arquivo onde o estado é copiado (null = só memória; os testes usam null). */
     static arquivo: string | null = path.resolve(__dirname, '../../../../data/pix-simulador.json');
     private static cobs: Record<string, CobSimulada> | null = null;
-    private static tokens = new Map<string, number>();
+    private static tokens = new Map<string, { expira: number; escopos: string[] }>();
+    /** Endereço de aviso cadastrado por chave Pix (só memória: a API recadastra a cada partida). */
+    private static webhooks = new Map<string, string>();
 
     static disponivel(): boolean {
         // Só em development/test, por lista (A05-4, 2026-12-21): antes bastava
@@ -76,11 +83,17 @@ export class BancoSimulador {
     static limpar(): void {
         this.cobs = {};
         this.tokens.clear();
+        this.webhooks.clear();
         this.salvar();
     }
 
     static urlPagar(txid: string): string {
         return `${baseApi()}/pix-simulador/pagar/${encodeURIComponent(txid)}`;
+    }
+
+    /** O endereço de aviso que a Feirinha cadastrou para esta chave, se cadastrou. */
+    static webhookDe(chave: string): string | null {
+        return this.webhooks.get(chave) ?? null;
     }
 
     static cob(txid: string): CobSimulada | null {
@@ -114,14 +127,25 @@ export class BancoSimulador {
             if (id.length < 8 || secret.length < 8) return { status: 401, data: { error: 'invalid_client', error_description: 'Client ID ou Client Secret inválidos' } };
             const escopos = ['cob.write', 'cob.read'];
             if (/-send$/i.test(id)) escopos.push('pix.send');
+            const pedidos = new URLSearchParams(String(body)).get('scope')?.split(' ') ?? [];
+            if (pedidos.includes('webhook.write') && !/-semaviso$/i.test(id)) escopos.push('webhook.write');
             const token = `sim-${crypto.randomBytes(12).toString('hex')}`;
-            BancoSimulador.tokens.set(token, Date.now() + 3600_000);
+            BancoSimulador.tokens.set(token, { expira: Date.now() + 3600_000, escopos });
             return { status: 200, data: { access_token: token, token_type: 'Bearer', expires_in: 3600, scope: escopos.join(' ') } };
         }
 
         const tk = String(headers.Authorization ?? '').replace(/^Bearer /, '');
-        const expira = BancoSimulador.tokens.get(tk);
-        if (!expira || expira < Date.now()) return { status: 401, data: { nome: 'nao_autorizado', mensagem: 'Token inválido ou vencido' } };
+        const sessao = BancoSimulador.tokens.get(tk);
+        if (!sessao || sessao.expira < Date.now()) return { status: 401, data: { nome: 'nao_autorizado', mensagem: 'Token inválido ou vencido' } };
+
+        const w = p.match(/^\/v2\/webhook\/([^/]+)$/);
+        if (w && method === 'PUT') {
+            if (!sessao.escopos.includes('webhook.write')) return { status: 403, data: { nome: 'acesso_negado', mensagem: 'A credencial não tem a permissão webhook.write' } };
+            const webhookUrl = String((body as any)?.webhookUrl ?? '');
+            if (!/^https?:\/\//i.test(webhookUrl)) return { status: 400, data: { nome: 'webhook_invalido', mensagem: 'webhookUrl inválida' } };
+            BancoSimulador.webhooks.set(decodeURIComponent(w[1]), webhookUrl);
+            return { status: 200, data: { webhookUrl } };
+        }
 
         const m = p.match(/^\/v2\/cob\/([^/]+)$/);
         if (m) {

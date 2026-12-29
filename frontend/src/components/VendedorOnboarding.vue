@@ -7,124 +7,140 @@
       Tier 0 (anunciar)  : CPF válido + termos assinados + aprovação manual
                            (documentos revisados pela moderação)
       Tier 1 (receber)   : chave Pix configurada
-      Tier 2 (categorias): autorizações específicas (ex.: sementes crioulas)
   -->
-  <n-modal :mask-closable="false"
-    :show="show && !jaPediu"
+  <n-modal
+    :mask-closable="somentePedido && solicitacaoStatus === 'pendente'"
+    :show="show && !(somentePedido && confirmado)"
     preset="card"
-    :title="!loading && inscricaoFechada ? TITULO_VENDA_EM_TESTE : 'Quero vender na feirinha'"
-    style="width: 92vw; max-width: 560px;"
+    :title="titulo"
+    :content-style="{ minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '12px var(--janela-recuo) 20px' }"
+    :style="{ maxHeight: 'calc(100dvh - 28px)', width: '92vw', maxWidth: somentePedido ? '440px' : '560px' }"
     @update:show="(v: boolean) => emit('update:show', v)"
   >
+    <!-- D163: o aviso abre direto no pedido, antes de eventuais campos pendentes. -->
+    <SituacaoPedidoVenda
+      v-if="!loading && emAnalise && solicitacao"
+      :pedido="solicitacao"
+      :com-formulario="faltaCampo"
+      pode-enviar
+      :enviando="enviandoDocPedido"
+      @escolher="onPickDocumentoPedido"
+      @fechar="emit('update:show', false)"
+    />
     <n-spin v-if="loading" style="width: 100%;" />
     <!-- Teste fechado (D100): com o modo ligado no servidor, só quem a
          moderação convidou vê o formulário. Os outros leem o aviso — o
          servidor recusaria o pedido e o envio de documento de qualquer jeito. -->
     <AvisoVendaEmTeste v-else-if="tier && inscricaoFechada" data-test="inscricao-fechada" />
-    <template v-else-if="tier">
-      <!-- ── Formulário único (2026-12-13) ──
-           Antes cada requisito tinha o próprio botão "Salvar". Agora os campos
-           ficam numa coluna só, centralizada, e UM botão no fim grava tudo na
-           ordem (confirmarTudo). Cada bloco continua amarrado ao requisito real
-           do /auth/vendedor/tier: o que já está cumprido vira uma linha com ✓ e
-           não pede nada. Os endpoints são os mesmos do perfil. -->
-      <div class="form-central" data-test="onboarding-form">
-        <!-- Nome (2026-12-13): exigido para pedir a aprovação. É por ele que
-             a moderação confere o documento e chama a pessoa para conversar. -->
-        <div class="campo" :class="{ ok: !faltaNome }">
-          <div class="campo-titulo">Nome</div>
+    <template v-else-if="tier && !somentePedido">
+      <!-- ── Formulário único ── UM botão no fim grava tudo na ordem
+           (confirmarTudo). Desde 2026-12-27 tem o desenho do "Vender pelo
+           grupo": partes que abrem e fecham, só com o que falta, abertas na
+           primeira pendente. Recolhidas, continuam montadas: nada digitado
+           se perde. Os endpoints são os mesmos do perfil. -->
+      <p v-if="podeSolicitar" class="modal-sub intro">Preencha só o que falta.</p>
+      <div ref="formulario" class="form-central" data-test="onboarding-form">
+        <SecaoPedidoVenda v-if="mostraPessoa" titulo="Seus dados" :icone="PersonOutline" v-bind="estadoSecao('pessoa')">
+          <!-- É pelo nome que a moderação confere o documento e chama a pessoa para conversar. -->
           <template v-if="faltaNome">
-            <n-input v-model:value="nomeForm" :maxlength="255" :input-props="{ autocomplete: 'name' }" placeholder="Seu nome completo" :disabled="confirmando" data-test="onboarding-nome" />
+            <n-input v-model:value="nomeForm" :maxlength="255" :input-props="{ autocomplete: 'name', 'aria-label': 'Seu nome completo' }" placeholder="Seu nome completo" :disabled="confirmando" data-test="onboarding-nome" />
             <span v-if="errosPasso.nome" class="passo-erro" data-test="erro-nome">{{ errosPasso.nome }}</span>
           </template>
-        </div>
-
-        <!-- CPF -->
-        <div class="campo" :class="{ ok: tier.anunciar.requisitos.cpf_valido }">
-          <div class="campo-titulo">CPF</div>
           <template v-if="!tier.anunciar.requisitos.cpf_valido">
-            <InputCpf v-model:value="cpfForm" :disabled="confirmando" data-test="onboarding-cpf" />
+            <InputCpf v-model:value="cpfForm" placeholder="Seu CPF" :disabled="confirmando" data-test="onboarding-cpf" />
             <span v-if="errosPasso.cpf" class="passo-erro" data-test="erro-cpf">{{ errosPasso.cpf }}</span>
           </template>
-        </div>
+          <template v-if="podeSolicitar">
+            <p class="modal-sub">
+              Anexe um <strong>documento de identificação com foto</strong> (RG ou
+              CNH) e o seu <strong>CPF</strong>. Só a moderação vê.
+            </p>
+            <!-- Prévia de cada documento: foto inteira, toque para ampliar. PDF mostra o nome. -->
+            <div v-for="(d, i) in docs" :key="d.imagem_id" class="doc-previa" data-test="doc-previa">
+              <img v-if="d.preview" :src="d.preview" :alt="'Documento: ' + d.descricao" title="Toque para ampliar" data-lightbox @error="d.preview = ''" />
+              <span v-else class="doc-previa-sem" data-test="doc-previa-sem">📎 {{ d.descricao }} (enviado)</span>
+              <n-button size="tiny" type="error" ghost :disabled="confirmando" data-test="doc-remover" @click="docs.splice(i, 1)">Remover</n-button>
+            </div>
+            <input ref="docInput" type="file" accept="image/*,application/pdf" hidden :disabled="uploadingDoc || confirmando" data-test="onboarding-doc-arquivo" @change="onPickDocumento" />
+            <n-button block secondary type="primary" :loading="uploadingDoc" :disabled="uploadingDoc || confirmando" data-test="onboarding-doc-escolher" @click="docInput?.click()">
+              {{ docs.length ? 'Anexar outro documento' : 'Anexar documento (foto ou PDF)' }}
+            </n-button>
+            <span v-if="errosPasso.docs" class="passo-erro" data-test="erro-docs">{{ errosPasso.docs }}</span>
+          </template>
+        </SecaoPedidoVenda>
 
-        <!-- Endereço: o CEP preenche rua, bairro e cidade (só leitura: o
-             servidor guarda o CEP e o complemento, e tira o resto do CEP). -->
-        <div class="campo" :class="{ ok: tier.anunciar.requisitos.endereco_definido }">
-          <div class="campo-titulo">Endereço</div>
-          <template v-if="!tier.anunciar.requisitos.endereco_definido">
-            <p class="modal-sub">É ele que diz em qual município você entrega e aceita retirada. Digite o CEP: o resto aparece sozinho.</p>
-            <n-input :value="cepForm" :input-props="{ inputmode: 'numeric', autocomplete: 'postal-code' }" placeholder="CEP (00000-000)" :disabled="confirmando" :loading="buscandoCep" data-test="onboarding-cep" @update:value="onCep" />
-            <template v-if="enderecoDoCep">
-              <n-input :value="enderecoDoCep.logradouro || '(CEP sem rua: escreva no campo de baixo)'" readonly placeholder="Rua" data-test="onboarding-rua" />
-              <n-input :value="enderecoDoCep.bairro || '—'" readonly placeholder="Bairro" data-test="onboarding-bairro" />
-              <n-input :value="cidadeDoCep" readonly placeholder="Cidade / UF" data-test="onboarding-cidade" />
-            </template>
-            <n-input v-model:value="complementoForm" placeholder="Número e complemento" :maxlength="255" :disabled="confirmando" data-test="onboarding-complemento" />
+        <SecaoPedidoVenda v-if="faltaEndereco || faltaWhatsapp"
+          :titulo="!faltaEndereco ? 'WhatsApp' : faltaWhatsapp ? 'Endereço e WhatsApp' : 'Endereço'"
+          :icone="faltaEndereco ? LocationOutline : LogoWhatsapp" v-bind="estadoSecao('contato')">
+          <!-- O CEP preenche rua, bairro e cidade (só leitura: o servidor
+               guarda o CEP e o complemento, e tira o resto do CEP). -->
+          <template v-if="faltaEndereco">
+            <p class="modal-sub">É ele que diz em qual município você entrega e aceita retirada.</p>
+            <n-input :value="cepForm" :input-props="{ inputmode: 'numeric', autocomplete: 'postal-code', 'aria-label': 'CEP' }" placeholder="CEP" :disabled="confirmando" :loading="buscandoCep" data-test="onboarding-cep" @update:value="onCep" />
+            <div v-if="enderecoDoCep" class="endereco">
+              <n-input v-if="enderecoDoCep.logradouro" :value="enderecoDoCep.logradouro" readonly :bordered="false" size="small" data-test="onboarding-rua" />
+              <n-input v-if="enderecoDoCep.bairro" :value="enderecoDoCep.bairro" readonly :bordered="false" size="small" data-test="onboarding-bairro" />
+              <n-input :value="cidadeDoCep" readonly :bordered="false" size="small" data-test="onboarding-cidade" />
+            </div>
+            <n-input v-model:value="complementoForm" :placeholder="enderecoDoCep && !enderecoDoCep.logradouro ? 'Rua, número e complemento' : 'Número e complemento'" :maxlength="255" :disabled="confirmando" data-test="onboarding-complemento" />
             <span v-if="errosPasso.endereco" class="passo-erro" data-test="erro-endereco">{{ errosPasso.endereco }}</span>
           </template>
-        </div>
-
-        <!-- WhatsApp -->
-        <div class="campo" :class="{ ok: tier.anunciar.requisitos.whatsapp_cadastrado }">
-          <div class="campo-titulo">WhatsApp</div>
-          <template v-if="!tier.anunciar.requisitos.whatsapp_cadastrado">
+          <template v-if="faltaWhatsapp">
             <p class="modal-sub">É por ele que o comprador manda o comprovante do Pix e a moderação fala com você.</p>
-            <n-input v-model:value="whatsappForm" :input-props="{ inputmode: 'tel', autocomplete: 'tel' }" placeholder="(43) 99999-9999" :disabled="confirmando" data-test="onboarding-whatsapp" />
+            <n-input v-model:value="whatsappForm" :input-props="{ inputmode: 'tel', autocomplete: 'tel', 'aria-label': 'WhatsApp com DDD' }" placeholder="WhatsApp com DDD" :disabled="confirmando" data-test="onboarding-whatsapp" />
             <span v-if="errosPasso.whatsapp" class="passo-erro" data-test="erro-whatsapp">{{ errosPasso.whatsapp }}</span>
           </template>
-        </div>
+        </SecaoPedidoVenda>
 
-        <!-- Chave Pix -->
-        <div class="campo" :class="{ ok: tier.receber.pix_configurado }">
-          <div class="campo-titulo">Chave Pix</div>
-          <template v-if="!tier.receber.pix_configurado">
-            <n-select v-model:value="pixTipoForm" :options="PIX_TIPOS" placeholder="Tipo da chave" :disabled="confirmando" data-test="onboarding-pix-tipo" />
-            <InputChavePix v-model:value="pixForm" :tipo="pixTipoForm" placeholder="Sua chave Pix" :disabled="confirmando" data-test="onboarding-pix" />
-            <span v-if="errosPasso.pix" class="passo-erro" data-test="erro-pix">{{ errosPasso.pix }}</span>
-          </template>
-        </div>
+        <SecaoPedidoVenda v-if="faltaEntrega" titulo="Forma de entrega" :icone="CubeOutline" v-bind="estadoSecao('entrega')">
+          <!-- Despacho ligado no perfil sem a conta do Melhor Envio: não vale como forma de entrega. -->
+          <p v-if="tier.anunciar.requisitos.despacho_sem_conta" class="modal-sub" data-test="onboarding-despacho-sem-conta">
+            Sua conta do Melhor Envio não está conectada. Conecte a conta ou escolha outra forma de entrega.
+          </p>
+          <div class="entrega-opcoes">
+            <n-checkbox v-model:checked="entregaRetiradaForm" :disabled="confirmando" data-test="onboarding-retirada">Retirada comigo</n-checkbox>
+            <n-checkbox v-model:checked="entregaLocalForm" :disabled="confirmando" data-test="onboarding-entrega-local">Entrega na cidade</n-checkbox>
+            <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" :min="0" :step="1" :input-props="{ inputmode: 'decimal', 'aria-label': 'Taxa de entrega em reais' }" placeholder="Taxa de entrega" :disabled="confirmando">
+              <template #prefix>R$</template>
+            </n-input-number>
+            <!-- D117: só existe pela conta do Melhor Envio de quem vende; some sem a integração no servidor. -->
+            <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="onboarding-despacho">Transportadora</n-checkbox>
+          </div>
+          <div v-if="despachoForm && melhorEnvio.disponivel" data-test="onboarding-despacho-aviso">
+            <AvisoConfiguracao v-if="melhorEnvio.conectada" tipo="ok" tom="sucesso">Sua conta do Melhor Envio já está conectada.</AvisoConfiguracao>
+            <template v-else>
+              <!-- D159: a autorização acontece na página do Melhor Envio; o que já
+                   foi digitado fica guardado e o formulário reabre preenchido. -->
+              <AvisoConfiguracao detalhes="Quais dados são enviados?">
+                O cadastro no Melhor Envio é grátis. Você paga as etiquetas com o saldo da conta.
+                <template #detalhes>Para gerar a etiqueta, o Melhor Envio recebe nome, CPF ou CNPJ, telefone e endereço de quem envia e de quem recebe.</template>
+              </AvisoConfiguracao>
+              <n-button block secondary type="primary" class="conectar-me" :loading="conectandoMe" :disabled="confirmando || conectandoMe" data-test="onboarding-conectar-melhor-envio" @click="conectarMelhorEnvio">Conectar Melhor Envio</n-button>
+              <p class="modal-sub">Quando voltar, seus dados continuarão preenchidos.</p>
+            </template>
+          </div>
+          <span v-if="errosPasso.entrega" class="passo-erro" data-test="erro-entrega">{{ errosPasso.entrega }}</span>
+        </SecaoPedidoVenda>
 
-        <!-- Forma de entrega -->
-        <div class="campo" :class="{ ok: tier.anunciar.requisitos.entrega_configurada }">
-          <div class="campo-titulo">Forma de entrega</div>
-          <template v-if="!tier.anunciar.requisitos.entrega_configurada">
-            <!-- 2026-12-13: despacho ligado no perfil, mas a conta do Melhor
-                 Envio não está conectada: ele não vale como forma de entrega. -->
-            <div v-if="tier.anunciar.requisitos.despacho_sem_conta" class="aviso-despacho" data-test="onboarding-despacho-sem-conta">
-              Sua conta do Melhor Envio não está conectada. Conecte a conta para enviar por transportadora ou escolha outra forma de entrega.
-            </div>
-            <div class="entrega-opcoes">
-              <n-checkbox v-model:checked="entregaRetiradaForm" :disabled="confirmando" data-test="onboarding-retirada">O comprador retira comigo</n-checkbox>
-              <n-checkbox v-model:checked="entregaLocalForm" :disabled="confirmando" data-test="onboarding-entrega-local">Eu entrego na cidade</n-checkbox>
-              <!-- D117: despacho só existe pela conta do Melhor Envio de quem
-                   vende. A opção some quando o servidor não tem a integração. -->
-              <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="onboarding-despacho">Envio por transportadora (Melhor Envio)</n-checkbox>
-            </div>
-            <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" :min="0" :step="1" placeholder="Taxa da entrega na cidade (R$)" :disabled="confirmando" style="width: 100%;" />
-            <div v-if="despachoForm && melhorEnvio.disponivel" class="aviso-despacho" data-test="onboarding-despacho-aviso">
-              <template v-if="melhorEnvio.conectada">
-                ✓ Sua conta do Melhor Envio já está conectada. Ao confirmar, você ativa o envio por transportadora.
-              </template>
-              <template v-else>
-                <!-- D159: conecta daqui, como no formulário do grupo (D145). A
-                     autorização acontece na página do Melhor Envio; o que já
-                     foi digitado fica guardado e o formulário reabre
-                     preenchido na volta. -->
-                <p>Conecte sua conta do Melhor Envio para calcular o frete. Criar a conta é grátis. Você paga a etiqueta com o saldo dessa conta.</p>
-                <p>Para gerar a etiqueta, compartilhamos com o Melhor Envio o nome, o CPF ou CNPJ, o telefone e o endereço de quem envia e de quem recebe.</p>
-                <n-button size="small" type="info" ghost class="conectar-me" :loading="conectandoMe" :disabled="confirmando || conectandoMe" data-test="onboarding-conectar-melhor-envio" @click="conectarMelhorEnvio">Conectar conta do Melhor Envio</n-button>
-                <p>Você vai autorizar a conexão no Melhor Envio. Quando voltar, seus dados continuarão preenchidos.</p>
-              </template>
-            </div>
-            <span v-if="errosPasso.entrega" class="passo-erro" data-test="erro-entrega">{{ errosPasso.entrega }}</span>
-          </template>
-        </div>
+        <SecaoPedidoVenda v-if="faltaPix" titulo="Chave Pix" :icone="WalletOutline" v-bind="estadoSecao('pagamento')">
+          <p class="modal-sub">Onde você vai receber as vendas?</p>
+          <n-select v-model:value="pixTipoForm" :options="PIX_TIPOS" placeholder="Tipo de chave Pix" :disabled="confirmando" data-test="onboarding-pix-tipo" />
+          <InputChavePix v-model:value="pixForm" :tipo="pixTipoForm" placeholder="Sua chave Pix" :disabled="confirmando" data-test="onboarding-pix" />
+          <span v-if="errosPasso.pix" class="passo-erro" data-test="erro-pix">{{ errosPasso.pix }}</span>
+        </SecaoPedidoVenda>
+
+        <!-- A mesma pergunta do perfil: grava sozinha ao marcar, e o botão do fim confere (salvarAgora). -->
+        <SecaoPedidoVenda v-if="podeSolicitar && mostraFiscal" titulo="Cadastro fiscal" :icone="ReceiptOutline" v-bind="estadoSecao('fiscal')">
+          <CadastroFiscalForm ref="fiscalRef" endpoint="/auth/perfil/cadastro-fiscal" :rascunho="rascunhoFiscal" sem-botao @salvo="onCadastroFiscalSalvo" />
+          <span v-if="errosPasso.fiscal" class="passo-erro" data-test="erro-fiscal">{{ errosPasso.fiscal }}</span>
+        </SecaoPedidoVenda>
+
+        <details v-if="podeSolicitar" class="observacao" :open="!!observacao">
+          <summary><ChatbubbleOutline aria-hidden="true" /> Observação (opcional)</summary>
+          <n-input v-model:value="observacao" type="textarea" :rows="2" :maxlength="2000" :disabled="confirmando"
+            :input-props="{ 'aria-label': 'Observação para a moderação' }" placeholder="O que pretende vender, de onde vem a produção…" />
+        </details>
       </div>
-
-      <!-- Categorias restritas (sementes crioulas) saíram do modal: a
-           autorização específica é solicitada na tela de anúncio, onde o
-           vendedor escolhe a categoria — aqui só confundia. -->
 
       <!-- ── Quanto custa ── Na fase de teste não há mensalidade e o bloco
            não aparece (retirado a pedido, 2026-12-23). Fora dela, a pessoa
@@ -140,86 +156,6 @@
         </p>
       </div>
 
-      <!-- ── Solicitação de aprovação (Tier 0) ── -->
-      <!-- D95: a moderação pediu um documento que faltou. A pessoa lê a
-           mensagem, escolhe a foto (com prévia antes de enviar) e a
-           solicitação volta para a fila — sem refazer o pedido inteiro. -->
-      <template v-if="solicitacaoStatus === 'aguardando_documento' && solicitacao">
-        <n-divider style="margin: 12px 0;" />
-        <n-alert type="warning" :show-icon="false" data-test="doc-pedido">
-          <div class="campo-label" style="margin-bottom: 4px;">
-            A moderação pediu um documento
-            <n-tag size="tiny" type="warning">falta um documento</n-tag>
-          </div>
-          <div><strong>{{ solicitacao.documento_pedido }}</strong></div>
-          <p v-if="solicitacao.documento_pedido_mensagem" class="doc-pedido-mensagem" data-test="doc-pedido-mensagem">{{ solicitacao.documento_pedido_mensagem }}</p>
-          <p class="modal-sub" style="margin: 6px 0;">
-            Tire uma foto nítida do documento e envie. Se precisar de mais de uma (frente e verso, por exemplo), dá para juntar até 5. A sua solicitação volta para a análise.
-          </p>
-          <input ref="inputDocPedido" type="file" accept="image/*" multiple hidden data-test="doc-pedido-arquivo" @change="onPickDocumentoPedido" />
-          <n-button type="primary" :loading="enviandoDocPedido" :disabled="enviandoDocPedido" data-test="doc-pedido-enviar" @click="inputDocPedido?.click()">
-            Enviar foto do documento
-          </n-button>
-        </n-alert>
-      </template>
-      <template v-else-if="podeSolicitar">
-        <n-divider style="margin: 12px 0;" />
-        <div class="form-central">
-          <div class="campo">
-            <div class="campo-titulo">Cadastro fiscal — qual destes você tem?</div>
-            <!-- A mesma pergunta do perfil. Sem botão próprio aqui: grava
-                 sozinho ao marcar, e o botão do fim confere (salvarAgora). -->
-            <div class="fiscal-caixa">
-              <CadastroFiscalForm
-                ref="fiscalRef"
-                endpoint="/auth/perfil/cadastro-fiscal"
-                :rascunho="rascunhoFiscal"
-                sem-botao
-                @salvo="onCadastroFiscalSalvo"
-              />
-            </div>
-            <span v-if="errosPasso.fiscal" class="passo-erro" data-test="erro-fiscal">{{ errosPasso.fiscal }}</span>
-          </div>
-
-          <div class="campo">
-            <div class="campo-titulo">Documentos</div>
-            <p class="modal-sub">
-              Anexe um <strong>documento de identificação com foto</strong> (RG ou
-              CNH) e o seu <strong>CPF</strong>.
-            </p>
-            <!-- Prévia de cada documento escolhido (2026-12-20): a foto
-                 inteira, centrada, com teto de 320px e toque para ampliar,
-                 como a foto do pedido no card de Minhas compras. -->
-            <div v-for="(d, i) in docs" :key="d.imagem_id" class="doc-previa" data-test="doc-previa">
-              <img :src="d.preview" :alt="'Documento: ' + d.descricao" title="Toque para ampliar" data-lightbox @error="d.preview = ''" />
-              <span v-if="!d.preview" class="doc-previa-sem" data-test="doc-previa-sem">📎 {{ d.descricao }} (enviado)</span>
-              <n-button size="tiny" type="error" ghost :disabled="confirmando" data-test="doc-remover" @click="docs.splice(i, 1)">Remover</n-button>
-            </div>
-            <div class="docs-upload">
-              <label class="doc-add">
-                <input type="file" accept="image/*" hidden :disabled="uploadingDoc || confirmando" @change="onPickDocumento" />
-                <span v-if="uploadingDoc">…</span>
-                <span v-else>+ doc</span>
-              </label>
-            </div>
-            <span v-if="errosPasso.docs" class="passo-erro" data-test="erro-docs">{{ errosPasso.docs }}</span>
-          </div>
-
-          <div class="campo">
-            <n-input
-              v-model:value="observacao"
-              type="textarea"
-              :rows="2"
-              :maxlength="2000"
-              :disabled="confirmando"
-              placeholder="Observação (opcional): o que pretende vender, de onde vem a produção…"
-            />
-          </div>
-        </div>
-      </template>
-      <n-alert v-if="solicitacaoStatus === 'pendente'" type="info" style="margin-top: 8px;">
-        Sua solicitação está na fila da moderação. Você será notificado quando for revisada.
-      </n-alert>
       <n-alert v-if="rejectionReason" type="warning" style="margin-top: 8px;">
         <strong>Última revisão:</strong> {{ rejectionReason }}
       </n-alert>
@@ -227,35 +163,17 @@
       <!-- ── O único botão do formulário ── -->
       <div v-if="temOQueConfirmar" class="form-central confirmar-bloco">
         <n-button type="primary" block size="large" :loading="confirmando" :disabled="confirmando || uploadingDoc" data-test="onboarding-confirmar" @click="confirmarTudo">
-          {{ podeSolicitar ? 'Confirmar e enviar para revisão' : 'Confirmar' }}
+          {{ podeSolicitar ? 'Enviar pedido' : 'Confirmar' }}
         </n-button>
-        <p v-if="temErro" class="passo-erro" data-test="erro-geral">Confira os campos marcados em vermelho acima.</p>
-        <n-alert v-if="erroEnvio" type="error" :show-icon="false">{{ erroEnvio }}</n-alert>
+        <p v-if="temErro" role="alert" class="passo-erro" data-test="erro-geral">Confira as seções marcadas para revisão.</p>
+        <AvisoConfiguracao v-if="erroEnvio" tipo="alerta" tom="erro" data-test="erro-envio">{{ erroEnvio }}</AvisoConfiguracao>
       </div>
       <!-- Para quem prefere o formulário completo (mais endereços, cidades
            de entrega, despacho, privacidade dos contatos). -->
       <div class="form-central" style="margin-top: 10px;">
-        <n-button size="tiny" quaternary @click="irParaPerfil">Prefiro cadastrar pelo perfil completo</n-button>
+        <n-button size="small" quaternary @click="irParaPerfil">Abrir configurações do perfil</n-button>
       </div>
     </template>
-  </n-modal>
-
-  <!-- Pedido já enviado e nada mais a preencher (2026-12-23): em vez do
-       formulário, uma janela curta dizendo que é só aguardar. -->
-  <n-modal
-    :show="show && jaPediu && confirmado === null"
-    preset="card"
-    title="Quero vender na feirinha"
-    style="width: 92vw; max-width: 420px;"
-    data-test="onboarding-ja-pediu"
-    @update:show="(v: boolean) => emit('update:show', v)"
-  >
-    <div class="confirmado-corpo">
-      <div class="confirmado-marca">✓</div>
-      <p><strong>Pedido para vender na {{ NOME_DA_FEIRINHA }} enviado.</strong></p>
-      <p>Aguardando aprovação da moderação.</p>
-      <n-button type="primary" block data-test="onboarding-ja-pediu-ok" @click="emit('update:show', false)">Entendi</n-button>
-    </div>
   </n-modal>
 
   <!-- Confirmação do preenchimento (2026-12-13): janela própria, com um botão,
@@ -292,9 +210,13 @@
 </template>
 
 <script setup lang="ts">
+import SituacaoPedidoVenda from './SituacaoPedidoVenda.vue'
 import AvisoVendaEmTeste, { TITULO_VENDA_EM_TESTE } from './AvisoVendaEmTeste.vue'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ChatbubbleOutline, CubeOutline, LocationOutline, LogoWhatsapp, PersonOutline, ReceiptOutline, WalletOutline } from '@vicons/ionicons5'
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
+import SecaoPedidoVenda from './SecaoPedidoVenda.vue'
 import InputCpf from './InputCpf.vue'
 import InputChavePix from './InputChavePix.vue'
 import { useRouter } from 'vue-router'
@@ -334,7 +256,6 @@ interface TierStatus {
     } | null
   }
   receber: { liberado: boolean; pix_configurado: boolean }
-  categorias: { sementes_crioulas: boolean }
 }
 
 const props = defineProps<{ show: boolean }>()
@@ -375,7 +296,8 @@ const tier = ref<TierStatus | null>(null)
 // maioria de quem abre este modal); as faixas de grupo vêm em seguida.
 
 const solicitacao = computed(() => tier.value?.anunciar.solicitacao ?? null)
-const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
+const solicitacaoStatus = computed(() => solicitacao.value?.status ?? null)
+const emAnalise = computed(() => solicitacaoStatus.value === 'pendente' || solicitacaoStatus.value === 'aguardando_documento')
 // Teste fechado (D100): porta fechada para quem não foi convidado. Quem já
 // está aprovado ou tem pedido em andamento segue o fluxo normal.
 /** Fase de teste: ninguém paga mensalidade (2026-11-27). */
@@ -384,24 +306,20 @@ const inscricaoFechada = computed(() => {
   const a = tier.value?.anunciar
   if (!a?.teste_fechado?.ativo || a.teste_fechado.inscricao_aberta) return false
   if (a.requisitos.aprovado_como_vendedor) return false
-  return !['pendente', 'aguardando_documento'].includes(a.solicitacao?.status ?? '')
+  return !emAnalise.value
 })
 const rejectionReason = computed(() => tier.value?.anunciar.solicitacao?.rejection_reason ?? null)
 // D95 — resposta ao pedido de documento da moderação. Escolher o arquivo abre
 // a prévia ("é este mesmo?"); confirmando, a foto vai para o bucket privado e
 // a solicitação volta para a fila.
-const inputDocPedido = ref<HTMLInputElement | null>(null)
 const enviandoDocPedido = ref(false)
-async function onPickDocumentoPedido(e: Event) {
-  const input = e.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
+async function onPickDocumentoPedido(files: File[], accept: string) {
   const u = solicitacao.value
   if (files.length === 0 || !u || enviandoDocPedido.value) return
   try {
     const r = await enviarDocumentoPedido({
       files, rota: `/auth/vendedor/autorizacao/${u.id}/documento-pedido`, documento: u.documento_pedido,
-      accept: 'image/*', aoComecar: () => { enviandoDocPedido.value = true },
+      accept, aoComecar: () => { enviandoDocPedido.value = true },
     })
     if (!r.ok) { if (r.erro) message.error(r.erro); return }
     message.success('Documento enviado. Sua solicitação voltou para a análise da moderação.')
@@ -412,6 +330,7 @@ async function onPickDocumentoPedido(e: Event) {
 const docs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([])
 const observacao = ref('')
 const uploadingDoc = ref(false)
+const docInput = ref<HTMLInputElement | null>(null)
 // Mensagem do 422 do servidor (ex.: cadastro fiscal faltando) inline, não só toast.
 const erroEnvio = ref<string | null>(null)
 const cadastroFiscalRespondido = computed(() => tier.value?.anunciar.requisitos.cadastro_fiscal_respondido === true)
@@ -447,6 +366,8 @@ async function carregar(silencioso = false) {
         // Despacho já ligado, mas sem conta: a opção chega marcada, com o botão de conectar.
         if (tier.value?.anunciar.requisitos.despacho_sem_conta) despachoForm.value = true
         retomarRascunho()
+        mostraFiscal.value = !cadastroFiscalRespondido.value
+        secaoInicial.value = primeiraSecao()
       }
     } else message.error('Falha ao carregar seu status de vendedor')
   } catch { message.error('Erro de conexão') }
@@ -459,15 +380,12 @@ async function onPickDocumento(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  if (file.size > 5 * 1024 * 1024) {
-    message.error('Documento muito grande (máximo 5MB)')
-    input.value = ''
-    return
-  }
   uploadingDoc.value = true
   try {
     const form = new FormData()
+    // O tamanho vale depois da compressão: foto de celular costuma passar de 5 MB antes dela.
     const arquivo = await prepararArquivoParaEnvio(file)
+    if (arquivo.size > 5 * 1024 * 1024) { message.error('Documento muito grande (máximo 5MB)'); return }
     form.append('file', arquivo, arquivo.name)
     // Documento de identificação vai para o BUCKET PRIVADO (só a moderação
     // vê) — nunca pelo POST /imagens público. Preview local (object URL):
@@ -478,7 +396,8 @@ async function onPickDocumento(e: Event) {
       message.error(data?.error ?? 'Falha ao enviar documento')
       return
     }
-    docs.value.push({ imagem_id: data.imagem.id, descricao: file.name, preview: URL.createObjectURL(file) })
+    docs.value.push({ imagem_id: data.imagem.id, descricao: file.name, preview: file.type === 'application/pdf' ? '' : URL.createObjectURL(file) })
+    errosPasso.value.docs = null
   } catch { message.error('Erro ao enviar documento') }
   finally { uploadingDoc.value = false; input.value = '' }
 }
@@ -513,6 +432,9 @@ const confirmando = ref(false)
 const confirmado = ref<'pedido' | 'dados' | null>(null)
 const faltaConectarMelhorEnvio = ref(false)
 /** "Entendi": fecha a confirmação e o formulário junto. */
+// 2026-12-26: o botão voltar do celular fecha a janela "Pedido enviado" /
+// "Dados salvos", como o botão "Entendi".
+useBackButtonClose(computed({ get: () => confirmado.value !== null, set: (v) => { if (!v) fecharConfirmado() } }))
 function fecharConfirmado() {
   confirmado.value = null
   emit('update:show', false)
@@ -541,7 +463,7 @@ const entregaLocalForm = ref(false)
 const entregaLocalValorForm = ref<number | null>(null)
 /** "Envio por transportadora (Melhor Envio)". */
 const despachoForm = ref(false)
-const fiscalRef = ref<{ salvarAgora?: () => Promise<boolean>; lerRascunho?: () => RascunhoFiscal } | null>(null)
+const fiscalRef = ref<{ salvarAgora?: () => Promise<boolean>; lerRascunho?: () => RascunhoFiscal; erroLocal?: string | null } | null>(null)
 
 // ── Conectar o Melhor Envio sem perder o que foi digitado (D159) ────────────
 const conectandoMe = ref(false)
@@ -590,6 +512,8 @@ onBeforeUnmount(() => window.removeEventListener('pageshow', aoReaparecer))
 interface EnderecoDoCep { logradouro?: string | null; bairro?: string | null; localidade?: string | null; uf?: string | null }
 const enderecoDoCep = ref<EnderecoDoCep | null>(null)
 const buscandoCep = ref(false)
+/** Recusa da consulta do CEP. À parte dos erros de gravação, que não podem travar a próxima tentativa. */
+const erroCep = ref<string | null>(null)
 const cidadeDoCep = computed(() => {
   const e = enderecoDoCep.value
   return e?.localidade && e?.uf ? `${e.localidade} / ${e.uf}` : (e?.localidade || e?.uf || '—')
@@ -598,7 +522,7 @@ let buscaCep = 0
 async function onCep(texto: string) {
   const d = texto.replace(/\D/g, '').slice(0, 8)
   cepForm.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d
-  errosPasso.value.endereco = null
+  errosPasso.value.endereco = erroCep.value = null
   const minha = ++buscaCep
   if (d.length !== 8) { enderecoDoCep.value = null; buscandoCep.value = false; return }
   buscandoCep.value = true
@@ -607,9 +531,9 @@ async function onCep(texto: string) {
     const data = await r.json().catch(() => ({}))
     if (minha !== buscaCep) return
     if (r.ok) enderecoDoCep.value = data
-    else { enderecoDoCep.value = null; errosPasso.value.endereco = data?.error ?? 'CEP não encontrado' }
+    else { enderecoDoCep.value = null; errosPasso.value.endereco = erroCep.value = data?.error ?? 'CEP não encontrado' }
   } catch {
-    if (minha === buscaCep) { enderecoDoCep.value = null; errosPasso.value.endereco = 'Não foi possível consultar o CEP. Confira a conexão.' }
+    if (minha === buscaCep) { enderecoDoCep.value = null; errosPasso.value.endereco = erroCep.value = 'Não foi possível consultar o CEP. Confira a conexão.' }
   } finally { if (minha === buscaCep) buscandoCep.value = false }
 }
 
@@ -617,7 +541,7 @@ async function onCep(texto: string) {
 const podeSolicitar = computed(() => {
   const a = tier.value?.anunciar
   if (!a || a.requisitos.aprovado_como_vendedor) return false
-  return !['pendente', 'aguardando_documento'].includes(a.solicitacao?.status ?? '')
+  return !emAnalise.value
 })
 /** Há algum campo em aberto no formulário de cima? */
 const faltaCampo = computed(() => {
@@ -628,12 +552,26 @@ const faltaCampo = computed(() => {
 })
 const temOQueConfirmar = computed(() => podeSolicitar.value || faltaCampo.value)
 /** Pedido na fila e nenhum campo em aberto: a janela curta toma o lugar do formulário. */
-const jaPediu = computed(() => !loading.value && solicitacaoStatus.value === 'pendente' && !faltaCampo.value)
+const somentePedido = computed(() => !loading.value && emAnalise.value && !faltaCampo.value)
+const titulo = computed(() => {
+  if (somentePedido.value) return solicitacaoStatus.value === 'pendente' ? 'Pedido em análise' : 'Documento solicitado'
+  if (!loading.value && inscricaoFechada.value) return TITULO_VENDA_EM_TESTE
+  return 'Quero vender na feirinha'
+})
 
-/** Confere tudo antes de gravar qualquer coisa; preenche `errosPasso`. */
-function validarTudo(): boolean {
+const faltaEndereco = computed(() => !!tier.value && !tier.value.anunciar.requisitos.endereco_definido)
+const faltaWhatsapp = computed(() => !!tier.value && !tier.value.anunciar.requisitos.whatsapp_cadastrado)
+const faltaEntrega = computed(() => !!tier.value && !tier.value.anunciar.requisitos.entrega_configurada)
+const faltaPix = computed(() => !!tier.value && !tier.value.receber.pix_configurado)
+/** O documento é pedido em toda solicitação, então a parte aparece mesmo com nome e CPF prontos. */
+const mostraPessoa = computed(() => !!tier.value && (podeSolicitar.value || faltaNome.value || !tier.value.anunciar.requisitos.cpf_valido))
+/** O cadastro fiscal grava sozinho ao marcar: fica à vista até fechar, para dar tempo de trocar a opção. */
+const mostraFiscal = ref(false)
+
+/** O que falta em cada campo, antes de gravar qualquer coisa. */
+const pendencias = computed<Record<string, string | null>>(() => {
   const t = tier.value
-  if (!t) return false
+  if (!t) return {}
   const r = t.anunciar.requisitos
   const e: Record<string, string | null> = {}
   if (faltaNome.value && nomeForm.value.trim().length < 2) e.nome = 'Informe o seu nome'
@@ -644,7 +582,7 @@ function validarTudo(): boolean {
   }
   if (!r.endereco_definido) {
     if (cepForm.value.replace(/\D/g, '').length !== 8) e.endereco = 'Informe o CEP (8 dígitos)'
-    else if (errosPasso.value.endereco) e.endereco = errosPasso.value.endereco
+    else if (erroCep.value) e.endereco = erroCep.value
   }
   if (!r.whatsapp_cadastrado) {
     const d = somenteDigitos(whatsappForm.value)
@@ -658,9 +596,62 @@ function validarTudo(): boolean {
     e.entrega = 'Marque ao menos uma forma de entrega'
   }
   if (podeSolicitar.value && docs.value.length === 0) e.docs = 'Anexe ao menos um documento'
-  errosPasso.value = e
-  return !Object.values(e).some(Boolean)
+  if (podeSolicitar.value && mostraFiscal.value && !cadastroFiscalRespondido.value && !fiscalRef.value?.lerRascunho?.().opcao) e.fiscal = 'Responda o cadastro fiscal: marque uma das opções e informe o documento'
+  return e
+})
+
+// ── Partes que abrem e fecham (o mesmo desenho do "Vender pelo grupo") ──────
+const formulario = ref<HTMLElement | null>(null)
+const campos = {
+  pessoa: ['nome', 'cpf', 'docs'],
+  contato: ['endereco', 'whatsapp'],
+  entrega: ['entrega'],
+  pagamento: ['pix'],
+  fiscal: ['fiscal'],
 }
+type Secao = keyof typeof campos
+const secaoInicial = ref<Secao | null>(null)
+function primeiraSecao(): Secao | null {
+  // Voltando do Melhor Envio, ou com a conta desconectada: direto na entrega.
+  if (despachoForm.value && faltaEntrega.value && melhorEnvio.value.disponivel) return 'entrega'
+  if (mostraPessoa.value) return 'pessoa'
+  if (faltaEndereco.value || faltaWhatsapp.value) return 'contato'
+  if (faltaEntrega.value) return 'entrega'
+  if (faltaPix.value) return 'pagamento'
+  return podeSolicitar.value && mostraFiscal.value ? 'fiscal' : null
+}
+function estadoSecao(secao: Secao) {
+  return {
+    aberta: secaoInicial.value === secao,
+    erro: campos[secao].some((campo) => errosPasso.value[campo]),
+    pronta: secao === 'fiscal' ? cadastroFiscalRespondido.value && !fiscalRef.value?.erroLocal
+      : !campos[secao].some((campo) => pendencias.value[campo])
+        && !(secao === 'contato' && buscandoCep.value)
+        && !(secao === 'entrega' && despachoForm.value && !melhorEnvio.value.conectada),
+  }
+}
+/** Abre a primeira parte com erro e leva até ela. */
+async function revelarErro() {
+  await nextTick()
+  const secao = formulario.value?.querySelector<HTMLDetailsElement>('details.secao-pedido.erro')
+  if (!secao) return
+  secao.open = true
+  const cabecalho = secao.querySelector('summary')
+  cabecalho?.focus({ preventScroll: true })
+  cabecalho?.scrollIntoView?.({ block: 'nearest' })
+}
+/** Um campo recusado para tudo antes do pedido: sem esta frase parecia que ele tinha ido. */
+function avisarNaoEnviado() {
+  if (podeSolicitar.value) erroEnvio.value = 'O pedido ainda não foi enviado à moderação. Corrija o que está em vermelho e confirme de novo.'
+}
+// Corrigiu o campo: o erro dele sai (também o que veio do servidor).
+watch(nomeForm, () => { errosPasso.value.nome = null })
+watch(cpfForm, () => { errosPasso.value.cpf = null })
+watch(complementoForm, () => { if (enderecoDoCep.value) errosPasso.value.endereco = null })
+watch(whatsappForm, () => { errosPasso.value.whatsapp = null })
+watch([pixForm, pixTipoForm], () => { errosPasso.value.pix = null })
+watch([entregaRetiradaForm, entregaLocalForm, entregaLocalValorForm, despachoForm], () => { errosPasso.value.entrega = null })
+watch(() => fiscalRef.value?.lerRascunho?.().opcao, () => { errosPasso.value.fiscal = null })
 
 /** Uma gravação: devolve se deu certo; a recusa do servidor vai para o campo. */
 async function gravar(campo: string, fn: () => Promise<Response>): Promise<boolean> {
@@ -677,7 +668,8 @@ async function confirmarTudo() {
   const t = tier.value
   if (!t || confirmando.value) return
   erroEnvio.value = null
-  if (!validarTudo()) return
+  errosPasso.value = { ...pendencias.value }
+  if (temErro.value) { avisarNaoEnviado(); return revelarErro() }
   const r = t.anunciar.requisitos
   confirmando.value = true
   let ok = true
@@ -722,7 +714,7 @@ async function confirmarTudo() {
     if (ok) {
       faltaConectarMelhorEnvio.value = despachoForm.value && melhorEnvio.value.disponivel && !melhorEnvio.value.conectada
       confirmado.value = enviouPedido ? 'pedido' : 'dados'
-    } else message.error(erroEnvio.value ?? 'Não deu para salvar tudo. Veja o campo em vermelho.')
+    } else if (temErro.value) { avisarNaoEnviado(); await revelarErro() }
   } finally { confirmando.value = false }
 }
 /** Recusa local da chave por tipo — formato, não titularidade. */
@@ -748,79 +740,73 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
 </script>
 
 <style scoped lang="sass">
-// D95: a mensagem que a moderação escreveu, com as quebras de linha dela.
-.doc-pedido-mensagem
-  margin: 6px 0 0
-  white-space: pre-wrap
-  overflow-wrap: anywhere
+// O mesmo desenho do "Vender pelo grupo" (GrupoVendedorOnboarding.vue).
+.intro
+  margin-bottom: 12px
 
-.passo-erro
-  display: block
-  font-size: 0.8rem
-  color: #e88080
-
-// Formulário único: uma coluna só, no meio do modal.
 .form-central
   display: flex
   flex-direction: column
-  align-items: stretch
-  gap: 16px
-  width: 100%
-  max-width: 340px
-  margin: 0 auto
-  text-align: center
-
-.campo
-  display: flex
-  flex-direction: column
-  align-items: stretch
-  gap: 6px
-
-  .modal-sub
-    margin: 0
-
-  &.ok
-    .campo-titulo::before
-      content: '✓ '
-      color: #63e2b7
-
-.campo-titulo
-  font-weight: 700
-  font-size: 0.9rem
-
-// As caixinhas ficam alinhadas entre si, e o conjunto fica no meio.
-.entrega-opcoes
-  display: inline-flex
-  flex-direction: column
-  align-items: flex-start
-  align-self: center
-  gap: 6px
+  gap: 10px
   text-align: left
+  :deep(.n-input-number)
+    width: 100%
 
-.aviso-despacho
-  font-size: 0.8rem
+.modal-sub, .passo-erro
+  font-size: .86rem
   line-height: 1.45
-  text-align: left
-  padding: 8px 10px
-  border-radius: 6px
-  border: 1px solid rgba(112, 192, 232, 0.35)
-  background: rgba(112, 192, 232, 0.08)
-  p
-    margin: 0 0 8px
-    &:last-child
-      margin-bottom: 0
+  color: #c4ccd1
+  margin: 0
 
-.conectar-me
+.passo-erro
+  color: #ffaaaa
+
+.endereco
+  display: grid
+  gap: 2px
+
+.entrega-opcoes
   display: flex
-  width: fit-content
-  margin: 0 auto 8px
+  flex-direction: column
+  gap: 6px
+  .n-checkbox
+    border-radius: 9px
+    padding: 10px
+    background: #ffffff08
+    &.n-checkbox--checked
+      background: color-mix(in srgb, var(--janela-destaque) 9%, transparent)
 
-.fiscal-caixa
-  text-align: left
+.observacao
+  summary
+    display: flex
+    align-items: center
+    gap: 8px
+    min-height: 42px
+    padding: 0 4px
+    cursor: pointer
+    list-style: none
+    color: #c4ccd1
+    font-size: .87rem
+    &::-webkit-details-marker
+      display: none
+    &:hover, &:focus-visible
+      color: var(--janela-destaque)
+    svg
+      width: 18px
+  &[open] summary
+    color: var(--janela-destaque)
 
 .confirmar-bloco
-  margin-top: 16px
+  margin-top: 12px
   gap: 8px
+  text-align: center
+
+.campo-titulo
+  font-weight: 600
+  font-size: .95rem
+
+.conectar-me
+  margin: 10px 0
 
 .confirmado-corpo
   display: flex
@@ -851,55 +837,6 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
   .modal-sub
     margin: 0
 
-.tier-bloco
-  margin-bottom: 10px
-
-.tier-titulo
-  display: flex
-  align-items: center
-  gap: 8px
-  font-weight: 700
-  margin-bottom: 4px
-
-.tier-lista
-  list-style: none
-  margin: 0
-  padding-left: 30px
-
-  li
-    font-size: 0.85rem
-    opacity: 0.75
-    &::before
-      content: '○ '
-    &.ok
-      opacity: 1
-      &::before
-        content: '✓ '
-        color: #63e2b7
-// Faixas de preço: linhas informativas, não itens de checklist — bolinha
-// neutra no lugar do ✓/○ de requisito.
-.preco-faixas li,
-.preco-faixas li.ok
-  opacity: 0.85
-  &::before
-    content: '• '
-    color: inherit
-
-.campo-label
-  font-weight: 700
-  margin-bottom: 6px
-
-.modal-sub
-  font-size: 0.8rem
-  opacity: 0.7
-  margin: 0 0 8px
-
-.docs-upload
-  display: flex
-  flex-wrap: wrap
-  justify-content: center
-  gap: 8px
-
 // Prévia do documento: o mesmo desenho da foto do pedido no card de Minhas
 // compras (`.conferencia-foto-midia`): centrada, teto de 320px, cantos
 // arredondados, toque para ampliar (data-lightbox → FotoLightbox).
@@ -923,16 +860,4 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
   font-size: 0.85rem
   opacity: 0.8
   overflow-wrap: anywhere
-
-.doc-add
-  width: 64px
-  height: 64px
-  border: 1px dashed rgba(128, 128, 128, 0.6)
-  border-radius: 6px
-  display: flex
-  align-items: center
-  justify-content: center
-  cursor: pointer
-  font-size: 0.8rem
-  opacity: 0.8
 </style>

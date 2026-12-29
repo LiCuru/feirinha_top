@@ -66,7 +66,7 @@
             <n-button type="info" ghost size="small" v-if="f.ativa" :loading="ocupada === `buscar:${f.id}`" :disabled="!ligada" data-test="feirinha-buscar" @click="buscar(f)">Buscar agora</n-button>
             <n-button type="error" ghost size="small" v-if="f.ativa" data-test="feirinha-cortar" @click="abrirCorte(f)">Cortar</n-button>
             <n-button type="info" ghost size="small" v-else :loading="ocupada === `religar:${f.id}`" data-test="feirinha-religar" @click="religar(f)">Religar</n-button>
-            <ConfirmarAntes titulo="Tirar da lista?" positive-text="Tirar da lista" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(f)">
+            <ConfirmarAntes titulo="Tirar da lista?" positive-text="Tirar da lista" :positive-button-props="{ type: 'error' }" @positive-click="remover(f)">
               <template #trigger>
                 <n-button type="error" ghost size="small" :loading="ocupada === `remover:${f.id}`" data-test="feirinha-remover">Tirar da lista</n-button>
               </template>

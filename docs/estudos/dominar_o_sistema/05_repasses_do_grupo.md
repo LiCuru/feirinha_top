@@ -20,7 +20,6 @@ pessoa, com comprovante, e tem trava e alerta quando atrasa.
 ## Caminho no código
 - Rotas (lente/admin de grupo): `/auth/grupos/:grupoId/repasses/pendencias`, `/por-pessoa`,
   `/atraso` (`API/src/index.ts:987+`) → `src/services/marketplace/grupoRepasseService.ts`.
-- Moderação: `/auth/moderacao/repasses-atrasados` (`index.ts:992`).
 - Financeiro da plataforma (outro nível): `/auth/financeiro/repasses` (`index.ts:1046`).
 
 ## Experiência do usuário e jornada
@@ -41,7 +40,8 @@ não cair na conta, eu aviso". O que o gestor sente: "tenho a lista do que devo 
   comprovante); o que desfaz o "pago" é a contestação dele.
 - A contestação tem prazo: 15 dias do comprovante (D91), com um aviso 5 dias antes. Depois
   disso o lote sela. Lote sem comprovante não tem prazo.
-- Atraso > 30 dias → alerta à moderação/gestora + trava de anúncio do grupo.
+- Mais de 15 dias depois do vencimento → aviso a quem paga e a quem espera. Não trava as
+  vendas e não chama a moderação (D174).
 - Quinhão por pessoa pode ir para `grupo_pessoa` sem conta (modelo gestora-cêntrico).
 - Comprovante de repasse mora no bucket privado, servido por proxy autenticado.
 

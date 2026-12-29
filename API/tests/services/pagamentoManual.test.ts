@@ -6,8 +6,6 @@ import { ProdutoVendaService } from '../../src/services/marketplace/produtoVenda
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { CompraBloqueioService } from '../../src/services/marketplace/compraBloqueioService';
-import { CompraQuarentenaService } from '../../src/services/marketplace/compraQuarentenaService';
-import { UsuarioSuspensaoService } from '../../src/services/user/usuarioSuspensaoService';
 import { ProdutoVendaService as PVS } from '../../src/services/marketplace/produtoVendaService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
@@ -840,7 +838,7 @@ describe('freios contra comprovante falso que trava estoque (D56)', () => {
         const r: any = await CompraService.anexarComprovante(c.id, comprador.id, img.id);
         return { c, comprovanteId: r.pix.comprovante.id as string };
     }
-    /** Segundo vendedor, com chave Pix e retirada, para o teste da quarentena. */
+    /** Segundo vendedor, com chave Pix e retirada, para o teste das recusas de vendedores distintos. */
     async function outroVendedor() {
         const v = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
         await enderecoEm(v.id, '01310-300');
@@ -928,42 +926,24 @@ describe('freios contra comprovante falso que trava estoque (D56)', () => {
         await CompraService.recusarComprovantePix(c.id, r3.pix.comprovante.id, vendedor.id, 'valor_diferente');
         expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('cancelado');
         expect(await livres(p.default_tipo_id)).toBe(3);
-        // Um vendedor só não põe ninguém em quarentena.
-        expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(false);
         // Depois de cancelado, não entra mais comprovante.
         const img4 = await imagemDe(comprador.id);
         await expect(CompraService.anexarComprovante(c.id, comprador.id, img4.id)).rejects.toThrow(/aguarda pagamento/);
     });
 
-    it('recusa por dois vendedores distintos põe o comprador em quarentena: pedidos presos cancelados, checkout barrado, reversível pela moderação', async () => {
+    // D178 (2026-12-27): a quarentena automática saiu.
+    it('recusas de dois vendedores distintos não travam as compras de ninguém', async () => {
         const { v: vendedor2, tipoId: tipo2 } = await outroVendedor();
         try {
             const p1 = await novoProdutoComum();
             const { c: c1, comprovanteId: cp1 } = await pedidoComComprovante(p1.default_tipo_id, 1);
             const { c: c2, comprovanteId: cp2 } = await pedidoComComprovante(tipo2, 1);
             await CompraService.recusarComprovantePix(c1.id, cp1, vendedor.id, 'nao_esta_no_extrato');
-            expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(false);
             await CompraService.recusarComprovantePix(c2.id, cp2, vendedor2.id, 'nao_esta_no_extrato');
-            expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(true);
-            // Os dois pedidos presos (com recusa) foram cancelados e o estoque voltou.
-            for (const id of [c1.id, c2.id]) {
-                expect((await prisma.compra.findUnique({ where: { id }, select: { status: true } }))?.status).toBe('cancelado');
-            }
-            expect(await livres(p1.default_tipo_id)).toBe(3);
-            // Aviso ao comprador, sem a palavra "golpe".
-            const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: comprador.id, tipo: 'compra_quarentena' } });
-            expect(aviso?.corpo).toMatch(/2 vendedores/);
-            expect(aviso?.corpo).not.toMatch(/golpe/i);
-            // Checkout e compra avulsa barrados; o carrinho (sem pedido) continua livre.
+            for (const id of [c1.id, c2.id]) expect((await prisma.compra.findUnique({ where: { id }, select: { status: true } }))?.status).toBe('pending');
             const p3 = await novoProdutoComum();
-            await expect(CompraService.createFromCart(comprador.id, linha(p3.default_tipo_id, 1), endereco.id)).rejects.toThrow(/suspensas temporariamente/);
-            await expect(CompraService.create(comprador.id, { produto_unidade_tipo_id: p3.default_tipo_id, quantidade: 1, endereco_id: endereco.id })).rejects.toThrow(/suspensas temporariamente/);
-            // A moderação libera, com motivo e rastro.
-            await CompraQuarentenaService.liberar(comprador.id, vendedor2.id, 'Conferido: chave Pix digitada errada, boa fé.');
-            expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(false);
             const [c3]: any[] = await CompraService.createFromCart(comprador.id, linha(p3.default_tipo_id, 1), endereco.id);
             expect(c3.status).toBe('pending');
-            expect(await prisma.adminActionLog.count({ where: { admin_id: vendedor2.id, action: 'liberar_quarentena_compra', target_id: comprador.id } })).toBe(1);
         } finally { await limparExtra([vendedor2.id]); }
     });
 
@@ -1024,16 +1004,6 @@ describe('freios contra comprovante falso que trava estoque (D56)', () => {
         expect((await prisma.compra.findUnique({ where: { id: pago.id }, select: { status: true } }))?.status).toBe('pago');
         expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('cancelado');
         expect(await prisma.denuncia.count({ where: { denunciante_id: vendedor.id, usuario_id: comprador.id } })).toBe(1);
-    });
-
-    it('suspender a conta cancela os pedidos pendentes dela e devolve o estoque', async () => {
-        const p = await novoProdutoComum();
-        const { c } = await pedidoComComprovante(p.default_tipo_id, 3);
-        expect(await livres(p.default_tipo_id)).toBe(0);
-        await UsuarioSuspensaoService.suspender(comprador.id, vendedor.id, 'Comprovantes falsos em série.');
-        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('cancelado');
-        expect(await livres(p.default_tipo_id)).toBe(3);
-        await UsuarioSuspensaoService.reativar(comprador.id, vendedor.id, 'teste');
     });
 
     it('moderação abre o comprovante de um pedido alheio, com registro; terceiro comum não', async () => {

@@ -2829,8 +2829,10 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   não some com a variável de ambiente, então a regra nova é: **só entra
   credencial da API Pix do Banco Central com permissão de criar e ler
   cobrança**; o sistema lê as permissões que o banco concedeu e recusa a
-  ligação se houver qualquer outra (ou se o banco não as informar, salvo
-  `PIX_BANCO_ACEITAR_SEM_ESCOPOS=true`). Carteira com token único (Mercado
+  ligação se houver qualquer outra. **Atualização de 26/12/2026** — cada
+  token precisa declarar as duas permissões. Só se admite também
+  `webhook.write` com aviso configurado (D164). Removidas as exceções por
+  variável de ambiente. Carteira com token único (Mercado
   Pago) fica de fora por isso. **Desenho:** um grupo e uma conta por
   instalação (`PIX_BANCO_GRUPO_ID`, `PIX_BANCO_CHAVE`); sem tela, sem rota de
   configuração, sem tabela de credencial; nenhuma lista de bancos no código
@@ -3803,3 +3805,396 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   `revisaoSeguranca2026-12-21.test.ts`. **Não conferido:** nada disto no
   celular; o modo cookie (produção) só por leitura e testes, nunca num
   servidor de verdade.
+- **D163 — O aviso "a moderação pediu um documento" abre a janela que pede o
+  documento, também para o grupo (2026-12-24, pedido dela).** Quando a
+  moderação pede um documento num pedido de venda, quem pediu recebe o aviso
+  (sino e celular) e o toque abre a janela onde se envia a foto. Para a
+  **pessoa** isso já existia desde a D95 (`/mercado?vender=1` abre o "Quero
+  vender"); o que mudou é que a janela agora rola sozinha até o pedido da
+  moderação, que fica no fim do formulário. Para o **grupo** o aviso só
+  aparecia no sino e o toque não levava a lugar nenhum: agora ele leva
+  `dados.evento = 'documento_pedido'`, ganha destino (o mesmo endereço, na
+  lente do grupo, onde o Mercado abre o "Vender pelo grupo") e, por ter
+  destino, também chega ao celular. **Escolha minha, a confirmar:** o aviso
+  do grupo continua indo só para quem fez o pedido de venda, embora qualquer
+  pessoa que administra o grupo possa enviar o documento.
+  **Como foi conferido:** testes do servidor (destino e lente do aviso do
+  grupo) e das telas. **Não conferido:** no celular; aviso de celular de
+  verdade.
+- **D164 — Aviso do banco (webhook) no Pix conferido pelo banco (2026-12-25,
+  decisão dela, fora do congelamento).** Motivo, nas palavras dela: quando a
+  pessoa paga, o sistema dizer sozinho que ela pagou "traz satisfação para
+  quem pagou". Até aqui (D123) nada de fora chamava o servidor: ele
+  perguntava ao banco de minuto em minuto. Agora a conta que tiver
+  `PIX_BANCO_<n>_WEBHOOK_SEGREDO` também recebe o aviso do banco em
+  `POST /pix-banco/aviso/<segredo>`, e o pedido fecha em um ou dois segundos.
+  **A regra que não mudou:** o aviso não prova nada. Dele só se aproveitam os
+  `txid`; para cada um, o servidor faz ao banco a pergunta de sempre, e é a
+  resposta do banco que dá a baixa (raciocínio dela, que eu confirmei: aviso
+  falso não marca pedido como pago, e limite de requisições segura a
+  enxurrada). A pergunta de minuto em minuto continua ligada.
+  **Escolhas minhas, a confirmar:** segredo no caminho do endereço (32 a 128
+  caracteres, um por conta) e tirado da URL antes de qualquer log; 404 para
+  segredo errado e bloqueio do IP depois de 20 erros em um minuto; só
+  cobrança aberta e da própria conta é conferida; uma consulta ao banco a
+  cada 3 s por pedido, com o aviso que chega dentro da janela agendado para o
+  fim dela; até 20 `txid` por aviso; o servidor cadastra o endereço no banco
+  sozinho a cada partida (`PUT /webhook/{chave}`), o que pede a permissão
+  `webhook.write` na credencial; sem a permissão ou sem o endereço público a
+  conta segue ligada, só sem aviso; a conferência do certificado do banco
+  (mTLS) fica por conta do proxy de quem instala, fora do código; a tela do
+  Pix confere na hora quando chega o aviso "Pagamento confirmado" pelo canal
+  do sino. **O que muda de risco:** uma rota pública a mais e uma permissão a
+  mais na credencial (`webhook.write` não move dinheiro, mas permite desviar
+  os avisos da conta para outro endereço).
+  **Como foi conferido:** 10 testes novos do servidor (29 no arquivo) e a rota
+  chamada no servidor de desenvolvimento com segredo errado (404, sem o
+  segredo no log). **Não conferido:** com banco de verdade (nem o Efí); com o
+  banco de mentira pela tela; no celular; os pontos do Efí marcados como não
+  confirmados na seção 14 do guia.
+- **D165 — Alterar o que já está preenchido nas configurações exige 2FA; a
+  chave Pix do grupo é de quem gerencia as finanças (2026-12-25, pedido
+  dela).** Duas regras.
+  **(1) Segundo fator.** Nas configurações do perfil e do grupo, mudar ou
+  apagar uma informação que já está preenchida só passa se a conta de quem
+  altera tem a verificação em duas etapas cadastrada (por aplicativo ou por
+  e-mail). Preencher pela primeira vez é livre, e salvar o mesmo valor não
+  conta como alteração. "Já preenchido" é conferido no banco de dados, não no
+  que a tela manda. Vale para: nome, descrição, @, horários, CPF e chave Pix,
+  formas de entrega, foto, cadastro fiscal, endereços, WhatsApp e redes
+  sociais, da pessoa e do grupo, mais CNPJ, vitrine pública, dia do repasse e
+  comissão do grupo.
+  **(2) Quem pode, no grupo.** A chave Pix e o dia do repasse passam a pedir
+  `financeiro / gerenciar` (antes pediam `perfil / gerenciar`); a comissão já
+  pedia. O resto das configurações do grupo segue com `perfil / gerenciar`,
+  acesso que já existia no banco e no catálogo de permissões, por isso o SQL
+  canônico não mudou.
+  **Escolhas minhas, a confirmar:** "2FA cadastrado" é ter o 2FA ligado na
+  conta, sem pedir um código novo a cada alteração; quem criou o grupo e quem
+  tem `perfil / gerenciar` continuam passando também no que é do financeiro
+  (regra do sistema inteiro); opção de ligar e desligar conta como vazia
+  quando está desligada (ligar é livre, desligar pede 2FA); em listas
+  (endereços, WhatsApp, redes), o primeiro item é livre e daí em diante
+  acrescentar, apagar, tornar público ou privado e escolher o principal pedem
+  2FA; cadastro fiscal já respondido conta sempre como alteração; a exigência
+  fica nas rotas (`middleware/doisFatoresParaAlterar.ts`), antes da senha
+  pedida na troca da chave Pix (A04-1), que continua; chave
+  `DOIS_FATORES_EXIGIR=false` só para desenvolvimento e teste, recusada em
+  produção.
+  **Ficou de fora:** convidar e tirar pessoas do grupo e mudar acessos;
+  conectar e desconectar o Melhor Envio; pedido de correção de CPF; troca de
+  senha e de e-mail (têm caminho próprio). A tela de configurações do grupo
+  não mudou: quem tem só `financeiro / gerenciar` passa no servidor, mas pode
+  não ver o campo da chave Pix.
+  **Como foi conferido:** 8 testes novos do servidor (regra do vazio, pessoa,
+  grupo, chave de desenvolvimento, autorização da chave Pix) e as suítes de
+  grupo, segurança e autenticação. **Não conferido:** na tela nem no celular.
+- **D166 — Confirmação por código antes das ações sensíveis, senha para quem
+  entrou pelo Google e 2FA ligado sozinho para quem vende (2026-12-25, pedido
+  dela, no mesmo dia da D165).**
+  **(1) Cadastrar senha.** Quem entrou pelo Google e não tem senha ganha, em
+  Configurações do perfil → Senha, o formulário "Cadastrar senha". O servidor
+  pede o código mandado ao e-mail da conta.
+  **(2) Senha para vender ou ter grupo.** Pedir para vender (pessoa ou grupo)
+  e criar grupo só passam com senha cadastrada. Sem senha, uma janela explica
+  e leva à seção Senha.
+  **(3) 2FA automático.** Quando o pedido para vender ou a criação do grupo dá
+  certo e a conta não tinha 2FA, o sistema liga o 2FA por e-mail e uma janela
+  avisa, dizendo o motivo.
+  **(4) Confirmação por código.** Ter o 2FA ligado deixou de bastar: antes da
+  ação, a pessoa digita um código do segundo fator. A confirmação vale 10
+  minutos e só para a sessão que confirmou. Pedem o código: toda alteração
+  de algo já preenchido nas configurações do perfil e do grupo (a regra da
+  D165, agora com código); trocar a senha; pedir a exclusão da conta; ligar o
+  2FA de aplicativo (só o código do e-mail serve, além da senha); cadastrar a
+  primeira senha (só o código do e-mail); e, para quem vende, desligar os
+  avisos do aparelho.
+  **(5) Senha junto.** Exclusão da conta, troca da chave Pix e cadastro
+  fiscal já respondido pedem senha e código. Conta sem senha recebe o aviso
+  do item 2.
+  **Escolhas minhas, a confirmar:** a janela de 10 minutos (em vez de um
+  código a cada campo salvo); cinco códigos errados travam por 15 minutos; o
+  2FA ligado sozinho é o por e-mail; a primeira vez preenchendo continua
+  livre, inclusive Pix e cadastro fiscal (regra da D165); conta sem nenhum
+  2FA troca a senha e pede a exclusão confirmando pelo e-mail (o e-mail da
+  conta já é verificado); "quem vende" = pediu para vender (em análise ou
+  aprovado) ou criou grupo; em "Avisos", só desligar pede confirmação; a
+  confirmação fica em memória (reiniciar a API pede o código de novo).
+  **Ficou de fora, e importa:** o login pelo Google não passa pelo 2FA (já
+  era assim): para quem entra pelo Google, o 2FA ligado sozinho só vale
+  quando a pessoa entra com e-mail e senha; o que protege essa conta no dia a
+  dia é a confirmação por código do item 4. Também não impedi quem vende de
+  desligar o 2FA depois.
+  **Como foi conferido:** 15 testes do servidor nos portões (7 novos), 4
+  testes da tela (repetição do pedido e avisos) e as suítes de autenticação,
+  grupo, segurança, pedido de venda e telas de perfil e grupo. **Não
+  conferido:** nenhuma janela foi vista na tela; e-mail do código de verdade;
+  celular.
+- **D167 — O código fica só onde há dinheiro, contato ou identidade; quem só
+  compra confirma por e-mail; chave Pix numa janela só (2026-12-25, decisão
+  dela sobre uma proposta minha, depois de conversarmos sobre o atrito para
+  quem tem pouca prática).** Três ajustes na D165/D166.
+  **(1) Menos lugares.** Deixam de pedir código e salvam direto: descrição,
+  foto (do perfil e do grupo), horários, formas de entrega (retirada, taxa,
+  cidades, despacho), vitrine pública, "anúncios viajam" e desligar os avisos
+  do aparelho. Continuam pedindo: chave Pix, CPF, cadastro fiscal, CNPJ, dia
+  do repasse, comissão, WhatsApp, redes sociais, endereços (inclusive tornar
+  público), nome e @, além de senha, exclusão da conta e 2FA de aplicativo.
+  **(2) Quem só compra.** Conta que não vende, não criou grupo e não tem 2FA
+  deixa de ser barrada nas configurações do próprio perfil: confirma com um
+  código mandado ao e-mail, sem ser obrigada a ligar o 2FA. Quem vende ou
+  criou grupo continua precisando do 2FA ligado. Nas configurações do GRUPO a
+  regra não afrouxou: sem 2FA ligado, não altera.
+  **(3) Chave Pix.** Código e senha são pedidos na mesma janela; com a senha
+  conferida ali, o serviço não pede de novo. A janela antiga só da senha
+  (A04-1) continua existindo para quando a exigência do 2FA está desligada
+  em desenvolvimento.
+  **Escolha minha, a confirmar:** a opção "é vendedor" do grupo (`is_vendedor`)
+  não estava em nenhuma das duas listas e ficou pedindo código.
+  **Decidido na mesma conversa, sem código:** o login pelo Google não pede
+  segundo fator (seria atrito para quem tem pouca prática), o 2FA não é
+  obrigatório para quem só compra, e quem vende pode desligar o 2FA (com ele
+  desligado, as configurações ficam travadas até religar).
+  **Como foi conferido:** 17 testes do servidor nos portões e as suítes de
+  autenticação, grupo e segurança; testes das telas de perfil e grupo. **Não
+  conferido:** na tela nem no celular.
+
+- **D168 — Banco do Pix só da lista do código, "copia e cola" conferido,
+  aviso quando a ligação da conta muda, e vigia das telas (2026-12-26).**
+  Pedido da operadora, fora da lista do congelamento, para diminuir o dano de
+  um servidor invadido ou de um arquivo de ambiente alterado.
+  - **Lista fixa de bancos.** `PIX_BANCO_<n>_URL_API` e `_URL_TOKEN` só valem
+    se o domínio estiver em `API/src/services/marketplace/pixBanco/bancosAceitos.ts`
+    (hoje, o Efí). Nenhuma variável amplia a lista. Outro banco entra no
+    código, com o domínio da API e o domínio das cobranças dele.
+  - **"Copia e cola" conferido antes de gravar.** Tem de ser um código Pix
+    bem formado, de cobrança (não de chave solta), apontando para um domínio
+    do mesmo banco. Recusado, o pedido cai no Pix com comprovante e o log diz
+    o motivo.
+  - **Aviso de mudança da ligação.** A cada partida, o servidor compara banco,
+    chave (só um resumo) e dono de cada conta com o último registro na trilha
+    da moderação; mudou, avisa a moderação no sino. A primeira vez só registra.
+  - **Vigia das telas.** `scripts/vigia-das-telas.sh` baixa os arquivos das
+    telas pelo endereço público, de fora do servidor, e compara com a lista
+    feita na construção.
+  **Limites:** quem troca o programa no servidor passa por cima das três
+  primeiras; o vigia só vê o que um visitante vê.
+  **Escolhas minhas, a confirmar:** os domínios aceitos para a cobrança do Efí
+  (`sejaefi.com.br`, `efipay.com.br`, `gerencianet.com.br`); o de Produção não
+  foi visto, só o de Homologação. O banco dos testes automáticos só é aceito
+  com `NODE_ENV=test`. O aviso vai só ao sino, sem push.
+  **Como foi conferido:** 36 testes do Pix pelo banco, incluindo um código
+  real de Homologação e códigos adulterados; o vigia ensaiado no próprio
+  computador com um arquivo alterado e um apagado. **Não conferido:** com o
+  banco de verdade (a conta de desenvolvimento não estava ligada), em tela,
+  nem num servidor.
+
+- **D169 — A entrega marcada por engano se desfaz, por 30 minutos e com
+  travas (2026-12-26).** Pedido da operadora, fora da lista do congelamento.
+  Até aqui "entregue" era a única etapa que não se desfazia, porque dispara o
+  prazo de arrependimento, a liberação do repasse e o aviso a quem comprou.
+  Mas marcar é um toque numa lista de pedidos parecidos, e o engano deixava o
+  pedido entregue sem ter sido.
+  - **Quem e quando:** quem pode marcar a entrega do pedido, até 30 minutos
+    depois da marcação. Dois lugares: em Vendas, desmarcando "Entregue", e
+    no Histórico de entregas, pelo botão "Desfazer entrega" na gaveta de
+    cada entrega (acrescentado no mesmo dia, a pedido dela).
+  - **Travas no servidor** (`CompraEntrega.desfazerEntrega`): nenhum repasse
+    do pedido pago; quem comprou não pediu devolução, não marcou "não recebi"
+    e não avaliou depois da marcação; não é despacho por transportadora.
+  - **Efeitos:** o pedido volta à etapa em que estava antes da entrega, a
+    data de liberação do repasse é apagada (regravada na nova entrega), quem
+    comprou recebe "A entrega foi marcada por engano", e o histórico guarda a
+    entrega e o desfazer, com quem fez cada um.
+  - **Na tela de confirmar a entrega:** aparecem a quantidade de itens e o
+    total do pedido, e o aviso de que o engano se desfaz por 30 minutos.
+  Fora da janela continua como antes: devolução ou "não recebi".
+  **Escolhas minhas, a confirmar:** os 30 minutos; o despacho (postagem com
+  etiqueta) fica de fora; o aviso de "entrega sem nota" já enviado à
+  moderação não é retirado quando a entrega é desfeita. Vendas e o Histórico
+  de entregas pedem acesso de quem vende ou de quem gerencia as entregas:
+  quem só tem a permissão de entregar não alcança o desfazer sozinho.
+  **Como foi conferido:** 130 testes do servidor (janela, repasse pago, "não
+  recebi", permissão, regravação da liberação) e 833 das telas. **Não
+  conferido:** na tela nem no celular.
+- **D170 — Gerenciar membros do grupo pede senha e código do 2FA
+  (2026-12-26).** Pedido da operadora, fora da lista do congelamento. Fecha o
+  "ficou de fora" da D165. Quem pegasse uma sessão aberta de uma gestora podia
+  dar a outra conta acesso às finanças do grupo, ou trocar a chave Pix de uma
+  pessoa do grupo.
+  - **O que pede:** convidar ou dar acesso; tirar acesso ou cancelar convite;
+    adicionar, alterar (nome, chave Pix, "produtora") e remover pessoa do
+    grupo; vincular e desvincular conta. São sete rotas em `API/src/index.ts`:
+    seis com `G2.membros` e a de tirar acesso com `G2.tirarAcesso`.
+  - **Como:** a conta precisa ter o 2FA ligado, e senha e código são pedidos
+    na mesma janela. Depois de confirmar, vale 10 minutos naquela sessão.
+  - **Tirar acesso ou cancelar convite pede toda vez** (pedido dela no mesmo
+    dia, ao testar): não aproveita a confirmação de outra ação, e cada
+    confirmação vale para uma retirada só, por até 1 minuto.
+    **Consequência:** quem confirma por e-mail esbarra no limite de envio de
+    códigos (1 por minuto, 3 a cada 10 minutos).
+  - **Remover uma pessoa do grupo fica nos 10 minutos** (decisão dela, no
+    mesmo dia): não pede a confirmação toda vez.
+  - **O que não pede:** ver membros, aceitar ou recusar convite, sair do
+    grupo e pedir acesso.
+  **Escolhas minhas, a confirmar:** aqui a primeira vez não é livre (o
+  primeiro convite já pede); a caixa "produtora" e o nome da pessoa também
+  pedem; os 10 minutos são os mesmos do resto do sistema.
+  **Não conferido:** na tela nem no celular.
+- **D171 — Comissão sem dia de repasse trava a aba Vendas do grupo
+  (2026-12-27).** Pedido da operadora, fora da lista do congelamento. Comissão
+  quer dizer que o restante da venda é de quem produziu; sem dia de repasse,
+  ninguém sabe quando essa parte é paga.
+  - **Regra** (`faltaRepasseParaComissao`, `API/src/utils/repasseCiclo.ts`):
+    comissão maior que 0% e menor que 100%, com o repasse não definido ou em
+    "Sem repasse".
+  - **No servidor:** a lista de vendas do grupo é recusada
+    (`REPASSE_NAO_CADASTRADO`); anunciar e aprovar anúncio também; "Sem
+    repasse" é recusado enquanto houver comissão. A comissão grava, e quem
+    administra ou cuida das finanças recebe um aviso no sino.
+  - **Nas telas:** janela ao salvar a comissão, aviso nas seções Repasse e
+    Comissão, e, no lugar da aba Vendas, a explicação com o caminho.
+  **Escolhas minhas, a confirmar:** "Sem repasse" conta como não cadastrado;
+  0% e 100% não travam; Entregas, baixa de pagamento, pedidos novos e os
+  arquivos de vendas (CSV, resumo do ano) não são travados no servidor; quem
+  tem só `financeiro / gerenciar` passa a poder mexer no dia do repasse na
+  tela, como o servidor já permitia (D165).
+  **Não conferido:** na tela nem no celular.
+- **D172 — Comissão e repasse são cadastrados juntos (2026-12-27).** Pedido da
+  operadora; muda parte da D171.
+  - **Tela:** um cartão "Comissão e repasse", com um botão Salvar. O repasse
+    deixa de gravar ao escolher o dia. Faltando um dos dois, nada grava e a
+    janela diz "Marque o dia do repasse" ou "Defina a comissão". O "Vender pelo
+    grupo" pede os dois juntos.
+  - **Servidor** (`oQueFaltaNoPar`): `PUT /auth/grupos/:id/comissao` recebe o
+    par e grava na mesma transação; um sem o outro é recusado
+    (`FALTA_COMISSAO`, `FALTA_REPASSE`), também em `PUT /auth/grupos/:id`.
+  - A trava da aba Vendas (D171) fica para grupos que já estavam com comissão
+    e sem dia. O aviso no sino saiu: a situação não nasce mais.
+  **Escolhas minhas, a confirmar:** 0% escrito conta como comissão definida e
+  combina com um dia de repasse; "Sem repasse" só com 0% ou 100%, e também
+  pede a comissão; grupos antigos com dia e sem comissão não são travados.
+  **Não conferido:** na tela nem no celular.
+- **D173 — Senha e 2FA em "Pix e vendas"; o interruptor do grupo passa a valer
+  (2026-12-27).** Pedido da operadora: senha e código para virar e deixar de
+  ser vendedor, e em todas as rotas da seção.
+  - **Pedem senha e código** (janela de 10 minutos): chave Pix da pessoa e do
+    grupo, agora também a primeira; trocar o CPF; pedir ou desistir da correção
+    do CPF; pedir para vender (pessoa e grupo). A comissão e o repasse, que já
+    pediam o código para trocar, passam a pedir também a senha.
+  - **"Vender pelo grupo" pede toda vez.** Antes o interruptor não gravava
+    nada. Desligar agora pausa os anúncios e trava anúncio novo; pedidos feitos
+    continuam. Ligar de novo não pede outra aprovação nem religa os anúncios.
+  - **Ficou de fora, com motivo:** o primeiro CPF (quem compra usa a mesma rota
+    ao fechar a compra) e o envio do documento de identidade (rota usada em
+    outras telas; a decisão é da moderação).
+  - **Em aberto:** a pessoa já aprovada não tem como deixar de vender sozinha;
+    o interruptor dela fica travado e só a moderação revoga.
+  **Não conferido:** na tela nem no celular.
+- **D174 — O repasse é do grupo: a plataforma avisa, não trava nem julga
+  (2026-12-27).** Pedido da operadora, pela autonomia dos grupos. Substitui a
+  suspensão da D48 e parte da D53.
+  - **Sem bloqueio por atraso.** Anunciar, aprovar, aparecer na vitrine e
+    receber pedido deixam de olhar o repasse. Sai o aviso "em 3 dias o grupo
+    para de vender". Ficam os lembretes (2 dias antes, no dia, 7 dias depois) e
+    o aviso de atraso aos 15 dias, a quem paga e a quem espera.
+  - **Sem arbitragem.** Sai a fila "Repasses" da Moderação, a rota dela e o
+    aviso à moderação. Ficam "Não recebi" e a recusa do comprovante: são
+    registro entre a pessoa e o grupo, sem decisão da plataforma.
+  - **Quanto cada pessoa ganha.** O cartão do pedido de grupo mostrava nome e
+    valor de cada produtor a quem comprava e a quem só via as vendas. Agora
+    mostra a soma. O valor de cada pessoa fica com ela e com quem o grupo
+    autorizou no financeiro.
+  - **Continua:** dia do repasse para anunciar (D53) e comissão junto com
+    repasse (D172). São cadastro, não punição por atraso.
+  - **A conferir com advogada:** a D53 apontava como risco da plataforma "saber
+    e não agir". Agora ela não é avisada, mas também não suspende. Termos 9.7 e
+    9.9 reescritos na versão ainda não publicada.
+  **Não conferido:** na tela nem no celular.
+- **D175 — Vender como pessoa e vender pelo grupo são separados na tela
+  (2026-12-27).** Pedido da operadora. No perfil pessoal, a área Vender só abre
+  com a autorização da pessoa, ou com anúncio ou venda própria em aberto.
+  Participar de grupo não abre mais. Vender, entregar e aprovar pelo grupo
+  ficam no perfil do grupo. O lembrete de nota fiscal passa a ser um por lado
+  (pessoa e cada grupo), e cada um abre no perfil certo.
+- **D176 — Pessoa e grupo pedem para vender em janelas iguais; documento pode
+  ser PDF (2026-12-27).** Pedido da operadora. O "Quero vender" passa a ter as
+  partes que abrem e fecham do "Vender pelo grupo", e o aviso de teste fechado
+  é o mesmo nos dois. Identidade, documentos do pedido e documento pedido pela
+  moderação aceitam foto ou PDF, sempre no armazenamento privado
+  (`documentos/`), servidos só pelo caminho autenticado. Do PDF se confere a
+  assinatura; diferente da foto, ele não é refeito, então os metadados dele
+  continuam no arquivo.
+- **D177 — Sementes crioulas sem moderação própria (2026-12-27).** Decisão da
+  operadora. A triagem passa para a autorização de venda (pessoa ou grupo): na
+  conversa pergunta-se se haverá sementes ou mudas e, se preciso, pede-se o
+  documento. Saem a fila, o formulário, as rotas `/auth/sementes/*` e a regra
+  na publicação. As tabelas `usuario_sementes_autorizacao*` e os registros
+  ficam, sem uso novo. **Limite aceito:** quem foi aprovado para outra coisa
+  pode anunciar sementes depois; resta a denúncia.
+- **D178 — Moderação sem suspensão nem quarentena; aba Notas fiscais
+  (2026-12-27).** Desenho da operadora. Substitui a quarentena de compra (D56),
+  a suspensão de conta (D101) e de grupo (D103) e o alerta fiscal imediato
+  (2026-12-22). As medidas passam a ser três: retirar o anúncio; **revogar a
+  autorização de venda** (pessoa ou grupo); **bloquear a conta para sempre**
+  (Segurança), para golpe.
+  - **Revogar** tira os anúncios do ar e cancela os pedidos sem pagamento e sem
+    comprovante, avisando quem comprou. Pedido pago ou com comprovante segue:
+    quem vende ainda entra, confere e entrega.
+    A área Vender continua abrindo para quem foi revogado (entregar, aceitar
+    devolução, reembolsar); só anúncio novo é recusado.
+  - **Bloquear para sempre** também revoga a venda da pessoa, cancela as vendas
+    e as compras dela que não foram pagas e avisa quem já pagou. Bloqueio por
+    minutos só impede de entrar. Desbloquear não devolve a venda. A conta
+    bloqueada não é apagada pela rotina de exclusão (Política 5.8).
+  - **Notas fiscais:** entrega sem a nota exigida, há 7 dias ou mais e ainda sem
+    nota, de pessoa ou grupo. A moderação recebe um aviso só por entrega, no
+    sino, no celular e por e-mail, juntando as do dia. Os 7 dias são tolerância
+    da Feirinha, não prazo da lei, e nenhum texto da tela diz o contrário.
+  - **Denúncias** reúne anúncios e pessoas. A aba "Usuários" saiu.
+  - **Banco:** nada mudou. As colunas `banned*`, `compra_bloqueada_*` e
+    `grupo.suspenso_*` ficam, sem uso novo; o histórico antigo continua legível.
+  - **A conferir com advogada:** os Termos (4.4 e 5.6) ainda falam em suspensão
+    reversível, com data e motivo mostrados a quem tenta entrar.
+- **D179 — Teto de vendas pagas e ainda não entregues (2026-12-27).** A
+  operadora assume o reembolso de quem pagar e não receber; o teto limita esse
+  risco sem a plataforma segurar dinheiro. Vale para pessoa e grupo.
+  - **Degraus:** R$ 600; R$ 2.000 quando 5 pessoas diferentes receberam sem
+    reclamação; sem teto com 10 pessoas diferentes e 3 meses desde a primeira
+    entrega. Pessoa repetida conta uma vez; compra de quem é do próprio grupo
+    não conta. Ajuste: `MARKETPLACE_TETO_INICIAL` e
+    `MARKETPLACE_TETO_SEGUNDO` (inicial em zero desliga).
+  - **O que conta:** Pix aberto, pago e ainda não entregue, e o entregue há menos
+    de 7 dias (15 no despacho, em que "entregue" é postado), porque quem marca a
+    entrega é quem vende. Com "não recebi" aberto, conta até a moderação resolver.
+  - **Acima do teto:** o pedido espera a moderação liberar. A liberação vale 7
+    dias, só para aquele comprador e valor, e não ocupa o teto comum. Quem compra
+    não vê menção a teto.
+  - **Denúncia procedente contra a pessoa ou o grupo** recomeça a contagem. Denúncia só
+    recebida não muda nada. Denúncia de anúncio não mexe no teto.
+  - **"Não recebi"** avisa a moderação e vale também para pedido pago há 7 dias
+    (mais o prazo do despacho). **"Ver a compra"** só abre pedido com reclamação
+    ou denúncia, sem endereço, telefone ou CPF, e fica registrado.
+  - **Conta bloqueada para sempre:** a devolução sem resposta não vira
+    "reembolsado" sozinha; vai para a moderação.
+  - **Banco:** tabela `venda_teto_liberacao`, só com as liberações.
+  - **Limites aceitos:** quem combinar vendas com várias contas diferentes ainda faz
+    o teto subir; não há valor mínimo por entrega. Sem códigos de entrega, reserva
+    financeira nem suspensão automática.
+  - **A conferir com advogada:** a responsabilidade da operadora como pessoa
+    física, e os Termos 12.1 e 14.3, que não citam o teto nem o reembolso.
+- **D180 — Denunciar pessoa ou grupo (2026-12-27).** Pedido da operadora. Até
+  aqui só quem vende denunciava quem comprou; quem comprou só denunciava o
+  anúncio. Agora há "Denunciar" no pedido de quem comprou (contra a pessoa ou o
+  grupo que vendeu, com a compra ligada), no perfil público e na página do
+  grupo, só para quem entrou na conta.
+  - **Fila:** Denúncias, bloco "Contra pessoas e grupos". No grupo, a moderação
+    pode revogar a venda, avisar (todas as gestoras) ou arquivar.
+  - **Em venda de grupo** denuncia-se o grupo, não uma pessoa dele, a partir do
+    pedido.
+  - **Trava:** uma denúncia por vez contra a mesma conta ou grupo, enquanto a
+    anterior espera decisão; depois de julgada, um problema novo pode ser
+    denunciado. Antes, era uma só para sempre. Anúncio não mudou.
+  - **Banco:** `denuncia.grupo_id` (`migracao_2026-12-27_denuncia_de_grupo.sql`).
+  - **A conferir com advogada:** os Termos 4.3 falam em denunciar "uma conta" e
+    não citam grupo.

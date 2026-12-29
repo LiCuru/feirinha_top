@@ -1,0 +1,11 @@
+# Só o endereço público da API, para o aviso do banco (webhook do Pix).
+# Usado por `scripts/subir.sh --webhook` (scripts/federacao-dev.sh subir --webhook):
+# o script abre UM túnel rápido do Cloudflare para a API da sua feirinha e
+# passa o endereço sorteado aqui. As telas continuam em http://localhost:5173.
+#
+# Só tem efeito na conta que tiver PIX_BANCO_<n>_WEBHOOK_SEGREDO no
+# API/.env.docker. Ver a seção 15 de docs/COMO_LIGAR_O_PIX_PELO_BANCO.md.
+services:
+  server:
+    environment:
+      - PIX_BANCO_WEBHOOK_URL_BASE=${TUNEL_A_API:?rode pelo scripts/subir.sh --webhook}

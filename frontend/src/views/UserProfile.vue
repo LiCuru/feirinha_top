@@ -141,6 +141,7 @@
       <div v-if="!perfilPrivado" class="seller-acoes">
         <!-- Linha de visitas só para a dona, à esquerda do Compartilhar. -->
         <VisitasVitrineLinha v-if="isOwner" tipo="usuario" :slug="slug" />
+        <DenunciarBotao v-if="authStore.isAuthenticated && !isOwner && perfil?.id" tipo="usuario" :alvo-id="perfil.id" :nome="nome" />
         <BotaoCompartilhar titulo="Compartilhar esta vitrine" @click="compartilhar" />
       </div>
     </div>
@@ -199,6 +200,7 @@ import { useAuthStore } from '../stores/AuthStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import FiltrosDoPerfil, { paramsDosFiltros, temFiltroAtivo, type FiltrosDoPerfilValor } from '../components/FiltrosDoPerfil.vue'
 import type { EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
+import DenunciarBotao from '../components/DenunciarBotao.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import NavVisitante from '../components/NavVisitante.vue'
 import API_BASE from '../environment/environment'
@@ -250,7 +252,7 @@ const props = defineProps<{ slug?: string | null }>()
 // from the public by-slug endpoint). Logged-out visitors only see the storefront
 // when it's public.
 const perfilPublico = ref<boolean | null>(null)
-const perfil = ref<{ nome: string | null; avatar_url: string | null } | null>(null)
+const perfil = ref<{ id: string | null; nome: string | null; avatar_url: string | null } | null>(null)
 const bio = ref<string | null>(null)
 // Owner check is synchronous (compares the route slug to the viewer's own slug
 // from /auth/me), matching TopMenu's `ehDonoDoPerfil`.
@@ -417,7 +419,7 @@ async function carregarPerfil() {
     if (r.ok) {
       const u = await r.json()
       perfilPublico.value = !!u.perfil_publico
-      perfil.value = { nome: u.nome ?? null, avatar_url: u.avatar_url ?? null }
+      perfil.value = { id: u.id ?? null, nome: u.nome ?? null, avatar_url: u.avatar_url ?? null }
       bio.value = u.bio ?? null
       grupos.value = Array.isArray(u.grupos) ? u.grupos : []
       whatsapps.value = Array.isArray(u.whatsapps) ? u.whatsapps : []
@@ -505,6 +507,7 @@ onMounted(init)
 
 <style scoped lang="sass">
 $tablet: 640px
+$desktop: 900px
 
 .user-profile-page
   // 20px top padding matches AtualizarPlanta's `.especie-profile` so the
@@ -619,6 +622,16 @@ $tablet: 640px
   gap: 20px
   @media (max-width: $tablet)
     grid-template-columns: 1fr
+  // Tela cheia (2026-12-24, pedido dela): só a parte dos cards fica larga
+  // como a aba Segurança (80vw, ver App.vue), saindo da coluna estreita pelo
+  // meio; os cards têm o tamanho e a disposição do feed da feirinha
+  // (ComprarFeirinha.vue).
+  @media (min-width: $desktop)
+    width: 80vw
+    max-width: none
+    margin-left: calc(50% - 40vw)
+    margin-right: 0
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr))
 
 .produto-card
   overflow: hidden

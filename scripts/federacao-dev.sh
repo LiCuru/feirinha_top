@@ -18,6 +18,12 @@
 #                                     (app e API de cada uma) e configura as duas
 #                                     para os endereços sorteados; precisa do
 #                                     cloudflared instalado
+#       --webhook                     abre UM túnel só, o da API da sua
+#                                     feirinha, e passa o endereço a ela para o
+#                                     aviso do banco (webhook do Pix). As telas
+#                                     continuam em localhost. Para testar o
+#                                     Pix pelo banco sem pôr o app na internet.
+#                                     (Com --tuneis isto já vem junto.)
 #   scripts/federacao-dev.sh buscar   busca os catálogos de novo, nas duas
 #   scripts/federacao-dev.sh estado   mostra os contêineres e a lista de cada uma
 #   scripts/federacao-dev.sh parar    fecha os túneis que o script abriu, tira a
@@ -227,6 +233,66 @@ fechar_tuneis() {
     echo "Túneis do teste fechados."
 }
 
+# fechar_tuneis_menos <apelido> : fecha os túneis de uma rodada anterior e
+# deixa só o do apelido dado (se estiver vivo, é reaproveitado com o mesmo
+# endereço, e a API não precisa ser recriada).
+fechar_tuneis_menos() {
+    [ -d "$TUNEIS_DIR" ] || return 0
+    local manter="$1" pidf nome
+    for pidf in "$TUNEIS_DIR"/*.pid; do
+        [ -f "$pidf" ] || continue
+        nome="$(basename "$pidf" .pid)"
+        [ "$nome" = "$manter" ] && continue
+        kill "$(cat "$pidf")" 2>/dev/null || true
+        rm -f "$pidf" "$TUNEIS_DIR/$nome.log"
+    done
+}
+
+# gravar_endereco_do_webhook <endereço|""> : escreve no API/.env.docker a
+# linha PIX_BANCO_WEBHOOK_URL_BASE, o endereço público da API que o banco usa
+# para mandar o aviso de Pix recebido (webhook).
+#   • com endereço: a linha fica ativa com ele (tira o # da linha do modelo,
+#     ou troca o endereço do túnel anterior; se não houver linha, acrescenta);
+#   • sem endereço (subida sem túnel, ou `parar`): desliga a linha, mas só se
+#     ela apontar para um túnel (*.trycloudflare.com) — endereço escrito à mão
+#     não é tocado.
+# Só essa linha muda; o resto do arquivo e as permissões dele ficam como estão.
+gravar_endereco_do_webhook() {
+    local url="$1" arq="API/.env.docker" tmp linha feito=0
+    [ -f "$arq" ] || return 0
+    tmp="$(mktemp)"
+    while IFS= read -r linha || [ -n "$linha" ]; do
+        case "$linha" in
+            PIX_BANCO_WEBHOOK_URL_BASE=*)
+                if [ -n "$url" ]; then
+                    [ "$feito" = 0 ] && printf 'PIX_BANCO_WEBHOOK_URL_BASE=%s\n' "$url"
+                    feito=1
+                else
+                    case "$linha" in
+                        PIX_BANCO_WEBHOOK_URL_BASE=https://*.trycloudflare.com*) printf '# %s\n' "$linha" ;;
+                        *) printf '%s\n' "$linha" ;;
+                    esac
+                fi ;;
+            "# PIX_BANCO_WEBHOOK_URL_BASE="*|"#PIX_BANCO_WEBHOOK_URL_BASE="*)
+                if [ -n "$url" ] && [ "$feito" = 0 ]; then
+                    printf 'PIX_BANCO_WEBHOOK_URL_BASE=%s\n' "$url"; feito=1
+                else
+                    printf '%s\n' "$linha"
+                fi ;;
+            *) printf '%s\n' "$linha" ;;
+        esac
+    done < "$arq" > "$tmp"
+    if [ -n "$url" ] && [ "$feito" = 0 ]; then
+        printf '\n# Endereço público da API para o aviso do banco (webhook). Posto pelo scripts/subir.sh.\nPIX_BANCO_WEBHOOK_URL_BASE=%s\n' "$url" >> "$tmp"
+    fi
+    if ! cmp -s "$tmp" "$arq"; then
+        cat "$tmp" > "$arq"
+        if [ -n "$url" ]; then echo "Escrevi no $arq: PIX_BANCO_WEBHOOK_URL_BASE=$url"
+        else echo "Desliguei no $arq a linha PIX_BANCO_WEBHOOK_URL_BASE (o túnel dela não existe mais)."; fi
+    fi
+    rm -f "$tmp"
+}
+
 # cadastrar <sql_a|sql_b> <nome> <site> <catálogo> : põe (ou atualiza) na lista
 # de confiança a linha que é DESTE script, reconhecida por não ter autora
 # (created_by vazio; as cadastradas pela tela sempre têm). Atualizar em vez de
@@ -339,10 +405,11 @@ estado() {
 }
 
 subir() {
-    local tuneis=0
+    local tuneis=0 webhook=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --tuneis)  tuneis=1 ;;
+            --webhook) webhook=1 ;;
             --nome-a)  NOME_A="${2:?--nome-a pede um nome}"; shift ;;
             --nome-b)  NOME_B="${2:?--nome-b pede um nome}"; shift ;;
             *) echo "Opção desconhecida: $1" >&2; exit 1 ;;
@@ -352,6 +419,9 @@ subir() {
     export NOME_A="${NOME_A:-Feirinha Top}" NOME_B="${NOME_B:-Feirinha do Vale}"
 
     [ -f API/.env.docker ] && [ -f frontend/.env.docker ] || { echo "Faltam API/.env.docker ou frontend/.env.docker (veja docs/README.md)." >&2; exit 1; }
+    # Pasta dos segredos do Pix pelo banco: o compose.yaml a monta na API. Criada
+    # aqui para nascer com o seu usuário (se o Docker criasse, nasceria do root).
+    mkdir -p API/secrets/pix-banco && chmod 700 API/secrets/pix-banco
 
     conferir_banco_da_a
 
@@ -372,10 +442,25 @@ subir() {
         DUAS+=(-f compose.federacao.tuneis.yaml)
         SITE_A="$TUNEL_A_APP"; SITE_B="$TUNEL_B_APP"
         CATALOGO_A="$TUNEL_A_API/federacao/catalogo"; CATALOGO_B="$TUNEL_B_API/federacao/catalogo"
+        # O endereço público da API vai para o API/.env.docker: é nele que o
+        # banco manda o aviso de Pix recebido (webhook).
+        gravar_endereco_do_webhook "$TUNEL_A_API"
+    elif [ "$webhook" = 1 ]; then
+        # Só o endereço público da API da A, para o aviso do banco (webhook do
+        # Pix). As telas e a federação ficam nos endereços locais.
+        command -v cloudflared >/dev/null || { echo "Não achei o cloudflared instalado." >&2; exit 1; }
+        fechar_tuneis_menos a-api
+        diga "Abrindo o túnel da API da sua feirinha (para o aviso do banco)"
+        mkdir -p "$TUNEIS_DIR"
+        TUNEL_A_API="$(abrir_tunel a-api 3000)"
+        export TUNEL_A_API
+        DUAS+=(-f compose.pix-webhook.yaml)
+        gravar_endereco_do_webhook "$TUNEL_A_API"
     else
         # Sem --tuneis, as duas voltam aos endereços locais: túneis de uma
         # rodada anterior deixariam de servir, então saem.
         fechar_tuneis
+        gravar_endereco_do_webhook ""
     fi
 
     # O banco da B mora num volume que fica guardado entre um teste e outro.
@@ -450,6 +535,8 @@ SQL
         # Um túnel recém-aberto leva alguns segundos para atender pelo nome.
         esperar "o túnel da API da A" "$TUNEL_A_API/recursos" api
         esperar "o túnel da API da B" "$TUNEL_B_API/recursos" api-b
+    elif [ "$webhook" = 1 ]; then
+        esperar "o túnel da API da A" "$TUNEL_A_API/recursos" api
     fi
 
     diga "Buscando os catálogos"
@@ -484,6 +571,19 @@ FIM
 Na B use sempre 127.0.0.1, não localhost: é o que deixa as duas sessões
 abertas ao mesmo tempo no mesmo navegador.
 FIM
+        if [ "$webhook" = 1 ]; then
+            cat <<FIM
+
+Endereço público da API da sua feirinha, para o aviso do banco (webhook):
+  $TUNEL_A_API
+A API já recebeu esse endereço e cadastra o aviso no banco sozinha, nas
+contas que têm PIX_BANCO_<n>_WEBHOOK_SEGREDO no API/.env.docker. Confira:
+  docker logs --since 3m api 2>&1 | grep '🏦'
+As telas continuam só no seu computador, mas com este túnel aberto a API (e,
+por ela, o seu banco de desenvolvimento) está na internet. Quando terminar:
+  scripts/federacao-dev.sh parar
+FIM
+        fi
     fi
     cat <<FIM
 
@@ -498,6 +598,7 @@ FIM
 
 parar() {
     fechar_tuneis
+    gravar_endereco_do_webhook ""
     diga "Tirando a Feirinha B do ar e devolvendo a A ao normal"
     "${UMA[@]}" up -d --remove-orphans
     echo "O banco da B ficou guardado. A linha da B continua na lista de confiança"

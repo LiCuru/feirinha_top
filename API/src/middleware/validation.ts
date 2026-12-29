@@ -529,6 +529,12 @@ export const changePasswordSchema = Joi.object({
         })
 });
 
+/** Primeira senha de quem entrou pelo Google: a mesma regra da nova senha. */
+export const cadastrarSenhaSchema = Joi.object({
+    novaSenha: changePasswordSchema.extract('novaSenha'),
+});
+
+
 /** Troca forçada da senha temporária: só a senha nova, com a mesma regra das outras trocas. */
 export const forceChangePasswordSchema = Joi.object({
     novaSenha: Joi.string()

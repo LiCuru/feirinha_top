@@ -96,7 +96,32 @@ describe('ListaColheita', () => {
         const links = w.findAll('[data-test="colheita-link"]')
         expect(links.map((l) => l.text())).toEqual(['Farinha'])
         await links[0]!.trigger('click')
-        expect(w.emitted('ver-produto')).toEqual([['p-farinha']])
+        // 2026-12-26: junto vai quanto desse anúncio está pago esperando separação.
+        expect(w.emitted('ver-produto')).toEqual([['p-farinha', '2 kg']])
+    })
+
+    it('o link leva quanto separar: soma os pedidos, junta as variantes do anúncio e não conta o que aguarda baixa', async () => {
+        const vendas = [
+            { id: '1', status: 'pago', pix: null, itens: [
+                { titulo: 'Mel', unidade: 'pote', quantidade: 2, post_id: 'p-mel', rotulo: 'Pequeno' },
+                { titulo: 'Mel', unidade: 'pote', quantidade: 1, post_id: 'p-mel', rotulo: 'Grande' },
+            ] },
+            { id: '2', status: 'pago', pix: null, itens: [
+                { titulo: 'Mel', unidade: 'pote', quantidade: 3, post_id: 'p-mel', rotulo: 'Pequeno' },
+            ] },
+            { id: '3', status: 'pending', pix: { comprovante: {} }, itens: [
+                { titulo: 'Mel', unidade: 'pote', quantidade: 9, post_id: 'p-mel', rotulo: 'Pequeno' },
+                { titulo: 'Sabão', unidade: 'barra', quantidade: 4, post_id: 'p-sabao' },
+            ] },
+        ] as ColheitaVenda[]
+        const w = mount(ListaColheita, { props: { vendas } })
+        const links = w.findAll('[data-test="colheita-link"]')
+        await links[0]!.trigger('click')
+        expect(w.emitted('ver-produto')![0]).toEqual(['p-mel', '1 pote (Grande) · 5 pote (Pequeno)'])
+        // Só aguardando baixa: nada a separar ainda, a etiqueta não aparece.
+        await links[links.length - 1]!.trigger('click')
+        const emitidos = w.emitted('ver-produto')!
+        expect(emitidos[emitidos.length - 1]).toEqual(['p-sabao', ''])
     })
 
     it('nada pago nem aguardando: o bloco não aparece', () => {

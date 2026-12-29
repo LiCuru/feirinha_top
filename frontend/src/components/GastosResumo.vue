@@ -1194,7 +1194,7 @@
              da aba Produção. -->
         <n-modal :mask-closable="false" v-model:show="showTrocarDono" preset="card" :title="trocarDono.titulo" style="width: 92vw; max-width: 420px;">
             <p v-if="trocarDono.kind === 'anuncio'" class="trocar-dono-nota">
-                Esta linha só tem anúncio vendido no Mercado, sem produção por trás: aqui troca a dona do anúncio.
+                Este item não tem produção vinculada. A mudança vale apenas para o anúncio.
             </p>
             <!-- Um item só: um seletor. Vários (as produções da linha): "aplicar
                  a todos" em cima e um seletor por produção embaixo — cada
@@ -1213,10 +1213,12 @@
                     </div>
                 </div>
             </template>
-            <n-space justify="space-around" style="margin-top: 12px;">
-                <n-button :disabled="trocarDono.salvando" @click="showTrocarDono = false">Cancelar</n-button>
-                <n-button type="primary" :loading="trocarDono.salvando" data-test="trocar-dono-salvar" @click="salvarTrocarDono">Salvar</n-button>
-            </n-space>
+          <template #footer>
+            <div class="acoes-confirmacao">
+              <n-button secondary :disabled="trocarDono.salvando" @click="showTrocarDono = false">Cancelar</n-button>
+              <n-button type="primary" :loading="trocarDono.salvando" data-test="trocar-dono-salvar" @click="salvarTrocarDono">Salvar</n-button>
+            </div>
+          </template>
         </n-modal>
 
 
@@ -1460,13 +1462,15 @@
                 <div class="horas-dica">
                     Valor, data, fotos e "de quem é" não mudam.
                 </div>
-                <n-space justify="space-around" class="modal-acoes">
-                    <n-button :disabled="movendo" @click="showMover = false">Cancelar</n-button>
-                    <n-button type="primary" :loading="movendo" :disabled="!moverForm.destino" data-test="mover-confirmar" @click="confirmarMover">
-                        Mover
-                    </n-button>
-                </n-space>
             </div>
+          <template #footer>
+            <div class="acoes-confirmacao">
+              <n-button secondary :disabled="movendo" @click="showMover = false">Cancelar</n-button>
+              <n-button type="primary" :loading="movendo" :disabled="!moverForm.destino" data-test="mover-confirmar" @click="confirmarMover">
+                  Mover
+              </n-button>
+            </div>
+          </template>
         </n-modal>
 
         <n-modal :mask-closable="false"
@@ -1779,6 +1783,7 @@
         <n-modal :mask-closable="false"
             v-model:show="showConfirmRemover"
             preset="dialog"
+            :negative-button-props="{ secondary: true, ghost: false }"
             type="warning"
             :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : removerAlvo?.kind === 'produto' ? 'Excluir produto' : removerAlvo?.kind === 'horas' ? 'Apagar horas' : removerAlvo?.kind === 'foto' ? 'Excluir foto' : 'Remover lançamento'"
             :content="removerTexto"
@@ -3706,8 +3711,8 @@ const removerTexto = computed(() => {
             ? `A atividade “${alvo.nome}” e ${n === 1 ? 'seu 1 lançamento serão movidos' : `seus ${n} lançamentos serão movidos`} para os excluídos.`
             : `A atividade “${alvo.nome}” será removida.`
     }
-    if (alvo?.kind === 'horas') return 'O registro de horas será apagado de vez — horas não passam pelos excluídos.'
-    if (alvo?.kind === 'produto') return `“${alvo.nome}” será excluído — some daqui e de Minha produção. Você pode recuperá-lo depois.`
+    if (alvo?.kind === 'horas') return 'O registro de horas será apagado de vez. Não dá para recuperar.'
+    if (alvo?.kind === 'produto') return `“${alvo.nome}” sai daqui e de Minha produção. Você pode recuperar o produto depois.`
     if (alvo?.kind === 'foto') return alvo.e.produto_row_id ? 'A foto será excluída do anúncio.' : 'A foto será excluída do produto.'
     return 'O lançamento vai para os excluídos — dá para recuperá-lo em “ver excluídos”.'
 })

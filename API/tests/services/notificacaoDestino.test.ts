@@ -128,9 +128,9 @@ describe('destinosDe — lente e URL de cada notificação', () => {
             { ...base, id, tipo: 'grupo_vendedor_autorizado', ref_tipo: 'grupo_vendedor_autorizacao', dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } } },
         ]);
         expect(ident).toMatchObject({ url: `/entregador?aviso=${id}`, lente: 'eu' });
-        expect(pessoa).toMatchObject({ url: `/mercado?aba=inicio&aviso=${id}`, lente: 'eu' });
-        // 2026-12-20: a venda do grupo aprovada abre o "Anunciar produto" na lente do grupo.
-        expect(grupo).toMatchObject({ url: `/mercado?anunciar=novo&aviso=${id}`, lente: grupoId });
+        expect(pessoa).toMatchObject({ url: `/mercado?aba=vendas&aviso=${id}`, lente: 'eu' });
+        // 2026-12-27: as duas aprovações abrem Vendas, cada uma na sua lente.
+        expect(grupo).toMatchObject({ url: `/mercado?aba=vendas&aviso=${id}`, lente: grupoId });
         expect(recusa.url).toBeNull();
         expect(antiga.url).toBeNull();
     });
@@ -140,7 +140,18 @@ describe('destinosDe — lente e URL de cada notificação', () => {
         const criado = await NotificacaoService.create({ usuarioId: vendedor.id, tipo: 'vendedor_autorizado', titulo: 'Cadastro de vendedor aprovado', refTipo: 'usuario_vendedor_autorizacao', refId: randomUUID(), dados: { evento: 'aprovada' } });
         await NotificacaoService.create({ usuarioId: vendedor.id, tipo: 'vendedor_autorizado', titulo: 'rejeitada', refTipo: 'usuario_vendedor_autorizacao', refId: randomUUID() });
         expect(push).toHaveBeenCalledTimes(1);
-        expect((push.mock.calls[0] as any[])[1].url).toBe(`/mercado?aba=inicio&aviso=${criado!.id}&lente=eu`);
+        expect((push.mock.calls[0] as any[])[1].url).toBe(`/mercado?aba=vendas&aviso=${criado!.id}&lente=eu`);
+        push.mockRestore();
+    });
+});
+
+describe('convite para um grupo (2026-12-26)', () => {
+    it('chega ao celular e o toque abre Meus grupos, na lente pessoal', async () => {
+        const push = jest.spyOn(PushService, 'sendToUser').mockResolvedValue(undefined as any);
+        await NotificacaoService.create({ usuarioId: comprador.id, tipo: 'grupo_convite', titulo: 'Convite para o grupo Grupo Destino', refTipo: 'grupo_convite', refId: grupoId, grupoId, createdBy: vendedor.id });
+        expect(push).toHaveBeenCalledTimes(1);
+        expect((push.mock.calls[0] as any[])[0]).toBe(comprador.id);
+        expect((push.mock.calls[0] as any[])[1].url).toBe('/grupos?lente=eu');
         push.mockRestore();
     });
 });

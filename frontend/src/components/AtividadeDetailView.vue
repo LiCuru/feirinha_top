@@ -243,7 +243,7 @@ async function changeVisibility(next: Visibility) {
   if (abreMais) {
     const ok = await confirmar(
       `Mudar visibilidade para "${VIS_LABELS[next]}"?`,
-      VIS_DESCRIPTIONS[next] + ' Você pode reverter a qualquer momento.',
+      VIS_DESCRIPTIONS[next] + ' Você pode mudar a visibilidade depois.',
     )
     if (!ok) return
   }
@@ -352,7 +352,7 @@ function avisarDesvinculo(anuncios: { id: string; titulo: string | null }[]) {
 async function removeImagem(imagemId: string) {
   const a = atividade.value
   if (!a) return
-  const ok = await confirmar('Excluir foto?', 'Esta foto será removida da produção. Esta ação não pode ser desfeita.', 'Excluir')
+  const ok = await confirmar('Excluir foto?', 'Esta foto será removida da produção. Não dá para desfazer.', 'Excluir')
   if (!ok) return
   imagemDeletingId.value = imagemId
   try {
@@ -479,7 +479,7 @@ const deleting = ref(false)
 async function excluir() {
   const a = atividade.value
   if (!a) return
-  const ok = await confirmar(`Excluir ${TIPO_LABELS[a.tipo].toLowerCase()}?`, 'O registro vai para "excluídas" e pode ser restaurado depois.', 'Excluir')
+  const ok = await confirmar(`Excluir ${TIPO_LABELS[a.tipo].toLowerCase()}?`, 'Você pode recuperar este registro depois em “Excluídas”.', 'Excluir')
   if (!ok) return
   deleting.value = true
   try {

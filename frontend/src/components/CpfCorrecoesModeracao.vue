@@ -33,11 +33,11 @@
           Confira o CPF pedido com o documento da pessoa antes de aprovar. Aprovar troca o CPF da conta na hora.
         </p>
         <div v-if="recusando !== c.id" class="ccm-acoes">
-          <ConfirmarAntes titulo="Trocar o CPF?" positive-text="Trocar o CPF" :positive-button-props="{ type: 'info', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="aprovar(c)">
+          <ConfirmarAntes titulo="Trocar o CPF?" positive-text="Trocar o CPF" :positive-button-props="{ type: 'info' }" @positive-click="aprovar(c)">
             <template #trigger>
               <n-button type="info" ghost size="small" :loading="ocupado === c.id" :disabled="!!ocupado" data-test="cpf-correcao-aprovar">Aprovar</n-button>
             </template>
-            Trocar o CPF desta conta para {{ c.cpf_novo }}?
+            O novo CPF desta conta será <strong>{{ c.cpf_novo }}</strong>.
           </ConfirmarAntes>
           <n-button type="error" ghost size="small" :disabled="!!ocupado" data-test="cpf-correcao-recusar" @click="abrirRecusa(c)">Recusar</n-button>
         </div>

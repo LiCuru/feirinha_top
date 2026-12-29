@@ -721,6 +721,12 @@ export class UserService {
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
+        // 2026-12-26: a senha acabou de ser confirmada, então a linha em
+        // formato antigo (bcrypt, ou Argon2id sem pepper) é regravada no
+        // formato atual. Antes só `verifyCredentials` fazia isso, e o login
+        // não passa por ela: quem só entrava nunca era convertida.
+        await PasswordService.atualizarFormatoSeNecessario(password.id, senha, password.senha_hash);
+
         // Senha temporária (entregue por administradora) vencida não entra.
         if (PasswordService.senhaTemporariaExpirada(password)) {
             await LoginAttemptService.recordLoginAttempt({
@@ -1256,7 +1262,17 @@ export class UserService {
         //    uma falha de storage não pode desfazer o apagamento no banco.
         if (identidade?.imagem?.imagem_url) {
             try {
-                await SpacesService.deleteFile(identidade.imagem.imagem_url);
+                // 2026-12-26: o documento mora no bucket PRIVADO (o `imagem_url`
+                // guarda a key nua). `deleteFile` apaga do bucket público, e com
+                // os dois buckets separados o arquivo ficava para trás. Só o
+                // legado (URL completa) ainda está no bucket principal.
+                const chave = identidade.imagem.imagem_url;
+                if (/^[a-z][a-z0-9+.-]*:/i.test(chave) || chave.startsWith('/')) {
+                    const legada = SpacesService.extractKeyFromUrl(chave);
+                    if (legada) await SpacesService.deleteFile(legada);
+                } else {
+                    await SpacesService.deletePrivateFile(chave);
+                }
             } catch (e) {
                 console.error('[deleteUser] falha ao apagar arquivo de identidade (best-effort):', e);
             }

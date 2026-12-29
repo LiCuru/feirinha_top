@@ -9,6 +9,7 @@ import { PasswordService } from '../services/auth/passwordService';
 import SecureSessionService from '../services/auth/sessionServiceSecure';
 import { whereSessaoAtiva } from '../services/auth/sessaoAtiva';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
+import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { motivoDaRecusaSeOperador } from '../services/security/protecaoDeOperador';
 import { sendAdminPasswordResetAlertEmail } from '../services/infra/emailService';
 import { getClientIP } from '../utils/getClientIP';
@@ -699,11 +700,26 @@ export const lockUser = async (req: AuthenticatedRequest, res: Response): Promis
       ipAddress:  getClientIP(req) ?? null,
     });
 
+    // D178: o bloqueio permanente é o banimento — a venda da pessoa cai junto.
+    // O bloqueio já está gravado: uma falha aqui não o desfaz, mas é dita.
+    let venda: Awaited<ReturnType<typeof VendedorAutorizacaoService.encerrarContaBloqueada>> | null = null;
+    let vendaFalhou = false;
+    if (isIndefinite) {
+      try {
+        venda = await VendedorAutorizacaoService.encerrarContaBloqueada(usuarioId, req.user!.id, reason);
+      } catch (e) {
+        vendaFalhou = true;
+        console.error('[admin] lockUser: falha ao encerrar a venda da conta bloqueada:', e);
+      }
+    }
+
     res.status(201).json({
       id: lockout.id, 
       usuario_id: usuarioId, 
       locked_until: lockedUntil,
       indefinite: isIndefinite,
+      venda,
+      venda_falhou: vendaFalhou,
     });
   } catch (e) {
     console.error('[admin] lockUser:', e);

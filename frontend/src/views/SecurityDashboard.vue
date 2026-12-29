@@ -14,14 +14,13 @@
       {{ store.error }}
     </n-alert>
     <!--
-      Celular (2026-12-18, pedido dela): as doze abas passavam muito da largura
-      da tela. No celular a faixa de abas dá lugar a esta grade de três colunas,
-      com nomes curtos. A escolha entre faixa e grade é só do CSS (largura da
-      tela); as duas mexem no mesmo `activeTab`. No computador nada muda.
+      As doze abas numa grade de botões (no celular desde 2026-12-18, com
+      nomes curtos; no computador desde 2026-12-24, a pedido dela, com o
+      desenho da faixa de subabas do topo e o nome INTEIRO de cada aba). A faixa do n-tabs abaixo fica escondida
+      pelo CSS; a grade mexe no mesmo `activeTab`.
       Âmbar em três abas: "Alertas" (alerta crítico ou aviso aberto) e
       "Reembolsos" e "Trocas" (item novo desde a última vez que a pessoa abriu
-      aquela aba; ver utils/vistoNaSeguranca.ts). Na faixa do computador, as
-      mesmas três ganham uma bolinha laranja com o número.
+      aquela aba; ver utils/vistoNaSeguranca.ts).
     -->
     <div class="seguranca-abas-grade" role="tablist" data-test="seg-abas-grade">
       <button
@@ -35,7 +34,7 @@
         :aria-selected="activeTab === a.nome"
         :data-test="'seg-aba-' + a.nome"
         @click="irParaAba(a.nome)"
-      >{{ a.rotulo }}</button>
+      ><span class="rotulo-curto">{{ a.rotulo }}</span><span class="rotulo-inteiro">{{ comNumero(a.titulo, a.pendentes) }}</span></button>
     </div>
     <n-tabs v-model:value="activeTab" type="card" size="large" animated class="seguranca-abas" @update:value="onTabChange">
 
@@ -386,25 +385,21 @@
                 </n-button>
               </n-space>
             </template>
-            <!-- 2026-11-26: bloqueio (acesso) x suspensão (moderação) — são
-                 coisas diferentes e os nomes se parecem. -->
-            <n-alert type="info" :show-icon="false" style="margin-bottom:10px" data-test="bloqueio-x-suspensao">
+            <!-- D178 (2026-12-27): o bloqueio permanente é o banimento; a
+                 suspensão pela moderação saiu. -->
+            <n-alert type="info" :show-icon="false" style="margin-bottom:10px" data-test="bloqueio-e-revogacao">
               <p style="margin:0 0 6px">
-                <strong>O bloqueio só impede a pessoa de entrar na conta.</strong>
-                Os anúncios dela continuam no ar, as vendas em andamento seguem
-                e quem compra continua podendo fazer pedido.
+                <strong>Bloqueio por minutos:</strong> só impede a pessoa de entrar na conta. Os anúncios e as vendas seguem.
               </p>
               <p style="margin:0 0 6px">
-                Para tirar a conta e os anúncios do ar, use
-                <router-link :to="{ path: '/moderacao', query: { aba: 'usuarios' } }" data-test="link-suspender">Suspender uma conta, na moderação</router-link>.
-                Com a suspensão:
+                <strong>Bloqueio permanente (∞), para golpe:</strong> a pessoa sai de todos os aparelhos e não entra mais.
+                A venda dela é revogada, os anúncios saem do ar e as vendas e compras não pagas são canceladas.
+                Quem já pagou é avisado para guardar o comprovante do Pix. Desbloquear não devolve a venda.
               </p>
-              <ul style="margin:0; padding-left:18px">
-                <li>o perfil e os anúncios saem da vitrine e ninguém consegue fazer pedido novo;</li>
-                <li>os pedidos em que o pagamento ainda não foi confirmado são cancelados, e quem comprou é avisado (se já tinha feito o Pix, o aviso pede que guarde o comprovante);</li>
-                <li>os pedidos com pagamento já confirmado não são cancelados: quem comprou recebe um aviso de que a conta foi suspensa e que deve guardar o comprovante do Pix;</li>
-                <li>os pedidos de um grupo de que a pessoa participa não mudam: para tirar um grupo do ar, use "Suspender grupo", na aba Grupos da moderação.</li>
-              </ul>
+              <p style="margin:0">
+                Grupos não são bloqueados: a venda deles é revogada em
+                <router-link :to="{ path: '/moderacao', query: { aba: 'grupos' } }" data-test="link-grupos">Moderação, Grupos vendedores</router-link>.
+              </p>
             </n-alert>
             <n-data-table
               :columns="adminLockoutColumns"
@@ -1193,12 +1188,8 @@
           <n-button :loading="store.comprovantesRecusadosLoading" @click="store.fetchComprovantesRecusados()" type="primary" ghost>
             Atualizar
           </n-button>
-          <!-- D56: motivo das ações por linha (quarentena / suspender). Fica
-               no log de ações e vira o aviso à pessoa — por isso é obrigatório. -->
-          <n-input v-model:value="acaoCompradorMotivo" placeholder="Motivo para quarentena/suspensão (obrigatório, vai no aviso à pessoa)" style="flex: 1; min-width: 260px;" />
         </div>
         <n-alert v-if="store.comprovantesRecusadosError" type="error" :title="store.comprovantesRecusadosError" closable style="margin-bottom: 8px;" @close="store.comprovantesRecusadosError = null" />
-        <n-alert v-if="store.acaoCompradorMsg" type="info" :title="store.acaoCompradorMsg" closable style="margin-bottom: 8px;" @close="store.acaoCompradorMsg = null" />
         <n-card class="section-card">
           <template #header>
             <n-text depth="3" style="font-size:0.9rem">
@@ -2520,6 +2511,8 @@
   </n-modal>
 
   <!-- Guia dos alertas: markdown embutido (src/docs), renderizado sem dependência. -->
+  <ContaBloqueadaModal v-model:show="contaBloqueadaAberto" :nome="contaBloqueadaNome" :venda="contaBloqueadaVenda" />
+
   <n-modal :mask-closable="false" v-model:show="guiaAlertasAberto" preset="card" style="width:860px;max-width:96vw"
     title="Guia dos alertas de segurança" :bordered="false" size="medium">
     <div class="guia-markdown" v-html="guiaAlertasHtml"></div>
@@ -2720,6 +2713,8 @@ import { on as onRealtime } from '../utils/realtime'
 import { lerVisto, marcarVisto, novosDesde } from '../utils/vistoNaSeguranca'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import ContaBloqueadaModal from '../components/ContaBloqueadaModal.vue'
+import type { VendaEncerrada } from '../stores/SecurityDashboardStore'
 import { useAbaNoEndereco } from '../utils/abaNoEndereco'
 import { useDialogoComVoltar } from '../utils/dialogoComVoltar'
 import { useAdminNoCelular } from '../utils/adminNoCelular'
@@ -4257,8 +4252,8 @@ function handleBlacklistDevice(row: any) {
 
   if (row.is_trusted) {
     dialog.warning({
-      title: 'Dispositivo confiável',
-      content: 'Este dispositivo está marcado como confiável para este usuário. Ao bloqueá-lo, o status de confiável será revogado. Deseja continuar?',
+      title: 'Bloquear aparelho confiável?',
+      content: 'Este aparelho deixará de ser confiável para a conta.',
       positiveText: 'Bloquear mesmo assim',
       negativeText: 'Cancelar',
       onPositiveClick: doBlacklist,
@@ -4360,7 +4355,7 @@ function handleGlobalBlacklist(row: any) {
     if (!result.ok && result.contasCompartilhadas) {
       dialog.warning({
         title: `Este identificador é usado por ${result.contasCompartilhadas} contas`,
-        content: 'O identificador descreve o tipo de aparelho (navegador, sistema e tela), não um aparelho único: pessoas com o mesmo modelo de celular e o mesmo navegador têm o mesmo. Proibi-lo para todo mundo encerra a sessão de todas essas contas e impede que entrem por esse tipo de aparelho. Para barrar uma pessoa só, use a proibição do aparelho na conta dela.',
+        content: 'Outros aparelhos com o mesmo navegador, sistema e tela podem ter este identificador. Todas as contas indicadas serão desconectadas e não poderão entrar por esse tipo de aparelho. Para atingir só uma pessoa, bloqueie o aparelho na conta dela.',
         positiveText: `Proibir para as ${result.contasCompartilhadas} contas`,
         negativeText: 'Cancelar',
         onPositiveClick: () => doGlobalBlacklist(true),
@@ -4372,9 +4367,9 @@ function handleGlobalBlacklist(row: any) {
 
   if (row.is_trusted) {
     dialog.warning({
-      title: 'Dispositivo confiável',
-      content: 'Este dispositivo está marcado como confiável por um ou mais usuários. Ao bloqueá-lo globalmente, todos os registros de confiança serão revogados. Deseja continuar?',
-      positiveText: 'Bloquear globalmente mesmo assim',
+      title: 'Bloquear para todos?',
+      content: 'Uma ou mais contas confiam neste aparelho. O bloqueio remove essa confiança de todas elas.',
+      positiveText: 'Bloquear para todos',
       negativeText: 'Cancelar',
       onPositiveClick: () => doGlobalBlacklist(),
     })
@@ -4495,8 +4490,8 @@ async function handleSetRequired(row: any, required: boolean) {
 
 async function handleAdminDisable2FA(row: any) {
   dialog.warning({
-    title: 'Desativar 2FA do usuário',
-    content: `Desativar o 2FA de ${row.email}? As sessões ativas serão encerradas. A obrigatoriedade permanece — o usuário deverá reconfigurá-lo no próximo login.`,
+    title: 'Desativar a verificação em duas etapas?',
+    content: `Vamos desconectar ${row.email} de todos os aparelhos. A verificação continua obrigatória e deverá ser configurada de novo no próximo acesso.`,
     positiveText: 'Desativar',
     negativeText: 'Cancelar',
     onPositiveClick: async () => {
@@ -4797,8 +4792,8 @@ function handleDeviceClick(deviceDetailId: string) {
   dialog.info({
     title: `Device: ${deviceDetailId.slice(0, 8)}…`,
     content: 'O que você deseja fazer?',
-    positiveText: 'Filtrar por este device',
-    negativeText: 'Ver detalhes do device',
+    positiveText: 'Filtrar por este aparelho',
+    negativeText: 'Ver detalhes do aparelho',
     closable: true,
     onPositiveClick: () => {
       store.activityLogsFilter.deviceDetailId = deviceDetailId
@@ -5082,8 +5077,8 @@ const suspiciousActivityColumns = computed<DataTableColumns>(() => [
         dialog.info({
           title: 'Device Detail',
           content: `Device ID: ${row.deviceDetailId}`,
-          positiveText: 'Filtrar por este device',
-          negativeText: 'Visualizar device',
+          positiveText: 'Filtrar por este aparelho',
+          negativeText: 'Ver aparelho',
           onPositiveClick: () => {
             store.suspiciousActivityLogsFilter.deviceDetailId = row.deviceDetailId
             store.fetchSuspiciousActivityLogs()
@@ -5208,8 +5203,8 @@ const autoActionColumns = computed<DataTableColumns>(() => [
         dialog.info({
           title: 'Device Detail',
           content: `Device ID: ${row.deviceDetailId}`,
-          positiveText: 'Filtrar por este device',
-          negativeText: 'Visualizar device',
+          positiveText: 'Filtrar por este aparelho',
+          negativeText: 'Ver aparelho',
           onPositiveClick: () => {
             store.autoActionLogsFilter.deviceDetailId = row.deviceDetailId
             store.fetchAutoActionLogs()
@@ -5286,32 +5281,12 @@ const comprovanteRecusadoColumns: DataTableColumns = [
   { title: 'E2E',        key: 'e2eId',       width: 300, ellipsis: true, render: (row: any) => row.e2eId ?? '—' },
   { title: 'Nota',       key: 'nota',        ellipsis: true, render: (row: any) => row.nota ?? '—' },
   { title: 'Pedido',     key: 'compraId',    width: 120, ellipsis: true, render: (row: any) => row.compraId.slice(0, 8) + '…' },
-  // D56: estado da conta e ações. Quarentena é reversível (pode ser automática
-  // ou daqui); suspender é global e fica para padrão claro. Ambas exigem
-  // moderacao/gerenciar no servidor — sem o acesso, o erro aparece acima.
+  // Lista de consulta (D178): golpe se resolve no Bloqueio de conta, em Gerenciar Acessos.
   { title: 'Conta', key: 'conta', width: 130,
-    render: (row: any) => row.compradorSuspenso
-      ? h(NTag, { size: 'small', type: 'error' }, { default: () => 'suspensa' })
-      : row.compradorQuarentena
-        ? h(NTag, { size: 'small', type: 'warning' }, { default: () => 'quarentena' })
-        : h(NTag, { size: 'small' }, { default: () => 'ativa' }) },
-  { title: 'Ações', key: 'acoes', width: 230,
-    render: (row: any) => h(NSpace, { size: 'small' }, { default: () => [
-      h(NButton, {
-        size: 'tiny', type: 'warning', ghost: true,
-        disabled: row.compradorSuspenso || row.compradorQuarentena || !acaoCompradorMotivo.value.trim(),
-        loading: store.acaoCompradorBusy === row.comprador.id,
-        onClick: () => store.acaoComprador(row.comprador.id, 'quarentena', acaoCompradorMotivo.value.trim()),
-      }, { default: () => 'Quarentena' }),
-      h(NButton, {
-        size: 'tiny', type: 'error', ghost: true,
-        disabled: row.compradorSuspenso || !acaoCompradorMotivo.value.trim(),
-        loading: store.acaoCompradorBusy === row.comprador.id,
-        onClick: () => store.acaoComprador(row.comprador.id, 'suspender', acaoCompradorMotivo.value.trim()),
-      }, { default: () => 'Suspender' }),
-    ] }) },
+    render: (row: any) => row.compradorBloqueado
+      ? h(NTag, { size: 'small', type: 'error' }, { default: () => 'bloqueada' })
+      : h(NTag, { size: 'small' }, { default: () => 'ativa' }) },
 ]
-const acaoCompradorMotivo = ref('')
 const reembolsoContestadoColumns: DataTableColumns = [
   { title: 'Quando',     key: 'contestadoEm', width: 150, render: (row: any) => fmtDate(row.contestadoEm) },
   { title: 'Estado',     key: 'aberta',       width: 100,
@@ -5881,7 +5856,7 @@ function pedirMotivo(titulo: string, botao: string): Promise<string | null> {
       maskClosable: false,
       content: () => h('div', { 'data-test': 'pedir-motivo' }, [
         h('p', { style: 'font-size: 0.88rem; margin: 0 0 8px;' },
-          'Escreva o motivo. Ele fica gravado junto do bloqueio e aparece na coluna "Motivo" para quem for conferir depois.'),
+          'Explique o motivo do bloqueio. Ele ficará visível na coluna “Motivo”.'),
         h(NInput, {
           value: texto.value, type: 'textarea', rows: 3, maxlength: 255, showCount: true,
           placeholder: 'Ex.: a dona da conta avisou que perdeu o celular',
@@ -6023,13 +5998,24 @@ const filteredAllUsersLockout = computed(() =>
   enrichedAllUsersLockout.value.filter(r => matchesAll(r, loAdminFilters.value))
 )
 
+// Depois do bloqueio permanente: explica que a venda também foi revogada.
+const contaBloqueadaAberto = ref(false)
+const contaBloqueadaNome = ref('')
+const contaBloqueadaVenda = ref<VendaEncerrada | null>(null)
+
 async function handleLockUser(row: any, indefinite: boolean = false) {
   const duration = indefinite ? -1 : (lockDuration.value[row.usuario_id] ?? 60)
   const motivo = await pedirMotivo(
-    indefinite ? 'Bloquear esta conta por tempo indeterminado' : `Bloquear esta conta por ${duration} minutos`, 'Bloquear')
+    indefinite ? 'Bloquear esta conta para sempre e revogar a venda dela' : `Bloquear esta conta por ${duration} minutos`, 'Bloquear')
   if (!motivo) return
   const result = await store.adminLockUser(row.usuario_id, duration, motivo)
   if (!result.ok) lockoutActionError.value = result.error ?? 'Erro ao bloquear usuário'
+  else if (result.vendaFalhou) lockoutActionError.value = 'A conta foi bloqueada, mas a venda não foi encerrada. Revogue em Moderação, Usuários vendedores.'
+  else if (indefinite && result.venda) {
+    contaBloqueadaNome.value = row.nome || row.email
+    contaBloqueadaVenda.value = result.venda
+    contaBloqueadaAberto.value = true
+  }
 }
 
 async function handleUnlockUser(row: any) {
@@ -7139,6 +7125,7 @@ function backCloseKey<K extends string>(rec: Ref<Record<K, boolean>>, key: K) {
 ;(['sessions', 'blacklistHistory', 'globalBlacklist', 'revokedGrants', 'lockoutHistory', 'twoFactorHistory'] as const)
   .forEach((k) => backCloseKey(historyDrawer, k))
 useBackButtonClose(alertDetailModalOpen)
+useBackButtonClose(contaBloqueadaAberto)
 useBackButtonClose(deviceModalOpen)
 useBackButtonClose(userModalOpen)
 useBackButtonClose(tableRecordModalOpen)
@@ -7162,8 +7149,12 @@ useBackButtonClose(guiaAlertasAberto)
 
 // Grade das abas no celular (três colunas, nomes curtos). Mesmo desenho e
 // mesmas cores da grade de subabas da Moderação: âmbar = pendência, fundo
-// azul = aba aberta. Escondida no computador, onde a faixa continua.
+// azul = aba aberta (celular). No computador, ver o bloco de 701px abaixo.
 .seguranca-abas-grade
+  display: none
+
+// O botão traz os dois nomes; o CSS mostra o curto no celular e o inteiro no computador.
+.rotulo-inteiro
   display: none
 
 .seg-aba-botao
@@ -7197,10 +7188,49 @@ useBackButtonClose(guiaAlertasAberto)
     grid-template-columns: repeat(3, minmax(0, 1fr))
     gap: 6px
     margin-bottom: 12px
-  // Só a faixa de abas de cima; as faixas internas (ex.: "Alertas atuais" /
-  // "Histórico de alertas") continuam aparecendo.
-  .seguranca-abas > :deep(.n-tabs-nav)
+
+// A grade substitui a faixa de abas de cima em qualquer largura; as faixas
+// internas (ex.: "Alertas atuais" / "Histórico de alertas") continuam.
+.seguranca-abas > :deep(.n-tabs-nav)
+  display: none
+
+// Computador (2026-12-24, pedido dela): a grade vale também na tela cheia,
+// com o desenho dos botões da faixa de subabas do topo (AbasMenu.vue):
+// caixa escura com contorno, letra da janela, destaque na aberta com a barra
+// em cima. O âmbar de "há coisa esperando" continua.
+@media (min-width: 701px)
+  // Nome inteiro no computador (pedido dela): colunas mais largas para caber.
+  .rotulo-curto
     display: none
+  .rotulo-inteiro
+    display: inline
+  .seguranca-abas-grade
+    display: grid
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr))
+    gap: 6px
+    width: 100%
+    margin-bottom: 16px
+  .seg-aba-botao
+    min-height: 40px
+    padding: 2px 4px
+    border-color: var(--janela-borda)
+    border-radius: 7px
+    background: var(--janela-fundo)
+    color: #c1c9ca
+    font: 500 .8rem/1.3 var(--janela-fonte)
+    &:hover, &:focus-visible, &.ativa:not(.pendente)
+      color: var(--janela-destaque)
+      border-color: currentColor
+    &.pendente
+      color: #f2c97d
+      border-color: currentColor
+    &.ativa
+      background: color-mix(in srgb, currentColor 10%, var(--janela-fundo))
+      border-radius: 3px 3px 7px 7px
+      box-shadow: inset 0 3px 0 currentColor
+    &:focus-visible
+      outline: 2px solid currentColor
+      outline-offset: -5px
 
 .toolbar
   display: flex

@@ -43,7 +43,7 @@
             </n-alert>
             <n-button v-else size="small" :loading="otpEnviando" style="margin-bottom: 12px;" @click="enviarOtp">Enviar código para o meu email</n-button>
             <n-form-item label="Código recebido por email" path="codigo">
-              <n-input v-model:value="form.codigo" placeholder="000000" maxlength="6" />
+              <n-input v-model:value="form.codigo" placeholder="000000" maxlength="6" :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }" />
             </n-form-item>
             <n-button v-if="otpEnviado" text size="small" :loading="otpEnviando" style="margin-bottom: 12px;" @click="enviarOtp">Reenviar código</n-button>
           </template>

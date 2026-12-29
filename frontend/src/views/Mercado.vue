@@ -42,6 +42,7 @@
         <VenderAprovar v-else-if="venderView === 'aprovar'" />
         <VenderEntregas v-else-if="venderView === 'entregas'" />
         <VenderEntregasHistorico v-else-if="venderView === 'entregas-historico'" />
+        <VendasTravadasRepasse v-else-if="vendasTravadas" />
         <VenderVendas v-else />
       </template>
       <BarraInferior />
@@ -73,6 +74,7 @@ import VenderAprovar from './mercado/VenderAprovar.vue'
 import VenderEntregas from './mercado/VenderEntregas.vue'
 import VenderEntregasHistorico from './mercado/VenderEntregasHistorico.vue'
 import VenderVendas from './mercado/VenderVendas.vue'
+import VendasTravadasRepasse from './mercado/VendasTravadasRepasse.vue'
 import BarraInferior from './mercado/BarraInferior.vue'
 import ModalNovoAnuncio from './mercado/ModalNovoAnuncio.vue'
 import ModalEditarAnuncio from './mercado/ModalEditarAnuncio.vue'
@@ -87,7 +89,7 @@ export default defineComponent({
   name: 'Mercado',
   components: {
     ComprarAbas, ComprarFeirinha, ComprarPedidos, VenderAbas, VenderAnuncios, VenderAprovar,
-    VenderEntregas, VenderEntregasHistorico, VenderVendas, BarraInferior, ModalNovoAnuncio,
+    VenderEntregas, VenderEntregasHistorico, VenderVendas, VendasTravadasRepasse, BarraInferior, ModalNovoAnuncio,
     ModalEditarAnuncio, ModaisAnuncio, ModalCarrinho, ModalPagamentoPix, ModaisCompra,
     ModaisVenda, ModaisEntrega,
   },

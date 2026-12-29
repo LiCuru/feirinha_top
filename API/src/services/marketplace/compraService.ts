@@ -61,9 +61,7 @@ export class CompraService {
     // ── compraCancelamento.ts ──
     static readonly cancelarReservasAbertasDoCarrinho = CompraCancelamento.cancelarReservasAbertasDoCarrinho;
     static readonly cancelarPendentesDoComprador = CompraCancelamento.cancelarPendentesDoComprador;
-    static readonly encerrarVendasDoVendedorSuspenso = CompraCancelamento.encerrarVendasDoVendedorSuspenso;
-    static readonly encerrarVendasDoGrupoSuspenso = CompraCancelamento.encerrarVendasDoGrupoSuspenso;
-    static readonly colocarEmQuarentena = CompraCancelamento.colocarEmQuarentena;
+    static readonly encerrarVendas = CompraCancelamento.encerrarVendas;
     static readonly cancelar = CompraCancelamento.cancelar;
     static readonly recusarComprovantePix = CompraCancelamento.recusarComprovantePix;
     static readonly encerrarPedidosComComprovanteRecusado = CompraCancelamento.encerrarPedidosComComprovanteRecusado;
@@ -78,6 +76,7 @@ export class CompraService {
     static readonly markPaidByTxid = CompraPagamento.markPaidByTxid;
     static readonly varrerPixDoBanco = CompraPagamento.varrerPixDoBanco;
     static readonly conferirPixDoPedido = CompraPagamento.conferirPixDoPedido;
+    static readonly conferirPixDoAviso = CompraPagamento.conferirPixDoAviso;
     static readonly conferirPixPorTxid = CompraPagamento.conferirPixPorTxid;
 
     // ── compraEntrega.ts ──
@@ -90,6 +89,7 @@ export class CompraService {
     static readonly reverterStatus = CompraEntrega.reverterStatus;
     static readonly registrarEntregaNaoRealizada = CompraEntrega.registrarEntregaNaoRealizada;
     static readonly reportarNaoEntregue = CompraEntrega.reportarNaoEntregue;
+    static readonly naoRecebi = CompraEntrega.naoRecebi;
 
     // ── compraEtiqueta.ts ──
     static readonly gerarEtiqueta = CompraEtiqueta.gerarEtiqueta;

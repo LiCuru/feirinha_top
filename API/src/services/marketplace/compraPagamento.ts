@@ -7,7 +7,8 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
-import { fetchUserProfiles } from './marketplaceUtils';
+import { fetchUserProfiles, fetchGrupoRefs } from './marketplaceUtils';
+import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { PixBancoService } from './pixBanco/pixBancoService';
 import { PixQrArquivoService } from './pixQrArquivoService';
 import { NotificacaoService } from './notificacaoService';
@@ -501,7 +502,7 @@ export class CompraPagamento {
         if (!compraId) return false;
         const compra = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true },
+            select: { usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true },
         });
         const compradorId = compra?.usuario_comprador_id ?? '';
         // Dois avisos, um por lado, com TIPOS distintos — o tipo decide o
@@ -515,10 +516,33 @@ export class CompraPagamento {
         // não recebe "Pagamento recebido" sobre o próprio toque (create()
         // descarta auto-notificação); os demais produtores do pedido recebem.
         // Webhook: ator = comprador, para o aviso chegar a todo vendedor.
-        await CompraBase.notifySellers(
-            compraId, compra?.usuario_vendedor_id, atorId ?? compradorId,
-            'pagamento_recebido', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.',
-        );
+        // 2026-12-25: na venda de GRUPO o dinheiro cai na conta do grupo, e
+        // com o Pix conferido pelo banco ninguém precisa abrir o pedido para ele
+        // andar. Por isso o aviso vai também a quem responde por essa conta:
+        // quem criou o grupo, `perfil / gerenciar` e `financeiro / gerenciar`.
+        // O texto leva o valor e o nome do grupo, para servir de lembrete de
+        // cada entrada. Uma pessoa recebe um aviso só, mesmo cabendo em dois papéis.
+        const grupoVendedorId = compra?.grupo_vendedor_id ?? null;
+        const alvos = new Set<string>(compra?.usuario_vendedor_id ? [compra.usuario_vendedor_id] : await CompraBase.produtoresDaCompra(compraId));
+        let corpoVenda = 'Você recebeu um pagamento PIX de um pedido.';
+        const pagoAgora = await prisma.pagamentoPix.findUnique({ where: { compra_id: compraId }, select: { pix_amount: true } });
+        const valor = pagoAgora?.pix_amount != null
+            ? Number(pagoAgora.pix_amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+            : null;
+        if (grupoVendedorId) {
+            const ids = await GrupoAuthService.usuariosComGrant(grupoVendedorId, 'financeiro', 'gerenciar');
+            const vivos = ids.length
+                ? await prisma.usuario.findMany({ where: { id: { in: ids }, deleted: false, banned: false }, select: { id: true } })
+                : [];
+            for (const u of vivos) alvos.add(u.id);
+            const nomeGrupo = (await fetchGrupoRefs([grupoVendedorId])).get(grupoVendedorId)?.nome ?? null;
+            corpoVenda = `${nomeGrupo ? `O grupo ${nomeGrupo}` : 'O grupo'} recebeu um Pix${valor ? ` de ${valor}` : ''} de um pedido.`;
+        } else if (valor) {
+            corpoVenda = `Você recebeu um Pix de ${valor} de um pedido.`;
+        }
+        for (const alvo of alvos) {
+            await CompraBase.notify(alvo, atorId ?? compradorId, 'pagamento_recebido', 'Pagamento recebido', corpoVenda, compraId, grupoVendedorId);
+        }
         // Webhook/simulado: ator é o SISTEMA (createdBy null) — passar o próprio
         // comprador como autor faria o create() descartar o aviso como
         // auto-notificação.
@@ -647,6 +671,8 @@ export class CompraPagamento {
      */
     static async varrerPixDoBanco(): Promise<{ conferidos: number; confirmados: number }> {
         if (!PixBancoService.configurado()) return { conferidos: 0, confirmados: 0 };
+        // Modo de teste do aviso do banco: só o webhook fecha pedido.
+        if (PixBancoService.somenteWebhook()) return { conferidos: 0, confirmados: 0 };
         const todas = CompraPagamento.pixBancoRodada++ % 10 === 0;
         const abertas = await prisma.pagamentoPix.findMany({
             where: {
@@ -682,6 +708,9 @@ export class CompraPagamento {
             select: { id: true, cobranca_banco: true, cobranca_banco_encerrada_em: true },
         });
         if (!pag?.cobranca_banco || pag.cobranca_banco_encerrada_em || !PixBancoService.configurado()) return atual;
+        // Modo de teste do aviso do banco: o "Já paguei" e a conferência da
+        // tela só devolvem o estado atual, sem perguntar ao banco.
+        if (PixBancoService.somenteWebhook()) return atual;
         const ultima = CompraPagamento.pixBancoUltimaConsulta.get(pag.id) ?? 0;
         if (Date.now() - ultima < 10_000) return atual;
         CompraPagamento.pixBancoUltimaConsulta.set(pag.id, Date.now());
@@ -694,8 +723,52 @@ export class CompraPagamento {
         return CompraConsulta.getById(id, userId);
     }
 
+    /** Aviso do banco: no máximo uma pergunta ao banco a cada 3 s por pedido. */
+    private static readonly AVISO_JANELA_MS = 3_000;
+    private static pixBancoAvisoAgendado = new Map<string, NodeJS.Timeout>();
+
+    /**
+     * Aviso do banco (webhook, D164): o banco DESTA conta disse que caiu Pix
+     * nestes txids. O aviso só adianta a pergunta: cada txid que seja de uma
+     * cobrança nossa, aberta e desta mesma conta passa pela `conferirPixNoBanco`
+     * de sempre, e é a resposta do banco que dá a baixa. O resto é ignorado
+     * sem consultar o banco. Devolve quantas conferências foram feitas ou
+     * agendadas.
+     */
+    static async conferirPixDoAviso(conta: { rotulo: string }, txids: string[]): Promise<number> {
+        let pedidas = 0;
+        for (const txid of txids) {
+            const pag = await prisma.pagamentoPix.findUnique({
+                where: { txid },
+                select: {
+                    id: true, cobranca_banco: true, cobranca_banco_encerrada_em: true,
+                    compra: { select: { usuario_vendedor_id: true, grupo_vendedor_id: true } },
+                },
+            });
+            if (!pag?.cobranca_banco || pag.cobranca_banco_encerrada_em) continue;
+            const dona = PixBancoService.contaDe({ grupoId: pag.compra.grupo_vendedor_id, usuarioId: pag.compra.usuario_vendedor_id });
+            if (!dona || dona.rotulo !== conta.rotulo) continue; // aviso de uma conta não mexe em pedido de outra
+            pedidas++;
+            const conferir = async () => {
+                CompraPagamento.pixBancoAvisoAgendado.delete(pag.id);
+                try { await CompraPagamento.conferirPixNoBanco(pag.id); }
+                catch (e) { console.error(`🏦 Pix pelo banco: falha ao conferir o aviso do pagamento ${pag.id} — a varredura resolve:`, (e as Error).message); }
+            };
+            const espera = (CompraPagamento.pixBancoUltimaConsulta.get(pag.id) ?? 0) + CompraPagamento.AVISO_JANELA_MS - Date.now();
+            if (espera <= 0) { await conferir(); continue; }
+            // Consulta recente demais (ex.: a pessoa tocou em "Já paguei" um
+            // instante antes de o Pix cair): confere quando a janela abrir.
+            if (CompraPagamento.pixBancoAvisoAgendado.has(pag.id)) continue;
+            const t = setTimeout(() => { void conferir(); }, espera);
+            t.unref?.();
+            CompraPagamento.pixBancoAvisoAgendado.set(pag.id, t);
+        }
+        return pedidas;
+    }
+
     /** Banco de Mentira (dev): a página "Pagar" pede a conferência na hora. */
     static async conferirPixPorTxid(txid: string): Promise<void> {
+        if (PixBancoService.somenteWebhook()) return; // modo de teste: só o aviso fecha pedido
         const pag = await prisma.pagamentoPix.findUnique({ where: { txid }, select: { id: true } });
         if (pag) await CompraPagamento.conferirPixNoBanco(pag.id);
     }

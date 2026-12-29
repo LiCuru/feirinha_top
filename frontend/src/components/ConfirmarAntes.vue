@@ -22,7 +22,7 @@ const props = withDefaults(defineProps<{
   titulo?: string
   positiveText?: string
   negativeText?: string
-  /** Como no n-popconfirm: só o `type` é usado (cor da caixa e do botão da ação). */
+  /** Como no n-popconfirm: só o `type` é usado (cor da ação de exclusão). */
   positiveButtonProps?: { type?: string; [k: string]: unknown }
   /** Aceito para a troca ser direta; o Cancelar tem sempre o mesmo desenho. */
   negativeButtonProps?: Record<string, unknown>
@@ -69,8 +69,8 @@ function confirmar() {
   >
     <slot />
     <template #action>
-      <n-button ghost data-test="confirmar-antes-cancelar" @click="aberto = false">{{ negativeText }}</n-button>
-      <n-button :type="tipo" data-test="confirmar-antes-confirmar" @click="confirmar">{{ positiveText }}</n-button>
+      <n-button secondary data-test="confirmar-antes-cancelar" @click="aberto = false">{{ negativeText }}</n-button>
+      <n-button :type="tipo === 'error' ? 'error' : 'primary'" data-test="confirmar-antes-confirmar" @click="confirmar">{{ positiveText }}</n-button>
     </template>
   </n-modal>
 </template>

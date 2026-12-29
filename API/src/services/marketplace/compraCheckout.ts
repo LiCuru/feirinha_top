@@ -12,17 +12,15 @@ import { decToNum } from './marketplaceUtils';
 import { FiscalService } from '../fiscal/fiscalService';
 import { somenteDigitos } from '../fiscal/documentos';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
-import { GrupoSuspensaoService } from '../grupo/grupoSuspensaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
-import { GrupoRepasseService } from './grupoRepasseService';
 import { MensalidadeService } from './mensalidadeService';
 import { CompraBloqueioService, LadoVendedor } from './compraBloqueioService';
-import { CompraQuarentenaService } from './compraQuarentenaService';
 import { assertCompradorTemNome, assertCompradorTemWhatsapp, cpfDoCompradorExigido, assertEnderecoOwned, claimUnits, linkUnitsToCompraProduto, transitionCompraProdutoUnits } from './compraEstoque';
 import { CompraBase } from './compraBase';
 import { CompraConsulta } from './compraConsulta';
 import { CompraRateio } from './compraRateio';
+import { TetoVendasService } from './tetoVendasService';
 import { reais } from '../../utils/dinheiro';
 
 /** Sinal interno: outro checkout do mesmo comprador terminou enquanto este montava o plano. */
@@ -33,13 +31,6 @@ export class CompraCheckout {
     static readonly QUANTIDADE_MAX_POR_ITEM = 9999;
 
     // ── D56: freios contra comprovante falso que trava estoque ──────────────
-
-    /** Quarentena de compra (CompraQuarentenaService): não fecha pedido novo. */
-    private static async assertCompradorPodeComprar(userId: string): Promise<void> {
-        if (await CompraQuarentenaService.estaEmQuarentena(userId)) {
-            throw new ForbiddenError('Suas compras estão suspensas temporariamente pela moderação. Se achar que houve engano, responda pelo canal de atendimento.');
-        }
-    }
 
     /** Vendedor/grupo que bloqueou este comprador não recebe pedido dele. */
     private static async assertNaoBloqueado(compradorId: string, lado: LadoVendedor): Promise<void> {
@@ -212,12 +203,6 @@ export class CompraCheckout {
         if (tipo.produto.grupo_vendedor_id && !tipo.produto.aprovado_em) {
             throw new ValidationError('Este anúncio aguarda a aprovação do grupo e não está à venda no momento');
         }
-        // D48: grupo com repasse atrasado não vende. A vitrine já o esconde;
-        // aqui é o link direto / carrinho antigo. Sem valores: a dívida do
-        // grupo é assunto de quem gere o grupo, não do comprador.
-        if (tipo.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(tipo.produto.grupo_vendedor_id))) {
-            throw new ValidationError('Este anúncio está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu');
-        }
         // D93: dono da venda com a mensalidade suspensa não recebe pedido
         // novo. Sem detalhe: a conta de quem vende não é assunto do comprador.
         if (await MensalidadeService.vendaSuspensa(tipo.produto)) {
@@ -228,15 +213,10 @@ export class CompraCheckout {
         if (await UsuarioSuspensaoService.estaSuspenso(tipo.produto.usuario_vendedor_id)) {
             throw new ValidationError('Este anúncio não está recebendo pedidos no momento');
         }
-        // D103: o mesmo para o GRUPO suspenso pela moderação.
-        if (await GrupoSuspensaoService.estaSuspenso(tipo.produto.grupo_vendedor_id)) {
-            throw new ValidationError('Este anúncio não está recebendo pedidos no momento');
-        }
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new ValidationError('Você não pode comprar seu próprio produto');
         }
-        // D56: quarentena de compra e bloqueio pelo vendedor barram o pedido.
-        await CompraCheckout.assertCompradorPodeComprar(userId);
+        // D56: o bloqueio feito pelo vendedor barra o pedido.
         await CompraCheckout.assertNaoBloqueado(userId, { usuario_vendedor_id: tipo.produto.usuario_vendedor_id, grupo_vendedor_id: tipo.produto.grupo_vendedor_id });
         const quantidade = input.quantidade ?? 1;
         if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > CompraCheckout.QUANTIDADE_MAX_POR_ITEM) {
@@ -286,6 +266,8 @@ export class CompraCheckout {
             frete?.valor ?? 0,
         );
 
+        // D179: teto de vendas pagas e não entregues, antes de gerar o Pix.
+        await TetoVendasService.conferirAntesDoPix(tipo.produto, split.total, userId);
         const { charge, pix_key } = await CompraRateio.criarCobrancaPix(split, tipo.produto.grupo_vendedor_id);
         // Snapshot do emitente esperado (perfil/documento/UF da venda).
         const emitente = await FiscalService.snapshotEmitente(tipo.produto.usuario_vendedor_id, tipo.produto.grupo_vendedor_id);
@@ -297,6 +279,7 @@ export class CompraCheckout {
             await CompraCheckout.travarComprador(tx, userId);
             await CompraCheckout.assertLimitePedidosPendentes(userId, 1, [], tx);
             await CompraCheckout.assertLimiteUnidadesEmAberto(userId, quantidade, [], tx);
+            const liberacaoId = await TetoVendasService.reservar(tx, tipo.produto, split.total, userId);
             // 1. SKIP LOCKED claim. If we can't get all N, abort → the rest
             //    of the transaction never runs.
             const unitIds = await claimUnits(tx, tipo.id, quantidade, userId);
@@ -325,6 +308,7 @@ export class CompraCheckout {
                 },
                 select: { id: true },
             });
+            await TetoVendasService.usarLiberacao(tx, liberacaoId, c.id);
             await CompraBase.logEvento(tx, c.id, null, 'pending', 'criar', userId);
             const cp = await tx.compraProduto.create({
                 data: {
@@ -454,19 +438,13 @@ export class CompraCheckout {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” aguarda a aprovação do grupo e não está à venda no momento`);
             }
-            // D48: mesma trava da compra avulsa — grupo em atraso não vende.
-            if (t.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(t.produto.grupo_vendedor_id))) {
-                const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
-                throw new ValidationError(`“${titulo}” está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu`);
-            }
             // D93: mesma trava da compra avulsa — mensalidade suspensa não recebe pedido novo.
             if (await MensalidadeService.vendaSuspensa(t.produto)) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” não está recebendo pedidos no momento`);
             }
             // F9: mesma trava da compra avulsa — vendedor suspenso pela moderação.
-            if (await UsuarioSuspensaoService.estaSuspenso(t.produto.usuario_vendedor_id)
-                || await GrupoSuspensaoService.estaSuspenso(t.produto.grupo_vendedor_id)) {
+            if (await UsuarioSuspensaoService.estaSuspenso(t.produto.usuario_vendedor_id)) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” não está recebendo pedidos no momento`);
             }
@@ -476,8 +454,7 @@ export class CompraCheckout {
             const preco = decToNum(t.precos?.[0]?.preco_unitario);
             if (preco == null || preco <= 0) throw new ValidationError('Variante sem preço definido');
         }
-        // D56: quarentena de compra (conta) e bloqueio pelo vendedor (por lado).
-        await CompraCheckout.assertCompradorPodeComprar(userId);
+        // D56: bloqueio pelo vendedor (por lado).
         // Uma checagem por VENDEDOR distinto, não por linha do carrinho.
         const ladosVistos = new Set<string>();
         for (const id of tipoIds) {
@@ -634,6 +611,8 @@ export class CompraCheckout {
             );
 
             const split = await CompraRateio.computeSplit(produtores, grupoId, frete?.valor ?? 0);
+            // D179: teto de vendas pagas e não entregues, antes de gerar o Pix.
+            await TetoVendasService.conferirAntesDoPix({ usuario_vendedor_id: sellerId, grupo_vendedor_id: grupoId }, split.total, userId, substituidas);
             const { charge, pix_key } = await CompraRateio.criarCobrancaPix(split, grupoId);
             // Snapshot do emitente esperado: o grupo (grupo-branded) ou o produtor.
             const emitente = await FiscalService.snapshotEmitente(grupoId ? null : sellerId, grupoId);
@@ -662,6 +641,12 @@ export class CompraCheckout {
             }
             await CompraCheckout.assertLimitePedidosPendentes(userId, plans.length, substituidas, tx);
             await CompraCheckout.assertLimiteUnidadesEmAberto(userId, unidadesDoCarrinho, [...substituidas, ...reutilizadas], tx);
+            // D179: em ordem fixa, para dois carrinhos com as mesmas lojas não
+            // esperarem um pelo outro.
+            const liberacoes = new Map<typeof plans[number], string | null>();
+            for (const plan of [...plans].sort((a, b) => `${a.grupoId ?? a.sellerId}`.localeCompare(`${b.grupoId ?? b.sellerId}`))) {
+                liberacoes.set(plan, await TetoVendasService.reservar(tx, { usuario_vendedor_id: plan.sellerId, grupo_vendedor_id: plan.grupoId }, plan.total, userId, substituidas));
+            }
             // D55: reservas abertas cujas linhas mudaram saem primeiro, para as
             // unidades voltarem a 'disponivel' antes do claim das novas. Ator =
             // o próprio comprador (foi o carrinho dele que mudou); sem aviso a
@@ -707,6 +692,7 @@ export class CompraCheckout {
                     },
                     select: { id: true },
                 });
+                await TetoVendasService.usarLiberacao(tx, liberacoes.get(plan) ?? null, c.id);
                 await CompraBase.logEvento(tx, c.id, null, 'pending', 'criar', userId, null, null, grupoComprador?.id ?? null);
                 for (const item of plan.itens) {
                     const unitIds = await claimUnits(tx, item.tipo.id, item.quantidade, userId);

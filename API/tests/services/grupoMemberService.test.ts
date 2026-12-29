@@ -391,6 +391,16 @@ describe('GrupoMemberService', () => {
         const cat = await GrupoMemberService.catalogo();
         const compras = cat.find((c) => c.funcionalidade === 'compras')!;
         expect(compras.acessos.map((a) => a.acesso).sort()).toEqual(['gerenciar', 'visualizar']);
+        // Compra pelo grupo desligada: some do catálogo e o servidor recusa.
+        const antes = process.env.COMPRA_POR_GRUPO;
+        try {
+          process.env.COMPRA_POR_GRUPO = 'false';
+          expect((await GrupoMemberService.catalogo()).some((c) => c.funcionalidade === 'compras')).toBe(false);
+          await expect(GrupoMemberService.grantAccess({
+            granterId: creatorId, grupoId, targetUserId: target,
+            funcionalidadeId: await funcId('compras'), acessoId: await acessoId('visualizar'),
+          })).rejects.toThrow(/desligada/);
+        } finally { process.env.COMPRA_POR_GRUPO = antes; }
       } finally { await cleanupUser(target); }
     });
 

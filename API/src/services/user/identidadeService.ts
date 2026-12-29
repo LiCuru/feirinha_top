@@ -316,10 +316,17 @@ export class IdentidadeService {
         if (!(await this.moderadorIdentificado(moderadorId))) {
             throw new ForbiddenError('Para consultar documentos de outras pessoas, primeiro envie o seu próprio documento de identidade e aguarde a aprovação. Cada consulta fica registrada no seu nome.');
         }
-        await ModeracaoEventoService.registrar({
-            alvoTipo: alvo.alvoTipo, alvoId: alvo.alvoId, acao: 'documento_consultado',
-            usuarioId: alvo.usuarioId, por: moderadorId, motivo: alvo.oQue,
-        });
+        // 2026-12-26: `registrar` engolia a falha e o arquivo saía sem
+        // registro. Aqui a gravação tem de dar certo, senão a consulta para.
+        try {
+            await ModeracaoEventoService.registrarOuFalhar({
+                alvoTipo: alvo.alvoTipo, alvoId: alvo.alvoId, acao: 'documento_consultado',
+                usuarioId: alvo.usuarioId, por: moderadorId, motivo: alvo.oQue,
+            });
+        } catch (err) {
+            console.error('[Identidade] consulta de documento NÃO registrada; arquivo não entregue:', (err as Error)?.message);
+            throw new Error('Não foi possível registrar esta consulta. O documento não foi aberto. Tente de novo.');
+        }
     }
 
     /** Grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */

@@ -23,6 +23,12 @@ export interface ReembolsoContestado {
   contestacoesComprador: number; contestacoesVendedor: number
 }
 
+/** O que o bloqueio permanente fez com a venda da pessoa (encerrarContaBloqueada, D178). */
+export interface VendaEncerrada {
+  venda_revogada: boolean; anuncios_pausados: number; vendas_canceladas: number
+  compradores_avisados: number; compras_canceladas: number
+}
+
 /** Comprovante de Pix do comprador recusado pelo vendedor (GET /admin/security/comprovantes-recusados). */
 export interface ComprovanteRecusado {
   compraId: string; comprovanteId: string; recusadoEm: string
@@ -32,8 +38,8 @@ export interface ComprovanteRecusado {
   vendedor: { id: string; email: string } | null
   grupoVendedorId: string | null
   recusasComprador: number; vendedoresDistintosComprador: number; recusasVendedor: number
-  // D56: estado da conta do comprador — decide a ação disponível na linha.
-  compradorQuarentena: boolean; compradorSuspenso: boolean
+  /** Conta com bloqueio permanente. */
+  compradorBloqueado: boolean
 }
 
 export interface ForbiddenDevice {
@@ -528,30 +534,6 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const comprovantesRecusadosDays = ref(7)
   const comprovantesRecusadosLoading = ref(false)
   const comprovantesRecusadosError = ref<string | null>(null)
-  // D56: ações de moderação direto da aba de recusas (exigem moderacao/gerenciar).
-  const acaoCompradorBusy = ref<string | null>(null)
-  const acaoCompradorMsg = ref<string | null>(null)
-  async function acaoComprador(compradorId: string, acao: 'quarentena' | 'suspender', motivo: string) {
-    acaoCompradorBusy.value = compradorId
-    acaoCompradorMsg.value = null
-    try {
-      const url = acao === 'quarentena' ? `/auth/moderacao/usuarios/${compradorId}/quarentena` : `/auth/moderacao/usuarios/${compradorId}/suspender`
-      const res = await api.post(url, { motivo })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) { acaoCompradorMsg.value = body?.error ?? `Falha (${res.status}) — a ação exige o acesso moderacao/gerenciar` ; return false }
-      acaoCompradorMsg.value = acao === 'quarentena'
-        ? `Conta em quarentena de compra${body?.cancelados ? ` — ${body.cancelados} pedido(s) preso(s) cancelado(s)` : ''}.`
-        : 'Conta suspensa — pedidos pendentes cancelados e estoque devolvido.'
-      await fetchComprovantesRecusados()
-      return true
-    } catch (e: any) {
-      acaoCompradorMsg.value = e?.message ?? 'Falha na ação'
-      return false
-    } finally {
-      acaoCompradorBusy.value = null
-    }
-  }
-
   async function fetchComprovantesRecusados() {
     comprovantesRecusadosLoading.value = true
     comprovantesRecusadosError.value = null
@@ -1035,7 +1017,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     finally { historyLoading.value = false }
   }
 
-  async function adminLockUser(usuarioId: string, durationMinutes = 60, reason = ''): Promise<{ ok: boolean; error?: string }> {
+  async function adminLockUser(usuarioId: string, durationMinutes = 60, reason = ''): Promise<{ ok: boolean; error?: string; vendaFalhou?: boolean; venda?: VendaEncerrada | null }> {
     lockoutLoading.value = usuarioId
     lockoutError.value = null
     try {
@@ -1044,8 +1026,9 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
         const body = await res.json().catch(() => ({}))
         return { ok: false, error: body.error ?? 'Erro ao bloquear usuário' }
       }
+      const criado = await res.json().catch(() => ({}))
       await fetchActiveLockoutsAdmin()
-      return { ok: true }
+      return { ok: true, vendaFalhou: criado?.venda_falhou === true, venda: criado?.venda ?? null }
     } catch (e: any) {
       return { ok: false, error: e.message }
     } finally {
@@ -1381,7 +1364,6 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     ipBlocks, ipBlocksFilter, fetchIPBlocks,
     reembolsosContestados, reembolsosContestadosDays, reembolsosContestadosLoading, fetchReembolsosContestados,
     comprovantesRecusados, comprovantesRecusadosDays, comprovantesRecusadosLoading, comprovantesRecusadosError, fetchComprovantesRecusados,
-    acaoCompradorBusy, acaoCompradorMsg, acaoComprador,
     deviceSwaps, deviceSwapsDays, deviceSwapsLoading, deviceSwapsError, fetchDeviceSwaps,
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,

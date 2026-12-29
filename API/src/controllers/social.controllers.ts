@@ -95,12 +95,27 @@ export const reportUser = async (req: Request, res: Response): Promise<void> => 
     } catch (e) { handleServiceError(e, res); }
 };
 
+/** D180: denúncia contra um grupo (perfil público do grupo ou pedido de quem comprou). */
+export const reportGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const b = req.body ?? {};
+        res.status(201).json(await DenunciaService.file(userId, 'grupo', req.params.grupoId, {
+            motivo: b.motivo,
+            detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
+            compraId: typeof b.compra_id === 'string' ? b.compra_id : null,
+        }));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Contas e grupos denunciados: a mesma fila da tela. */
 export const listDenunciasUsuario = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
         const status = typeof req.query.status === 'string' ? req.query.status : null;
-        res.json(await DenunciaService.list({ status, tipo: 'usuario' }));
+        res.json(await DenunciaService.list({ status, tipo: ['usuario', 'grupo'] }));
     } catch (e) { handleServiceError(e, res); }
 };
 

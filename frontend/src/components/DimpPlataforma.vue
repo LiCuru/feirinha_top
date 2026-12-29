@@ -137,20 +137,25 @@
     </n-modal>
 
     <!-- Confirmação do download: ref-driven, para o Voltar do celular fechar. -->
-    <n-modal v-model:show="confirmando" :mask-closable="false" preset="card" title="Baixar o arquivo" style="width: 92vw; max-width: 440px;" data-test="dimp-confirmar">
-      <p>Baixar a DIMP de <strong>{{ ufPedida }}</strong>, {{ rotuloMes }}?</p>
-      <p class="dimp-sub">O arquivo contém CPF e CNPJ de quem vendeu e de quem comprou. Guarde com cuidado. O download fica registrado.</p>
-      <n-space justify="end" style="margin-top: 14px;">
-        <n-button type="info" ghost size="small" @click="confirmando = false">Cancelar</n-button>
-        <n-button type="info" ghost size="small" data-test="dimp-confirmar-sim" @click="baixar">Baixar</n-button>
-      </n-space>
+    <n-modal v-model:show="confirmando" :mask-closable="false" preset="card" title="Baixar a DIMP?" style="width: 92vw; max-width: 440px;" data-test="dimp-confirmar">
+      <p><strong>{{ ufPedida }}</strong> · {{ rotuloMes }}</p>
+      <AvisoConfiguracao tipo="seguro" tom="atencao">
+        O arquivo contém CPF e CNPJ de quem comprou e de quem vendeu. Guarde em local seguro. O download fica registrado.
+      </AvisoConfiguracao>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary @click="confirmando = false">Cancelar</n-button>
+          <n-button type="primary" data-test="dimp-confirmar-sim" @click="baixar">Baixar</n-button>
+        </div>
+      </template>
     </n-modal>
   </section>
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { computed, ref } from 'vue'
-import { NAlert, NButton, NDatePicker, NIcon, NModal, NSelect, NSpace, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDatePicker, NIcon, NModal, NSelect, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 

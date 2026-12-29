@@ -66,7 +66,30 @@ export type PendingWorkflow =
 // recebi". `pago` undoes only for manual baixas (server enforces: a webhook
 // payment belongs to the PSP).
 export const STATUS_REVERTIVEL = ['pago', 'separado', 'conferido']
-export function podeDesfazer(c: Compra): boolean { return STATUS_REVERTIVEL.includes(c.status) }
+export function podeDesfazer(c: Compra): boolean { return STATUS_REVERTIVEL.includes(c.status) || entregaDesfazivel(c) }
+/** Mesmo número do servidor (CompraEntrega.DESFAZER_ENTREGA_MINUTOS): é ele quem decide de verdade. */
+export const DESFAZER_ENTREGA_MINUTOS = 30
+/**
+ * A entrega marcada por engano se desfaz (2026-12-26): só entrega em mãos ou
+ * retirada (despacho não), e só até 30 minutos depois da marcação. As outras
+ * travas (repasse pago, devolução, "não recebi", avaliação) quem confere é o
+ * servidor, que recusa com o motivo.
+ */
+export function entregaDesfazivel(c: Compra, agora = Date.now()): boolean {
+  if (c.status !== 'entregue' || ehDespacho(c)) return false
+  const at = c.workflow?.entregue?.at
+  if (!at) return false
+  return agora - new Date(at).getTime() < DESFAZER_ENTREGA_MINUTOS * 60_000
+}
+/** A etapa em que o pedido estava antes de ser marcado como entregue. */
+export function statusAntesDaEntrega(c: Compra): string {
+  const evs = c.eventos ?? []
+  for (let i = evs.length - 1; i >= 0; i--) {
+    const e = evs[i]
+    if (e?.acao === 'entregar' && e.de_status && STATUS_REVERTIVEL.includes(e.de_status)) return e.de_status
+  }
+  return 'conferido'
+}
 export function labelDoStatus(s: string, despacho = false): string { return s === 'pending' ? 'Aguardando pagamento' : s === 'entregue' && despacho ? 'Postado' : (workflowSteps.find((w) => w.key === s)?.label ?? s) }
 export function statusAnterior(s: string): string {
   const order = ['pending', 'pago', 'separado', 'conferido', 'entregue']
@@ -125,7 +148,7 @@ export function useMercadoVendas(parteBase: MercadoBase, parteCarrinho: MercadoC
     vendas,
   } = parteCarrinho
   const {
-    devolucaoBusy, irMinhasVendas, vendaPendente, vendasFromDate, vendasModo, vendasPeriodo,
+    devolucaoBusy, irMinhasVendas, vendaPendente, vendasFromDate, vendasModo, vendasBuscadas,
     vendasPrimeiraEm, vendasStatusFiltro, vendasToDate,
   } = parteCompras
 
@@ -359,7 +382,8 @@ export function useMercadoVendas(parteBase: MercadoBase, parteCarrinho: MercadoC
   /** Unchecking the current step → ask before stepping the status back one. */
   function pedirDesfazer(c: Compra) {
     if (acaoVendaPendente.value || !podeDesfazer(c)) return
-    workflowPrompt.value = { kind: 'undo', compra: c, fromLabel: labelDoStatus(c.status, ehDespacho(c)), toLabel: labelDoStatus(statusAnterior(c.status), ehDespacho(c)) }
+    const anterior = c.status === 'entregue' ? statusAntesDaEntrega(c) : statusAnterior(c.status)
+    workflowPrompt.value = { kind: 'undo', compra: c, fromLabel: labelDoStatus(c.status, ehDespacho(c)), toLabel: labelDoStatus(anterior, ehDespacho(c)) }
     workflowShow.value = true
   }
   function cancelarWorkflow() { workflowShow.value = false }
@@ -546,16 +570,14 @@ export function useMercadoVendas(parteBase: MercadoBase, parteCarrinho: MercadoC
   }
   const vendasFilterOptions = computed(() => VENDAS_STATUS_OPTIONS.map((o) => ({
     ...o,
-    count: o.value == null ? vendasPeriodo.value.length : vendasPeriodo.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
+    count: o.value == null ? vendasBuscadas.value.length : vendasBuscadas.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
   })))
-  // O recorte = período + chip de status. É sobre ele que os dois botões do
-  // toggle contam (pendentes × entregues) e que a lista é montada.
+  // Os três totais acompanham o período, a busca e a etapa escolhida.
   const vendasRecorte = computed(() => {
-    if (!vendasStatusFiltro.value) return vendasPeriodo.value
-    return vendasPeriodo.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
+    if (!vendasStatusFiltro.value) return vendasBuscadas.value
+    return vendasBuscadas.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
   })
   const vendasPendentesRecorte = computed(() => vendasRecorte.value.filter(vendaPendente))
-  // Qual dos dois botões está aceso — e, portanto, o que a lista mostra.
   const vendasEntreguesRecorte = computed(() => vendasRecorte.value.filter((c) => c.status === 'entregue'))
   // Canceladas ou reembolsadas: o terceiro botão (2026-12-07).
   const vendasCanceladasRecorte = computed(() => vendasRecorte.value.filter((c) => c.status === 'cancelado' || c.status === 'reembolsado'))

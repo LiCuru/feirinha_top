@@ -18,13 +18,7 @@
     mobile back button.
   -->
   <div class="ph-root">
-    <!--
-      Faixa própria no topo, alinhada à direita — hoje o toggle de privacidade
-      das telas de edição. Linha separada de propósito: dentro de `.ph-header`
-      ele era um item flex e comprimia o nome/avatar, e absoluto passaria por
-      cima deles em nome longo.
-    -->
-    <div v-if="$slots.acoes" class="ph-acoes">
+    <div v-if="$slots.acoes" class="ph-acoes" role="group" aria-label="Privacidade">
       <slot name="acoes" />
     </div>
 
@@ -60,7 +54,7 @@
                 <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" /></svg>
               </button>
             </template>
-            Remover a imagem?
+            A imagem vai sair do seu perfil.
           </ConfirmarAntes>
         </template>
       </div>
@@ -98,54 +92,48 @@
     <template v-if="comContatos">
       <div v-if="whatsapps.length || redesSociais.length || enderecosVisiveis.length" class="ph-contatos">
         <!-- WhatsApp — each number opens a wa.me conversation. -->
-        <a
-          v-for="w in whatsapps"
-          :key="'w-' + w.id"
-          class="ph-contato ph-contato-link"
-          :href="linkWhatsapp(w.numero)"
-          target="_blank"
-          rel="noopener"
-        >
-          <span class="ph-contato-icone"><svg viewBox="0 0 24 24" fill="currentColor"><path :d="WHATSAPP_PATH" /></svg></span>
-          <span class="ph-contato-texto">{{ formatarTelefone(w.numero) }}</span>
-          <!-- Chave público/privado do contato já cadastrado (2026-11-27).
-               O span segura o clique: dentro de um link ele abriria o link. -->
-          <span v-if="editavel && contatosPublicaveis" class="ph-publico" @click.prevent.stop>
-            <n-switch size="small" :value="w.publico" :disabled="salvando" data-test="ph-publico-whatsapp" @update:value="(v: boolean) => onAlterarPublico('whatsapp', w.id, v)">
-              <template #checked>Público</template>
-              <template #unchecked>Privado</template>
-            </n-switch>
+        <div v-for="w in whatsapps" :key="'w-' + w.id" class="ph-contato">
+          <a class="ph-contato-link" :href="linkWhatsapp(w.numero)" target="_blank" rel="noopener">
+            <span class="ph-contato-icone"><svg viewBox="0 0 24 24" fill="currentColor"><path :d="WHATSAPP_PATH" /></svg></span>
+            <span class="ph-contato-texto">{{ formatarTelefone(w.numero) }}</span>
+          </a>
+          <span v-if="editavel && contatosPublicaveis" class="ph-publico" :class="{ ativo: w.publico }">
+            <span>{{ rotuloContato(w.publico) }}</span>
+            <n-switch
+              :value="w.publico" :disabled="salvando" data-test="ph-publico-whatsapp"
+              :aria-label="'Mostrar no perfil público — ' + formatarTelefone(w.numero)"
+              @update:value="(v: boolean) => onAlterarPublico('whatsapp', w.id, v)"
+            />
           </span>
           <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('whatsapp', w.id, formatarTelefone(w.numero))">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
-        </a>
+        </div>
 
         <!-- Redes sociais — linked when the text looks like a URL. -->
-        <component
-          :is="linkSocial(s.perfil) ? 'a' : 'div'"
-          v-for="s in redesSociais"
-          :key="'s-' + s.id"
-          class="ph-contato"
-          :class="{ 'ph-contato-link': !!linkSocial(s.perfil) }"
-          :href="linkSocial(s.perfil) ?? undefined"
-          :target="linkSocial(s.perfil) ? '_blank' : undefined"
-          rel="noopener"
-        >
-          <span class="ph-contato-icone"><RedeSocialIcone :perfil="s.perfil" /></span>
-          <span class="ph-contato-texto">{{ rotuloSocial(s.perfil) }}</span>
-          <!-- Chave público/privado do contato já cadastrado (2026-11-27).
-               O span segura o clique: dentro de um link ele abriria o link. -->
-          <span v-if="editavel && contatosPublicaveis" class="ph-publico" @click.prevent.stop>
-            <n-switch size="small" :value="s.publico" :disabled="salvando" data-test="ph-publico-social" @update:value="(v: boolean) => onAlterarPublico('social', s.id, v)">
-              <template #checked>Público</template>
-              <template #unchecked>Privado</template>
-            </n-switch>
+        <div v-for="s in redesSociais" :key="'s-' + s.id" class="ph-contato">
+          <component
+            :is="linkSocial(s.perfil) ? 'a' : 'div'"
+            class="ph-contato-link"
+            :href="linkSocial(s.perfil) ?? undefined"
+            :target="linkSocial(s.perfil) ? '_blank' : undefined"
+            rel="noopener"
+          >
+            <span class="ph-contato-icone"><RedeSocialIcone :perfil="s.perfil" /></span>
+            <span class="ph-contato-texto">{{ rotuloSocial(s.perfil) }}</span>
+          </component>
+          <span v-if="editavel && contatosPublicaveis" class="ph-publico" :class="{ ativo: s.publico }">
+            <span>{{ rotuloContato(s.publico) }}</span>
+            <n-switch
+              :value="s.publico" :disabled="salvando" data-test="ph-publico-social"
+              :aria-label="'Mostrar no perfil público — ' + rotuloSocial(s.perfil)"
+              @update:value="(v: boolean) => onAlterarPublico('social', s.id, v)"
+            />
           </span>
           <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('social', s.id, rotuloSocial(s.perfil))">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
-        </component>
+        </div>
 
         <!--
           Endereços — read-only shows only the chosen display address; editable
@@ -154,13 +142,13 @@
         <div v-for="e in enderecosVisiveis" :key="'e-' + e.id" class="ph-contato">
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z" /></svg></span>
           <span class="ph-contato-texto">{{ e.texto }}</span>
-          <!-- Chave público/privado do contato já cadastrado (2026-11-27).
-               O span segura o clique: dentro de um link ele abriria o link. -->
-          <span v-if="editavel && contatosPublicaveis" class="ph-publico" @click.prevent.stop>
-            <n-switch size="small" :value="e.publico" :disabled="salvando" data-test="ph-publico-endereco" @update:value="(v: boolean) => onAlterarPublico('endereco', e.id, v)">
-              <template #checked>Público</template>
-              <template #unchecked>Privado</template>
-            </n-switch>
+          <span v-if="editavel && contatosPublicaveis" class="ph-publico" :class="{ ativo: e.publico }">
+            <span>{{ rotuloContato(e.publico) }}</span>
+            <n-switch
+              :value="e.publico" :disabled="salvando" data-test="ph-publico-endereco"
+              :aria-label="'Mostrar no perfil público — ' + e.texto"
+              @update:value="(v: boolean) => onAlterarPublico('endereco', e.id, v)"
+            />
           </span>
           <button
             v-if="editavel && comEnderecoPrincipal"
@@ -181,22 +169,20 @@
 
       <!-- Add buttons — same chrome as the bottom action bar. -->
       <div v-if="editavel" class="ph-contato-botoes">
-        <button class="ph-add-btn" type="button" :disabled="salvando" @click="abrirModal('whatsapp')">
-          + <svg viewBox="0 0 24 24" fill="currentColor"><path :d="WHATSAPP_PATH" /></svg>
-        </button>
-        <button class="ph-add-btn" type="button" :disabled="salvando" @click="abrirModal('social')">+ rede social</button>
-        <button class="ph-add-btn" type="button" :disabled="salvando" @click="abrirModal('endereco')">+ Endereço</button>
+        <button class="ph-add-btn" type="button" aria-label="Adicionar WhatsApp" :disabled="salvando" @click="abrirModal('whatsapp')">+ WhatsApp</button>
+        <button class="ph-add-btn" type="button" aria-label="Adicionar rede social" :disabled="salvando" @click="abrirModal('social')">+ rede social</button>
+        <button class="ph-add-btn" type="button" aria-label="Adicionar endereço" :disabled="salvando" @click="abrirModal('endereco')">+ Endereço</button>
       </div>
     </template>
 
     <!-- ══════════ Horários (pedidos · entregas) ══════════ -->
     <template v-if="comHorarios">
-      <div v-if="horarioPedidos || horarioEntregas || editavel" class="ph-contatos">
+      <div v-if="horarioPedidos || horarioEntregas || editavel" class="ph-contatos" :class="{ 'ph-horarios': editavel }">
         <!-- Horário dos pedidos — gates the seller's listings in the feirinha. -->
         <div v-if="horarioPedidos || editavel" class="ph-contato">
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12.5,7H11V13L16.25,16.15L17,14.92L12.5,12.25V7Z" /></svg></span>
           <span class="ph-contato-texto" :class="{ 'ph-vazio': !horarioPedidos }">
-            {{ horarioPedidos ? `Horário dos pedidos: ${formatarJanela(horarioPedidos)}` : 'Definir horário dos pedidos…' }}
+            {{ horarioPedidos ? `Horário dos pedidos: ${formatarJanela(horarioPedidos)}` : 'Definir horário dos pedidos' }}
           </span>
           <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar horário dos pedidos" :disabled="salvando" @click="abrirModalHorario('pedidos')">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
@@ -207,7 +193,7 @@
         <div v-if="horarioEntregas || editavel" class="ph-contato">
           <span class="ph-contato-icone"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3,4A2,2 0 0,0 1,6V17H3A3,3 0 0,0 6,20A3,3 0 0,0 9,17H15A3,3 0 0,0 18,20A3,3 0 0,0 21,17H23V12L20,8H17V4M10,6L14,10L10,14V11H4V9H10M17,9.5H19.5L21.47,12H17M6,15.5A1.5,1.5 0 0,1 7.5,17A1.5,1.5 0 0,1 6,18.5A1.5,1.5 0 0,1 4.5,17A1.5,1.5 0 0,1 6,15.5M18,15.5A1.5,1.5 0 0,1 19.5,17A1.5,1.5 0 0,1 18,18.5A1.5,1.5 0 0,1 16.5,17A1.5,1.5 0 0,1 18,15.5Z" /></svg></span>
           <span class="ph-contato-texto" :class="{ 'ph-vazio': !horarioEntregas }">
-            {{ horarioEntregas ? `Horário das entregas: ${formatarJanela(horarioEntregas)}` : 'Definir horário das entregas…' }}
+            {{ horarioEntregas ? `Horário das entregas: ${formatarJanela(horarioEntregas)}` : 'Definir horário das entregas' }}
           </span>
           <button v-if="editavel" class="ph-editar ph-lapis" type="button" title="Editar horário das entregas" :disabled="salvando" @click="abrirModalHorario('entregas')">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" /></svg>
@@ -292,13 +278,11 @@
           @update:value="onNumeroInput"
           @keyup.enter="submeterWhatsapp"
         />
-        <div v-if="contatosPublicaveis" class="ph-toggle-linha">
-          <n-switch :value="wForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('whatsapp', v)">
-            <template #checked>Público</template>
-            <template #unchecked>Privado</template>
-          </n-switch>
-          <span class="ph-hint">{{ wForm.publico ? 'Visível no perfil público' : 'Dado privado' }}</span>
-        </div>
+        <OpcaoPrivacidade
+          v-if="contatosPublicaveis" tipo="contato" class="ph-toggle-linha"
+          :value="wForm.publico" :disabled="salvando"
+          @update:value="onTogglePublico('whatsapp', $event)"
+        />
         <div class="ph-editor-acoes">
           <n-button size="small" secondary :disabled="salvando" @click="showModalWhatsapp = false">Cancelar</n-button>
           <n-button size="small" type="primary" :disabled="salvando || !whatsappValido" @click="submeterWhatsapp">Adicionar</n-button>
@@ -317,13 +301,11 @@
             ? 'Cole o endereço completo do perfil — por exemplo https://instagram.com/seuperfil. Só o @ não serve.'
             : 'Cole o endereço (link) do seu perfil ou página.' }}
         </span>
-        <div v-if="contatosPublicaveis" class="ph-toggle-linha">
-          <n-switch :value="sForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('social', v)">
-            <template #checked>Público</template>
-            <template #unchecked>Privado</template>
-          </n-switch>
-          <span class="ph-hint">{{ sForm.publico ? 'Visível no perfil público' : 'Dado privado' }}</span>
-        </div>
+        <OpcaoPrivacidade
+          v-if="contatosPublicaveis" tipo="contato" class="ph-toggle-linha"
+          :value="sForm.publico" :disabled="salvando"
+          @update:value="onTogglePublico('social', $event)"
+        />
         <div class="ph-editor-acoes">
           <n-button size="small" secondary :disabled="salvando" @click="showModalSocial = false">Cancelar</n-button>
           <n-button size="small" type="primary" :disabled="salvando || !socialUrl" data-test="ph-social-adicionar" @click="submeterSocial">Adicionar</n-button>
@@ -347,13 +329,11 @@
         <n-button v-else-if="eForm.cep.length === 9" ghost type="warning" @click="consultarCep">Consultar CEP de novo</n-button>
         <n-input v-model:value="eForm.complemento" placeholder="Complemento (opcional)" maxlength="255" :disabled="salvando" />
         <n-input v-model:value="eForm.nome" placeholder="Apelido do endereço (opcional)" maxlength="255" :disabled="salvando" />
-        <div v-if="contatosPublicaveis" class="ph-toggle-linha">
-          <n-switch :value="eForm.publico" :disabled="salvando" @update:value="(v: boolean) => onTogglePublico('endereco', v)">
-            <template #checked>Público</template>
-            <template #unchecked>Privado</template>
-          </n-switch>
-          <span class="ph-hint">{{ eForm.publico ? 'Visível no perfil público' : 'Dado privado' }}</span>
-        </div>
+        <OpcaoPrivacidade
+          v-if="contatosPublicaveis" tipo="contato" class="ph-toggle-linha"
+          :value="eForm.publico" :disabled="salvando"
+          @update:value="onTogglePublico('endereco', $event)"
+        />
         <div class="ph-editor-acoes">
           <n-button size="small" secondary :disabled="salvando" @click="showModalEndereco = false">Cancelar</n-button>
           <n-button size="small" type="primary" :disabled="salvando || buscandoCep || !eForm.preview" @click="submeterEndereco">Adicionar</n-button>
@@ -432,10 +412,12 @@
     <n-modal :mask-closable="false"
       v-model:show="confirmPedidosOpen"
       preset="dialog"
+      :negative-button-props="{ secondary: true, ghost: false }"
       type="warning"
       title="Definir horário dos pedidos?"
-      :content="`Fora de ${descricaoJanelaForm}, seus produtos NÃO serão exibidos na feirinha. Dentro desse horário, tudo volta a aparecer normalmente. Confirmar?`"
+      :content="`Seus produtos só vão aparecer na Feirinha neste horário — ${descricaoJanelaForm}.`"
       positive-text="Definir horário"
+      :positive-button-props="{ type: 'primary' }"
       negative-text="Cancelar"
       @positive-click="confirmarHorarioPedidos"
     />
@@ -448,10 +430,12 @@
     <n-modal :mask-closable="false"
       v-model:show="confirmPublicoOpen"
       preset="dialog"
+      :negative-button-props="{ secondary: true, ghost: false }"
       type="warning"
       title="Tornar público?"
-      content="Este dado ficará visível para qualquer pessoa que abrir o perfil público. Confirmar?"
+      content="Quando o perfil for público, qualquer pessoa poderá ver este dado."
       positive-text="Tornar público"
+      :positive-button-props="{ type: 'primary' }"
       negative-text="Cancelar"
       @positive-click="confirmarPublico"
     />
@@ -465,6 +449,7 @@
     <n-modal :mask-closable="false"
       v-model:show="confirmRemocaoOpen"
       preset="dialog"
+      :negative-button-props="{ secondary: true, ghost: false }"
       type="error"
       :title="tituloRemocao"
       :content="removendo?.rotulo"
@@ -477,6 +462,7 @@
 </template>
 
 <script setup lang="ts">
+import OpcaoPrivacidade from './OpcaoPrivacidade.vue'
 import ConfirmarAntes from './ConfirmarAntes.vue'
 import { ref, computed } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -518,11 +504,10 @@ const props = withDefaults(defineProps<{
   comContatos?: boolean
   /**
    * Whether this host's contacts carry a público/privado flag. True for both a
-   * grupo and a person: each contact is private by default and only reaches the
-   * public profile once its owner flips it (and, for a person, only while their
-   * `perfil_publico` master switch is on too).
+   * grupo and a person. A contact needs both switches on to appear publicly.
    */
   contatosPublicaveis?: boolean
+  perfilPublico?: boolean
   /**
    * Whether ONE address can be starred as the header's display address.
    *
@@ -556,6 +541,7 @@ const props = withDefaults(defineProps<{
   slugHint: null,
   comContatos: false,
   contatosPublicaveis: true,
+  perfilPublico: true,
   comEnderecoPrincipal: false,
   whatsapps: () => [],
   redesSociais: () => [],
@@ -688,6 +674,11 @@ function abrirModal(tipo: TipoContato) {
   if (tipo === 'whatsapp') { wForm.value = { numero: '', publico: false }; showModalWhatsapp.value = true }
   else if (tipo === 'social') { sForm.value = { perfil: '', publico: false }; showModalSocial.value = true }
   else { buscandoCep.value = false; eForm.value = { cep: '', complemento: '', nome: '', publico: false, preview: null }; showModalEndereco.value = true }
+}
+
+function rotuloContato(publico: boolean) {
+  if (!publico) return 'Privado'
+  return props.perfilPublico ? 'Público' : 'Ao publicar'
 }
 
 // Público confirmation — the switch flips only on positive-click.
@@ -966,11 +957,14 @@ function submeterEndereco() {
     color: #e88080
 
 .ph-acoes
-  display: flex
-  flex-direction: column
-  align-items: flex-end
-  gap: 4px
-  padding: 0 4px 6px
+  margin: 0 0 14px
+  background: var(--janela-fundo)
+  border: 1px solid var(--janela-borda)
+  border-radius: 15px
+  overflow: hidden
+
+  :deep(.opcao-privacidade + .opcao-privacidade)
+    border-top: 1px solid rgba(255, 255, 255, .10)
 
 .ph-textos
   display: flex
@@ -997,8 +991,7 @@ function submeterEndereco() {
   overflow-wrap: anywhere
 
 .ph-vazio
-  font-style: italic
-  color: rgba(255, 255, 255, 0.35)
+  color: #b6c0c9
 
 .ph-editar
   background: none
@@ -1006,36 +999,33 @@ function submeterEndereco() {
   padding: 2px
   display: flex
   align-items: center
-  color: rgba(255, 255, 255, 0.45)
+  justify-content: center
+  flex: 0 0 32px
+  min-height: 32px
+  border-radius: 10px
+  color: #b6c0c9
   cursor: pointer
 
   svg
-    width: 14px
-    height: 14px
+    width: 16px
+    height: 16px
 
-  &:hover
+  &:hover, &:focus-visible
     color: #fff
+    background: #ffffff12
 
   &:disabled
     opacity: 0.4
     cursor: default
 
-// The EDIT pencils, matching MinhasPlantas' .inline-edit-pencil: amber glyph at
-// 0.6 opacity, full on hover. Only the pencils — the "Remover" X buttons and
-// the ph-estrela star share .ph-editar for layout but mean different things, so
-// they keep the neutral white (destructive) and green (active) they had.
+// Só os lápis acompanham a cor do perfil. Remover e destacar endereço têm cores próprias.
 .ph-lapis
-  color: #FFC107
-  opacity: 0.6
-
-  &:hover
-    color: #FFC107
-    opacity: 1
+  color: var(--janela-destaque)
 
 // Same treatment for the pencil badge on the avatar — it is the avatar's edit
 // affordance, so it reads as one of the pencils rather than as chrome.
 .ph-badge-trocar svg
-  color: #FFC107
+  color: var(--janela-destaque)
 
 // Shared by every modal in this component (field editor, contatos, horários).
 // Every modal's footer row (field editor, contatos, horários): the actions
@@ -1085,6 +1075,14 @@ function submeterEndereco() {
   text-decoration: none
 
 .ph-contato-link
+  display: flex
+  align-items: center
+  gap: 8px
+  min-width: 0
+  color: inherit
+  text-decoration: none
+
+a.ph-contato-link
   cursor: pointer
 
   &:hover .ph-contato-texto
@@ -1116,32 +1114,57 @@ function submeterEndereco() {
 .ph-publico
   display: inline-flex
   align-items: center
+  gap: 7px
+  margin-left: auto
   flex-shrink: 0
+  min-height: 40px
+  font-size: .8rem
+  color: #c3cbd3
+
+  &.ativo
+    color: var(--janela-destaque)
+
+  @media (max-width: 420px)
+    flex-direction: column-reverse
+    gap: 3px
+    font-size: .74rem
+
+.ph-horarios
+  margin-top: 16px
+  padding: 10px 8px 10px 12px
+  border-radius: 12px
+  background: var(--janela-fundo)
+  gap: 2px
+  .ph-contato-texto
+    flex: 1
+  .ph-contato-icone
+    color: var(--janela-destaque)
+  .ph-contato + .ph-contato
+    padding-top: 3px
+    border-top: 1px solid #ffffff18
 
 .ph-contato-botoes
   display: flex
   flex-wrap: wrap
   gap: 8px
   margin-top: 10px
-  padding: 0 4px
+  padding: 0
 
 .ph-add-btn
   display: inline-flex
   align-items: center
-  gap: 6px
-  padding: 6px 12px
+  justify-content: center
+  flex: 1 1 auto
+  min-height: 40px
+  padding: 6px 5px
   border-radius: 8px
   background-color: rgb(24, 24, 28)
   border: 1px solid rgba(255, 255, 255, 0.1)
-  color: rgba(255, 255, 255, 0.75)
+  color: var(--janela-destaque)
   font-size: 0.8rem
   font-family: inherit
   cursor: pointer
   transition: background-color 0.15s, color 0.15s
-
-  svg
-    width: 16px
-    height: 16px
 
   &:hover
     background-color: rgba(255, 255, 255, 0.06)
@@ -1159,10 +1182,10 @@ function submeterEndereco() {
   flex-direction: column
   gap: 12px
 
-.ph-toggle-linha
-  display: flex
-  align-items: center
-  gap: 10px
+.opcao-privacidade.ph-toggle-linha
+  background: var(--janela-fundo)
+  border: 1px solid var(--janela-borda)
+  border-radius: 12px
 
 .ph-horario-inputs
   display: flex

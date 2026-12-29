@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { DenunciaService } from '../../src/services/social/denunciaService';
+import { GrupoService } from '../../src/services/grupo/grupoService';
 import { UsuarioSuspensaoService } from '../../src/services/user/usuarioSuspensaoService';
 
 // Denúncias (produto / usuário) + o que a moderação faz ao decidir: a ação
@@ -41,6 +42,41 @@ afterAll(async () => {
 
 beforeEach(limpar);
 
+describe('D180 — denúncia contra grupo', () => {
+    it('quem comprou do grupo denuncia o grupo; avisar chega às gestoras e revogar tira a venda', async () => {
+        const g: any = await GrupoService.create(alvo.id, { nome: 'Grupo Denunciado', slug: `den-g-${randomUUID().slice(0, 8)}` } as any);
+        const outro: any = await GrupoService.create(alvo.id, { nome: 'Outro Grupo', slug: `den-o-${randomUUID().slice(0, 8)}` } as any);
+        const compra = await prisma.compra.create({ data: { usuario_comprador_id: denunciante.id, grupo_vendedor_id: g.id, status: 'entregue' } as any, select: { id: true } });
+        try {
+            const com = { motivo: 'golpe', detalhe: 'não chegou', compraId: compra.id };
+            await expect(DenunciaService.file(denunciante.id, 'grupo', outro.id, com)).rejects.toThrow(/não é o grupo/i);
+            await expect(DenunciaService.file(denunciante.id, 'usuario', alvo.id, com)).rejects.toThrow(/não é o vendedor/i);
+            await expect(DenunciaService.file(moderador.id, 'grupo', g.id, com)).rejects.toThrow(/não faz parte/i);
+            const d = await DenunciaService.file(denunciante.id, 'grupo', g.id, com);
+            await expect(DenunciaService.file(denunciante.id, 'grupo', g.id, com)).rejects.toThrow(/ainda está analisando/i);
+
+            const naFila: any = (await DenunciaService.list({ tipo: ['usuario', 'grupo'] })).find((x: any) => x.id === d.id);
+            expect(naFila).toMatchObject({ grupo: { id: g.id, nome: 'Grupo Denunciado' }, grupo_vende: false, compra: { id: compra.id } });
+            expect((await DenunciaService.list({ tipo: 'produto' })).some((x: any) => x.id === d.id)).toBe(false);
+
+            await expect(DenunciaService.review(d.id, moderador.id, 'procedente', 'revogar_venda', 'x')).rejects.toThrow(/não tem autorização/i);
+            await expect(DenunciaService.review(d.id, moderador.id, 'procedente', 'conta_bloqueada', 'x')).rejects.toThrow(/denúncia de usuário/i);
+            await DenunciaService.review(d.id, moderador.id, 'procedente', 'avisar_usuario', 'Entreguem o pedido');
+            expect((await prisma.notificacao.findFirst({ where: { usuario_id: alvo.id, tipo: 'aviso_moderacao' } }))?.corpo).toBe('Entreguem o pedido');
+
+            // Julgada a primeira, um problema novo pode ser denunciado.
+            const a = await prisma.grupoVendedorAutorizacao.create({ data: { grupo_id: g.id, requested_by: alvo.id, status: 'aprovada', reviewed_by: moderador.id, reviewed_at: new Date() } as any });
+            const d2 = await DenunciaService.file(denunciante.id, 'grupo', g.id, com);
+            await DenunciaService.review(d2.id, moderador.id, 'procedente', 'revogar_venda', 'De novo');
+            expect((await prisma.grupoVendedorAutorizacao.findUnique({ where: { id: a.id } }))?.status).toBe('revogada');
+        } finally {
+            await prisma.denuncia.deleteMany({ where: { grupo_id: g.id } });
+            await prisma.compra.deleteMany({ where: { id: compra.id } });
+            await prisma.grupo.deleteMany({ where: { id: { in: [g.id, outro.id] } } });
+        }
+    });
+});
+
 describe('DenunciaService — fila e decisão com ação', () => {
     it('review exige nota; improcedente não executa ação', async () => {
         const d = await DenunciaService.file(denunciante.id, 'produto', produtoId, { motivo: 'ofensivo', detalhe: 'x' });
@@ -75,38 +111,6 @@ describe('DenunciaService — fila e decisão com ação', () => {
         const du = await DenunciaService.file(denunciante.id, 'usuario', alvo.id, { motivo: 'golpe', detalhe: 'pediu pix fora' });
         await expect(DenunciaService.review(du.id, moderador.id, 'procedente', 'remover_produto', 'x')).rejects.toThrow(/denúncia de produto/i);
         const dp = await DenunciaService.file(denunciante.id, 'produto', produtoId, { motivo: 'outro', detalhe: null });
-        await expect(DenunciaService.review(dp.id, moderador.id, 'procedente', 'suspender_usuario', 'x')).rejects.toThrow(/denúncia de usuário/i);
-    });
-
-    it('suspender_usuario bane a conta, registra admin_action_log e a lista marca usuario_suspenso', async () => {
-        const d = await DenunciaService.file(denunciante.id, 'usuario', alvo.id, { motivo: 'golpe', detalhe: 'comprovante falso' });
-        await DenunciaService.review(d.id, moderador.id, 'procedente', 'suspender_usuario', 'Comprovante reciclado em 3 vendas');
-        const u = await prisma.usuario.findUnique({ where: { id: alvo.id }, select: { banned: true, banned_by: true, banned_motivo: true, banned_at: true } });
-        expect(u?.banned).toBe(true);
-        expect(u?.banned_by).toBe(moderador.id);
-        expect(u?.banned_motivo).toBe('Comprovante reciclado em 3 vendas');
-        expect(u?.banned_at).not.toBeNull();
-        const log = await prisma.adminActionLog.findFirst({ where: { admin_id: moderador.id, action: 'suspender_usuario', target_id: alvo.id } });
-        expect(log?.reason).toBe('Comprovante reciclado em 3 vendas');
-        const lista = await DenunciaService.list({ tipo: 'usuario' });
-        expect((lista.find((x: any) => x.id === d.id) as any).usuario_suspenso).toBe(true);
-        expect(await UsuarioSuspensaoService.bannedSellerIds()).toContain(alvo.id);
-        // Suspender de novo: erro claro; a denúncia seguinte fica pendente.
-        const d2 = await DenunciaService.file(moderador.id, 'usuario', alvo.id, { motivo: 'spam', detalhe: null });
-        await expect(DenunciaService.review(d2.id, moderador.id, 'procedente', 'suspender_usuario', 'x')).rejects.toThrow(/já está suspenso/i);
-        expect((await prisma.denuncia.findUnique({ where: { id: d2.id } }))?.status).toBe('pendente');
-    });
-
-    it('reativar reverte a suspensão com motivo e o histórico guarda ida e volta', async () => {
-        await UsuarioSuspensaoService.suspender(alvo.id, moderador.id, 'Teste');
-        await expect(UsuarioSuspensaoService.reativar(alvo.id, moderador.id, '')).rejects.toThrow(/obrigatório/i);
-        const st = await UsuarioSuspensaoService.reativar(alvo.id, moderador.id, 'Engano da moderação');
-        expect(st.suspenso).toBe(false);
-        expect(st.historico.map((h) => h.acao)).toEqual(['suspensa', 'reativada']);
-        expect(st.historico[1].motivo).toBe('Engano da moderação');
-        expect(st.historico[1].por?.id).toBe(moderador.id);
-        await expect(UsuarioSuspensaoService.reativar(alvo.id, moderador.id, 'x')).rejects.toThrow(/não está suspenso/i);
-        await expect(UsuarioSuspensaoService.suspender(moderador.id, moderador.id, 'x')).rejects.toThrow(/si mesmo/i);
-        expect((await UsuarioSuspensaoService.listSuspensos()).some((s) => s.usuario.id === alvo.id)).toBe(false);
+        await expect(DenunciaService.review(dp.id, moderador.id, 'procedente', 'revogar_venda', 'x')).rejects.toThrow(/denúncia de usuário/i);
     });
 });

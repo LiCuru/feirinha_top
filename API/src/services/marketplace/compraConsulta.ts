@@ -256,7 +256,8 @@ export class CompraConsulta {
 
     /**
      * A fila de hand-off da aba Entregas: compras pagas ainda não entregues,
-     * mais antigas primeiro, enxutas de propósito — quem entrega precisa do
+     * da mudança de estado mais recente para a mais antiga (2026-12-28; antes,
+     * pela data do pedido), enxutas de propósito — quem entrega precisa do
      * comprador, do endereço e do método, não do pix/split/auditoria.
      * O filtro por método é opcional (`?metodo=local|correios|retirada`).
      */
@@ -296,12 +297,11 @@ export class CompraConsulta {
                 // preço — quem entrega confere o pedido, o dinheiro mora em
                 // Vendas feitas. Mesmo recorte do histórico de entregas.
                 itens: { select: { id: true, post_id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
-                // Tentativas de entrega que não deram certo e a conferência
-                // (pela foto do pedido), mais recente primeiro.
+                // Mais recente primeiro: quando o pedido chegou ao estado atual,
+                // as tentativas que não deram certo e a foto da conferência.
                 eventos: {
-                    where: { acao: { in: ['tentativa_entrega', 'conferir'] } },
                     orderBy: { criado_em: 'desc' },
-                    select: { acao: true, nota: true, criado_em: true, ator_id: true, imagem: { select: { imagem_url: true } } },
+                    select: { acao: true, de_status: true, para_status: true, nota: true, criado_em: true, ator_id: true, imagem: { select: { imagem_url: true } } },
                 },
             },
         });
@@ -352,8 +352,13 @@ export class CompraConsulta {
             if (!dono || contaConectada.has(chave)) continue;
             contaConectada.set(chave, !!(await MelhorEnvioService.conectada(dono).catch(() => null)));
         }
+        // Quando o pedido entrou no estado em que está. Evento que não muda o
+        // estado (nota anexada, tentativa) tem de_status igual a para_status.
+        const estadoEm = (r: (typeof rows)[number]) =>
+            r.eventos.find((e) => e.para_status === r.status && e.de_status !== r.status)?.criado_em ?? r.timestamp;
         return rows.map((r) => ({
             id: r.id,
+            estado_em: estadoEm(r),
             // Nota fiscal: a baixa (entregue/postado) exige quando `exigida`.
             nota_fiscal: notaFiscalDto(r),
             status: r.status,
@@ -414,7 +419,7 @@ export class CompraConsulta {
             // Tentativas que não deram certo: quem vai entregar de novo vê o
             // que já aconteceu (e quantas vezes).
             tentativas: r.eventos.filter((e) => e.acao === 'tentativa_entrega').map((e) => ({ em: e.criado_em, motivo: e.nota, por: e.ator_id ? perfis.get(e.ator_id) ?? null : null })),
-        }));
+        })).sort((a, b) => b.estado_em.getTime() - a.estado_em.getTime());
     }
 
     /**
@@ -448,6 +453,9 @@ export class CompraConsulta {
                 frete_comprovante_imagem_id: true,
                 frete_comprovante_em: true,
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_anexada_em: true,
+                // Filtro "Com/Sem nota fiscal": a mesma conta de Vendas feitas.
+                usuario_vendedor_id: true, grupo_vendedor_id: true, vendedor_perfil_fiscal: true,
+                comprador_documento: true, nota_fiscal_solicitada_em: true, nota_fiscal_imagem_id: true,
                 frete_motoboy_nome: true, frete_motoboy_aceito_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
                 itens: { select: { id: true, post_id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
@@ -465,6 +473,7 @@ export class CompraConsulta {
             ...rows.map((r) => r.usuario_comprador_id),
             ...rows.flatMap((r) => r.eventos.map((e) => e.ator_id)),
         ]);
+        await FiscalService.preencherSnapshotEmitente(rows);
         // Comprovantes da postagem: só o mime importa aqui (imagem × PDF muda
         // como o cliente exibe); o arquivo em si sai pelo proxy autenticado.
         const comprovanteIds = rows.map((r) => r.frete_comprovante_imagem_id).filter((v): v is string => !!v);
@@ -485,8 +494,11 @@ export class CompraConsulta {
                 return e ? { em: e.criado_em, por: e.ator_id ? (perfis.get(e.ator_id) ?? null) : null } : null;
             };
             const entregue = ultimo('entregar');
+            const { exigida, anexada } = notaFiscalDto(r);
             return {
                 id: r.id,
+                nota_exigida: exigida,
+                nota_anexada: anexada,
                 comprador: perfis.get(r.usuario_comprador_id) ?? null,
                 endereco: r.endereco
                     ? {
@@ -537,6 +549,9 @@ export class CompraConsulta {
                 },
             };
         });
+        // Da entrega mais recente para a mais antiga (2026-12-28); a ordem do
+        // banco é a da data do pedido. Sem data de entrega, no fim.
+        entregas.sort((a, b) => (b.entregue_em?.getTime() ?? 0) - (a.entregue_em?.getTime() ?? 0));
         // Resumo por entregador. Chave 'sistema' agrupa entregas estampadas
         // sem ator (eventos de sistema/webhook) para o total ainda fechar.
         const porEntregador = new Map<string, {

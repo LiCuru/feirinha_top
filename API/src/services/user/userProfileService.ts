@@ -224,7 +224,11 @@ export class UserProfileService {
      */
     static async updateRecebimento(
         usuarioId: string,
-        input: { cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null; senhaAtual?: string | null },
+        input: {
+            cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null; senhaAtual?: string | null;
+            /** D167: a senha já foi conferida na confirmação em duas etapas desta sessão (quem diz é o controller, nunca o corpo do pedido). */
+            senhaConfirmada?: boolean;
+        },
     ) {
         const data: Record<string, string | null> = {};
         if (input.cpf !== undefined) {
@@ -275,7 +279,7 @@ export class UserProfileService {
             // A04-1: trocar ou tirar uma chave que JÁ recebe pede a senha de
             // novo. A primeira chave (cadastro de quem começa a vender) não.
             if (atual?.pix_key && atual.pix_key !== data.pix_key) {
-                await exigirSenhaAtual(usuarioId, input.senhaAtual, 'trocar a chave Pix');
+                if (!input.senhaConfirmada) await exigirSenhaAtual(usuarioId, input.senhaAtual, 'trocar a chave Pix');
             }
         }
         if (Object.keys(data).length === 0) {

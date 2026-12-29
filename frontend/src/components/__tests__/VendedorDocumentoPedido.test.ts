@@ -63,7 +63,6 @@ const tier = (solicitacao: Record<string, unknown> | null) => ({
         solicitacao,
     },
     receber: { liberado: true, pix_configurado: true },
-    categorias: { sementes_crioulas: false },
 })
 const AGUARDANDO = {
     id: 's-1', status: 'aguardando_documento', submitted_at: '2026-11-18T12:00:00.000Z', rejection_reason: null,
@@ -76,12 +75,29 @@ describe('VendedorOnboarding — a pessoa responde ao pedido', () => {
         montar(VendedorOnboarding, { show: true })
         await flushPromises()
         const caixa = noCorpo('[data-test="doc-pedido"]')!
-        expect(caixa.textContent).toContain('A moderação pediu um documento')
+        expect(noCorpo('.n-card-header__main')?.textContent).toContain('Documento solicitado')
+        expect(caixa.textContent).toContain('Mensagem da moderação')
         expect(caixa.textContent).toContain('Foto do CPF')
         expect(noCorpo('[data-test="doc-pedido-mensagem"]')!.textContent).toBe('O RG enviado não mostra o CPF.\nPode ser a CNH.')
         // Não oferece abrir outra solicitação enquanto espera o documento.
         expect(document.body.textContent).not.toContain('Enviar para revisão')
-        expect(document.body.textContent).toContain('falta um documento')
+        expect(noCorpo('[data-test="onboarding-form"]')).toBeNull()
+        const input = noCorpo('[data-test="doc-pedido-arquivo"]') as HTMLInputElement
+        expect(input.accept).toBe('image/*,application/pdf')
+        expect(input.multiple).toBe(true)
+    })
+
+    it('quando faltam dados, o documento aparece antes do formulário e ambos continuam acessíveis', async () => {
+        const dados = tier(AGUARDANDO)
+        dados.receber.pix_configurado = false
+        apiMock.get.mockResolvedValue(ok(dados))
+        montar(VendedorOnboarding, { show: true })
+        await flushPromises()
+        const pedido = noCorpo('[data-test="doc-pedido"]')!
+        const pix = noCorpo('[data-test="onboarding-pix"]')!
+        expect(pedido.compareDocumentPosition(pix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(noCorpo('[data-test="doc-pedido-enviar"]')).not.toBeNull()
+        expect(noCorpo('[data-test="onboarding-confirmar"]')?.textContent?.trim()).toBe('Confirmar')
     })
 
     it('escolher a foto abre a prévia; cancelando nada sai, confirmando ela vai para a solicitação e o estado recarrega', async () => {
@@ -109,7 +125,7 @@ describe('VendedorOnboarding — a pessoa responde ao pedido', () => {
         // Recarregou: a caixa do pedido some; fica o aviso de pedido na fila
         // (no formulário, se ainda falta campo, ou na janela curta).
         expect(noCorpo('[data-test="doc-pedido"]')).toBeNull()
-        expect(document.body.textContent).toMatch(/na fila da moderação|Aguardando aprovação da moderação/)
+        expect(noCorpo('[data-test="onboarding-ja-pediu"]')?.textContent).toContain('Na fila da moderação')
     })
 
     it('solicitação comum na fila: nada de pedido de documento', async () => {

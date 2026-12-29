@@ -3,19 +3,11 @@
   Seção da tela do Mercado: a lógica vem do useMercadoCtx().
 -->
 <template>
-  <div class="painel-venda">
+  <div class="painel-venda painel-pedidos">
     <!-- Same permission surface as Nossos Anúncios (produtos). -->
     <AcessoTag :nivel="acessoDe('produtos')" :sem-acesso="semAcessoProdutos" />
     <!-- D93: mensalidade vencida ou suspensa → aviso ao entrar nas vendas. -->
     <MensalidadeAvisoVendas :grupo-id="grupoContexto?.id ?? null" />
-    <!--
-      Status filter — a row of `n-tag` chips, one per reachable status
-      plus "Todos". Clicking one narrows `vendasFiltradas` (computed)
-      to that status. Count badge after each label so the seller can
-      see at a glance how many are stuck in `pago` waiting to be
-      separated, etc. Chips are `checkable` so the active one inverts
-      in the theme accent — same visual idiom as the n-tabs underline.
-    -->
     <!--
       Convite de push, no lugar onde o valor dele é óbvio: quem está
       olhando as próprias vendas. Só aparece com permissão ainda não
@@ -28,10 +20,9 @@
       style="margin-bottom: 12px;"
       :show-icon="false"
     >
-      <strong>🔔 Saiba na hora que um comprovante chegar</strong>
+      <strong>Receba avisos de Pix no celular</strong>
       <div style="font-size: 13px; margin: 4px 0 8px;">
-        Avisos no celular quando um comprador anexar o comprovante do Pix —
-        você confere o extrato e dá a baixa em minutos, mesmo longe do app.
+        Avisamos quando chegar um comprovante.
         Sem som entre 21h e 7h.
       </div>
       <n-space size="small">
@@ -79,126 +70,57 @@
       :vendas="vendas"
       :agrupar="!!grupoContexto"
       :meu-id="authStore.user?.id != null ? String(authStore.user.id) : null"
-      @ver-produto="(id: string) => router.push({ name: 'produto', params: { id } })"
+      @ver-produto="(id: string, separar: string) => router.push({ name: 'produto', params: { id }, query: separar ? { separar } : {} })"
     />
 
-    <!-- Filtro de período — mesmo idioma de Minhas finanças e do
-         histórico de entregas: presets + dois pickers, recorte no
-         cliente. A data efetiva é a mesma das finanças (pago ??
-         criação), então os dois concordam sobre o que é "julho".
-         Fora do v-if de loading para o picker não desmontar no meio
-         de uma seleção. Nada disso aparece na porta trancada (sem
-         grant em produtos): o painel é todo o conteúdo. -->
-    <div v-if="!semAcessoProdutos" class="hist-filtro hist-filtro--vendas">
-      <div class="filtro-presets">
-        <n-button size="small" :type="vendasPreset === '7' ? 'primary' : 'default'" @click="aplicarVendasPreset(7)">7 dias</n-button>
-        <n-button size="small" :type="vendasPreset === '30' ? 'primary' : 'default'" @click="aplicarVendasPreset(30)">30 dias</n-button>
-        <n-button size="small" :type="vendasPreset === 'all' ? 'primary' : 'default'" @click="aplicarVendasPreset('all')">Tudo</n-button>
+    <div v-if="!semAcessoProdutos" class="ferramentas">
+      <PeriodoPedidos
+        v-model:inicio="vendasFromDate" v-model:fim="vendasToDate" :preset="vendasPreset"
+        @aplicar="aplicarVendasPreset" @mudar-data="onVendasDateChange"
+      />
+      <BuscaPedidos v-model="buscaVendas" placeholder="Buscar cliente ou produto" />
+      <div class="linha-filtros">
+        <FiltroEtapa :model-value="vendasStatusFiltro" :opcoes="vendasFilterOptions" @update:model-value="filtrarEtapa" />
+        <button class="atalho" type="button" :aria-expanded="relatoriosAbertos" @click="relatoriosAbertos = !relatoriosAbertos">
+          <DocumentTextOutline aria-hidden="true" /> Relatórios
+        </button>
       </div>
-      <div class="filtro-datas">
-        <n-date-picker
-          v-model:value="vendasFromDate"
-          type="date"
-          size="small"
-          clearable
-          input-readonly
-          format="dd/MM/yyyy"
-          placeholder="Início"
-          style="flex: 1;"
-          @update:value="onVendasDateChange"
-        />
-        <span class="filtro-sep">→</span>
-        <n-date-picker
-          v-model:value="vendasToDate"
-          type="date"
-          size="small"
-          clearable
-          input-readonly
-          format="dd/MM/yyyy"
-          placeholder="Fim"
-          style="flex: 1;"
-          @update:value="onVendasDateChange"
-        />
+      <div v-if="relatoriosAbertos" class="relatorios vendas-csv">
+        <n-button secondary :loading="vendasCsvBaixando" :disabled="!vendas.length" data-test="vendas-csv" @click="baixarVendasCsv">
+          Exportar vendas pagas do período (CSV)
+        </n-button>
+        <n-button secondary data-test="vendas-resumo-ano" @click="abrirResumoAno">Resumo anual para declaração</n-button>
       </div>
-      <!-- CSV do período acima (pedidos pagos nele): fechamento do mês
-           com o contador, limite do MEI, pedidos sem nota. Sob a lente,
-           são as vendas do grupo — mesma permissão da lista. -->
-      <div class="vendas-csv">
-        <span class="vendas-csv-label">Planilha das vendas pagas no período</span>
-        <n-button size="small" tertiary :loading="vendasCsvBaixando" :disabled="vendas.length === 0" data-test="vendas-csv" @click="baixarVendasCsv">
-          Exportar CSV
-        </n-button>
-        <!-- Resumo do ano (2026-11-22): o que entrou mês a mês e no ano,
-             pela data do pagamento — os números da declaração. -->
-        <n-button size="small" tertiary data-test="vendas-resumo-ano" @click="abrirResumoAno">
-          Resumo do ano para a declaração
-        </n-button>
+      <div v-if="!loadingPedidos" class="vendas-toggle" data-test="vendas-toggle" role="group" aria-label="Situação da venda">
+        <button type="button" :aria-pressed="vendasModo === 'pendentes'" data-test="vendas-toggle-pendentes" @click="alternarVendasModo('pendentes')">
+          <span>{{ vendasPendentesRecorte.length }} {{ vendasPendentesRecorte.length === 1 ? 'pendente' : 'pendentes' }}</span>
+          <strong>{{ formatBRL(totalVendasPendentesRecorte) }}</strong>
+        </button>
+        <button type="button" :aria-pressed="vendasModo === 'entregues'" data-test="vendas-toggle-entregues" @click="alternarVendasModo('entregues')">
+          <span>{{ vendasEntreguesRecorte.length }} {{ vendasEntreguesRecorte.length === 1 ? 'entregue' : 'entregues' }}</span>
+          <strong>{{ formatBRL(totalVendasEntreguesRecorte) }}</strong>
+        </button>
+        <button type="button" :aria-pressed="vendasModo === 'canceladas'" data-test="vendas-toggle-canceladas" @click="alternarVendasModo('canceladas')">
+          <span>{{ vendasCanceladasRecorte.length }} {{ vendasCanceladasRecorte.length === 1 ? 'cancelada ou reembolsada' : 'canceladas ou reembolsadas' }}</span>
+          <strong>{{ formatBRL(totalVendasCanceladasRecorte) }}</strong>
+        </button>
       </div>
     </div>
-
-    <!-- Título dos chips (pedido da operadora, 2026-10-27): negrito,
-         maior, à esquerda; 40px acima dele, 60px abaixo do último chip. -->
-    <div v-if="!semAcessoProdutos" class="estados-titulo">Estados da compra</div>
-    <!-- Um chip por linha: cada status é uma escolha, lida de cima para
-         baixo como uma lista, e não como uma nuvem de etiquetas. -->
-    <div v-if="!semAcessoProdutos" class="status-filter-row status-filter-row--coluna status-filter-row--estados">
-      <n-tag
-        v-for="opt in vendasFilterOptions"
-        :key="opt.value ?? 'all'"
-        :checked="vendasStatusFiltro === opt.value"
-        :type="opt.value ? statusType(opt.value) : 'default'"
-        checkable
-        round
-        size="small"
-        @update:checked="(v: boolean) => vendasStatusFiltro = v ? opt.value : null"
-      >
-        {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
-      </n-tag>
-    </div>
-
-    <!-- Toggle "pendentes × entregues" (2026-10-27; a direita virou
-         "entregues" em 2026-11-19 — antes contava TODAS as vendas do
-         recorte, somando canceladas e reembolsadas num dinheiro que
-         não entrou). Cada botão é também o contador do recorte
-         (período + status): quantas vendas e quanto dinheiro — à
-         esquerda as pendentes (o padrão ao abrir), à direita as
-         entregues. O botão aceso diz o que a lista abaixo está
-         mostrando; tocar de novo no botão aceso apaga os dois e a
-         lista mostra todas as vendas do recorte (é assim que se
-         vê tudo junto). Embaixo, na largura dos dois, o botão das
-         canceladas ou reembolsadas (2026-12-07). Fica FORA da lista:
-         com zero pendentes a lista some, e o toggle tem que
-         continuar ali. -->
-    <div v-if="!semAcessoProdutos && !loadingPedidos" class="filtro-presets vendas-toggle" data-test="vendas-toggle">
-      <n-button size="small" :type="vendasModo === 'pendentes' ? 'primary' : 'default'" class="vendas-toggle-btn" @click="alternarVendasModo('pendentes')">
-        <span class="vendas-toggle-num">{{ vendasPendentesRecorte.length }} {{ vendasPendentesRecorte.length === 1 ? 'pendente' : 'pendentes' }}</span>
-        <span class="vendas-toggle-resto">{{ formatBRL(totalVendasPendentesRecorte) }} no recorte</span>
-      </n-button>
-      <n-button size="small" :type="vendasModo === 'entregues' ? 'primary' : 'default'" class="vendas-toggle-btn" data-test="vendas-toggle-entregues" @click="alternarVendasModo('entregues')">
-        <span class="vendas-toggle-num">{{ vendasEntreguesRecorte.length }} {{ vendasEntreguesRecorte.length === 1 ? 'entregue' : 'entregues' }}</span>
-        <span class="vendas-toggle-resto">{{ formatBRL(totalVendasEntreguesRecorte) }} no recorte</span>
-      </n-button>
-      <!-- Canceladas ou reembolsadas (2026-12-07): terceiro botão, na
-           largura dos dois de cima somados. Antes só se chegava a elas
-           apagando os dois botões, o que ninguém descobria. -->
-      <n-button size="small" :type="vendasModo === 'canceladas' ? 'primary' : 'default'" class="vendas-toggle-btn vendas-toggle-btn--largo" data-test="vendas-toggle-canceladas" @click="alternarVendasModo('canceladas')">
-        <span class="vendas-toggle-num">{{ vendasCanceladasRecorte.length }} {{ vendasCanceladasRecorte.length === 1 ? 'cancelado ou reembolsado' : 'cancelados ou reembolsados' }}</span>
-        <span class="vendas-toggle-resto">{{ formatBRL(totalVendasCanceladasRecorte) }} no recorte</span>
-      </n-button>
+    <div v-if="!semAcessoProdutos && !loadingPedidos" class="linha-resumo">
+      <strong role="status">{{ vendasFiltradas.length }} {{ vendasFiltradas.length === 1 ? 'venda' : 'vendas' }}</strong>
+      <button v-if="vendasModo !== 'todas' || vendasStatusFiltro || buscaVendas" class="atalho" type="button" @click="verTodas">
+        Ver todas do período
+      </button>
     </div>
     <n-spin v-if="loadingPedidos" />
     <GrupoAcessoPainel v-else-if="semAcessoProdutos" funcionalidade="produtos" titulo="Vendas do grupo" />
     <n-empty
-      v-else-if="vendasFiltradas.length === 0"
-      :description="vendasModo === 'pendentes'
-        ? 'Nenhuma venda pendente nesse recorte'
-        : vendasModo === 'entregues'
-        ? 'Nenhuma venda entregue nesse recorte'
-        : vendasModo === 'canceladas'
-        ? 'Nenhuma venda cancelada ou reembolsada nesse recorte'
-        : vendasStatusFiltro
-          ? 'Nenhuma venda nesse status'
-          : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
+      v-else-if="!vendasFiltradas.length"
+      :description="buscaVendas || vendasStatusFiltro ? 'Nenhuma venda com esses filtros.'
+        : vendasModo === 'pendentes' ? 'Nenhuma venda pendente neste período.'
+        : vendasModo === 'entregues' ? 'Nenhuma venda entregue neste período.'
+        : vendasModo === 'canceladas' ? 'Nenhum cancelamento ou reembolso neste período.'
+        : 'Nenhuma venda neste período.'"
     />
     <div v-else class="lista">
       <!--
@@ -234,6 +156,7 @@
             <div class="proc-header">
               <span v-if="c.frete" class="proc-badge" :class="'metodo-' + (c.frete.metodo ?? 'outro')">{{ metodoIcone(c.frete.metodo ?? null) }} {{ entregaTipo(c) }}</span>
               <span class="proc-rotulo pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
+              <span v-if="c.itens?.[0]?.titulo" class="produto-resumo">{{ c.itens[0].titulo }}<template v-if="c.itens.length > 1"> + {{ c.itens.length - 1 }}</template></span>
               <span class="proc-data">
                 {{ formatDataHora(c.criado_em) }} ·
                 {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
@@ -246,7 +169,7 @@
             </div>
             <span class="venda-header-direita">
               <strong class="proc-total">{{ formatBRL(c.total) }}</strong>
-              <span class="batch-chevron">{{ vendasExpandidas[c.id] ? '▴' : '▾' }}</span>
+              <span class="batch-chevron" aria-hidden="true">{{ vendasExpandidas[c.id] ? '▴' : '▾' }}</span>
             </span>
           </div>
           <span class="status-tags venda-header-tags">
@@ -255,6 +178,7 @@
                  2026-10-26 a reserva sem comprovante não entra na
                  lista (ainda é carrinho do comprador). -->
             <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c, 'vendedor') }}</n-tag>
+            <n-tag v-if="notaPendente(c)" size="small" type="warning" round>Falta nota fiscal</n-tag>
             <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
           </span>
         </div>
@@ -266,6 +190,68 @@
              detalhe / valor), como lá. O que é só de quem vende — etapas,
              baixa, nota, reembolso, botões — continua como estava. -->
         <div v-if="vendasExpandidas[c.id]" class="batch-body venda-detalhe compra-detalhe" data-test="venda-detalhe">
+          <!--
+            Workflow tick row. Reached steps are checked; the next
+            reachable step is enabled and, when ticked, opens a
+            confirmation modal (`pedirAvanco`) before advancing. To undo,
+            the seller unchecks the *current* (latest) step — that opens
+            the same confirmation (`pedirDesfazer`) and steps the order
+            back one. Earlier steps stay locked (you can only undo the most
+            recent one). `entregue` undoes only as a mis-tick fix (2026-12-26):
+            for 30 minutes, hand delivery / pickup only, and the server checks
+            the rest (payout, return, "não recebi", rating); `pago` undoes
+            only when the baixa was manual —
+            the server refuses webhook-paid orders. "Entregue" is NOT
+            registered here: ticking it opens a modal pointing to Entregas
+            pendentes, where the delivery (rastreio, recibo, custo) lives.
+            Terminal states (cancelado / reembolsado) hide the row.
+          -->
+          <div v-if="!['cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)" class="workflow-row" role="group" aria-label="Etapas da venda" @click.stop>
+            <template v-for="step in workflowSteps" :key="step.key">
+              <!-- Nota fiscal, na MESMA fileira dos passos, logo DEPOIS
+                   de Pago e ANTES de Separado — em sequência: enquanto a
+                   nota for exigida (critério legal) e não anexada, o
+                   passo mostra o aviso (`notaPendente`), sem travar. Quem não
+                   emite nota (nao_contribuinte) não vê o passo. Marcada
+                   quando anexada; o toque abre/fecha o form de anexar
+                   (ou trocar) no bloco 🧾 logo abaixo. Nunca "desanexa"
+                   — desmarcar só fecha. -->
+              <n-checkbox
+                v-if="step.key === 'separado' && mostraNotaFiscalVendedor(c)"
+                :checked="c.nota_fiscal!.anexada || !!notaVendaAberta[c.id]"
+                @update:checked="() => (notaVendaAberta[c.id] = !notaVendaAberta[c.id])"
+              >
+                Nota fiscal
+              </n-checkbox>
+              <n-checkbox
+                :class="{ 'proxima-etapa': isStepActionable(c, step.key) }"
+                :checked="isStepDone(c, step.key)"
+                :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
+                :title="step.key === 'separado' && notaPendente(c) ? 'A lei exige nota fiscal nesta venda — anexe quando puder' : undefined"
+                @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
+              >
+                {{ step.key === 'entregue' && ehDespacho(c) ? 'Postado' : step.label }}
+              </n-checkbox>
+            </template>
+          </div>
+
+          <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
+               Só em pedidos pagos (antes disso não há venda). Logo abaixo
+               das caixas de etapa (2026-12-07): a caixa "Nota fiscal" da
+               fileira abre este bloco, e ele ficava longe, depois dos
+               comprovantes e do reembolso. -->
+          <NotaFiscalBloco
+            v-if="mostraNotaFiscalVendedor(c)"
+            :compra-id="c.id"
+            :dto="c.nota_fiscal!"
+            papel="vendedor"
+            :form-aberto="!!notaVendaAberta[c.id]"
+            @atualizado="(nova: any) => { aplicarCompraAtualizada(nova); notaVendaAberta[c.id] = false }"
+          />
+          <!-- Nota anexada num pedido cotado sem seguro: a etiqueta vai
+               custar mais que o frete (2026-12-07). -->
+          <AvisoSeguroEtiqueta v-if="c.frete?.seguro_fora_da_cotacao" :grupo-id="grupoContexto?.id ?? null" :anterior="c.frete.seguro == null" />
+
           <!-- Compra EM NOME de grupo: destinatário da nota (razão
                social + CNPJ + endereço), copiável de uma vez. -->
           <div v-if="c.comprador_grupo" class="comprador-grupo-bloco">
@@ -386,65 +372,6 @@
               <strong>{{ formatBRL(c.total) }}</strong>
             </div>
           </template>
-
-          <!--
-            Workflow tick row. Reached steps are checked; the next
-            reachable step is enabled and, when ticked, opens a
-            confirmation modal (`pedirAvanco`) before advancing. To undo,
-            the seller unchecks the *current* (latest) step — that opens
-            the same confirmation (`pedirDesfazer`) and steps the order
-            back one. Earlier steps stay locked (you can only undo the most
-            recent one). Every step undoes EXCEPT `entregue` (it starts the
-            payout clock); `pago` undoes only when the baixa was manual —
-            the server refuses webhook-paid orders. "Entregue" is NOT
-            registered here: ticking it opens a modal pointing to Entregas
-            pendentes, where the delivery (rastreio, recibo, custo) lives.
-            Terminal states (cancelado / reembolsado) hide the row.
-          -->
-          <div v-if="!['cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)" class="workflow-row" @click.stop>
-            <template v-for="step in workflowSteps" :key="step.key">
-              <!-- Nota fiscal, na MESMA fileira dos passos, logo DEPOIS
-                   de Pago e ANTES de Separado — em sequência: enquanto a
-                   nota for exigida (critério legal) e não anexada, o
-                   passo mostra o aviso (`notaPendente`), sem travar. Quem não
-                   emite nota (nao_contribuinte) não vê o passo. Marcada
-                   quando anexada; o toque abre/fecha o form de anexar
-                   (ou trocar) no bloco 🧾 logo abaixo. Nunca "desanexa"
-                   — desmarcar só fecha. -->
-              <n-checkbox
-                v-if="step.key === 'separado' && mostraNotaFiscalVendedor(c)"
-                :checked="c.nota_fiscal!.anexada || !!notaVendaAberta[c.id]"
-                @update:checked="() => (notaVendaAberta[c.id] = !notaVendaAberta[c.id])"
-              >
-                Nota fiscal
-              </n-checkbox>
-              <n-checkbox
-                :checked="isStepDone(c, step.key)"
-                :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
-                :title="step.key === 'separado' && notaPendente(c) ? 'A lei exige nota fiscal nesta venda — anexe quando puder' : undefined"
-                @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
-              >
-                {{ step.key === 'entregue' && ehDespacho(c) ? 'Postado' : step.label }}
-              </n-checkbox>
-            </template>
-          </div>
-
-          <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
-               Só em pedidos pagos (antes disso não há venda). Logo abaixo
-               das caixas de etapa (2026-12-07): a caixa "Nota fiscal" da
-               fileira abre este bloco, e ele ficava longe, depois dos
-               comprovantes e do reembolso. -->
-          <NotaFiscalBloco
-            v-if="mostraNotaFiscalVendedor(c)"
-            :compra-id="c.id"
-            :dto="c.nota_fiscal!"
-            papel="vendedor"
-            :form-aberto="!!notaVendaAberta[c.id]"
-            @atualizado="(nova: any) => { aplicarCompraAtualizada(nova); notaVendaAberta[c.id] = false }"
-          />
-          <!-- Nota anexada num pedido cotado sem seguro: a etiqueta vai
-               custar mais que o frete (2026-12-07). -->
-          <AvisoSeguroEtiqueta v-if="c.frete?.seguro_fora_da_cotacao" :grupo-id="grupoContexto?.id ?? null" :anterior="c.frete.seguro == null" />
 
           <!--
             Comprovantes do Pix (modo manual) — histórico append-only,
@@ -758,6 +685,12 @@
 </template>
 
 <script setup lang="ts">
+import './pedidosVendedor.sass'
+import BuscaPedidos from './BuscaPedidos.vue'
+import FiltroEtapa from './FiltroEtapa.vue'
+import PeriodoPedidos from './PeriodoPedidos.vue'
+import { ref } from 'vue'
+import { DocumentTextOutline } from '@vicons/ionicons5'
 import { NTag } from 'naive-ui'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import { acessoDe } from '../../stores/GrupoPermissoes'
@@ -772,14 +705,14 @@ import ListaColheita from '../../components/ListaColheita.vue'
 import MensalidadeAvisoVendas from '../../components/MensalidadeAvisoVendas.vue'
 import { useMercadoCtx } from './useMercado'
 import type { Compra } from './tipos'
-import { ehDespacho, entregaTipo, formatBRL, formatData, formatDataHora, nomeUser, statusType } from './useMercadoBase'
+import { ehDespacho, entregaTipo, formatBRL, formatData, formatDataHora, nomeUser } from './useMercadoBase'
 import { divisaoLinhas, ehCodigoDosCorreios, horasRecusa, linkMelhorRastreio, linkRastreioCorreios } from './useMercadoCarrinho'
 import { mostraNotaFiscalVendedor, notaPendente, onReembolsoComprovanteAnexado, temNaoEntregue } from './useMercadoCompras'
 import { devolucaoRecebidaDe, isStepActionable, isStepDone, podeRegistrarDevolucaoRecebida, workflowSteps } from './useMercadoVendas'
 import { metodoIcone } from './useMercadoEntregas'
 
 const {
-  abrirAuditoria, abrirDenunciaComprador, abrirDevolucaoRecebida, abrirIrEntregasModal, abrirReembolso,
+  buscaVendas, abrirAuditoria, abrirDenunciaComprador, abrirDevolucaoRecebida, abrirIrEntregasModal, abrirReembolso,
   irMinhasVendas,
   abrirResumoAno, acaoVendaPendente, alternarVendasModo, aplicarCompraAtualizada, aplicarVendasPreset,
   ativandoPush, authStore, baixarVendasCsv, cancelarVenda, compraStatusLabel, compraStatusType,
@@ -793,6 +726,18 @@ const {
   vendasFromDate, vendasModo, vendasPendentesRecorte, vendasPreset, vendasStatusFiltro, vendasToDate,
   verColheitaDoGrupo, verProdutoDoItem,
 } = useMercadoCtx()
+
+const relatoriosAbertos = ref(false)
+function filtrarEtapa(etapa: string | null) {
+  vendasStatusFiltro.value = etapa
+  // Uma etapa específica pode não pertencer à situação que estava selecionada.
+  if (vendasStatusFiltro.value) vendasModo.value = 'todas'
+}
+function verTodas() {
+  buscaVendas.value = ''
+  vendasStatusFiltro.value = null
+  vendasModo.value = 'todas'
+}
 
 // Comprovante do reembolso anexado: o card mostra na hora (cópia local) e a
 // lista é buscada de novo no servidor, em silêncio — a tela fica igual ao que
@@ -967,7 +912,7 @@ function aoAnexarReembolso(c: Compra, cp: FreteComprovante) {
     text-decoration: underline
 
 .batch-header
-  padding: 10px 12px
+  padding: 14px
   cursor: pointer
   transition: background-color 0.15s
   &:hover
@@ -1075,45 +1020,16 @@ function aoAnexarReembolso(c: Compra, cp: FreteComprovante) {
 .workflow-row
   display: flex
   flex-wrap: wrap
-  gap: 12px
-  margin-top: 10px
-  padding: 8px 10px
+  gap: 10px 14px
+  margin: 6px 0 14px
+  padding: 12px
   background: rgba(255, 255, 255, 0.03)
   border-radius: 6px
 
   :deep(.n-checkbox)
-    font-size: 0.82rem
-
-// Status filter chips above the vendas list. `flex-wrap` so the row
-// breaks cleanly on a phone (we have 8 chips, more than fit on one line).
-.status-filter-row
-  display: flex
-  flex-wrap: wrap
-  gap: 6px
-  margin-bottom: 12px
-
-// Vendas feitas e Histórico de entregas: um chip por linha (ver comentário no template).
-.status-filter-row--coluna
-  flex-direction: column
-  align-items: flex-start
-
-// Histórico de entregas: 30px de ar acima do chip "Todos …" que abre cada
-// fileira (tipos de entrega, tipos de pagamento, entregadores).
-.status-filter-row--coluna .chip-todos
-  margin-top: 30px
-
-.status-filter-count
-  opacity: 0.65
-  margin-left: 2px
-
-// "Estados da compra" acima dos chips de Vendas feitas (2026-10-27).
-.estados-titulo
-  text-align: left
-  font-size: 1.05rem
-  margin: 0 0 8px
-
-.status-filter-row--estados
-  margin-bottom: 60px
+    align-items: center
+    min-height: 28px
+    font-size: .85rem
 
 // Foto da conferência no card de VENDA — espelho do comprovante aberto
 // (ComprovantesPix, modo sem dropdown + centralizado): título centrado com
@@ -1225,37 +1141,7 @@ function aoAnexarReembolso(c: Compra, cp: FreteComprovante) {
     &::before
       background-color: #e8a24a
 
-// Toggle "todas × pendentes" de Vendas feitas (2026-10-27): os mesmos
-// botões do filtro de período, só que cada um carrega um contador — "4
-// vendas" no tamanho do algarismo do contador do histórico, e o resto
-// (pendentes · R$ … no recorte) no corpo do botão. Altura livre para
-// quebrar em duas linhas no celular.
-.vendas-toggle
-  margin: 2px 0 12px
-  // Duas fileiras: pendentes | entregues, e embaixo o botão largo.
-  flex-wrap: wrap
-  .vendas-toggle-btn--largo
-    flex: 1 0 100% !important
-  .vendas-toggle-btn
-    flex: 1
-    height: auto
-    min-height: 34px
-    padding: 6px 8px
-    white-space: normal
-    :deep(.n-button__content)
-      display: flex
-      flex-direction: column
-      align-items: center
-      gap: 1px
-      line-height: 1.2
-  .vendas-toggle-num
-    font-size: clamp(1rem, 4.8vw, 1.35rem)
-    font-weight: 600
-  .vendas-toggle-resto
-    font-size: 0.8rem
-    opacity: 0.9
 
-// Picker do comprovante no modal de reembolso (mesmo visual do FreteComprovanteBotao).
 .fc-bloco
   display: flex
   align-items: center
@@ -1312,121 +1198,74 @@ function aoAnexarReembolso(c: Compra, cp: FreteComprovante) {
   margin-top: 6px
   justify-content: flex-start
 
+.produto-resumo
+  max-width: 100%
+  white-space: nowrap
+  overflow: hidden
+  text-overflow: ellipsis
+  color: #d6dfe2
+  font-size: .86rem
+
+.relatorios
+  display: grid
+  grid-template-columns: minmax(0, 1fr)
+  gap: 6px
+  :deep(.n-button)
+    height: auto
+    padding: 10px
+    white-space: normal
+    line-height: 1.35
+
+.vendas-toggle
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: 6px
+  button
+    padding: 10px 6px
+    color: #c5cfd1
+    border: 1px solid #ffffff1f
+    border-radius: 10px
+    background: #ffffff05
+    cursor: pointer
+    font-size: .83rem
+    line-height: 1.3
+    strong
+      display: block
+      margin-top: 3px
+      color: #f5f8fa
+      font-size: 1rem
+      font-variant-numeric: tabular-nums
+    &:last-child
+      grid-column: 1 / -1
+      display: flex
+      align-items: center
+      justify-content: space-between
+      gap: 6px
+      text-align: left
+      padding-inline: 12px
+      strong
+        font-size: .86rem
+        margin-top: 0
+        white-space: nowrap
+    &:hover
+      border-color: #ffffff55
+    &[aria-pressed=true]
+      background: var(--realce-suave)
+      border-color: currentColor
+      color: var(--janela-destaque)
+      strong
+        color: inherit
+
+.workflow-row .proxima-etapa
+  background: var(--realce-suave)
+  border-radius: 6px
+  box-shadow: 0 0 0 4px var(--realce-suave)
+  :deep(.n-checkbox__label)
+    color: var(--janela-destaque)
+
 .venda-detalhe
-  > .pedido-sub-titulo
-    text-align: center
-    margin-top: 30px
-  > .pedido-sub-titulo + .pedido-sub
+  > .pedido-sub-titulo, > .pedido-sub-titulo + .pedido-sub
     text-align: center
   > .rastreio-linha
     justify-content: center
-
-// Minhas compras: títulos de bloco ("Endereço de entrega", "Itens do pedido",
-// "Foto do pedido na conferência"…) do mesmo tamanho dos do modal Pagamento
-// PIX (`.checkout-bloco-titulo`), a pedido (2026-11-23). O card de Vendas
-// feitas usa a mesma classe desde o mesmo dia: os dois cards têm um desenho só.
-.compra-detalhe .pedido-sub-titulo
-  font-size: 1.36rem
-
-// O título dos comprovantes ("Pagamento", "Correios", "Reembolso") vive
-// dentro do ComprovantesPix (estilo scoped de lá), por isso o :deep. Mesmo
-// desenho dos outros títulos de bloco: tamanho, cor e 30px de ar acima.
-.compra-detalhe :deep(.cp-titulo)
-  font-size: 1.36rem
-  color: rgba(255, 255, 255, 0.82)
-  margin-top: 30px
-
-// "Código Pix e QR Code usados neste pagamento": 50px de ar acima e 30px
-// abaixo (a pedido, 2026-11-23) — os 30px de baixo coincidem com o ar do
-// título "Pagamento" que vem em seguida.
-.compra-detalhe :deep(.pix-usado)
-  margin: 50px 0 30px
-
-.proc-header
-  display: flex
-  flex-direction: column
-  align-items: flex-start
-  gap: 3px
-  text-align: left
-
-.proc-badge
-  align-self: flex-start
-  font-size: 0.72em
-  padding: 1px 7px
-  border-radius: 10px
-  background: rgba(255, 255, 255, 0.1)
-  white-space: nowrap
-  &.metodo-local
-    background: rgba(91, 141, 239, 0.3)
-  &.metodo-correios
-    background: rgba(232, 162, 74, 0.3)
-  &.metodo-retirada
-    background: rgba(99, 226, 183, 0.3)
-
-.proc-rotulo
-  font-weight: 600
-
-.proc-data
-  opacity: 0.55
-  font-size: 0.82em
-
-.proc-total
-  font-variant-numeric: tabular-nums
-  white-space: nowrap
-
-// O corpo da gaveta: os mesmos blocos centrados do card antigo do histórico.
-.entrega-detalhe
-  text-align: center
-  .entrega-titulo
-    margin-top: 30px
-  // Listas (itens, valores) e linhas rótulo/valor no desenho do card da
-  // compra (2026-11-23): alinhadas à esquerda, valor à direita.
-  .batch-itens,
-  .conferencia-foto-dados
-    text-align: left
-  .pedido-topo
-    justify-content: center
-  .entrega-centro
-    text-align: center
-
-// Filtro de período do histórico — mesma receita do .gastos-filtro de
-// Minhas finanças (presets + dois pickers de data lado a lado).
-.hist-filtro
-  display: flex
-  flex-direction: column
-  gap: 8px
-  margin: 8px 0 18px
-
-.filtro-presets
-  display: flex
-  gap: 8px
-  justify-content: space-around
-
-.vendas-csv
-  display: flex
-  flex-direction: column
-  align-items: center
-  gap: 10px
-  padding: 14px 12px
-  margin: 12px -12px -12px
-  background: var(--janela-rodape)
-  border-top: 1px solid #ffffff15
-  border-radius: 0 0 11px 11px
-
-.hist-filtro--vendas
-  margin-bottom: 40px
-
-.vendas-csv-label
-  font-size: 0.8rem
-  opacity: 0.7
-  text-align: center
-
-.filtro-datas
-  display: flex
-  align-items: center
-  gap: 8px
-
-.filtro-sep
-  opacity: 0.5
-  flex-shrink: 0
 </style>

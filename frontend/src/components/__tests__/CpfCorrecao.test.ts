@@ -56,8 +56,9 @@ describe('CpfCorrecao (quem pede)', () => {
         const { w, travado } = montarPedido()
         await flushPromises()
         expect(travado).toHaveBeenCalledWith(true)
-        expect(w.find('[data-test="cpf-correcao-travado"]').text()).toContain('peça a correção')
+        expect(w.find('[data-test="cpf-correcao-travado"]').exists()).toBe(false)
         await w.find('[data-test="cpf-correcao-abrir"]').trigger('click')
+        expect(w.get('[data-test="cpf-correcao-travado"]').text()).toContain('A moderação vai conferir')
         const cpf = w.find('[data-test="cpf-correcao-cpf"] input')
         await cpf.setValue('11144477736')
         expect((cpf.element as HTMLInputElement).value).toBe('111.444.777-36') // máscara enquanto digita

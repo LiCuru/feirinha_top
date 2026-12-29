@@ -221,6 +221,8 @@ describe('Checkout com frete', () => {
         expect(divisao.frete).toMatchObject({ valor: 8, para: 'grupo', metodo: 'local' });
         expect(divisao.grupo.valor).toBeCloseTo(28, 2);
         expect(divisao.produtor.valor).toBeCloseTo(80, 2);
+        // D174: a soma, sem dizer quanto é de cada pessoa do grupo.
+        expect(divisao.produtores).toEqual([]);
         expect(divisao.impostos).toMatchObject({ retido: false });
 
         const pag = await prisma.pagamentoPix.findFirst({

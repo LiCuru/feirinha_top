@@ -105,12 +105,54 @@ describe('liberacao_prevista (CDC art. 49)', () => {
         expect(diffDias).toBeLessThanOrEqual(7.0);
     });
 
-    it('a entrega NÃO se desfaz (relógio do repasse e do arrependimento já correm); conferido ainda reverte', async () => {
+    // 2026-12-26: a entrega marcada por engano se desfaz, só por 30 minutos e com travas.
+    const envelhecerEntrega = (compraId: string, minutos: number) => prisma.compraStatusEvento.updateMany({
+        where: { compra_id: compraId, acao: 'entregar' }, data: { criado_em: new Date(Date.now() - minutos * 60_000) },
+    });
+
+    it('passados 30 minutos a entrega NÃO se desfaz (relógio do repasse e do arrependimento já correm)', async () => {
         const tipoId = await novoProduto(false);
         const compraId = await pedidoEntregue(tipoId);
-        await expect(CompraService.reverterStatus(compraId, vendedor.id)).rejects.toThrow(/não pode ser desfeita/i);
+        await envelhecerEntrega(compraId, 31);
+        await expect(CompraService.reverterStatus(compraId, vendedor.id)).rejects.toThrow(/não pode mais ser desfeita: já passaram 30 minutos/i);
         const c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true, status: true } });
         expect(c!.status).toBe('entregue');
         expect(c!.liberacao_prevista).not.toBeNull();
+    });
+
+    it('dentro dos 30 minutos o engano se desfaz: o pedido volta à etapa anterior, a liberação é apagada e a nova entrega regrava', async () => {
+        const tipoId = await novoProduto(false);
+        const compraId = await pedidoEntregue(tipoId);
+        const antes = await prisma.compraStatusEvento.findFirst({ where: { compra_id: compraId, acao: 'entregar' }, select: { de_status: true } });
+        await envelhecerEntrega(compraId, 29);
+        expect((await CompraService.reverterStatus(compraId, vendedor.id)).status).toBe(antes!.de_status);
+        let c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true, status: true } });
+        expect(c!.status).toBe(antes!.de_status);
+        expect(c!.liberacao_prevista).toBeNull();
+        const ultimo = await prisma.compraStatusEvento.findFirst({ where: { compra_id: compraId }, orderBy: { criado_em: 'desc' }, select: { acao: true, de_status: true, para_status: true, ator_id: true, nota: true } });
+        expect(ultimo).toMatchObject({ acao: 'reverter', de_status: 'entregue', para_status: antes!.de_status, ator_id: vendedor.id, nota: 'entrega marcada por engano' });
+        // quem comprou é avisado de que foi engano
+        expect(await prisma.notificacao.count({ where: { ref_id: compraId, tipo: 'pedido_revertido', titulo: 'A entrega foi marcada por engano' } })).toBe(1);
+        // marcar de novo regrava a liberação, contando da entrega de verdade
+        await CompraService.marcarEntregue(compraId, vendedor.id);
+        c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true, status: true } });
+        expect(c!.status).toBe('entregue');
+        expect(c!.liberacao_prevista).not.toBeNull();
+    });
+
+    it('não desfaz se quem comprou já disse "não recebi", se há repasse pago, ou se quem pede não pode entregar', async () => {
+        const tipoId = await novoProduto(false);
+        const a = await pedidoEntregue(tipoId);
+        await prisma.compraProduto.updateMany({ where: { compra_id: a }, data: { nao_entregue: true } });
+        await expect(CompraService.reverterStatus(a, vendedor.id)).rejects.toThrow(/já abriu uma devolução ou informou que não recebeu/i);
+
+        const b = await pedidoEntregue(tipoId);
+        await prisma.repasse.create({ data: { compra_id: b, usuario_id: vendedor.id, valor: 1, metodo: 'pix_manual', pago_por: vendedor.id } });
+        await expect(CompraService.reverterStatus(b, vendedor.id)).rejects.toThrow(/repasse deste pedido já foi pago/i);
+
+        const c = await pedidoEntregue(tipoId);
+        const comprador = await prisma.compra.findUnique({ where: { id: c }, select: { usuario_comprador_id: true } });
+        await expect(CompraService.reverterStatus(c, comprador!.usuario_comprador_id)).rejects.toThrow(/permissão/i);
+        for (const id of [a, b, c]) expect((await prisma.compra.findUnique({ where: { id }, select: { status: true } }))!.status).toBe('entregue');
     });
 });

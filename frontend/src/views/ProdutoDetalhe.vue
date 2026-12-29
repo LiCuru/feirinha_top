@@ -58,6 +58,19 @@ interface AtividadeRef {
 
 const route = useRoute()
 const router = useRouter()
+
+// 2026-12-26, a pedido dela: quem chega aqui pela lista "Para colher e
+// separar" vê, na frente do card, quanto deste produto precisa separar. O
+// texto vem no endereço (?separar=…), montado pela lista. Como endereço
+// qualquer pessoa escreve, só aparece para quem está logada, cortado em 80
+// caracteres e só com o que uma quantidade tem: números, letras, espaço e
+// alguns sinais.
+const separar = computed(() => {
+  const q = route.query.separar
+  if (typeof q !== 'string' || !authStore.isAuthenticated) return ''
+  const limpo = q.slice(0, 80).trim()
+  return /^[\p{L}\p{N} .,×x()·%/-]+$/u.test(limpo) ? limpo : ''
+})
 const message = useMessage()
 const cartStore = useCartStore()
 // Localização pinada na vitrine — reaproveitada aqui para os selos de entrega
@@ -248,8 +261,11 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
       picker; the footer slot ends in the "Ir para o carrinho" CTA — checkout
       (endereço, frete, Pix) happens in the cart modal.
     -->
+    <template v-else>
+    <div v-if="separar" class="produto-separar" data-test="produto-separar">
+      <n-tag type="warning" round size="large" :bordered="false">Para separar: <strong>{{ separar }}</strong></n-tag>
+    </div>
     <ProdutoCard
-      v-else
       :produto="produto"
       foto-inteira
       :clickable="false"
@@ -328,6 +344,7 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
         </n-button>
       </template>
     </ProdutoCard>
+    </template>
 
   </div>
 </template>
@@ -337,6 +354,13 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
   max-width: 480px
   margin: 0 auto
   padding: 12px 16px 48px
+
+// Etiqueta "Para separar" na frente do card, para quem veio da lista
+// "Para colher e separar" (2026-12-26).
+.produto-separar
+  display: flex
+  justify-content: center
+  margin: 0 0 10px
 
 // Footer-slot controls (variant picker + stepper + "Ir para o carrinho"). The
 // card visual itself is styled inside ProdutoCard.vue.

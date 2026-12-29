@@ -515,6 +515,8 @@ export const useAuthStore = defineStore('auth', () => {
     mobile_enabled: boolean; mobile_required: boolean;
     email_enabled: boolean; email_required: boolean;
     backupCodesRemaining: number;
+    /** D166: false para quem entrou pelo Google e ainda não cadastrou senha. */
+    tem_senha?: boolean;
   } | null> => {
     try {
       const res = await api.get('/auth/2fa/status');

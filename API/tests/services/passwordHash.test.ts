@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import * as bcrypt from 'bcrypt';
 import { prisma } from '../../src/prismaClient';
 import { PasswordService } from '../../src/services/auth/passwordService';
+import { UserService } from '../../src/services/user/userService';
 
 /**
  * Senhas (2026-09-10): Argon2id + pepper do ambiente (a2p$), Argon2id sem
@@ -70,6 +71,34 @@ describe('PasswordService — hash, pepper e migração', () => {
         } finally {
             await prisma.usuarioPassword.deleteMany({ where: { usuario_id: u.id } });
             await prisma.usuario.delete({ where: { id: u.id } });
+        }
+    });
+
+    // 2026-12-26: a conversão só acontecia em verifyCredentials, que o login
+    // de verdade (UserService.login) não usa. Quem só entrava ficava em bcrypt.
+    it('o login de verdade converte o bcrypt legado; senha errada não converte', async () => {
+        process.env.PASSWORD_PEPPER = PEPPER;
+        const email = `test-pwdlogin-${Date.now()}@example.com`;
+        const u = await prisma.usuario.create({ data: { email, email_validado: true } });
+        try {
+            const legado = await bcrypt.hash('Antiga-123', 10);
+            const row = await prisma.usuarioPassword.create({ data: { usuario_id: u.id, senha_hash: legado, created_by: u.id } });
+            const hash = async () => (await prisma.usuarioPassword.findUnique({ where: { id: row.id } }))!.senha_hash;
+
+            await UserService.login(email, 'errada').catch(() => undefined);
+            expect(await hash()).toBe(legado);
+
+            // O que vem depois da senha (aceite de termos, 2FA) pode barrar a
+            // entrada no teste; a conversão acontece antes disso.
+            await UserService.login(email, 'Antiga-123').catch(() => undefined);
+            expect((await hash()).startsWith('a2p$')).toBe(true);
+            expect(await prisma.usuarioPassword.count({ where: { usuario_id: u.id } })).toBe(1);
+            expect(await PasswordService.verifyPassword('Antiga-123', await hash())).toBe(true);
+        } finally {
+            await prisma.sessao.deleteMany({ where: { usuario_id: u.id } }).catch(() => undefined);
+            await prisma.loginAttempt.deleteMany({ where: { usuario_id: u.id } }).catch(() => undefined);
+            await prisma.usuarioPassword.deleteMany({ where: { usuario_id: u.id } });
+            await prisma.usuario.delete({ where: { id: u.id } }).catch(() => undefined);
         }
     });
 });

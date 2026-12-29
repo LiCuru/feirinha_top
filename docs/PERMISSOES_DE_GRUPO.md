@@ -461,8 +461,7 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   traz `vencida_em` por favorecido e `dias` é desde o vencimento.
   **Escada de cobrança** (`cobrarVencimentos`, diária 9h, `ESCADA_COBRANCA`):
   V-2 `repasse_vence_em_breve`, V `repasse_vencido` (+ `quinhao_vencido` ao
-  favorecido com conta), V+7 `repasse_vencido_7d`, V+12
-  `repasse_bloqueio_proximo` — a quem tem financeiro/gerenciar + criador, uma
+  favorecido com conta), V+7 `repasse_vencido_7d` (o degrau V+12 saiu na D174) — a quem tem financeiro/gerenciar + criador, uma
   vez por vencimento (dedupe tipo+grupo desde V-3d). **Lembrete de
   confirmação:** removido na D90 (os tipos `repasse_confirmar_2d` / `_7d`
   seguem conhecidos só para os avisos antigos abrirem a tela certa).
@@ -489,28 +488,22 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   2026-10-03 eram 30 dias da liberação):** quinhão LIBERADO (janela do CDC
   vencida), vencido no dia do repasse do grupo e sem repasse válido. `GET
   /grupos/:id/repasses/atraso` (financeiro/visualizar) → faixa vermelha na
-  tela, com `total_atrasado` (a parcela vencida, o mínimo que destrava) e
+  tela, com `total_atrasado` (a parcela vencida) e
   `total` (tudo o que se deve a quem está em atraso). Relógio diário às 9h
   (`RepasseLembreteService`) → `alertarRepassesAtrasados`: notificação
   `repasse_atrasado` (push) a quem gerencia o financeiro + criador do grupo,
-  `repasse_atraso_moderacao` a todo grant de plataforma `moderacao/gerenciar`
-  (aba **Repasses** do /moderacao, `GET /auth/moderacao/repasses-atrasados`)
   e, desde 2026-10-03, `quinhao_atrasado` a cada favorecido COM conta (o
   próprio valor, há quantos dias, "quem deve é o grupo", abre Meus repasses;
   pessoa sem conta não tem sino — vale o comprovante). O convite para grupo
   vendedor (`listMyInvites.grupo_is_vendedor`) mostra o aviso de que o
   repasse é obrigação do grupo (Termos 7.4–7.8).
-  Dedupe por grupo a cada 6 dias. **A obrigação (D48, 2026-09-16):** enquanto
-  houver atraso o grupo **não vende**: anunciar (`ProdutoVendaService.create`)
-  e aprovar na fila (`aprovar`) são recusados com a mensagem que diz quanto e
-  a quem (`exigirSemAtraso`); a vitrine esconde os anúncios do grupo
-  (`gruposEmAtraso`, pré-filtro barato em `compra`) e o checkout — avulso e
-  do carrinho — recusa com uma mensagem ao comprador **sem valores**
-  (`emAtraso`). Pedido já feito não é tocado (confirmar pagamento, entregar,
-  cancelar, reembolsar seguem); editar o anúncio também segue, porque a edição
-  já derruba o endosso e a re-aprovação é que está travada. Pagar a parcela
-  vencida destrava na hora. Até 2026-09-16 a trava era só do anunciar. O
-  lembrete de sexta continua sendo só ritmo; a trava só existe depois do mês.
+  Dedupe por grupo a cada 6 dias. **Só avisa (D174, 2026-12-27):** o atraso
+  não suspende as vendas do grupo (a trava da D48 saiu) e a moderação da
+  plataforma não é avisada nem tem fila de repasses.
+- **Quem vê quanto cada pessoa ganha (D174):** a própria (Meus repasses, Minhas
+  finanças) e quem o grupo autorizou com `financeiro / visualizar` ou mais. O
+  cartão do pedido de grupo mostra só a soma de quem produziu, para quem compra
+  e para quem vê as vendas (`toCompra`, `divisao.produtores` vazio).
 - **Minhas finanças (lente):** "meus" anúncios = os de que sou responsável
   (pessoa vinculada à minha conta) OU, sem responsável, os que eu publiquei.
 - **Horas trabalhadas ficam na lente pessoal:** sob a lente do grupo a API

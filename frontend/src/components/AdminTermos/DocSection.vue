@@ -38,7 +38,7 @@
           <n-button @click="newText = ''" :disabled="!newText.trim() || publishing">
             Limpar
           </n-button>
-          <ConfirmarAntes titulo="Publicar esta versão?" @positive-click="handlePublish">
+          <ConfirmarAntes titulo="Publicar esta versão?" positive-text="Publicar" @positive-click="handlePublish">
             <template #trigger>
               <n-button
                 type="primary"
@@ -48,8 +48,7 @@
                 Publicar
               </n-button>
             </template>
-            Tem certeza? A versão atual será revogada e a nova exigirá novo aceite de
-            todas as pessoas na próxima ação delas, inclusive de você, agora.
+            A nova versão substitui a atual. Você precisará aceitá-la agora. As outras pessoas precisarão aceitá-la na próxima ação.
           </ConfirmarAntes>
         </n-space>
       </n-space>

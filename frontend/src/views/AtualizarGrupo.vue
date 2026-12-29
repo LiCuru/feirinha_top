@@ -48,8 +48,8 @@
             </div>
 
             <IndiceConfiguracoes :secoes="[
-                'membros', 'entregas', 'bloqueados', 'dia-do-repasse', 'fiscal',
-                caixaMensalidade?.visivel ? 'mensalidade' : null, 'financeiro',
+                'membros', 'entregas', 'bloqueados', 'fiscal',
+                caixaMensalidade?.visivel ? 'mensalidade' : null, 'financeiro', 'dia-do-repasse',
             ]" />
 
             <!--
@@ -70,6 +70,7 @@
                     :salvando="identidadeSaving"
                     :pode-remover-avatar="true"
                     slug-hint="Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+                    :perfil-publico="basicForm.perfil_publico"
                     com-contatos
                     com-endereco-principal
                     :whatsapps="whatsappsHeader"
@@ -92,46 +93,19 @@
                     @alterar-publico="handleAlterarPublico"
                     @salvar-horario="salvarHorario"
                 >
-                    <!--
-                      Privacidade da vitrine no canto superior direito do
-                      cabeçalho — só para quem administra; membro sem gerência
-                      não muda o estado do grupo. Grava na hora (gravarCampoGrupo).
-                    -->
                     <template v-if="grupo.can_manage" #acoes>
-                        <n-switch
-                            v-model:value="basicForm.perfil_publico"
-                            :disabled="basicSaving"
-                            size="small"
-                            data-test="grupo-perfil-publico"
-                            @update:value="(v: boolean) => gravarCampoGrupo({ perfil_publico: v }, ['perfil_publico'], () => { basicForm.perfil_publico = !v }, v ? 'Perfil do grupo público' : 'Perfil do grupo privado')"
-                        >
-                            <template #checked>Público</template>
-                            <template #unchecked>Privado</template>
-                        </n-switch>
-                        <span class="privacidade-hint">
-                            {{ basicForm.perfil_publico
-                                ? 'Qualquer pessoa vê o grupo'
-                                : 'Só quem participa vê o grupo' }}
-                        </span>
-                        <!-- 2026-12-05 (D116): anúncios do grupo no catálogo que
-                             outras feirinhas leem. Só com a federação ligada. -->
-                        <template v-if="federacao">
-                            <n-switch
-                                v-model:value="basicForm.anuncios_viajam"
-                                :disabled="basicSaving"
-                                size="small"
-                                data-test="grupo-anuncios-viajam"
-                                @update:value="(v: boolean) => gravarCampoGrupo({ anuncios_viajam: v }, ['anuncios_viajam'], () => { basicForm.anuncios_viajam = !v }, v ? 'Os anúncios do grupo podem aparecer em outras feirinhas' : 'Os anúncios do grupo ficam só nesta feirinha')"
-                            >
-                                <template #checked>Outras feirinhas</template>
-                                <template #unchecked>Outras feirinhas</template>
-                            </n-switch>
-                            <span class="privacidade-hint">
-                                {{ basicForm.anuncios_viajam
-                                    ? 'Os anúncios do grupo podem aparecer em outras feirinhas; a venda continua aqui'
-                                    : 'Os anúncios do grupo aparecem só nesta feirinha' }}
-                            </span>
-                        </template>
+                        <OpcaoPrivacidade
+                            tipo="grupo" data-test="grupo-perfil-publico"
+                            :value="basicForm.perfil_publico" :sem-arroba="!grupo.username_slug"
+                            :disabled="basicSaving || !!salvandoPrivacidade" :loading="salvandoPrivacidade === 'perfil_publico'"
+                            @update:value="salvarPrivacidade('perfil_publico', $event)"
+                        />
+                        <OpcaoPrivacidade
+                            v-if="federacao" tipo="anuncios" data-test="grupo-anuncios-viajam"
+                            :value="basicForm.anuncios_viajam"
+                            :disabled="basicSaving || !!salvandoPrivacidade" :loading="salvandoPrivacidade === 'anuncios_viajam'"
+                            @update:value="salvarPrivacidade('anuncios_viajam', $event)"
+                        />
                     </template>
                 </PerfilHeader>
             </div>
@@ -145,11 +119,15 @@
                  morte, desinteresse), ninguém traz outra para administrar.
                  Some assim que uma segunda pessoa tiver acesso total. -->
             <div v-if="grupo.can_manage && grupo.gestores === 1" class="container">
-                <n-alert type="error" :show-icon="true" title="Só uma pessoa administra este grupo" data-test="aviso-gestora-unica">
-                    Se ela faltar, ninguém consegue trazer outra pessoa para administrar, nem pedir a autorização
-                    de venda. Conceda <strong>perfil / gerenciar</strong> a mais alguém de confiança, logo abaixo.
-                    <template v-if="convitePerfilPendente"> O convite de acesso total já enviado passa a contar quando a pessoa aceitar.</template>
-                </n-alert>
+                <!-- 2026-12-26: enviado o convite de gestão, o aviso muda na hora;
+                     aceito o convite, some sozinho (ver aoMudarMembros). -->
+                <AvisoConfiguracao v-if="convitePerfilPendente" class="aviso-gestao" tipo="email" tom="atencao" titulo="Convite de gestão enviado" data-test="aviso-gestao-convidada">
+                    Assim que a pessoa aceitar em <strong>Meus grupos</strong>, ela também poderá administrar o grupo.
+                </AvisoConfiguracao>
+                <AvisoConfiguracao v-else class="aviso-gestao" tipo="alerta" tom="perigo" titulo="Só uma pessoa administra este grupo" data-test="aviso-gestora-unica">
+                    Dê acesso à <strong>Gestão do grupo</strong> a mais alguém de confiança.
+                    Assim, essa pessoa também poderá convidar gestores e pedir autorização de venda.
+                </AvisoConfiguracao>
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
@@ -222,7 +200,7 @@
                                         <n-tag
                                             v-for="g in m.grants" :key="g.id"
                                             type="success"
-                                            :closable="podeRevogar(g)"
+                                            :closable="podeRevogar()"
                                             :title="g.pending ? 'Remover esta permissão do convite' : 'Fechar remove a permissão'"
                                             @close="pedirRevogar(m, g)"
                                         >
@@ -289,7 +267,7 @@
                                                 vincular conta
                                             </n-button>
                                             <!-- Mesmo ícone de lixeira do "Excluir planta" em Minhas plantas. -->
-                                            <ConfirmarAntes titulo="Excluir do grupo?" @positive-click="excluirPessoa(m)">
+                                            <ConfirmarAntes titulo="Excluir do grupo?" positive-text="Excluir" :positive-button-props="{ type: 'error' }" @positive-click="excluirPessoa(m)">
                                                 <template #trigger>
                                                     <n-button
                                                         text
@@ -306,8 +284,8 @@
                                                         </template>
                                                     </n-button>
                                                 </template>
-                                                Excluir {{ m.nome }} do grupo? Os anúncios em nome dela são excluídos
-                                                (ficam só em "Anúncios excluídos", para auditoria); plantas e produtos ficam "do grupo".
+                                                <strong>{{ m.nome }}</strong> sai do grupo. Os anúncios em nome dessa pessoa ficam apenas em “Anúncios excluídos” para auditoria.
+                                                As plantas e os produtos passam a ser do grupo.
                                             </ConfirmarAntes>
                                         </div>
                                     </template>
@@ -342,12 +320,8 @@
                             </div>
                         </div>
 
-                        <!-- D42: pessoas sem conta — gestora cadastra pelo nome; vincula conta depois. -->
-                        <div class="grupo-campo-titulo">Pessoas sem conta</div>
-                        <GrupoPessoasPainel ref="pessoasPainel" :grupo-id="grupoId" :can-manage="!!grupo.can_manage" @changed="loadMembers()" />
-
                         <template v-if="grupo.can_manage">
-                            <div class="grupo-campo-titulo">Convidar ou adicionar permissão</div>
+                            <h3 class="grupo-campo-titulo">Convidar ou adicionar permissão</h3>
                             <n-alert v-if="falhaCatalogo" type="warning" :show-icon="false">
                                 Não foi possível carregar as permissões.
                                 <n-button ghost type="warning" @click="loadCatalogs">Tentar de novo</n-button>
@@ -360,7 +334,7 @@
                                             :options="userSearchOptions"
                                             :loading="userSearchLoading"
                                             :disabled="grantSaving"
-                                            placeholder="E-mail completo, @usuário ou nome"
+                                            placeholder="Nome, @usuário ou e-mail"
                                             :input-props="{ autocomplete: 'off' }"
                                             data-test="busca-usuario"
                                             @update:value="onUserSearchInput"
@@ -376,17 +350,15 @@
                                         </n-text>
                                         <n-text v-else-if="userSearchSemResultado" depth="3" class="busca-dica busca-dica-vazia" data-test="busca-vazia">
                                             <template v-if="buscaEhExata(userSearchSemResultado)">
-                                                Nenhuma conta com “{{ userSearchSemResultado }}”. Confira se está escrito certo e se a
-                                                pessoa já criou a conta na Feirinha. (Quem criou o grupo já tem tudo e não aparece.)
+                                                Nenhuma conta encontrada. Confira o @usuário ou o e-mail.
+                                                Quem criou o grupo já tem acesso e não aparece na busca.
                                             </template>
                                             <template v-else>
-                                                Ninguém encontrado com “{{ userSearchSemResultado }}”. Quem tem perfil privado só aparece
-                                                pelo <strong>e-mail completo</strong> ou pelo <strong>@usuário</strong>.
+                                                Ninguém encontrado. Se o perfil for privado, use o <strong>@usuário</strong> ou o <strong>e-mail completo</strong>.
                                             </template>
                                         </n-text>
-                                        <n-text v-else-if="!usuarioSelecionado" depth="3" class="busca-dica">
-                                            Pelo nome só aparecem perfis públicos. Perfil privado: digite o e-mail completo ou o @usuário,
-                                            e toque na pessoa na lista.
+                                        <n-text v-else-if="!usuarioSelecionado" depth="2" class="busca-dica">
+                                            Busque perfis públicos pelo nome. Para os privados, use o <strong>@usuário</strong> ou o <strong>e-mail completo</strong>.
                                         </n-text>
                                         <n-tag v-if="usuarioSelecionado" type="success" size="small" :closable="!grantSaving" class="busca-selecionado" data-test="usuario-selecionado" @close="limparUsuarioSelecionado">
                                             {{ usuarioSelecionado.value }}
@@ -431,6 +403,9 @@
                                     {{ retornoPermissao }} Para dar outra permissão, busque a pessoa de novo.
                                 </div>
                             </n-form>
+
+                            <h3 class="grupo-campo-titulo">Adicionar pessoa sem conta</h3>
+                            <GrupoPessoasPainel ref="pessoasPainel" :grupo-id="grupoId" :can-manage="grupo.can_manage" @changed="loadMembers()" />
                         </template>
                     </template>
                 </n-card>
@@ -444,22 +419,23 @@
             <n-modal :mask-closable="false" v-model:show="revogarAberto" preset="card" :title="revogar?.pending && revogar.ultimoGrant ? 'Cancelar convite?' : 'Remover permissão?'" style="width: 92vw; max-width: 420px;" data-test="modal-revogar">
                 <p v-if="revogar" class="campo-explicacao" style="margin-top: 0;">
                     <template v-if="revogar.pending && revogar.ultimoGrant">
-                        Cancelar o convite de <strong>{{ revogar.nome }}</strong> para
-                        <strong>{{ revogar.rotulo }}</strong>? A pessoa deixa de ver o convite.
+                        <strong>{{ revogar.nome }}</strong> deixa de ver o convite para <strong>{{ revogar.rotulo }}</strong>.
                     </template>
                     <template v-else>
-                        Remover <strong>{{ revogar.rotulo }}</strong> de <strong>{{ revogar.nome }}</strong>?
+                        <strong>{{ revogar.nome }}</strong> perde a permissão <strong>{{ revogar.rotulo }}</strong>.
                         <template v-if="revogar.pending">As outras permissões continuam no convite.</template>
-                        <template v-else>A pessoa é avisada e perde o acesso na hora.</template>
-                        <template v-if="revogar.ultimoGrant"> Era a única permissão dela: ela sai do grupo.</template>
+                        <template v-else>Vamos avisar a pessoa. A mudança vale na hora.</template>
+                        <template v-if="revogar.ultimoGrant"> Como era a última permissão, a pessoa também sai do grupo.</template>
                     </template>
                 </p>
-                <n-space justify="end">
-                    <n-button :disabled="revogando" @click="revogarAberto = false">Voltar</n-button>
-                    <n-button type="error" :loading="revogando" data-test="modal-revogar-confirmar" @click="confirmarRevogar">
-                        {{ revogar?.pending && revogar.ultimoGrant ? 'Cancelar convite' : 'Remover' }}
-                    </n-button>
-                </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="revogando" @click="revogarAberto = false">Voltar</n-button>
+                  <n-button type="error" :loading="revogando" data-test="modal-revogar-confirmar" @click="confirmarRevogar">
+                      {{ revogar?.pending && revogar.ultimoGrant ? 'Cancelar convite' : 'Remover' }}
+                  </n-button>
+                </div>
+              </template>
             </n-modal>
             <!-- Histórico de acessos de uma pessoa no grupo (2026-10-22). -->
             <n-modal :mask-closable="false" v-model:show="histMembro.aberto" preset="card" :title="`Acessos de ${histMembro.nome}`" style="width: 92vw; max-width: 480px;" data-test="modal-historico-membro">
@@ -537,18 +513,18 @@
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
-                    <n-space vertical size="medium">
+                    <div class="campos-perfil">
                         <!-- Primeiro do cartão: sem o respiro de cima, que só
                              existe para separar de um bloco anterior. -->
-                        <div class="grupo-campo-titulo sem-topo">Delivery</div>
+                        <h3 class="grupo-campo-titulo sem-topo">Entrega local</h3>
                         <!-- Caixas e cidades gravam NA HORA (2026-10-10); a taxa grava
                              quando a pessoa para de digitar e também tem botão
                              "Salvar" (2026-10-25). Ver gravarCampoGrupo. -->
                         <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-local-ativa" @update:checked="onLocalAtivaGrupo">
-                            Fazemos Delivery
+                            Fazemos entregas locais
                         </n-checkbox>
-                        <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa do Delivery" :show-feedback="false">
-                            <div class="campo-com-salvar">
+                        <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa fixa de entrega" :show-feedback="false">
+                            <div class="campo-com-salvar taxa-entrega">
                                 <n-input-number
                                     v-model:value="basicForm.entrega_local_valor"
                                     :min="0"
@@ -575,7 +551,7 @@
                         />
                         <n-form-item
                             v-if="basicForm.entrega_local_ativa"
-                            label="Cidades onde o grupo entrega"
+                            label="Outras cidades onde o grupo entrega"
                             :show-feedback="false"
                         >
                             <!-- Grava NA HORA a cada cidade marcada/tirada
@@ -583,44 +559,36 @@
                             <EntregaCidadesPicker
                                 :model-value="basicForm.entrega_cidades"
                                 :disabled="!grupo.can_manage || basicSaving"
-                                data-test="entrega-cidades-grupo"
+                                placeholder="Cidade/UF" data-test="entrega-cidades-grupo"
                                 @update:model-value="onCidadesEntregaGrupo"
                             />
                         </n-form-item>
-                        <p v-if="basicForm.entrega_local_ativa" class="split-explicacao" style="margin: 0;">
-                            Além do próprio município (do endereço do grupo). O comprador
-                            só vê o Delivery se estiver numa delas. As cidades
-                            são salvas na hora, ao marcar ou tirar uma.
+                        <p v-if="basicForm.entrega_local_ativa" class="campo-explicacao">
+                            A cidade do grupo já está incluída. As alterações são salvas na hora.
                         </p>
 
                         <!-- D117 (2026-12-05): o despacho só existe pela conta do
                              Melhor Envio do grupo. A conta vem primeiro; a
                              chave só liga com ela conectada. -->
                         <!-- id: o aviso do seguro no card da venda traz para cá. -->
-                        <div id="melhor-envio" tabindex="-1" class="grupo-campo-titulo">Despacho por transportadora</div>
+                        <h3 id="melhor-envio" tabindex="-1" class="grupo-campo-titulo">Envio por transportadora</h3>
                         <MelhorEnvioConta :grupo-id="grupo.id" :pode-editar="!!grupo.can_manage" @estado="onEstadoMelhorEnvio" />
                         <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || (!melhorEnvio.conectada && !basicForm.envio_correios)" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Envio por transportadora ativado' : 'Envio por transportadora desativado')">
-                            Oferecer envio de produtos não perecíveis
+                            Enviar produtos não perecíveis
                         </n-checkbox>
-                        <p v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" class="campo-explicacao" data-test="grupo-despacho-indisponivel">
-                            Esta feirinha ainda não oferece envio por transportadora.
-                        </p>
-                        <p v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" class="campo-explicacao" data-test="grupo-despacho-sem-conta">
-                            <template v-if="grupo.can_manage">Conecte a conta do grupo no Melhor Envio e depois marque esta opção.</template>
-                            <template v-else>Quem gerencia o grupo pode conectar a conta do Melhor Envio e ativar o envio.</template>
-                        </p>
-                        <!-- D112: grupo sem CNPJ pode despachar; a tela avisa do risco. -->
-                        <p v-if="despachoSemNota" class="campo-explicacao" data-test="grupo-despacho-sem-nota">
-                            <strong>O Melhor Envio exige o CNPJ do grupo para gerar a etiqueta.</strong><br>
-                            {{ grupo.can_manage ? 'Informe o CNPJ' : 'Peça a quem gerencia o grupo para informar o CNPJ' }}
-                            em <strong>Cadastro fiscal</strong>.
-                        </p>
-                        <p v-if="despachoSemNota" class="campo-explicacao">
-                            A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
-                            Sem nota, o pedido não pode ser despachado e precisa ser reembolsado.
-                        </p>
-                        <p v-else class="campo-explicacao" data-test="grupo-despacho-com-nota">
-                            A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
+                        <AvisoConfiguracao v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" data-test="grupo-despacho-indisponivel">
+                            Envio por transportadora indisponível nesta feirinha.
+                        </AvisoConfiguracao>
+                        <AvisoConfiguracao v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" tipo="alerta" tom="atencao" data-test="grupo-despacho-sem-conta">
+                            <template v-if="grupo.can_manage">Conecte a conta do grupo no <strong>Melhor Envio</strong> para enviar.</template>
+                            <template v-else>Peça a quem administra o grupo para conectar o <strong>Melhor Envio</strong>.</template>
+                        </AvisoConfiguracao>
+                        <AvisoConfiguracao v-if="despachoSemNota && melhorEnvio.disponivel" tipo="fiscal" tom="atencao" data-test="grupo-despacho-sem-nota">
+                            O Melhor Envio exige o <strong>CNPJ do grupo</strong> no cadastro fiscal.
+                            Sem a nota fiscal, o grupo precisa reembolsar o pedido.
+                        </AvisoConfiguracao>
+                        <p v-else-if="melhorEnvio.disponivel" class="campo-explicacao" data-test="grupo-despacho-com-nota">
+                            Anexe a nota fiscal ao pedido para gerar a etiqueta.
                         </p>
 
                         <!-- Seguro do despacho (2026-12-07): mesma regra do perfil pessoal. -->
@@ -639,96 +607,23 @@
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
                              (município do grupo + cidades declaradas) — cobre
                              até os perecíveis de quem está nessa região. -->
-                        <div class="grupo-campo-titulo">Retirada no local</div>
+                        <h3 class="grupo-campo-titulo">Retirada no local</h3>
                         <n-checkbox v-model:checked="basicForm.retirada_local" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-retirada" @update:checked="(v: boolean) => gravarCampoGrupo({ retirada_local: v }, ['retirada_local'], () => { basicForm.retirada_local = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')">
-                            Aceitamos retirada no local (o comprador busca no endereço do grupo)
+                            Aceitamos retirada no endereço do grupo
                         </n-checkbox>
-                        <p v-if="basicForm.retirada_local" class="split-explicacao" style="margin: 0;">
-                            Sem frete, para compradores do município do grupo e das
-                            cidades que vocês atendem. O endereço do grupo aparece
-                            para o comprador na hora de escolher a entrega.
-                        </p>
-                    </n-space>
+                        <AvisoConfiguracao v-if="basicForm.retirada_local" tipo="local">
+                            Retirada grátis para quem mora nas cidades atendidas. O comprador vê o <strong>endereço do grupo</strong> ao escolher a entrega.
+                        </AvisoConfiguracao>
+                    </div>
                 </n-card>
             </div>
 
-            <!--
-              ── Dia do repasse (D53) ──
-              O ciclo em que o grupo paga o quinhão a quem produziu. Cada
-              venda liberada vence no primeiro dia de repasse a partir da
-              liberação; 15 dias depois do vencimento sem pagamento o grupo
-              para de vender. Obrigatório para anunciar. perfil/gerenciar edita.
-            -->
             <div class="container">
                 <TituloSecaoPerfil secao="bloqueados" />
             </div>
             <div class="container">
                 <!-- D56: bloqueios feitos pelo grupo ao recusar comprovante. -->
                 <CompradoresBloqueados :grupo-id="grupoId" :can-manage="!!grupo.can_manage" />
-            </div>
-            <div class="container">
-                <TituloSecaoPerfil secao="dia-do-repasse" />
-            </div>
-            <div class="container">
-                <n-card class="grupo-card" size="small" data-test="card-repasse">
-                    <n-space vertical size="medium">
-                        <n-alert v-if="!repasseDefinido" type="warning" :show-icon="false" data-test="repasse-sem-dia">
-                            Para publicar anúncios, escolha quando o grupo paga quem produziu ou selecione
-                            <strong>Sem repasse</strong> se todo o dinheiro fica com o grupo.
-                        </n-alert>
-                        <div class="grupo-campo-titulo sem-topo">Quando o grupo paga o quinhão a quem produziu</div>
-                        <div class="repasse-campos">
-                            <!-- "Sem repasse" (2026-10-26; D147: qualquer cadastro fiscal).
-                                 Escolher grava na hora (não tem dia). -->
-                            <n-select
-                                v-model:value="repasseForm.ciclo"
-                                :options="cicloOptions"
-                                placeholder="Ciclo"
-                                :disabled="!grupo.can_manage || repasseSaving"
-                                style="width: 200px;"
-                                data-test="repasse-ciclo"
-                                @update:value="onCicloRepasse"
-                            />
-                            <!-- Escolher o dia grava na hora (ciclo + dia juntos);
-                                 trocar o ciclo só zera o dia, e nada grava até
-                                 escolher o dia novo. -->
-                            <n-select
-                                v-if="repasseForm.ciclo === 'semanal'"
-                                v-model:value="repasseForm.dia"
-                                :options="DIAS_SEMANA"
-                                placeholder="Dia da semana"
-                                :disabled="!grupo.can_manage || repasseSaving"
-                                style="width: 180px;"
-                                data-test="repasse-dia"
-                                @update:value="handleSaveRepasse"
-                            />
-                            <n-select
-                                v-else-if="repasseForm.ciclo === 'mensal'"
-                                v-model:value="repasseForm.dia"
-                                :options="DIAS_MES"
-                                placeholder="Dia do mês"
-                                :disabled="!grupo.can_manage || repasseSaving"
-                                style="width: 140px;"
-                                data-test="repasse-dia"
-                                @update:value="handleSaveRepasse"
-                            />
-                        </div>
-                        <p v-if="repasseForm.ciclo && repasseForm.ciclo !== 'nenhum' && repasseForm.dia == null" role="status" class="busca-dica-vazia">
-                            Escolha o dia para salvar a mudança.
-                        </p>
-                        <p v-if="repasseForm.ciclo === 'nenhum'" class="split-explicacao" style="margin: 0;" data-test="repasse-sem-repasse">
-                            <strong>Sem repasse:</strong> todo o dinheiro das vendas fica na chave Pix do grupo. O site
-                            não calcula parte a pagar a ninguém, nem vencimento, nem bloqueio. No máximo <strong>uma</strong>
-                            pessoa pode estar marcada como produtora em Membros.
-                        </p>
-                        <p v-else class="split-explicacao" style="margin: 0;">
-                            Cada venda do grupo vence no primeiro dia de repasse depois de liberada (7 dias após a entrega).
-                            O aplicativo avisa quem gerencia o financeiro 2 dias antes, no dia, 7 dias depois e 3 dias antes
-                            do bloqueio; avisa quem produziu no dia do vencimento. Passados 15 dias do vencimento sem
-                            pagamento registrado, o grupo para de vender até pagar. Detalhes no "i" da tela de Repasses.
-                        </p>
-                    </n-space>
-                </n-card>
             </div>
 
             <!--
@@ -742,7 +637,7 @@
             </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
-                    <div class="grupo-campo-titulo sem-topo">Qual destes o grupo tem?</div>
+                    <h3 class="grupo-campo-titulo sem-topo">Qual destes o grupo tem?</h3>
                     <CadastroFiscalForm
                         :key="grupo.id"
                         :endpoint="`/auth/grupos/${grupo.id}/cadastro-fiscal`"
@@ -754,7 +649,7 @@
 
             <!--
               ── Dados financeiros ──
-              Última seção da página: o que o grupo precisa para RECEBER —
+              O que o grupo precisa para RECEBER —
               identificação fiscal, chave Pix e a fatia que fica com o grupo em
               cada venda. A comissão morava numa seção própria ("Split de
               pagamento"); virou um bloco daqui, porque é a mesma pergunta
@@ -770,104 +665,47 @@
                     <MensalidadeCaixa ref="caixaMensalidade" class="grupo-card" :grupo-id="grupoId" />
                 </div>
             </template>
-            <div class="container">
+            <section class="container pix-vendas" aria-labelledby="financeiro">
                 <TituloSecaoPerfil secao="financeiro" />
-            </div>
-            <div class="container">
                 <n-card class="grupo-card" size="small">
-                    <n-space vertical size="medium">
-                        <!--
-                          Vendedor abre a seção: é a chave que decide se o resto
-                          (Pix, comissão) tem qualquer efeito. Centralizado para
-                          ler como um estado do grupo, não como mais um campo.
-                          Ligar abre o pedido de autorização — vender exige
-                          aprovação da moderação (Tier 0), e o toggle sozinho
-                          não libera nada. Ver onToggleVendedor.
-                        -->
+                    <div class="campos-perfil">
+                        <!-- Sem autorização, ligar a chave abre o pedido para a moderação. -->
                         <div class="vendedor-toggle">
-                            <n-switch
-                                :value="basicForm.is_vendedor"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                @update:value="onToggleVendedor"
-                            >
-                                <template #checked>Vendedor</template>
-                                <template #unchecked>Não vendedor</template>
-                            </n-switch>
-                        </div>
-
-                        <!--
-                          Um campo por linha, cada um com rótulo próprio: o par
-                          "tipo de chave + chave" dividia a linha e os dois
-                          dependiam do placeholder para se explicar, o que
-                          sumia assim que o campo era preenchido.
-                        -->
-                        <!-- Chave Pix / conta / CNPJ: quem gerencia o grupo ou
-                             tem `financeiro`. O servidor já devolve NULL para os
-                             demais; sem este v-if a tela mostraria campos
-                             vazios e desabilitados, que leem como "não tem". -->
-                        <template v-if="grupo.pode_ver_financeiro">
-                        <!-- O CNPJ do grupo saiu daqui: mora no bloco "Cadastro
-                             fiscal" acima, que deriva o perfil fiscal. -->
-                        <n-form-item label="Tipo de chave PIX" :show-feedback="false">
-                            <!-- Tipo e chave gravam juntos no "Salvar" da chave. -->
-                            <n-select
-                                v-model:value="basicForm.pix_key_type"
-                                :options="pixTypeOptions"
-                                placeholder="Selecione o tipo"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                clearable
-                                data-test="grupo-pix-tipo"
-                            />
-                        </n-form-item>
-                        <n-form-item label="Chave PIX" :show-feedback="false">
-                            <!-- Chave PIX é texto livre: grava no Enter ou no botão
-                                 "Salvar" (2026-10-25; antes era só no Enter). -->
-                            <div class="campo-com-salvar">
-                                <InputChavePix
-                                    v-model:value="basicForm.pix_key"
-                                    :tipo="basicForm.pix_key_type"
-                                    placeholder="A chave que recebe os repasses do grupo"
-                                    :disabled="!grupo.can_manage"
-                                    data-test="grupo-pix-key"
-                                    @keydown.enter.prevent="salvarPixKeyGrupo"
-                                />
-                                <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="!pixGrupoMudou" data-test="grupo-pix-key-salvar" @click="salvarPixKeyGrupo">Salvar</n-button>
+                            <div>
+                                <h3 class="grupo-campo-titulo sem-topo">Vender pelo grupo</h3>
+                                <p v-if="vendaGrupoStatus?.autorizado && !basicForm.is_vendedor" class="situacao-venda" data-test="grupo-venda-desligada">
+                                    Vendas pausadas
+                                </p>
+                                <p v-else-if="vendaGrupoStatus?.autorizado" class="situacao-venda autorizada" data-test="grupo-venda-autorizada">
+                                    <CheckmarkCircleOutline aria-hidden="true" /> Autorizado a vender
+                                </p>
+                                <p v-else-if="vendaGrupoStatus?.ultima?.status === 'pendente'" class="situacao-venda">
+                                    Pedido em análise
+                                </p>
+                                <p v-else-if="vendaGrupoStatus?.ultima?.status === 'aguardando_documento'" class="situacao-venda" data-test="venda-grupo-doc-pedido">
+                                    Falta enviar um documento
+                                </p>
                             </div>
-                        </n-form-item>
-                        </template>
-                        <p v-else class="split-explicacao">
-                            A chave Pix e o CNPJ do grupo ficam visíveis para quem gerencia
-                            o grupo ou tem a permissão <strong>financeiro</strong>.
+                            <n-switch
+                                aria-label="Vender pelo grupo"
+                                :value="basicForm.is_vendedor"
+                                :loading="salvandoVenda"
+                                :disabled="!grupo.can_manage || basicSaving || salvandoVenda"
+                                data-test="grupo-vender"
+                                @update:value="onToggleVendedor"
+                            />
+                        </div>
+                        <p v-if="vendaGrupoStatus?.autorizado && !basicForm.is_vendedor" class="split-explicacao">
+                            A autorização continua válida. Para voltar, ligue as vendas e reative os anúncios.
                         </p>
 
-                        <!-- Autorização de venda do GRUPO: o dono solicita e
-                             um admin da plataforma aprova (aba Grupos do
-                             /moderacao). Sem ela, anúncios grupo-branded são
-                             recusados — e quem anuncia também precisa do
-                             próprio cadastro de vendedor aprovado. -->
-                        <div class="grupo-campo-titulo">Autorização de venda do grupo</div>
-                        <p class="split-explicacao">
-                            Para anunciar com a marca do grupo, o grupo precisa da
-                            autorização da plataforma: quem criou o grupo solicita, e um
-                            administrador revisa.
-                        </p>
-                        <template v-if="vendaGrupoStatus">
-                            <n-tag v-if="vendaGrupoStatus.autorizado" type="success">Grupo autorizado a vender</n-tag>
-                            <n-tag v-else-if="vendaGrupoStatus.ultima?.status === 'pendente'" type="warning">Solicitação em análise pela plataforma</n-tag>
-                            <!-- D136 (2026-12-13): a moderação pediu um documento ao grupo. -->
-                            <template v-else-if="vendaGrupoStatus.ultima?.status === 'aguardando_documento'">
-                                <n-tag type="warning" data-test="venda-grupo-doc-pedido">A moderação pediu um documento do grupo</n-tag>
-                                <p class="split-explicacao">O pedido de venda fica parado até o documento chegar.</p>
-                                <n-button size="small" type="primary" data-test="venda-grupo-doc-abrir" @click="showGrupoVendedorOnboarding = true">Ver o pedido e enviar o documento</n-button>
-                            </template>
-                            <template v-else>
-                                <n-tag>Ainda não autorizado</n-tag>
-                                <p
-                                    v-if="vendaGrupoStatus.ultima?.rejection_reason"
-                                    class="split-explicacao"
-                                    style="margin-top: 6px;"
-                                >
-                                    <strong>Motivo da última decisão:</strong>
+                        <template v-if="vendaGrupoStatus && !vendaGrupoStatus.autorizado">
+                            <n-button v-if="vendaGrupoStatus.ultima?.status === 'aguardando_documento'" size="small" type="primary" data-test="venda-grupo-doc-abrir" @click="showGrupoVendedorOnboarding = true">
+                                Ver pedido e enviar documento
+                            </n-button>
+                            <template v-else-if="vendaGrupoStatus.ultima?.status !== 'pendente'">
+                                <p v-if="vendaGrupoStatus.ultima?.rejection_reason" class="split-explicacao">
+                                    <strong>{{ vendaGrupoStatus.ultima.status === 'revogada' ? 'Autorização revogada.' : 'Pedido recusado.' }}</strong>
                                     {{ vendaGrupoStatus.ultima.rejection_reason }}
                                 </p>
                                 <!-- 2026-10-26: quem pede responde pelo grupo e precisa
@@ -876,12 +714,11 @@
                                      faltam aparecem aqui; o servidor recusa sem eles. -->
                                 <!-- Teste fechado (D100): só grupos convidados pela
                                      moderação pedem a autorização; o servidor recusa os outros. -->
-                                <AvisoVendaEmTeste v-if="vendaGrupoFechada" com-titulo data-test="venda-grupo-fechada" />
+                                <AvisoVendaEmTeste v-if="vendaGrupoFechada" compacto data-test="venda-grupo-fechada" />
                                 <template v-else-if="vendaGrupoStatus.pode_solicitar">
                                     <div v-if="vendaGrupoStatus.requisitos_solicitante && !solicitanteIdentificado" class="req-solicitante" data-test="venda-grupo-requisitos">
                                         <p class="split-explicacao">
-                                            Quem solicita responde pelo grupo. Antes de pedir, a plataforma
-                                            precisa saber quem você é:
+                                            Para representar o grupo, confirme sua identidade.
                                         </p>
                                         <div class="req-passo" :class="{ ok: vendaGrupoStatus.requisitos_solicitante.cpf_valido }">
                                             <span>{{ vendaGrupoStatus.requisitos_solicitante.cpf_valido ? '✓' : '○' }} Seu CPF</span>
@@ -906,46 +743,149 @@
                                     </div>
                                     <div class="salvar-centro" style="margin-top: 8px;">
                                         <n-button strong type="primary" :loading="solicitandoVendaGrupo" :disabled="!solicitanteIdentificado" data-test="venda-grupo-solicitar" @click="solicitarVendaGrupo">
-                                            Solicitar autorização de venda
+                                            Pedir autorização para vender
                                         </n-button>
                                     </div>
                                 </template>
                                 <p v-else class="split-explicacao" style="margin-top: 6px;">
-                                    Peça a quem administra o grupo para solicitar a autorização.
+                                    Quem administra o grupo pode pedir autorização para vender.
                                 </p>
                             </template>
                         </template>
 
-                        <div class="grupo-campo-titulo">Comissão do grupo</div>
+                        <!-- A chave Pix só é devolvida a quem tem acesso ao financeiro. -->
+                        <template v-if="grupo.pode_ver_financeiro">
+                            <h3 class="grupo-campo-titulo">Receber por Pix</h3>
+                            <n-form-item label="Tipo de chave" :show-feedback="false">
+                                <!-- Tipo e chave gravam juntos no "Salvar" da chave. -->
+                                <n-select
+                                    v-model:value="basicForm.pix_key_type"
+                                    :options="pixTypeOptions"
+                                    placeholder="Selecione o tipo"
+                                    :disabled="!grupo.can_manage || basicSaving"
+                                    clearable
+                                    data-test="grupo-pix-tipo"
+                                />
+                            </n-form-item>
+                            <n-form-item label="Chave Pix" :show-feedback="false">
+                                <!-- Chave PIX é texto livre: grava no Enter ou no botão
+                                     "Salvar" (2026-10-25; antes era só no Enter). -->
+                                <div class="campo-com-salvar">
+                                    <InputChavePix
+                                        v-model:value="basicForm.pix_key"
+                                        :tipo="basicForm.pix_key_type"
+                                        placeholder="Chave Pix do grupo"
+                                        :disabled="!grupo.can_manage"
+                                        data-test="grupo-pix-key"
+                                        @keydown.enter.prevent="salvarPixKeyGrupo"
+                                    />
+                                    <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="!pixGrupoMudou" data-test="grupo-pix-key-salvar" @click="salvarPixKeyGrupo">Salvar</n-button>
+                                </div>
+                            </n-form-item>
+                        </template>
+                        <p v-else class="split-explicacao">
+                            Só a gestão e quem tem acesso ao financeiro podem ver a chave Pix e o CNPJ.
+                        </p>
+                    </div>
+                </n-card>
+            </section>
+
+            <!--
+              ── Dia do repasse (D53) ──
+              O ciclo em que o grupo paga o quinhão a quem produziu. Cada
+              venda liberada vence no primeiro dia de repasse a partir da
+              liberação; o atraso só gera aviso (D174). Obrigatório para anunciar. perfil/gerenciar edita.
+            -->
+            <div class="container">
+                <TituloSecaoPerfil secao="dia-do-repasse" />
+            </div>
+            <div class="container">
+                <n-card class="grupo-card" size="small" data-test="card-repasse">
+                    <div class="campos-perfil">
+                        <!-- D172 (2026-12-27): comissão e repasse num cartão e num botão só. -->
+                        <h3 class="grupo-campo-titulo sem-topo">Quanto fica com o grupo em cada venda?</h3>
                         <p class="split-explicacao">
-                            Em cada venda com a marca do grupo, esta porcentagem fica com o
-                            <strong>grupo</strong> e o restante vai para o
-                            <strong>produtor</strong> que anunciou. A divisão de cada pedido é
-                            congelada no momento da compra — mudar o percentual não afeta
-                            vendas passadas.
+                            O restante vai para quem produziu. Se o grupo não cobra nada, use 0%.
+                            A mudança vale só para novas vendas.
                         </p>
                         <div class="comissao-linha">
-                            <!-- Grava 700 ms depois da última mudança (onComissaoInput)
-                                 ou no botão "Salvar" (2026-10-25). -->
+                            <!-- Só grava no botão "Salvar" (2026-12-27), junto com o repasse. -->
                             <n-input-number
                                 v-model:value="comissaoForm"
+                                :input-props="{ inputmode: 'decimal', 'aria-label': 'Comissão do grupo em porcentagem' }"
+                                placeholder="Ex.: 10"
                                 :min="0"
                                 :max="100"
                                 :step="0.5"
-                                :disabled="!podeGerirComissao || comissaoSaving"
+                                :disabled="!podeGerirComissao || repasseSaving"
                                 style="width: 140px;"
                                 data-test="grupo-comissao"
-                                @update:value="onComissaoInput"
+                                @input.capture="normalizarDecimalComissao"
                             >
                                 <template #suffix>%</template>
                             </n-input-number>
-                            <n-tag type="info">Grupo: {{ comissaoForm ?? 0 }}%</n-tag>
-                            <n-tag type="success">Produtor: {{ (100 - (comissaoForm ?? 0)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
+                            <div v-if="comissaoForm != null && repasseForm.ciclo !== 'nenhum'" class="divisao-comissao">
+                                <n-tag type="info">Grupo: {{ comissaoForm }}%</n-tag>
+                                <n-tag type="success">Produtor: {{ (100 - (comissaoForm)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
+                            </div>
                         </div>
+                        <h3 class="grupo-campo-titulo">Quando o grupo paga quem produziu?</h3>
+                        <!-- D171: comissão sem dia de repasse trava a aba Vendas do grupo. -->
+                        <AvisoConfiguracao v-if="repasseFaltando" tipo="alerta" tom="atencao" data-test="repasse-falta-comissao">
+                            O grupo cobra <strong>{{ comissaoTexto }}% de comissão</strong>, e o restante é de quem produziu.
+                            Escolha o dia em que essa parte é paga. Até lá, a aba <strong>Vendas</strong> do grupo fica travada e não dá para anunciar.
+                        </AvisoConfiguracao>
+                        <AvisoConfiguracao v-else-if="!repasseDefinido" tipo="alerta" tom="atencao" data-test="repasse-sem-dia">
+                            Para anunciar, defina a comissão e a frequência do repasse, ou escolha <strong>Sem repasse</strong> se o grupo fica com todo o valor.
+                        </AvisoConfiguracao>
+                        <div class="repasse-campos">
+                            <!-- "Sem repasse" (2026-10-26; D147: qualquer cadastro fiscal). Nada grava antes do Salvar (D172). -->
+                            <n-select
+                                v-model:value="repasseForm.ciclo"
+                                :options="cicloOptions"
+                                placeholder="Escolha a frequência"
+                                :disabled="!podeGerirComissao || repasseSaving"
+                                data-test="repasse-ciclo"
+                                @update:value="onCicloRepasse"
+                            />
+                            <n-select
+                                v-if="repasseForm.ciclo === 'semanal'"
+                                v-model:value="repasseForm.dia"
+                                :options="DIAS_SEMANA"
+                                placeholder="Dia da semana"
+                                :disabled="!podeGerirComissao || repasseSaving"
+                                data-test="repasse-dia"
+                            />
+                            <n-select
+                                v-else-if="repasseForm.ciclo === 'mensal'"
+                                v-model:value="repasseForm.dia"
+                                :options="DIAS_MES"
+                                placeholder="Dia do mês"
+                                :disabled="!podeGerirComissao || repasseSaving"
+                                data-test="repasse-dia"
+                            />
+                        </div>
+                        <p v-if="repasseForm.ciclo === 'nenhum'" class="campo-explicacao" data-test="repasse-sem-repasse">
+                            O dinheiro das vendas fica no Pix do grupo.
+                            Em <strong>Membros</strong>, você pode marcar só uma pessoa como produtora.
+                        </p>
+                        <AvisoConfiguracao v-else tipo="carteira" detalhes="Quando chegam os avisos?">
+                            Toda semana, ou todo mês, o sistema calcula quanto é devido a cada produtor do grupo.
+                            O valor da venda é somado ao repasse para o produtor 7 dias após a entrega, ou na própria entrega se o pedido só tem perecíveis.
+                            Registre o pagamento do repasse anexando o comprovante. Se atrasar, a Feirinha avisa com notificação a gestora do grupo e quem gerencia o financeiro.
+                            <template #detalhes>
+                                Só há aviso enquanto existe repasse a pagar. A gestora e quem gerencia o financeiro recebem 2 dias antes do vencimento, como lembrete.
+                                Se o pagamento não for registrado, recebem também no dia, com 7 dias de atraso e a partir de 15 dias.
+                                Quem produziu só é avisado se o repasse não for pago: no dia do vencimento e a partir de 15 dias de atraso. Veja os detalhes em <strong>Repasses</strong>.
+                            </template>
+                        </AvisoConfiguracao>
+                        <p v-if="podeGerirComissao && comissaoRepasseMudou" role="status" class="busca-dica-vazia" data-test="repasse-nao-salvo">
+                            A mudança ainda não foi salva.
+                        </p>
                         <div v-if="podeGerirComissao" class="campo-com-salvar">
-                            <n-button strong size="small" type="primary" :loading="comissaoSaving" :disabled="comissaoForm == null || comissaoForm === comissaoOriginal" data-test="grupo-comissao-salvar" @click="salvarComissaoAgora">Salvar</n-button>
+                            <n-button strong size="small" type="primary" :loading="repasseSaving" :disabled="!comissaoRepasseMudou && !faltaNoPar" data-test="grupo-comissao-salvar" @click="salvarComissaoRepasse">Salvar</n-button>
                         </div>
-                    </n-space>
+                    </div>
                 </n-card>
             </div>
 
@@ -959,11 +899,57 @@
           o Mercado usa, em vez de uma fila separada de grupo.
         -->
         <GrupoVendedorOnboarding v-model:show="showGrupoVendedorOnboarding" :grupo-id="grupoId" :grupo-nome="grupo?.nome ?? null" @mudou="carregarVendaGrupoStatus" />
+        <n-modal v-model:show="pararVendaAberto" preset="card" title="Pausar as vendas?"
+            style="width: min(440px, 94vw)" data-test="modal-parar-venda" aria-describedby="efeitos-pausa">
+            <ul id="efeitos-pausa" class="efeitos-pausa">
+                <li>
+                    <PauseCircleOutline aria-hidden="true" />
+                    <span>Os anúncios do grupo saem do ar e ninguém poderá anunciar.</span>
+                </li>
+                <li>
+                    <CubeOutline aria-hidden="true" />
+                    <span>Mantenham as entregas e os repasses dos pedidos já feitos.</span>
+                </li>
+                <li>
+                    <PlayCircleOutline aria-hidden="true" />
+                    <span>A autorização continua válida. Ao voltar, reative cada anúncio.</span>
+                </li>
+            </ul>
+            <template #action>
+                <div class="acoes-confirmacao">
+                    <n-button secondary @click="pararVendaAberto = false">Cancelar</n-button>
+                    <n-button type="primary" data-test="parar-venda-confirmar" @click="gravarVendaDoGrupo(false)">Pausar vendas</n-button>
+                </div>
+            </template>
+        </n-modal>
+        <!-- D172: comissão e repasse só gravam juntos; a janela diz qual falta. -->
+        <n-modal v-model:show="avisoParAberto" preset="card" :title="avisoParFalta === 'comissao' ? 'Defina a comissão' : 'Marque o dia do repasse'" style="width: 92vw; max-width: 440px;" data-test="modal-falta-no-par">
+            <template v-if="avisoParFalta === 'comissao'">
+                <p class="campo-explicacao" style="margin-top: 0;">
+                    Nada foi salvo ainda. O repasse é a parte da venda que o grupo paga a quem produziu, e a comissão diz
+                    quanto fica com o grupo. Sem ela, não dá para saber quanto repassar.
+                </p>
+                <p class="campo-explicacao">Se o grupo não cobra nada, escreva <strong>0</strong>.</p>
+            </template>
+            <template v-else>
+                <p class="campo-explicacao" style="margin-top: 0;">
+                    Nada foi salvo ainda. A comissão fica com o grupo e o restante de cada venda é de quem produziu, que
+                    precisa saber em que dia recebe.
+                </p>
+                <p class="campo-explicacao">
+                    Escolha toda semana ou todo mês, e o dia. <strong>Sem repasse</strong> só vale com 0% ou 100% de comissão.
+                </p>
+            </template>
+            <n-space justify="end">
+                <n-button type="primary" data-test="modal-falta-no-par-ir" @click="irParaOQueFalta">{{ avisoParFalta === 'comissao' ? 'Definir a comissão' : 'Marcar o dia' }}</n-button>
+            </n-space>
+        </n-modal>
         <ConfirmarSenhaModal ref="senhaPix" texto="Trocar a chave Pix muda para onde vão os próximos pagamentos do grupo. Digite a sua senha para confirmar." />
     </n-dialog-provider>
 </template>
 
 <script setup lang="ts">
+import { CheckmarkCircleOutline, CubeOutline, PauseCircleOutline, PlayCircleOutline } from '@vicons/ionicons5'
 import AbasMenu from '../components/AbasMenu.vue'
 import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import ConfirmarAntes from '../components/ConfirmarAntes.vue'
@@ -987,6 +973,7 @@ import { clearPersisted } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto, sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
+import { on as onRealtime } from '../utils/realtime'
 import { invalidarPessoas } from '../stores/GrupoPessoas'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
@@ -998,12 +985,14 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import GrupoPessoasPainel from '../components/GrupoPessoasPainel.vue'
+import AvisoConfiguracao from '../components/AvisoConfiguracao.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import IndiceConfiguracoes from '../components/IndiceConfiguracoes.vue'
 import TituloSecaoPerfil from '../components/TituloSecaoPerfil.vue'
-import { irParaSecao, rolarAte } from '../utils/secoesPerfil'
+import { irParaSecao, irParaSecaoAoChegar, rolarAte } from '../utils/secoesPerfil'
+import OpcaoPrivacidade from '../components/OpcaoPrivacidade.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import GrupoVendedorOnboarding from '../components/GrupoVendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
@@ -1165,10 +1154,23 @@ const basicForm = ref({
 })
 const originalBasic = ref({ ...basicForm.value })
 const basicSaving = ref(false)
+type CampoPrivacidade = 'perfil_publico' | 'anuncios_viajam'
+const salvandoPrivacidade = ref<CampoPrivacidade | null>(null)
+
+async function salvarPrivacidade(campo: CampoPrivacidade, valor: boolean) {
+  const anterior = basicForm.value[campo]
+  salvandoPrivacidade.value = campo
+  basicForm.value[campo] = valor
+  try {
+    await gravarCampoGrupo({ [campo]: valor }, [campo], () => { basicForm.value[campo] = anterior }, 'Privacidade atualizada')
+  } finally {
+    salvandoPrivacidade.value = null
+  }
+}
 
 // ── Dia do repasse (D53) ────────────────────────────────────────────────────
-// Separado do basicForm: tem botão próprio e validação própria (o par ciclo +
-// dia vai sempre junto; o servidor recusa um sem o outro).
+// Separado do basicForm: grava junto com a comissão, num botão só (D172); o
+// servidor recusa um sem o outro.
 const DIAS_SEMANA = [
   { label: 'Domingo', value: 0 }, { label: 'Segunda-feira', value: 1 }, { label: 'Terça-feira', value: 2 },
   { label: 'Quarta-feira', value: 3 }, { label: 'Quinta-feira', value: 4 }, { label: 'Sexta-feira', value: 5 }, { label: 'Sábado', value: 6 },
@@ -1185,9 +1187,8 @@ const cicloOptions = computed(() => [
   // D147: vale para qualquer cadastro fiscal. O servidor recusa se houver repasse em aberto.
   { label: 'Sem repasse', value: 'nenhum' },
 ])
-function onCicloRepasse(v: 'semanal' | 'mensal' | 'nenhum' | null) {
+function onCicloRepasse() {
   repasseForm.value.dia = null
-  if (v === 'nenhum') void handleSaveRepasse()
 }
 
 // ── Campos que gravam na hora (2026-10-10) ──────────────────────────────────
@@ -1207,7 +1208,7 @@ function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
   if (!v.conectada) basicForm.value.envio_correios = false
 }
 const senhaPix = ref<InstanceType<typeof ConfirmarSenhaModal> | null>(null)
-async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBasic[], reverter: () => void, okMsg: string) {
+async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBasic[], reverter: (() => void) | undefined, okMsg: string) {
   const minha = ++sequenciaCampo
   try {
     const res = await api.put(`/auth/grupos/${grupoId.value}`, patch)
@@ -1215,6 +1216,8 @@ async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBas
     if (minha !== sequenciaCampo) return
     const gravou = (d: { grupo?: Record<string, unknown> }) => {
       if (grupo.value && d.grupo) Object.assign(grupo.value, d.grupo)
+      // A chave só muda depois da confirmação com senha e código.
+      if (typeof patch.is_vendedor === 'boolean') basicForm.value.is_vendedor = patch.is_vendedor
       const orig = { ...originalBasic.value } as Record<string, unknown>
       for (const k of chaves) orig[k] = (basicForm.value as Record<string, unknown>)[k]
       originalBasic.value = orig as typeof originalBasic.value
@@ -1231,11 +1234,17 @@ async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBas
       }, reverter)
       return
     }
-    if (!res.ok) { reverter(); message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
+    if (!res.ok) {
+      reverter?.()
+      if (data?.code === 'CONFIRMACAO_EXIGIDA' && typeof patch.is_vendedor === 'boolean') {
+        message.info('As vendas do grupo não foram alteradas.')
+      } else message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar')
+      return
+    }
     gravou(data)
   } catch {
     if (minha !== sequenciaCampo) return
-    reverter(); message.error('Erro de conexão')
+    reverter?.(); message.error('Erro de conexão')
   }
 }
 // null = o grupo não entrega na cidade; 0 = entrega de graça.
@@ -1285,20 +1294,6 @@ function salvarPixKeyGrupo() {
   )
 }
 
-async function handleSaveRepasse() {
-  repasseSaving.value = true
-  try {
-    const res = await api.put(`/auth/grupos/${grupoId.value}`, { repasse_ciclo: repasseForm.value.ciclo, repasse_dia: repasseForm.value.dia })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) { repasseForm.value = { ...repasseOriginal.value }; message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
-    if (grupo.value) Object.assign(grupo.value, data.grupo)
-    repasseForm.value = { ciclo: data.grupo.repasse_ciclo ?? null, dia: data.grupo.repasse_dia ?? null }
-    repasseOriginal.value = { ...repasseForm.value }
-    message.success(repasseForm.value.ciclo === 'nenhum' ? 'Sem repasse: todo o dinheiro fica na conta do grupo' : repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
-  } catch { repasseForm.value = { ...repasseOriginal.value }; message.error('Erro de conexão') }
-  finally { repasseSaving.value = false }
-}
-
 // D112: grupo sem CNPJ (nao_contribuinte) também despacha, com um aviso. O
 // perfil vem no GET do grupo; o form de cadastro fiscal atualiza ao salvar.
 // O servidor continua exigindo o cadastro fiscal respondido.
@@ -1319,12 +1314,29 @@ function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
 const showGrupoVendedorOnboarding = ref(false)
 // Limpa a marca antiga, que reabria o formulário da pessoa a cada visita.
 clearPersisted('grupo:vendedorOnboarding:show')
+// D173 (2026-12-27): antes o interruptor mudava só na tela. Agora desligar
+// para a venda do grupo de verdade, e ligar de novo (com a autorização
+// valendo) grava; o servidor pede senha e código toda vez. Sem autorização,
+// ligar abre o pedido e o interruptor só liga quando a moderação aprovar.
+const pararVendaAberto = ref(false)
+const salvandoVenda = ref(false)
+useBackButtonClose(pararVendaAberto)
 function onToggleVendedor(v: boolean) {
-  basicForm.value.is_vendedor = v
-  if (v) showGrupoVendedorOnboarding.value = true
+  if (!v) { pararVendaAberto.value = true; return }
+  if (vendaGrupoStatus.value?.autorizado) void gravarVendaDoGrupo(true)
+  else showGrupoVendedorOnboarding.value = true
+}
+async function gravarVendaDoGrupo(v: boolean) {
+  if (salvandoVenda.value) return
+  pararVendaAberto.value = false
+  salvandoVenda.value = true
+  try {
+    await gravarCampoGrupo({ is_vendedor: v }, ['is_vendedor'], undefined,
+      v ? 'Vendas retomadas. Reative os anúncios no Mercado.' : 'Vendas do grupo pausadas.')
+  } finally { salvandoVenda.value = false }
 }
 
-// ── Autorização de venda do GRUPO (dono solicita → admin da plataforma) ─────
+// ── Autorização de venda do GRUPO (gestão solicita → admin da plataforma) ─────
 interface VendaGrupoStatus {
   autorizado: boolean
   pode_solicitar: boolean
@@ -1494,7 +1506,7 @@ function explicacaoFuncionalidade(nome: string): string {
   switch (nome) {
     case 'producao': return 'Produção do grupo: visualizar lê plantas e produções do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar permite ver as vendas e liberar anúncios dos outros membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
-    case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar também confirma Pix com comprovante, registra repasses, edita lançamentos e define a comissão.'
+    case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses, com o valor de cada pessoa; gerenciar também confirma Pix com comprovante, registra repasses, edita lançamentos e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, autorização de venda, e também produção, anúncios, finanças e entregas. Quem tem este acesso concede e remove; a última pessoa com ele não pode ser removida, para o grupo nunca ficar sem ninguém. Dê a quem coordena o grupo com você — e a pelo menos uma pessoa além de você.'
     case 'entrega_local': return 'Delivery: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Despachos por transportadora: entregar gera a etiqueta e dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
@@ -1504,7 +1516,7 @@ function explicacaoFuncionalidade(nome: string): string {
   }
 }
 /** Any manager closes any tag (2026-10-22); the server refuses only the last manager's perfil/gerenciar. */
-function podeRevogar(_g: MemberGrant): boolean {
+function podeRevogar(): boolean {
   return !!grupo.value?.can_manage
 }
 /** The split is a finance decision (server: financeiro/gerenciar; can_manage passes). */
@@ -1545,7 +1557,8 @@ async function loadGrupo() {
     repasseForm.value = { ciclo: data.repasse_ciclo ?? null, dia: data.repasse_dia ?? null }
     repasseOriginal.value = { ...repasseForm.value }
     // Split de pagamento — getById já devolve o percentual vigente.
-    comissaoForm.value = Number(data.comissao_percent ?? 0)
+    // Nunca definida fica em branco: 0% é uma escolha (D172).
+    comissaoForm.value = data.comissao_definida ? Number(data.comissao_percent ?? 0) : null
     comissaoOriginal.value = comissaoForm.value
   } catch {
     message.error('Erro de conexão')
@@ -1555,36 +1568,78 @@ async function loadGrupo() {
 }
 
 // ── Split de pagamento (comissão do grupo) ──
-const comissaoForm = ref<number | null>(0)
-const comissaoOriginal = ref<number | null>(0)
-const comissaoSaving = ref(false)
+const comissaoForm = ref<number | null>(null)
+const comissaoOriginal = ref<number | null>(null)
 
-// A comissão é digitada: espera a pessoa parar (700 ms) antes de gravar.
-let comissaoTimer: ReturnType<typeof setTimeout> | null = null
-function onComissaoInput() {
-  if (comissaoTimer) clearTimeout(comissaoTimer)
-  comissaoTimer = setTimeout(() => {
-    comissaoTimer = null
-    if (comissaoForm.value == null || comissaoForm.value === comissaoOriginal.value) return
-    void salvarComissao()
-  }, 700)
+// D171 (2026-12-27): mesma regra do servidor (faltaRepasseParaComissao).
+const repasseFaltando = computed(() => {
+  const c = Number(comissaoOriginal.value ?? 0)
+  const { ciclo, dia } = repasseOriginal.value
+  return c > 0 && c < 100 && !((ciclo === 'semanal' || ciclo === 'mensal') && dia !== null)
+})
+const comissaoTexto = computed(() => String(comissaoOriginal.value ?? 0).replace('.', ','))
+
+// D172 (2026-12-27): comissão e repasse só gravam juntos. Diz qual dos dois
+// falta no que está na tela (mesma regra de oQueFaltaNoPar, no servidor).
+const faltaNoPar = computed<'comissao' | 'repasse' | null>(() => {
+  const c = comissaoForm.value
+  const { ciclo, dia } = repasseForm.value
+  const temDia = (ciclo === 'semanal' || ciclo === 'mensal') && dia !== null
+  if (c == null) return ciclo !== null ? 'comissao' : null
+  if (temDia) return null
+  return ciclo === 'nenhum' && (c === 0 || c === 100) ? null : 'repasse'
+})
+const comissaoRepasseMudou = computed(() => comissaoForm.value !== comissaoOriginal.value
+  || repasseForm.value.ciclo !== repasseOriginal.value.ciclo || repasseForm.value.dia !== repasseOriginal.value.dia)
+/** Qual janela está aberta, e o último motivo (o texto não some enquanto ela fecha). */
+const avisoParAberto = ref(false)
+const avisoParFalta = ref<'comissao' | 'repasse'>('repasse')
+useBackButtonClose(avisoParAberto)
+function avisarFalta(qual: 'comissao' | 'repasse') {
+  avisoParFalta.value = qual
+  avisoParAberto.value = true
 }
-function salvarComissaoAgora() {
-  if (comissaoTimer) { clearTimeout(comissaoTimer); comissaoTimer = null }
-  void salvarComissao()
+async function irParaOQueFalta() {
+  avisoParAberto.value = false
+  await nextTick()
+  irParaSecao('dia-do-repasse')
 }
-async function salvarComissao() {
+
+// O teclado em português pode enviar vírgula. Normalizar antes do n-input-number
+// mantém a atualização da divisão durante a digitação.
+function normalizarDecimalComissao(event: Event) {
+  const campo = event.target
+  if (!(campo instanceof HTMLInputElement) || !campo.value.includes(',')) return
+  const posicao = campo.selectionStart
+  campo.value = campo.value.replace(',', '.')
+  if (posicao !== null) campo.setSelectionRange(posicao, posicao)
+}
+
+// Só o botão "Salvar" grava (2026-12-27). Antes a comissão gravava sozinha 0,7 s
+// depois da última tecla, e o repasse ao escolher o dia.
+async function salvarComissaoRepasse() {
+  if (faltaNoPar.value) { avisarFalta(faltaNoPar.value); return }
   if (comissaoForm.value == null) return
-  comissaoSaving.value = true
+  repasseSaving.value = true
   try {
-    const res = await api.put(`/auth/grupos/${grupoId.value}/comissao`, { percentual_grupo: comissaoForm.value })
+    const res = await api.put(`/auth/grupos/${grupoId.value}/comissao`, {
+      percentual_grupo: comissaoForm.value, repasse_ciclo: repasseForm.value.ciclo, repasse_dia: repasseForm.value.dia,
+    })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? 'Erro ao salvar split'); return }
+    if (!res.ok) {
+      if (data?.code === 'FALTA_COMISSAO') avisarFalta('comissao')
+      else if (data?.code === 'FALTA_REPASSE') avisarFalta('repasse')
+      else message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar')
+      return
+    }
     comissaoForm.value = Number(data.percentual_grupo ?? comissaoForm.value)
     comissaoOriginal.value = comissaoForm.value
-    message.success('Split de pagamento atualizado')
+    repasseForm.value = { ciclo: data.repasse_ciclo ?? null, dia: data.repasse_dia ?? null }
+    repasseOriginal.value = { ...repasseForm.value }
+    if (grupo.value) Object.assign(grupo.value, { repasse_ciclo: repasseForm.value.ciclo, repasse_dia: repasseForm.value.dia })
+    message.success('Comissão e repasse salvos')
   } catch { message.error('Erro de conexão') }
-  finally  { comissaoSaving.value = false }
+  finally { repasseSaving.value = false }
 }
 
 async function loadLogo() {
@@ -1887,6 +1942,7 @@ function formatDataHora(iso: string | null | undefined): string {
 }
 
 const pixHist = ref<{ aberto: boolean; nome: string; carregando: boolean; itens: PixHistoricoItem[] }>({ aberto: false, nome: '', carregando: false, itens: [] })
+useBackButtonClose(computed({ get: () => pixHist.value.aberto, set: (v) => { pixHist.value.aberto = v } }))
 async function abrirPixHistorico(m: Member) {
   if (!m.pessoa_id) return
   pixHist.value = { aberto: true, nome: m.nome ?? '', carregando: true, itens: [] }
@@ -1919,6 +1975,7 @@ async function excluirPessoa(m: Member) {
 }
 
 const anunciosExcluidos = ref<{ aberto: boolean; carregando: boolean; itens: AnuncioExcluido[] }>({ aberto: false, carregando: false, itens: [] })
+useBackButtonClose(computed({ get: () => anunciosExcluidos.value.aberto, set: (v) => { anunciosExcluidos.value.aberto = v } }))
 async function abrirAnunciosExcluidos() {
   anunciosExcluidos.value = { aberto: true, carregando: true, itens: [] }
   try {
@@ -1953,6 +2010,29 @@ async function atualizarGestores() {
     if (res.ok && grupo.value) grupo.value.gestores = (await res.json())?.gestores
   } catch { /* fica o valor anterior; o próximo carregamento acerta */ }
 }
+/**
+ * A lista de membros e o aviso acompanham o que acontece em OUTRO aparelho
+ * (2026-12-26): a pessoa aceita ou recusa o convite, ou sai do grupo. O aviso
+ * chega pelo canal do sino; voltar para a tela também confere, para quando o
+ * canal estiver fora. Sem recarregar a página, para não perder o que está
+ * digitado.
+ */
+const AVISOS_DE_MEMBROS = new Set(['grupo_convite_aceito', 'grupo_convite_recusado', 'grupo_membro_saiu', 'grupo_coordenacao_assumida'])
+async function aoMudarMembros() {
+  if (!grupo.value?.can_manage) return
+  await Promise.all([loadMembers(true), atualizarGestores()])
+}
+const pararAvisosDeMembros = onRealtime('notificacao', (n) => {
+  if (n?.ref_tipo === 'grupo' && n?.ref_id === grupoId.value && AVISOS_DE_MEMBROS.has(n?.tipo)) void aoMudarMembros()
+})
+function aoVoltarParaMembros() {
+  if (document.visibilityState === 'visible' && convitePerfilPendente.value) void aoMudarMembros()
+}
+document.addEventListener('visibilitychange', aoVoltarParaMembros)
+onBeforeUnmount(() => {
+  pararAvisosDeMembros()
+  document.removeEventListener('visibilitychange', aoVoltarParaMembros)
+})
 /** O texto da última busca que voltou vazia (para a dica); null = sem busca vazia pendente. */
 const userSearchSemResultado = ref<string | null>(null)
 /** A pessoa escolhida (a tag verde abaixo do campo) — é o que o botão "Conceder acesso" usa. */
@@ -2115,9 +2195,13 @@ onMounted(async () => {
       loadCatalogs(),
       carregarVendaGrupoStatus(),
     ])
-    if (route.hash === '#dia-do-repasse' || route.hash === '#melhor-envio') {
+    // `repasse=1` (D171): vem do aviso e da aba Vendas travada.
+    if (route.query?.repasse === '1') {
       await nextTick()
-      irParaSecao(route.hash.slice(1))
+      irParaSecaoAoChegar('dia-do-repasse')
+    } else if (route.hash === '#dia-do-repasse' || route.hash === '#melhor-envio') {
+      await nextTick()
+      irParaSecaoAoChegar(route.hash.slice(1))
     }
   } else {
     enderecosLoading.value = false
@@ -2129,6 +2213,24 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="sass">
+@use "./configuracoesPerfil"
+
+.efeitos-pausa
+    display: grid
+    gap: 16px
+    list-style: none
+    margin: 12px 0 0
+    padding: 0
+    li
+        display: flex
+        gap: 12px
+        align-items: flex-start
+        line-height: 1.45
+    svg
+        flex: 0 0 22px
+        height: 22px
+        color: var(--janela-destaque)
+
 .produtora-linha
     margin-top: 4px
     font-size: 0.9rem
@@ -2152,19 +2254,6 @@ onMounted(async () => {
     align-items: center
     flex-wrap: wrap
 
-// Campo digitado + botão "Salvar" embaixo, centralizado (2026-10-25).
-.campo-com-salvar
-    display: flex
-    flex-direction: column
-    align-items: center
-    gap: 8px
-    width: 100%
-    > .n-input
-        width: 100%
-
-$tablet: 640px
-$desktop: 900px
-
 h1
     color: white
     text-align: center
@@ -2180,9 +2269,6 @@ h1
     line-height: 1.5
     margin-top: 12px
 
-#melhor-envio
-    scroll-margin-top: 2rem
-
 // Cards read as plain panels now — no outline box. Applies to the section cards
 // AND the item cards nested inside them (members, endereços, redes, WhatsApp);
 // scope to `.grupo-card` if the inner lists need their separators back.
@@ -2196,10 +2282,6 @@ h1
 // that keep the label centred.
 :deep(.n-divider:not(.n-divider--vertical) .n-divider__line)
     background-color: transparent
-
-.container
-    display: flex
-    justify-content: center
 
 .grupo-card
     width: 100%
@@ -2266,9 +2348,9 @@ h1
 // Dica e seleção da busca de usuário (conceder acesso).
 .busca-dica
     display: block
-    font-size: 0.8rem
-    margin-top: 4px
-    line-height: 1.35
+    font-size: 0.84rem
+    margin-top: 7px
+    line-height: 1.5
 .busca-dica-vazia
     color: #f5b350
 .busca-selecionado
@@ -2280,45 +2362,17 @@ h1
     white-space: normal
     overflow-wrap: anywhere
 
-@media (max-width: $tablet)
-    .container
-        width: 100vw
-        margin-bottom: 1rem
-
-@media (min-width: $tablet)
-    .container
-        width: 90vw
-        margin: auto
-        margin-bottom: 2rem
-
-@media (min-width: $desktop)
-    .container
-        width: 50vw
-        margin: auto
-        margin-bottom: 2rem
-
 .split-explicacao
     margin: 0
-    font-size: 0.9rem
-    opacity: 0.85
+    color: #c3cbd3
+    font-size: .85rem
+    line-height: 1.5
 
-// Toggle Vendedor/Não vendedor — abre "Outros dados", centralizado.
-.vendedor-toggle
-    display: flex
-    justify-content: center
-    padding: 4px 0 2px
-
-// Botão de salvar centralizado no cartão (n-space embrulha cada filho, então
-// `align-self` no botão não pegaria — o item flex é o wrapper).
 // D53: ciclo + dia do repasse lado a lado.
 .repasse-campos
-  display: flex
-  gap: 10px
-  flex-wrap: wrap
-
-.salvar-centro
-    display: flex
-    justify-content: center
+    display: grid
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr))
+    gap: 10px
 
 // Linha do membro — espelha `.produto-seller` do ProdutoCard (avatar 28px +
 // nome, e-mail em segunda linha), para uma pessoa ler igual em toda a app.
@@ -2400,8 +2454,10 @@ h1
 
 .auditoria-linha
     display: flex
-    justify-content: flex-end
-    margin-bottom: 4px
+    flex-wrap: wrap
+    gap: 4px 16px
+    justify-content: center
+    margin-bottom: 16px
 
 .pix-hist-item
     display: flex
@@ -2448,40 +2504,18 @@ h1
     text-overflow: ellipsis
     white-space: nowrap
 
-// Comissão: o campo e as duas fatias resultantes espalhados na linha, para a
-// soma ler como uma divisão e não como três controles enfileirados.
+// Os dois percentuais ficam juntos mesmo quando o campo ocupa uma linha.
 .comissao-linha
     display: flex
     align-items: center
-    justify-content: space-around
+    justify-content: center
     flex-wrap: wrap
     gap: 10px
 
-// Rótulo de um grupo de opções dentro do cartão (ex.: "Entrega na cidade").
-// Mesmo peso e mesmo respiro dos rótulos do n-form-item, para os dois lerem
-// como o mesmo nível de título.
-.grupo-campo-titulo
-    margin-top: 50px
-    font-size: 1.2rem
-    font-weight: 700
-    opacity: 1
+    .divisao-comissao
+        display: flex
+        justify-content: center
+        gap: 8px
+        flex-wrap: wrap
 
-    // Abre o cartão: não há bloco anterior do qual se separar.
-    &.sem-topo
-        margin-top: 0
-
-// Ar acima de cada rótulo do formulário: sem isso o label de um campo colava
-// no campo anterior e os dois liam como um bloco só. Negrito para o rótulo
-// se separar do valor digitado logo abaixo.
-.grupo-card :deep(.n-form-item .n-form-item-label)
-    padding-top: 20px
-    font-weight: 700
-
-// Legenda do toggle de privacidade, no canto do cabeçalho.
-.privacidade-hint
-    font-size: 0.72rem
-    color: white
-    max-width: 150px
-    text-align: right
-    line-height: 1.25
 </style>

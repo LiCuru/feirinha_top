@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { BancoSimulador } from '../services/marketplace/pixBanco/bancoSimulador';
 import { CompraService } from '../services/marketplace/compraService';
+import { PixBancoAvisoService } from '../services/marketplace/pixBanco/pixBancoAvisoService';
 import { handleServiceError, NotFoundError } from '../middleware/errorHandler';
 
 /**
@@ -63,10 +64,33 @@ export const pagarPixSimulador = async (req: Request, res: Response): Promise<vo
         const cob = cobDaRota(req);
         if (cob.status !== 'ATIVA') { res.status(400).json({ ok: false, error: cob.status === 'CONCLUIDA' ? 'Esta cobrança já foi paga' : 'Esta cobrança não está mais ativa' }); return; }
         const paga = BancoSimulador.pagar(cob.txid);
-        // Não espera o minuto da varredura: pede a conferência agora (que
-        // pergunta a este mesmo banco, como perguntaria a um de verdade).
-        try { await CompraService.conferirPixPorTxid(cob.txid); }
-        catch (e) { console.warn('[pix-simulador] conferência imediata falhou; a varredura resolve:', (e as Error).message); }
+        // Conta com aviso (webhook) cadastrado: o banco de mentira "manda" o
+        // aviso no formato do Banco Central, e ele entra pela mesma porta que
+        // o de um banco de verdade (segredo → conta → pergunta ao banco).
+        // Sem aviso cadastrado: pede a conferência direto, para o teste não
+        // esperar o minuto da varredura.
+        try {
+            const url = BancoSimulador.webhookDe(cob.chave);
+            const segredo = url ? PixBancoAvisoService.separarSegredo(new URL(url).pathname) : null;
+            const conta = PixBancoAvisoService.contaDoSegredo(segredo);
+            if (conta && paga) await PixBancoAvisoService.processar(conta, { pix: paga.pix });
+            else await CompraService.conferirPixPorTxid(cob.txid);
+        } catch (e) { console.warn('[pix-simulador] conferência imediata falhou; a varredura resolve:', (e as Error).message); }
         res.json({ ok: paga?.status === 'CONCLUIDA' });
     } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * Aviso do banco (webhook, D164) — a porta por onde o banco de uma conta
+ * ligada diz "caiu Pix". O segredo foi tirado da URL lá no começo do
+ * index.ts (não aparece em log). Segredo desconhecido: 404, igual a uma rota
+ * que não existe. Segredo certo: responde 200 na hora e confere depois — o
+ * banco só quer saber se o aviso chegou, e a conferência pergunta a ele.
+ */
+export const receberAvisoPixBanco = async (req: Request, res: Response): Promise<void> => {
+    const conta = PixBancoAvisoService.contaDoSegredo((req as any).pixAvisoSegredo);
+    if (!conta) { res.status(404).json({ code: 404, message: 'Rota não encontrada' }); return; }
+    res.status(200).json({ ok: true });
+    PixBancoAvisoService.processar(conta, req.body)
+        .catch((e) => console.error(`🏦 Pix pelo banco [${conta.rotulo}]: falha ao tratar o aviso — a varredura resolve:`, (e as Error).message));
 };

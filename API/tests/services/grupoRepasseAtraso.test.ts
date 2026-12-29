@@ -18,9 +18,9 @@ process.env.IDENTIDADE_EXIGIR = 'false';
  * Repasse ATRASADO (quinhão liberado há mais de um mês sem repasse):
  *  • porPessoa conta como PAGO só o que o favorecido CONFIRMOU (feedback de
  *    quem recebeu); o Pix registrado sem confirmação fica em "aguardando";
- *  • atrasoDoGrupo / listarAtrasos detectam o grupo pela liberação mais antiga;
- *  • alertarRepassesAtrasados avisa a moderação e cobra a gestora (dedupe);
- *  • exigirSemAtraso trava anúncio novo do grupo até pagar; pagar destrava.
+ *  • atrasoDoGrupo detecta o grupo pela liberação mais antiga;
+ *  • alertarRepassesAtrasados avisa quem paga e quem espera, nunca a moderação (D174);
+ *  • o atraso não trava as vendas do grupo (D174); pagar tira o aviso.
  */
 const EMAIL = (l: string) => `test-ratr-${l}-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
 const DIA = 24 * 3600 * 1000;
@@ -149,13 +149,6 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         const nomes = a.favorecidos.map((f) => f.nome).sort();
         expect(nomes).toEqual(['Dona Cida', 'Joana Produtora']);
         expect(a.favorecidos.find((f) => f.pessoa_id === cidaId)?.sem_conta).toBe(true);
-
-        const fila = await GrupoRepasseService.listarAtrasos();
-        const meu = fila.find((x) => x.grupo.id === grupoId);
-        expect(meu).toBeTruthy();
-        expect(meu!.total_atrasado).toBeCloseTo(30, 2);
-        expect(meu!.total).toBeCloseTo(50, 2);
-        expect(meu!.ultimo_aviso_em).toBeNull();
     });
 
     it('porPessoa: Joana com R$ 40 de quinhão, nada confirmado, linha marcada como atrasada', async () => {
@@ -169,14 +162,15 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         expect(joana.atraso_dias).toBeGreaterThanOrEqual(ATRASO_DIAS + 14);
     });
 
-    it('anúncio novo do grupo é travado enquanto houver atraso; a mensagem diz quanto e a quem', async () => {
-        await expect(GrupoRepasseService.exigirSemAtraso(grupoId)).rejects.toThrow(/atrasado há \d+ dias: R\$ 30,00 para 2 pessoas do grupo \(R\$ 50,00 devidos no total\)/);
-        await expect(ProdutoVendaService.create(gestoraId, {
-            titulo: 'Mel novo', unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 3 }],
-        } as any, grupoId)).rejects.toThrow(/repasse atrasado/);
-        // D48: a pergunta em lote (vitrine) e a unitária (checkout) batem com a trava.
-        expect(await GrupoRepasseService.emAtraso(grupoId)).toBe(true);
-        expect((await GrupoRepasseService.gruposEmAtraso([grupoId, null, randomUUID()])).has(grupoId)).toBe(true);
+    it('D174: em atraso, o grupo continua anunciando e na vitrine', async () => {
+        const novo: any = await ProdutoVendaService.create(gestoraId, {
+            titulo: 'Mel em atraso', unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 3 }], responsavel_pessoa_id: joanaPessoaId,
+        } as any, grupoId);
+        const naFila = await prisma.produtoVenda.findUnique({ where: { id: novo.id }, select: { aprovado_em: true } });
+        if (!naFila!.aprovado_em) await ProdutoVendaService.aprovar(gestoraId, grupoId, novo.id);
+        expect((await GrupoRepasseService.atrasoDoGrupo(grupoId)).atrasado).toBe(true);
+        const { items } = await ProdutoVendaService.search({ grupoId } as any);
+        expect(items.map((p: any) => p.id)).toContain(novo.id);
     });
 
     it('D147: com repasse em aberto o grupo não passa a "sem repasse" (a dívida sumiria da tela)', async () => {
@@ -186,15 +180,14 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         expect((await GrupoRepasseService.atrasoDoGrupo(grupoId)).atrasado).toBe(true);
     });
 
-    it('alerta: moderação recebe o aviso, a gestora a cobrança; segundo tick no mesmo período não repete', async () => {
+    it('aviso: só quem paga e quem espera; a moderação não é chamada; segundo tick no mesmo período não repete', async () => {
         const n = await GrupoRepasseService.alertarRepassesAtrasados();
         expect(n).toBeGreaterThanOrEqual(1);
-        const paraMod = await prisma.notificacao.findMany({ where: { usuario_id: modId, tipo: 'repasse_atraso_moderacao', ref_id: grupoId } });
-        expect(paraMod.length).toBe(1);
-        expect(paraMod[0]!.corpo).toMatch(/sem repassar R\$ 30,00 .*R\$ 50,00 devidos no total/);
+        expect(await prisma.notificacao.count({ where: { usuario_id: modId } })).toBe(0);
         const paraGestora = await prisma.notificacao.findMany({ where: { usuario_id: gestoraId, tipo: 'repasse_atrasado', ref_id: grupoId } });
         expect(paraGestora.length).toBe(1);
-        expect(paraGestora[0]!.corpo).toMatch(/não publica anúncio novo/);
+        expect(paraGestora[0]!.corpo).toMatch(/sem repassar R\$ 30,00 a .*R\$ 50,00 devidos no total/);
+        expect(paraGestora[0]!.corpo).not.toMatch(/vender|anúncio|suspens/);
         // Quem espera o dinheiro (Termos 7.6): Joana vê o SEU valor e quem deve;
         // Cida não tem conta, logo não tem sino.
         const paraJoana = await prisma.notificacao.findMany({ where: { usuario_id: joanaId, tipo: 'quinhao_atrasado', ref_id: grupoId } });
@@ -204,25 +197,18 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         expect(await prisma.notificacao.count({ where: { tipo: 'quinhao_atrasado', ref_id: grupoId } })).toBe(1);
 
         await GrupoRepasseService.alertarRepassesAtrasados();
-        expect(await prisma.notificacao.count({ where: { usuario_id: modId, tipo: 'repasse_atraso_moderacao', ref_id: grupoId } })).toBe(1);
+        expect(await prisma.notificacao.count({ where: { usuario_id: modId } })).toBe(0);
         expect(await prisma.notificacao.count({ where: { usuario_id: gestoraId, tipo: 'repasse_atrasado', ref_id: grupoId } })).toBe(1);
         expect(await prisma.notificacao.count({ where: { usuario_id: joanaId, tipo: 'quinhao_atrasado', ref_id: grupoId } })).toBe(1);
-
-        const fila = await GrupoRepasseService.listarAtrasos();
-        expect(fila.find((x) => x.grupo.id === grupoId)!.ultimo_aviso_em).not.toBeNull();
     });
 
-    it('pagar o que está atrasado destrava; vira PAGO quando o comprovante é anexado, sem esperar confirmação', async () => {
+    it('pagar o que está atrasado encerra o atraso; vira PAGO quando o comprovante é anexado, sem esperar confirmação', async () => {
         const loteJoana = await GrupoRepasseService.pagar(grupoId, gestoraId, { pessoa_id: joanaPessoaId, compra_ids: [compraVelha] });
         await GrupoRepasseService.pagar(grupoId, gestoraId, { pessoa_id: cidaId, compra_ids: [compraVelha] });
 
         // Quinhão velho pago → o grupo não está mais em atraso (a compra nova tem 2 dias).
         const a = await GrupoRepasseService.atrasoDoGrupo(grupoId);
         expect(a.atrasado).toBe(false);
-        await expect(GrupoRepasseService.exigirSemAtraso(grupoId)).resolves.toBeUndefined();
-        expect(await GrupoRepasseService.emAtraso(grupoId)).toBe(false);
-        expect((await GrupoRepasseService.gruposEmAtraso([grupoId])).size).toBe(0);
-        expect((await GrupoRepasseService.listarAtrasos()).some((x) => x.grupo.id === grupoId)).toBe(false);
 
         // Gestora registrou o Pix sem comprovante: aguardando comprovante, ainda não "pago".
         let linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId);

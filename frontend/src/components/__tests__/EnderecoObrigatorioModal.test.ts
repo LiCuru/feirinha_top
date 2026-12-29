@@ -81,10 +81,9 @@ describe('EnderecoObrigatorioModal', () => {
         expect(dialogo.textContent).toContain('Praça da Sé, Sé, São Paulo/SP')
         expect(dialogo.textContent).toContain('CEP 01001-000')
         const cadastrar = Array.from(dialogo.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === 'Cadastrar')!
-        // Mesmo esquema do "Pagar com PIX": info ghost, fundo preto.
-        expect(cadastrar.className).toContain('n-button--info-type')
-        expect(cadastrar.className).toContain('n-button--ghost')
-        expect(cadastrar.style.backgroundColor).toBe('rgb(24, 24, 28)')
+        expect(cadastrar.className).toContain('n-button--primary-type')
+        expect(cadastrar.className).not.toContain('n-button--ghost')
+        expect(dialogo.querySelector('.n-dialog__action .n-button--secondary')?.textContent).toContain('Cancelar')
         cadastrar.click()
         await flushPromises()
 

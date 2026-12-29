@@ -346,6 +346,7 @@
                     v-model:value="twoFactorData.token"
                     placeholder="000000"
                     maxlength="6"
+                    :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }"
                     :disabled="authStore.isLoading"
                     @keyup.enter="handleVerify2FA"
                   />
@@ -381,10 +382,10 @@
                   Não consigo acessar
                 </n-button>
               </n-space>
-              <n-space>
-                <n-button :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
+              <div class="acoes-confirmacao">
+                <n-button secondary :disabled="authStore.isLoading" @click="cancelTwoFactor">Cancelar</n-button>
                 <n-button type="primary" :loading="authStore.isLoading" @click="handleVerify2FA">Verificar</n-button>
-              </n-space>
+              </div>
             </n-space>
           </template>
 
@@ -424,10 +425,10 @@
               </n-form-item>
             </n-form>
             <n-alert v-if="recoveryError" type="error" :title="recoveryError" closable @close="recoveryError = null" />
-            <n-space justify="end">
-              <n-button :disabled="recoveryLoading" @click="closeRecovery">Cancelar</n-button>
-              <n-button type="warning" :loading="recoveryLoading" @click="handleRequestRecovery">Enviar link de recuperação</n-button>
-            </n-space>
+            <div class="acoes-confirmacao">
+              <n-button secondary :disabled="recoveryLoading" @click="closeRecovery">Cancelar</n-button>
+              <n-button type="primary" :loading="recoveryLoading" @click="handleRequestRecovery">Enviar link de recuperação</n-button>
+            </div>
           </template>
           <template v-else>
             <n-alert type="success" :show-icon="true">
@@ -490,16 +491,17 @@
                   v-model:value="forcedSetupVerifyData.code"
                   placeholder="000000"
                   maxlength="6"
+                  :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }"
                   :disabled="forcedSetupLoading"
                   @keyup.enter="confirmForcedSetup"
                 />
               </n-form-item>
             </n-form>
             <n-alert v-if="forcedSetupError" type="error" :title="forcedSetupError" closable @close="forcedSetupError = null" />
-            <n-space justify="end">
-              <n-button @click="forcedSetupStep = 'qr'">Voltar</n-button>
-              <n-button type="primary" :loading="forcedSetupLoading" @click="confirmForcedSetup">Ativar 2FA</n-button>
-            </n-space>
+            <div class="acoes-confirmacao">
+              <n-button secondary @click="forcedSetupStep = 'qr'">Voltar</n-button>
+              <n-button type="primary" :loading="forcedSetupLoading" @click="confirmForcedSetup">Ativar verificação</n-button>
+            </div>
           </template>
 
           <!-- Step: done — show backup codes -->
@@ -536,28 +538,22 @@
         aria-modal="true"
       >
         <n-space vertical size="large">
-          <n-alert type="info" :show-icon="true">
-            <n-text>
-              Dispositivos confiáveis ficam isentos de verificações de mudança de IP, podendo
-              se conectar de diferentes redes sem ser desconectado automaticamente.
-            </n-text>
-          </n-alert>
-          <n-alert type="warning" :show-icon="true">
-            <n-text>
-              Só confirme em dispositivos <n-text strong>pessoais e de uso exclusivo</n-text>.
-              Não confie em computadores públicos, compartilhados ou de terceiros.
-            </n-text>
-          </n-alert>
+          <p class="texto-confirmacao">Ao trocar de rede neste aparelho, você poderá continuar na conta sem uma nova verificação de IP.</p>
+          <AvisoConfiguracao tipo="seguro" tom="atencao">
+            Só confirme se o aparelho for seu e de uso exclusivo. Em aparelhos públicos ou compartilhados, escolha “Não confiar”.
+          </AvisoConfiguracao>
           <n-alert v-if="trustDeviceError" type="error" :title="trustDeviceError" closable @close="trustDeviceError = null" />
-          <n-space justify="end">
-            <n-button :disabled="trustDeviceLoading" @click="handleTrustDecline">
+        </n-space>
+        <template #footer>
+          <div class="acoes-confirmacao">
+            <n-button secondary :disabled="trustDeviceLoading" @click="handleTrustDecline">
               Não confiar
             </n-button>
             <n-button type="primary" :loading="trustDeviceLoading" @click="handleTrustConfirm">
-              Confiar neste dispositivo
+              Confiar
             </n-button>
-          </n-space>
-        </n-space>
+          </div>
+        </template>
       </n-card>
     </n-modal>
 
@@ -604,6 +600,7 @@
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from '../components/AvisoConfiguracao.vue'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'

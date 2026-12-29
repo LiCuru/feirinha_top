@@ -735,36 +735,11 @@ async function ensureEntregaGrupos(slugs?: string[]): Promise<void> {
 }
 
 /**
- * Grant a seller standing authorization to list sementes crioulas. The MVP
- * marketplace is crioula-seeds-only, so `produtoVendaService.create` rejects any
- * listing from a seller without an approved `usuario_sementes_autorizacao` row.
- * Real sellers go through document upload + the moderation queue; the seed
- * shortcuts that by inserting an already-`aprovada` row directly. Idempotent:
- * skips if the seller already has an approved authorization.
- */
-async function ensureSementesAutorizado(userId: string): Promise<void> {
-    const existing = await prisma.usuarioSementesAutorizacao.findFirst({
-        where: { usuario_id: userId, status: 'aprovada' },
-        select: { id: true },
-    });
-    if (existing) return;
-    await prisma.usuarioSementesAutorizacao.create({
-        data: {
-            usuario_id: userId,
-            categoria: 'assentado',
-            status: 'aprovada',
-            reviewed_at: new Date(),
-            observacao: 'Autorização semeada automaticamente (MVP crioula-only).',
-        },
-    });
-}
-
-/**
  * Habilita um vendedor semeado nos tiers do onboarding do marketplace:
  *
  *   Tier 0 (anunciar) — `usuario_vendedor_autorizacao` aprovada. Vendedores
  *     reais enviam documentos e passam pela fila de moderação; o seed insere a
- *     linha já `aprovada` (mesmo atalho do ensureSementesAutorizado acima).
+ *     linha já `aprovada`.
  *   Tier 1 (receber)  — CPF + chave Pix no perfil, senão o checkout recusa a
  *     compra ("vendedor ainda não configurou o recebimento").
  *
@@ -868,12 +843,6 @@ async function ensureListings(byEmail: Record<string, string>): Promise<Record<s
             altura_cm: l.dim?.[0] ?? null,
             largura_cm: l.dim?.[1] ?? null,
             comprimento_cm: l.dim?.[2] ?? null,
-            // MVP: crioula-seeds-only marketplace. `create` forces
-            // semente_crioula and gates on authorization + attestation, so the
-            // seeded sellers are pre-authorized (see ensureSementesAutorizado)
-            // and we pass the compliance attestation here.
-            semente_crioula: true,
-            compliance_attested: true,
             // Phase A — single default variant per seeded listing.
             // Granularity = 1 (one pack of one base-unit), price = the legacy
             // per-base-unit price, quantidade_inicial = the legacy stock count.
@@ -1217,8 +1186,6 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
             titulo: e.produto,
             descricao: `Sementes crioulas de ${e.planta.replace(' (lote vendas)', '')}, colhidas e processadas na roça da Ana.`,
             imagem_ids: imagemIds,
-            semente_crioula: true,
-            compliance_attested: true,
             // Envelope de sementes secas — o caso mais típico de envio postal.
             enviavel_correios: true, peso_gramas: 25, altura_cm: 2, largura_cm: 11, comprimento_cm: 16,
             unidades_tipo: [{ unidade: 'envelope', quantidade_por_unidade: 1, preco: e.preco, quantidade_inicial: 300 }],
@@ -1922,7 +1889,7 @@ const QUITACAO_SEED_OBS = 'Pix do repasse de vendas antigas (seed — quitação
 
 /**
  * Depois de recuar vendas para semanas atrás, o grupo passa a dever repasse
- * vencido há mais de ATRASO_DIAS — e a regra D48 suspende os anúncios dele.
+ * vencido há mais de ATRASO_DIAS — e a tela mostra a faixa de atraso (D174: sem suspender).
  * Paga, pela porta do app, só a parcela vencida (um lote por produtor, com
  * comprovante), para o grupo terminar o seed vendendo e ainda com pendências
  * recentes "a repassar" na tela.
@@ -2768,12 +2735,6 @@ async function main(): Promise<void> {
     const ana   = byEmail['ana.seller@example.com'];
     const pedro = byEmail['pedro.buyer@example.com'];
     const lia   = byEmail['lia.buyer@example.com'];
-
-    // Phase 0b — authorize the seed sellers to list sementes crioulas (the MVP
-    // marketplace is crioula-only, so ensureListings → create would otherwise
-    // be rejected by the authorization gate).
-    step('Fase 0b: autorização de sementes crioulas…');
-    for (const sellerId of [maria, jose, ana]) await ensureSementesAutorizado(sellerId);
 
     // Phase 0c — habilita os vendedores nos tiers do marketplace: aprovação
     // manual (Tier 0, senão ensureListings → create é recusado) + CPF/Pix

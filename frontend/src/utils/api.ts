@@ -5,9 +5,12 @@
 import { collectDeviceInfo, type DeviceInfo } from './deviceInfo';
 import { getGrupoContextoId } from '../stores/GrupoContexto';
 import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment';
+import { pedirConfirmacao } from './confirmacaoDuasEtapas';
 
 interface RequestOptions extends RequestInit {
   includeDeviceInfo?: boolean;
+  /** Não abrir a janela de confirmação em duas etapas (uso da própria janela e da repetição). */
+  semConfirmacao?: boolean;
 }
 
 // Cache the device info after the first collection so every request sends
@@ -99,8 +102,9 @@ export async function apiRequest(
     ? endpoint
     : `${ENDERECO_DE_REDE_DA_API}${endpoint}`;
 
+  const { semConfirmacao, ...opcoesDoFetch } = options;
   const response = await fetch(url, {
-    ...options,
+    ...opcoesDoFetch,
     headers,
     // Cookie-only manda o cookie httpOnly da sessão junto (same-site em prod).
     // Em dev fica no default ('same-origin') — a auth é o Bearer, não o cookie.
@@ -114,6 +118,10 @@ export async function apiRequest(
     if (novo) guardarAparelhoLocal(novo);
   }
 
+  // D166: o pedido para vender ou a criação do grupo ligou o 2FA da conta.
+  const ligado = response.headers?.get?.('x-dois-fatores-ligado');
+  if (ligado) window.dispatchEvent(new CustomEvent('app:dois-fatores-ligado', { detail: ligado }));
+
   // When the server signals that the user must accept the latest Termos /
   // Política, dispatch a global event so the app can route to the consent gate.
   if (response.status === 403) {
@@ -126,6 +134,23 @@ export async function apiRequest(
       // Conta com exclusão pedida (carência de 30 dias): só a tela de cancelar.
       if (body?.code === 'ACCOUNT_DELETION_PENDING') {
         window.dispatchEvent(new CustomEvent('app:exclusao-pendente', { detail: body?.details ?? null }));
+      }
+      // D166: a ação pede um código da verificação em duas etapas. A janela
+      // abre, a pessoa confirma, e o MESMO pedido é repetido uma vez — quem
+      // chamou recebe a resposta da repetição e nem fica sabendo.
+      if (body?.code === 'CONFIRMACAO_EXIGIDA' && !semConfirmacao) {
+        if (await pedirConfirmacao(body?.confirmacao)) {
+          return apiRequest(endpoint, { ...options, semConfirmacao: true });
+        }
+      }
+      // D166: a ação exige senha e a conta (entrou pelo Google) não tem.
+      if (body?.code === 'SENHA_NAO_CADASTRADA') {
+        window.dispatchEvent(new CustomEvent('app:senha-nao-cadastrada', { detail: body?.error ?? null }));
+      }
+      // D165: alterar o que já está preenchido pede 2FA cadastrado. Um aviso
+      // só, igual em todas as telas de configuração (ver main.ts).
+      if (body?.code === 'DOIS_FATORES_EXIGIDO') {
+        window.dispatchEvent(new CustomEvent('app:dois-fatores-exigido', { detail: body?.error ?? null }));
       }
     } catch { /* not JSON or no body — ignore */ }
   }

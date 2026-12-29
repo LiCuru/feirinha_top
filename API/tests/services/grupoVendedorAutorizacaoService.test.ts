@@ -6,6 +6,7 @@ import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoWhatsappService } from '../../src/services/grupo/grupoWhatsappService';
 import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
+import { destinosDe } from '../../src/services/marketplace/notificacaoService';
 
 // Fila de venda do GRUPO: reverter revogação + histórico de decisões, e o
 // solicitante identificado (CPF + identidade aprovada) ao pedir e ao aprovar.
@@ -155,6 +156,31 @@ describe('GrupoVendedorAutorizacaoService — reativar e histórico', () => {
     });
 });
 
+// D173 (2026-12-27): o interruptor "Vender pelo grupo" para e retoma a venda de verdade.
+describe('GrupoService — parar e voltar a vender pelo grupo (D173)', () => {
+    it('desligar pausa os anúncios e trava os novos; ligar destrava sem religar anúncio nem pedir outra aprovação', async () => {
+        expect(await GrupoVendedorAutorizacaoService.isApproved(grupoId)).toBe(true); // do teste anterior
+        const novo = (ativo: boolean) => prisma.produtoVenda.create({ data: { grupo_vendedor_id: grupoId, ativo } as any, select: { id: true } });
+        const noAr = await novo(true); const jaPausado = await novo(false);
+        const ativo = async (id: string) => (await prisma.produtoVenda.findUnique({ where: { id }, select: { ativo: true } }))!.ativo;
+        try {
+            await expect(GrupoVendedorAutorizacaoService.exigirVendaLigada(grupoId)).resolves.toBeUndefined();
+            await GrupoService.update(grupoId, dono.id, { is_vendedor: false } as any);
+            expect(await ativo(noAr.id)).toBe(false);
+            const eventos = await prisma.produtoEvento.findMany({ where: { produto_id: { in: [noAr.id, jaPausado.id] }, detalhe: 'o grupo parou de vender' } });
+            expect(eventos.map((e) => e.produto_id)).toEqual([noAr.id]);
+            await expect(GrupoVendedorAutorizacaoService.exigirVendaLigada(grupoId)).rejects.toThrow(/parou de vender/);
+            expect(await GrupoVendedorAutorizacaoService.isApproved(grupoId)).toBe(true);
+            await GrupoService.update(grupoId, dono.id, { is_vendedor: true } as any);
+            await expect(GrupoVendedorAutorizacaoService.exigirVendaLigada(grupoId)).resolves.toBeUndefined();
+            expect(await ativo(noAr.id)).toBe(false);
+        } finally {
+            await prisma.produtoEvento.deleteMany({ where: { produto_id: { in: [noAr.id, jaPausado.id] } } });
+            await prisma.produtoVenda.deleteMany({ where: { id: { in: [noAr.id, jaPausado.id] } } });
+        }
+    });
+});
+
 // D136 (2026-12-13): a moderação pede um documento ao grupo antes de aprovar.
 describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', () => {
     let grupo3: string;
@@ -169,6 +195,30 @@ describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', 
         await prisma.usuario.deleteMany({ where: { id: estranho.id } });
     });
 
+    it('pedido de documento, aprovação e reativação chegam a todas as gestoras, na lente do grupo; quem não administra não recebe', async () => {
+        const g = (await GrupoService.create(dono.id, { nome: 'Grupo Duas Gestoras' })).id;
+        await GrupoWhatsappService.add(dono.id, g, '13999990001', true);
+        const [f, a] = await Promise.all([
+            prisma.funcionalidade.findFirst({ where: { funcionalidade: 'perfil' }, select: { id: true } }),
+            prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+        ]);
+        await prisma.grupoUsuarioFuncionalidadeAcesso.create({ data: { grupo_id: g, usuario_id: estranho.id, funcionalidade_id: f!.id, acesso_id: a!.id, granted_by: dono.id, accepted_at: new Date() } });
+        const req = await GrupoVendedorAutorizacaoService.request(g, dono.id);
+        await GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, 'Contrato social', 'Falta este.');
+        await GrupoVendedorAutorizacaoService.approve(req.id, admin.id);
+        await GrupoVendedorAutorizacaoService.revoke(req.id, admin.id, 'teste');
+        await GrupoVendedorAutorizacaoService.reactivate(req.id, admin.id, 'resolvido');
+        for (const quem of [dono.id, estranho.id]) {
+            const avisos = await prisma.notificacao.findMany({ where: { usuario_id: quem, ref_id: req.id }, orderBy: { created_at: 'asc' } });
+            const destinos = (await destinosDe(avisos)).filter((d) => d.url);
+            expect(destinos.every((d) => d.lente === g)).toBe(true);
+            expect(destinos.map((d) => d.url!.replace(/aviso=.*/, 'aviso='))).toEqual(['/mercado?vender=1', '/mercado?aba=vendas&aviso=', '/mercado?aba=vendas']);
+        }
+        const deFora = await prisma.notificacao.count({ where: { ref_id: req.id, tipo: 'grupo_vendedor_autorizado', usuario_id: { notIn: [dono.id, estranho.id] } } });
+        expect(deFora).toBe(0);
+        await prisma.grupo.delete({ where: { id: g } });
+    });
+
     it('pedir → o pedido espera o grupo; quem administra envia → volta à fila com o documento; aprovar limpa o pedido', async () => {
         const req = await GrupoVendedorAutorizacaoService.request(grupo3, dono.id);
         await expect(GrupoVendedorAutorizacaoService.pedirDocumento(req.id, admin.id, '', 'x')).rejects.toThrow(/qual documento/i);
@@ -179,6 +229,9 @@ describe('GrupoVendedorAutorizacaoService — pedir documento ao grupo (D136)', 
         // Quem pediu a venda foi avisado.
         const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: dono.id, ref_id: req.id }, orderBy: { created_at: 'desc' } });
         expect(aviso?.titulo).toContain('Contrato social');
+        // D163: o toque no aviso abre o "Vender pelo grupo", na lente do grupo.
+        const [destino] = await destinosDe([{ usuario_id: dono.id, tipo: aviso!.tipo, ref_tipo: aviso!.ref_tipo, ref_id: aviso!.ref_id, dados: aviso!.dados }]);
+        expect(destino).toMatchObject({ lente: grupo3, url: '/mercado?vender=1' });
         // Esperando documento: o grupo não faz OUTRO pedido de venda.
         await expect(GrupoVendedorAutorizacaoService.request(grupo3, dono.id)).rejects.toThrow(/envie o documento/i);
         // O grupo vê o que foi pedido.

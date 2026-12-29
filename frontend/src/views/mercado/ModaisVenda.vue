@@ -5,13 +5,10 @@
   Seção da tela do Mercado: a lógica vem do useMercadoCtx().
 -->
 <template>
-  <n-modal :mask-closable="false" v-model:show="showDenunciaCompradorModal" preset="card" title="Denunciar comprador" style="width: 92vw; max-width: 460px;">
+  <n-modal :mask-closable="false" v-model:show="showDenunciaCompradorModal" preset="card" title="Denunciar comprador" style="width: min(440px, 94vw);">
     <p class="modal-sub" style="margin-bottom: 8px;">
-      O arrependimento em 7 dias é um <strong>direito do consumidor</strong> —
-      o reembolso não pode ser negado. Se você acredita que este comprador
-      está abusando (produto consumido/danificado, padrão de golpe), aceite
-      a devolução e registre a denúncia: a <strong>moderação</strong> analisa a
-      conta dele.
+      A moderação vai analisar a conta de quem comprou. Se suspeitar de abuso, aceite a devolução e envie a denúncia.
+      A denúncia não cancela o direito ao reembolso por desistência em 7 dias.
     </p>
     <n-select
       v-model:value="denunciaCompradorMotivo"
@@ -31,12 +28,14 @@
       :maxlength="2000"
       placeholder="Detalhe o que aconteceu (vai para a moderação)"
     />
-    <n-space justify="end" style="margin-top: 12px;">
-      <n-button @click="showDenunciaCompradorModal = false">Voltar</n-button>
-      <n-button type="error" :disabled="!denunciaCompradorMotivo" :loading="devolucaoBusy !== null" @click="confirmarDenunciaComprador">
-        Enviar denúncia
-      </n-button>
-    </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="showDenunciaCompradorModal = false">Cancelar</n-button>
+        <n-button type="error" :disabled="!denunciaCompradorMotivo" :loading="devolucaoBusy !== null" @click="confirmarDenunciaComprador">
+          Enviar denúncia
+        </n-button>
+      </div>
+    </template>
   </n-modal>
 
 
@@ -99,18 +98,21 @@
   <n-modal :mask-closable="false"
     v-model:show="vendaCancelOpen"
     preset="card"
-    :title="tituloComGrupo('Cancelar pedido?')"
-    style="width: min(92vw, 420px);"
+    title="Cancelar pedido?"
+    style="width: min(440px, 94vw);"
     size="small"
     :bordered="false"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <div class="confirm-form">
       <span class="confirm-hint">
         O pedido de <strong>{{ vendaToCancel ? (vendaToCancel.comprador_grupo ? (vendaToCancel.comprador_grupo.razao_social ?? vendaToCancel.comprador_grupo.nome) : nomeUser(vendaToCancel.comprador)) : '' }}</strong>
         no valor de <strong>{{ formatBRL(vendaToCancel?.total ?? null) }}</strong>
-        será cancelado e os itens voltam para o seu estoque.
-        O comprador é avisado com o motivo. Esta ação não pode ser desfeita.
+        será cancelado. Os itens voltam ao estoque.
       </span>
+      <AvisoConfiguracao tipo="alerta" tom="atencao">
+        Quem comprou receberá o motivo. <strong>Não dá para desfazer o cancelamento.</strong>
+      </AvisoConfiguracao>
       <n-radio-group v-model:value="vendaCancelMotivo">
         <n-space vertical size="small">
           <n-radio value="sem_estoque">Sem estoque</n-radio>
@@ -125,15 +127,15 @@
         maxlength="500"
         placeholder="Conte ao comprador o motivo"
       />
-      <div class="confirm-acoes">
-        <n-button size="small" secondary :disabled="cancelandoVenda" @click="vendaToCancel = null">
-          Voltar
-        </n-button>
-        <n-button size="small" type="error" :loading="cancelandoVenda" :disabled="vendaCancelMotivo === 'outro' && !vendaCancelNota.trim()" @click="confirmarCancelamentoVenda">
+    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="cancelandoVenda" @click="vendaToCancel = null">Manter pedido</n-button>
+        <n-button type="error" :loading="cancelandoVenda" :disabled="vendaCancelMotivo === 'outro' && !vendaCancelNota.trim()" @click="confirmarCancelamentoVenda">
           Cancelar pedido
         </n-button>
       </div>
-    </div>
+    </template>
   </n-modal>
 
 
@@ -147,31 +149,31 @@
   <n-modal :mask-closable="false"
     v-model:show="showIrEntregasModal"
     preset="card"
-    title="🚚 Registrar a entrega"
-    style="width: 92vw; max-width: 420px;"
+    title="Registrar entrega?"
+    style="width: min(440px, 94vw);"
   >
     <p style="margin: 0 0 8px; line-height: 1.45;">
-      A entrega é registrada na aba <strong>Entregas pendentes</strong>, não por aqui.
-      É lá que ficam o código de rastreio, o comprovante dos Correios, o valor pago no balcão e quem entregou
-      <template v-if="irEntregasCompra?.frete?.metodo === 'retirada'"> — ou a confirmação de que o comprador retirou</template>.
+      O pedido já foi conferido. Em <strong>Entregas pendentes</strong>,
+      <template v-if="irEntregasCompra?.frete?.metodo === 'retirada'">você pode confirmar a retirada.</template>
+      <template v-else>você registra a entrega e, se enviar pelos Correios, informa o rastreio, o valor pago e o comprovante.</template>
     </p>
-    <p class="pedido-sub" style="margin: 0 0 12px;">
-      Este pedido já está conferido e aparece na fila de entregas.
-    </p>
-    <div style="display: flex; gap: 8px; justify-content: flex-end;">
-      <n-button size="small" tertiary @click="showIrEntregasModal = false">Agora não</n-button>
-      <n-button size="small" type="primary" @click="irParaEntregasPendentes">Ir para Entregas pendentes</n-button>
-    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="showIrEntregasModal = false">Agora não</n-button>
+        <n-button type="primary" @click="irParaEntregasPendentes">Ver entregas</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
   <n-modal :mask-closable="false"
     :show="workflowShow"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     class="workflow-dialog"
     :type="workflowPrompt?.kind === 'undo' ? 'warning' : 'info'"
-    :title="tituloComGrupo(workflowPrompt?.kind === 'undo' ? 'Desfazer etapa?' : 'Confirmar etapa?')"
-    :positive-text="workflowPrompt?.kind === 'undo' ? 'Sim, desfazer' : 'Sim, confirmar'"
+    :title="workflowPrompt?.kind === 'undo' ? 'Desfazer etapa?' : 'Confirmar etapa?'"
+    :positive-text="workflowPrompt?.kind === 'undo' ? 'Desfazer' : 'Confirmar'"
     negative-text="Cancelar"
     :positive-button-props="{
       type: workflowPrompt?.kind === 'undo' ? 'warning' : 'primary',
@@ -181,22 +183,30 @@
     @negative-click="cancelarWorkflow"
     @close="cancelarWorkflow"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <!-- Sem `@mask-click` (2026-12-22): o Naive chama esse evento em QUALQUER
          toque fora desta janela, inclusive nos botões de uma janela aberta por
          cima. Tocar em "É esta, usar" na prévia da foto da conferência fechava
          esta janela por baixo e a foto se perdia: não dava para marcar
          "Conferido" com foto. Fechar é só pelo Cancelar, pelo X ou pelo Voltar. -->
     <template v-if="workflowPrompt">
-      <p style="margin: 0 0 8px;">
-        {{ workflowPrompt.kind === 'undo'
-          ? `Voltar este pedido de “${workflowPrompt.fromLabel}” para “${workflowPrompt.toLabel}”?`
-          : `Marcar este pedido como “${workflowPrompt.label}”? O comprador será notificado.` }}
-      </p>
-      <p v-if="workflowPrompt.kind === 'undo'" class="pedido-sub" style="margin: 0 0 8px;">
-        {{ workflowPrompt.compra.status === 'pago'
-          ? 'O pedido volta a aguardar pagamento e as unidades voltam a ficar reservadas. O comprador será avisado.'
-          : 'O comprador será avisado de que a etapa foi desfeita.' }}
-      </p>
+      <div class="dados-confirmacao">
+        <strong>{{ tituloPedido(workflowPrompt.compra) }} · {{ nomeUser(workflowPrompt.compra.comprador) }}</strong>
+        <p v-if="workflowPrompt.kind !== 'undo'" class="texto-confirmacao">
+          O pedido ficará como <strong>{{ workflowPrompt.label }}</strong>. Vamos avisar quem comprou.
+        </p>
+        <template v-else>
+          <p class="texto-confirmacao">
+            O pedido passa de “{{ workflowPrompt.fromLabel }}” para <strong>{{ workflowPrompt.toLabel }}</strong>.
+            <template v-if="workflowPrompt.compra.status === 'pago'">Os itens voltam a ficar reservados até o pagamento.</template>
+            Vamos avisar quem comprou.
+          </p>
+          <AvisoConfiguracao v-if="workflowPrompt.compra.status === 'entregue'" tipo="alerta" tom="atencao" detalhes="E o prazo para devolução?">
+            Só desfaça se marcou a entrega por engano nos últimos 30 minutos.
+            <template #detalhes>O prazo para desistir da compra só começa quando você confirmar a entrega de novo.</template>
+          </AvisoConfiguracao>
+        </template>
+      </div>
       <!-- Correios: a baixa é a POSTAGEM — o código de rastreio (a
            resposta ao comprador) e o que foi pago no balcão (card de
            Frete do Gastos, fora dos totais de produção/produto). Os dois
@@ -259,7 +269,7 @@
         <div class="conferir-foto-bloco">
           <p class="conferir-foto-dica">
             📷 Tire uma foto do pedido como ele vai sair para entrega (opcional).
-            Ela fica no histórico e protege você caso o cliente aja de má fé.
+            A foto fica no histórico e mostra como o pedido saiu.
           </p>
           <div v-if="conferirFotoPreview" class="conferir-foto-preview">
             <img :src="conferirFotoPreview" alt="Foto da conferência" data-lightbox title="Toque para ver em tela cheia" />
@@ -293,18 +303,17 @@
   <n-modal :mask-closable="false"
     v-model:show="showDevolucaoRecebida"
     preset="card"
-    :title="tituloComGrupo('Recebeu o produto de volta?')"
-    style="width: 92vw; max-width: 440px;"
+    title="Recebeu o produto de volta?"
+    style="width: min(440px, 94vw);"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <template v-if="devolucaoRecebidaCompra">
       <div data-test="devolucao-recebida-form">
         <p class="modal-sub">
           {{ tituloPedido(devolucaoRecebidaCompra) }} · {{ nomeUser(devolucaoRecebidaCompra.comprador) }}
         </p>
         <p class="modal-sub">
-          Fica registrado na história do pedido quem recebeu, quando e em que
-          estado o produto voltou. Quem comprou é avisado. O reembolso não
-          depende deste registro.
+          Vamos avisar quem comprou e registrar quem recebeu o produto, quando e em que estado. Isso não altera o reembolso.
         </p>
         <input
           id="devolucao-foto-input"
@@ -340,22 +349,21 @@
           style="margin-top: 12px;"
         />
         <p class="modal-sub" style="margin-top: 10px;">
-          O estoque não muda sozinho: se o produto volta à venda, reponha a
-          quantidade no anúncio.
+          Se for vender o produto de novo, atualize a quantidade no anúncio.
         </p>
-        <div class="pedido-acoes" style="margin-top: 12px;">
-          <n-button size="small" tertiary :disabled="devolucaoRecebidaBusy" @click="showDevolucaoRecebida = false">Voltar</n-button>
-          <n-button
-            size="small"
-            type="primary"
-            data-test="devolucao-recebida-confirmar"
-            :loading="devolucaoRecebidaBusy"
-            :disabled="!devolucaoFotoId || devolucaoVoltaAVenda === null || devolucaoFotoUploading"
-            @click="confirmarDevolucaoRecebida"
-          >
-            Registrar
-          </n-button>
-        </div>
+      </div>
+    </template>
+    <template v-if="devolucaoRecebidaCompra" #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="devolucaoRecebidaBusy" @click="showDevolucaoRecebida = false">Cancelar</n-button>
+        <n-button type="primary"
+          data-test="devolucao-recebida-confirmar"
+          :loading="devolucaoRecebidaBusy"
+          :disabled="!devolucaoFotoId || devolucaoVoltaAVenda === null || devolucaoFotoUploading"
+          @click="confirmarDevolucaoRecebida"
+        >
+          Registrar
+        </n-button>
       </div>
     </template>
   </n-modal>
@@ -372,22 +380,20 @@
   <n-modal :mask-closable="false"
     v-model:show="showReembolso"
     preset="card"
-    :title="tituloComGrupo(reembolsoAceite ? 'Aceitar devolução e reembolsar?' : 'Reembolsar este pedido?')"
-    style="width: 92vw; max-width: 440px;"
+    :title="reembolsoAceite ? 'Aceitar devolução e reembolsar?' : 'Reembolsar este pedido?'"
+    style="width: min(440px, 94vw);"
   >
-    <template v-if="reembolsoCompra">
-      <p class="modal-sub">
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <div v-if="reembolsoCompra" class="dados-confirmacao">
+      <p class="texto-confirmacao">
         {{ tituloPedido(reembolsoCompra) }} · {{ nomeUser(reembolsoCompra.comprador) }} ·
         <strong>{{ formatBRL(reembolsoAceite ? (reembolsoCompra.devolucao?.valor_pendente ?? reembolsoCompra.pix?.valor ?? reembolsoCompra.total) : (reembolsoCompra.pix?.valor ?? reembolsoCompra.total)) }}</strong>
-        <template v-if="reembolsoAceite && reembolsoCompra.devolucao?.parcial"> (só os itens devolvidos; o frete fica com você — CDC art. 49)</template>
-        <template v-else-if="reembolsoAceite"> (integral — produtos + frete, CDC art. 49)</template>
+        <template v-if="reembolsoAceite && reembolsoCompra.devolucao?.parcial"> pelos itens devolvidos, sem o frete (CDC, art. 49).</template>
+        <template v-else-if="reembolsoAceite"> pelos produtos e pelo frete (CDC, art. 49).</template>
       </p>
       <template v-if="compraManual(reembolsoCompra)">
         <p class="modal-sub">
-          Devolva o valor pelo seu banco (Pix para o comprador) e anexe o
-          comprovante da transferência. Só com ele o pedido fecha como
-          reembolsado — o comprador recebe o comprovante e confirma quando
-          o dinheiro cair.
+          Faça o Pix pelo seu banco e anexe o comprovante. Vamos enviá-lo a quem comprou para confirmar o recebimento.
         </p>
         <div class="fc-bloco">
           <BotaoAdicionarFoto
@@ -401,26 +407,21 @@
           <span v-if="reembolsoArquivo" class="fc-ok">✓ {{ reembolsoArquivo.name }}</span>
         </div>
       </template>
-      <p v-else class="modal-sub">
-        O estorno é feito pelo PSP e o comprador é avisado. Esta ação não pode ser desfeita.
-      </p>
-      <p class="modal-sub">
-        As unidades deste pedido ficam como <strong>devolvidas</strong> — elas NÃO voltam ao estoque
-        sozinhas. Se a mercadoria voltou para você, reponha a quantidade no anúncio.
-      </p>
-      <div class="pedido-acoes" style="margin-top: 12px;">
-        <!-- 2026-12-20: como nas outras janelas — o vermelho fica no
-             Cancelar (contorno) e o Confirmar vai na cor cheia do tema. -->
-        <n-button size="small" type="error" ghost :disabled="reembolsoBusy" data-test="reembolso-cancelar" @click="showReembolso = false">Cancelar</n-button>
-        <n-button
-          size="small"
-          type="primary"
+      <AvisoConfiguracao v-else tipo="carteira" tom="atencao">
+        O pagamento será devolvido e quem comprou receberá um aviso. <strong>Não dá para desfazer.</strong>
+      </AvisoConfiguracao>
+      <p class="modal-sub">Os itens ficam como devolvidos. Para recolocá-los no estoque, atualize a quantidade no anúncio.</p>
+    </div>
+    <template v-if="reembolsoCompra" #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="reembolsoBusy" data-test="reembolso-cancelar" @click="showReembolso = false">Cancelar</n-button>
+        <n-button type="primary"
           data-test="reembolso-confirmar"
           :loading="reembolsoBusy"
           :disabled="reembolsoBusy || (compraManual(reembolsoCompra) && !reembolsoArquivo)"
           @click="confirmarReembolsoVendedor"
         >
-          {{ reembolsoAceite ? 'Aceitar e reembolsar' : 'Confirmar reembolso' }}
+          {{ compraManual(reembolsoCompra) ? (reembolsoAceite ? 'Aceitar e enviar comprovante' : 'Enviar comprovante') : (reembolsoAceite ? 'Aceitar e reembolsar' : 'Reembolsar') }}
         </n-button>
       </div>
     </template>
@@ -435,19 +436,27 @@
   <n-modal :mask-closable="false"
     :show="confirmarPagShow"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="info"
-    :title="tituloComGrupo('Confirmar pagamento recebido?')"
-    :content="confirmarPagCompra
-      ? `Você conferiu que o Pix de ${formatBRL(confirmarPagCompra.pix?.valor ?? confirmarPagCompra.total)} de ${nomeUser(confirmarPagCompra.comprador)} caiu na conta? O pedido vira “pago” e o comprador é notificado.`
-      : ''"
-    positive-text="Sim, recebi o Pix"
+    title="Recebeu o Pix?"
+    positive-text="Confirmar pagamento"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'primary' }"
     @positive-click="confirmarPagamentoRecebido"
     @negative-click="confirmarPagShow = false"
     @close="confirmarPagShow = false"
     @mask-click="confirmarPagShow = false"
-  />
+  >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <div v-if="confirmarPagCompra" class="dados-confirmacao">
+      <p class="texto-confirmacao">
+        Vamos marcar o pedido de <strong>{{ nomeUser(confirmarPagCompra.comprador) }}</strong> como pago e avisar quem comprou.
+      </p>
+      <AvisoConfiguracao tipo="carteira" tom="atencao">
+        Confira no extrato se recebeu <strong>{{ formatBRL(confirmarPagCompra.pix?.valor ?? confirmarPagCompra.total) }}</strong> antes de confirmar.
+      </AvisoConfiguracao>
+    </div>
+  </n-modal>
 
 
   <!--
@@ -458,17 +467,18 @@
   <n-modal :mask-closable="false"
     v-model:show="recusaOpen"
     preset="card"
-    :title="tituloComGrupo('Comprovante não confere')"
-    style="width: min(92vw, 440px);"
+    title="Recusar comprovante?"
+    style="width: min(440px, 94vw);"
     size="small"
     :bordered="false"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <div class="confirm-form">
       <span class="confirm-hint">
-        Você conferiu o extrato e o Pix de
+        O Pix de
         <strong>{{ formatBRL(recusaCompra?.pix?.valor ?? recusaCompra?.total ?? null) }}</strong>
-        de <strong>{{ recusaCompra ? nomeUser(recusaCompra.comprador) : '' }}</strong> não está lá?
-        O comprador será avisado do motivo e poderá enviar outro comprovante. O pedido continua aguardando.
+        de <strong>{{ recusaCompra ? nomeUser(recusaCompra.comprador) : '' }}</strong> não aparece no extrato?
+        Informe o motivo. Quem comprou poderá enviar outro comprovante se você mantiver o pedido.
       </span>
       <n-radio-group v-model:value="recusaMotivo">
         <n-space vertical size="small">
@@ -492,12 +502,13 @@
         Bloquear este comprador — cancela os pedidos pendentes dele com você e devolve o estoque
       </n-checkbox>
       <span v-if="recusaBloquear" class="confirm-hint">
-        Pedidos já pagos não são tocados. A denúncia à moderação é aberta junto. Você desfaz o bloqueio quando quiser em Perfil → Compradores bloqueados.
+        Vamos enviar a denúncia à moderação. Os pedidos pagos continuam válidos. Para desbloquear, acesse Compradores bloqueados no perfil.
       </span>
-      <div class="confirm-acoes">
-        <n-button size="small" secondary :disabled="recusando" @click="recusaOpen = false">Voltar</n-button>
+    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="recusando" @click="recusaOpen = false">Cancelar</n-button>
         <n-button
-          size="small"
           type="error"
           :loading="recusando"
           :disabled="!recusaMotivo || (recusaMotivo === 'outro' && !recusaNota.trim())"
@@ -506,7 +517,7 @@
           {{ recusaBloquear ? 'Recusar e bloquear' : 'Recusar comprovante' }}
         </n-button>
       </div>
-    </div>
+    </template>
   </n-modal>
 
 
@@ -556,6 +567,7 @@
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from '../../components/AvisoConfiguracao.vue'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import VendedorOnboarding from '../../components/VendedorOnboarding.vue'
 import GrupoVendedorOnboarding from '../../components/GrupoVendedorOnboarding.vue'
@@ -563,7 +575,7 @@ import FreteComprovanteBotao, { type FreteComprovante } from '../../components/F
 import InputDecimalMascara from '../../components/InputDecimalMascara.vue'
 import BotaoAdicionarFoto from '../../components/BotaoAdicionarFoto.vue'
 import { useMercadoCtx } from './useMercado'
-import { formatBRL, formatDataHora, nomeUser, tituloPedido, tituloComGrupo } from './useMercadoBase'
+import { formatBRL, formatDataHora, nomeUser, tituloPedido } from './useMercadoBase'
 import { auditoriaRows, temNaoEntregue } from './useMercadoCompras'
 import { MESES_NOME, RECUSA_MOTIVOS } from './useMercadoVendas'
 
@@ -703,22 +715,6 @@ const {
   gap: 4px
   margin-top: 8px
 
-.confirm-acoes
-  display: flex
-  justify-content: space-around
-  align-items: center
-  gap: 8px
-
-// Confirm de cancelar pedido (Minhas Compras): título centrado e 35px de
-// respiro acima e abaixo do texto explicativo e acima dos botões. Só este
-// confirm — os outros .confirm-form seguem com o gap de 12px.
-// O .confirm-form já separa os filhos com gap de 12px, então as margens
-// internas são 35 − 12 = 23px para o respiro total dar exatos 35px.
-.confirm-form-cancelar
-  .confirm-hint
-    margin: 35px 0 23px
-  .confirm-acoes
-    margin-top: 23px
 
 // "Minhas Compras" batch card — same surface as .pedido-row, but the header is
 // a tap-target that toggles the item listing below it.

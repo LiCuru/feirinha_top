@@ -6,25 +6,22 @@
     (o formulário) e o modal de vincular, aberto pelo quadro via abrirVincular.
   -->
   <div class="pessoas-painel" data-test="pessoas-painel">
-    <n-text depth="3" class="pessoas-explica">
-      Quem produz ou vende pelo grupo e ainda não tem conta no app. Você cadastra pelo nome,
-      marca "de quem é" cada planta, produto ou anúncio, e o quinhão da venda vai para a pessoa certa.
-      Ninguém precisa criar conta para isso. A pessoa cadastrada aparece na lista de membros acima.
-    </n-text>
-
     <template v-if="canManage">
+      <n-text depth="2" class="pessoas-explica">
+        Basta o nome. Depois, indique de quem é cada produto para calcular a parte de cada pessoa nas vendas.
+      </n-text>
       <div class="pessoas-form">
-        <n-input v-model:value="novo.nome" placeholder="Nome da pessoa (ex.: Dona Cida)" maxlength="120" size="small" data-test="pessoa-nome" @keyup.enter="adicionar" />
-        <n-input v-model:value="novo.pix_key" placeholder="Chave Pix (opcional, para o repasse)" maxlength="255" size="small" data-test="pessoa-pix" />
-        <n-button size="small" type="primary" :loading="salvando" :disabled="novo.nome.trim().length < 2" data-test="pessoa-adicionar" @click="adicionar">
-          + pessoa sem conta
+        <n-input v-model:value="novo.nome" placeholder="Nome da pessoa" :input-props="{ 'aria-label': 'Nome da pessoa' }" maxlength="120" data-test="pessoa-nome" @keyup.enter="adicionar" />
+        <n-input v-model:value="novo.pix_key" placeholder="Chave Pix (opcional)" :input-props="{ 'aria-label': 'Chave Pix (opcional)' }" maxlength="255" data-test="pessoa-pix" />
+        <n-button type="primary" :loading="salvando" :disabled="novo.nome.trim().length < 2" data-test="pessoa-adicionar" @click="adicionar">
+          Adicionar pessoa
         </n-button>
       </div>
 
       <!-- Vincular: mesma busca de usuários do "Conceder acesso". -->
-      <n-modal :mask-closable="false" v-model:show="vincular.aberto" preset="card" :title="`Vincular ${vincular.pessoa?.nome ?? ''} a uma conta`" style="width: 92vw; max-width: 420px;">
+      <n-modal :mask-closable="false" v-model:show="vincular.aberto" preset="card" title="Vincular conta?" style="width: 92vw; max-width: 420px;">
         <n-text depth="3" style="display: block; margin-bottom: 8px; font-size: 0.85rem;">
-          A conta passa a ser essa pessoa no grupo. Se ainda não for membro, ela recebe um convite para ver a produção.
+          Escolha a conta de <strong>{{ vincular.pessoa?.nome }}</strong>. Se a pessoa ainda não fizer parte do grupo, receberá um convite para ver a produção.
         </n-text>
         <n-auto-complete
           v-model:value="vincular.busca"
@@ -36,10 +33,12 @@
           @update:value="onBuscaInput"
           @select="onBuscaSelect"
         />
-        <n-space justify="end" style="margin-top: 12px;">
-          <n-button :disabled="vincular.salvando" @click="vincular.aberto = false">Cancelar</n-button>
-          <n-button type="primary" :loading="vincular.salvando" :disabled="!vincular.usuarioId" data-test="vincular-salvar" @click="confirmarVincular">Vincular</n-button>
-        </n-space>
+        <template #footer>
+          <div class="acoes-confirmacao">
+            <n-button secondary :disabled="vincular.salvando" @click="vincular.aberto = false">Cancelar</n-button>
+            <n-button type="primary" :loading="vincular.salvando" :disabled="!vincular.usuarioId" data-test="vincular-salvar" @click="confirmarVincular">Vincular</n-button>
+          </div>
+        </template>
       </n-modal>
     </template>
   </div>
@@ -141,7 +140,8 @@ defineExpose({ abrirVincular })
 </script>
 
 <style scoped>
-.pessoas-painel { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
-.pessoas-explica { font-size: 0.85rem; line-height: 1.4; }
-.pessoas-form { display: flex; flex-direction: column; gap: 6px; }
+.pessoas-painel { display: flex; flex-direction: column; gap: 14px; margin: 6px 0 8px; }
+.pessoas-explica { font-size: 0.85rem; line-height: 1.5; }
+.pessoas-form { display: flex; flex-direction: column; gap: 12px; }
+.pessoas-form .n-button { align-self: center; }
 </style>

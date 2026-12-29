@@ -49,29 +49,17 @@ export default defineComponent({
       handleConfirm() {
         const meusProdutosStore = useProdutosStore();
         const tipo = props.tipo
-        let mensagem = ''
-        let mensagem_confirmacao = ''
-        if (tipo){
-          mensagem = `Tem certeza que quer deletar essa ${tipo}`
-          mensagem_confirmacao = `${tipo} deletada`
-
-        } else {
-          mensagem = 'Tem certeza que quer deletar este produto?'
-          mensagem_confirmacao = 'produto deletado'
-        }
+        const mensagem = tipo ? `Esta ${tipo} será excluída.` : 'Este produto será excluído.'
+        const mensagem_confirmacao = tipo ? `${tipo} excluída` : 'Produto excluído'
         dialog.error({
-          title: 'Deletar',
+          title: 'Excluir registro?',
           content: mensagem,
-          positiveText: 'Sim',
-          negativeText: 'Não',
+          positiveText: 'Excluir',
+          negativeText: 'Cancelar',
           draggable: true,
           onPositiveClick: () => {
             meusProdutosStore.deleteProduto(props.produto.id.toString())
             message.success(mensagem_confirmacao)
-
-          },
-          onNegativeClick: () => {
-            message.error('Operação abandonada')
           }
         })
       },

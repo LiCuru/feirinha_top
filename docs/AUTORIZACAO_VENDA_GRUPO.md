@@ -1,6 +1,6 @@
 # Autorização de venda por grupo
 
-> Revisado em 2026-09-11: a solicitação exige o cadastro fiscal do grupo respondido; existe a rota de reativar; a migração avulsa não se aplica (banco de dev é reconstruído do schema, não há staging); depois da autorização cada anúncio do grupo ainda passa pela fila de aprovação interna do grupo e pelos gates de assinatura e de repasse atrasado.
+> Revisado em 2026-09-11: a solicitação exige o cadastro fiscal do grupo respondido; existe a rota de reativar; a migração avulsa não se aplica (banco de dev é reconstruído do schema, não há staging); depois da autorização cada anúncio do grupo ainda passa pela fila de aprovação interna do grupo e pelo gate de assinatura (o de repasse atrasado saiu em 2026-12-27, D174).
 
 Espelho, no nível do **grupo**, da fila de autorização de vendedor pessoal:
 para um grupo vender na feirinha, **quem criou o grupo** solicita a
@@ -30,7 +30,7 @@ aprova. Sem isso, ninguém consegue publicar produto sob a lente do grupo.
   produto sob um grupo não autorizado, com mensagem orientando que quem
   criou o grupo solicite a autorização na página do grupo. Depois dele vêm,
   na mesma chamada, os gates de cadastro fiscal, assinatura
-  (`COBRANCA_ATIVA`) e repasse atrasado do grupo; e o anúncio criado ainda
+  (`COBRANCA_ATIVA`); e o anúncio criado ainda
   passa pela **fila de aprovação interna do grupo** (`aprovado_em`, grant
   `produtos / aprovar`) antes de aparecer na prateleira.
 - **Frontend (aviso antecipado)** — `Mercado.vue` checa o status ao abrir

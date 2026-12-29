@@ -4,7 +4,7 @@
  *
  * Grants the 'moderacao / gerenciar' privilege to an existing user by email,
  * making them eligible to access the /moderacao tab in the frontend and the
- * matching API endpoints (`/auth/sementes/autorizacao` queue + review,
+ * matching API endpoints (`/auth/vendedor/autorizacao` queue + review,
  * `/auth/denuncias` queue + review). Mirrors `grant-admin.ts` for the
  * `seguranca` funcionalidade — same flow, different funcionalidade name.
  *

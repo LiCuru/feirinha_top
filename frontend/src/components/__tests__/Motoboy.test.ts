@@ -17,7 +17,7 @@ import { mensagemDaCorrida, linkDaCorrida, linkCompartilharWhatsapp, pontoEmText
 import { deliveryPorKm, reiniciarRecursos } from '../../utils/recursos'
 
 const resp = (ok: boolean, body: unknown) => ({ ok, json: async () => body })
-const modalStub = { props: ['show'], template: '<div v-if="show" class="modal"><slot /></div>' }
+const modalStub = { props: ['show'], template: '<div v-if="show" class="modal"><slot /><slot name="footer" /></div>' }
 // O NModal de verdade teleporta para o body; aqui o conteúdo fica no lugar.
 const stubs = { NModal: modalStub, Modal: modalStub }
 
@@ -67,6 +67,7 @@ describe('ChamarMotoboy', () => {
     await flushPromises()
     expect(post).toHaveBeenCalledWith('/auth/compras/c1/motoboy', { valor: 14 })
     expect(w.emitted('mudou')?.[0]).toEqual([chamada])
+    expect(w.find('[data-test="motoboy-confirmar"]').exists()).toBe(false)
     expect(w.find('[data-test="motoboy-mensagem"]').text()).toContain(`/corrida/${REF}`)
     const href = w.find('[data-test="motoboy-whatsapp"]').attributes('href') ?? ''
     expect(href.startsWith('https://wa.me/?text=')).toBe(true)

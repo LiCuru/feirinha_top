@@ -32,7 +32,7 @@ function emv(id: string, value: string): string {
 }
 
 /** CRC16-CCITT (polinômio 0x1021, init 0xFFFF) — campo 63 do BR Code. */
-function crc16(payload: string): string {
+export function crc16(payload: string): string {
     let crc = 0xffff;
     for (let i = 0; i < payload.length; i++) {
         crc ^= payload.charCodeAt(i) << 8;

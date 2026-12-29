@@ -179,10 +179,10 @@
   
         // Show a confirmation dialog
         dialog.warning({
-          title: 'Editar Produto',
-          content: 'Tem certeza que quer editar esse produto?',
-          positiveText: 'Sim',
-          negativeText: 'Não',
+          title: 'Salvar alterações?',
+          content: `Vamos salvar as alterações em “${produtoEditado.value.nome}”.`,
+          positiveText: 'Salvar',
+          negativeText: 'Cancelar',
           draggable: true,
           onPositiveClick: () => {
             processProduto(id, nome, preco);

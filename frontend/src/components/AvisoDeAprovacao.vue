@@ -86,8 +86,7 @@ watch(
 </script>
 
 <template>
-  <!-- z-index fixo: no aviso do grupo o "Anunciar produto" abre junto
-       (?anunciar=novo); este fica sempre por cima, seja qual abrir primeiro. -->
+  <!-- z-index fixo: fica por cima de qualquer janela que a tela de Vendas abra. -->
   <n-modal
     v-model:show="aberto"
     preset="card"

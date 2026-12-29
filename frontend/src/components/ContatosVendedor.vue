@@ -39,11 +39,11 @@
           <div v-else class="sub">(sem anotação)</div>
           <div v-if="h.removido_em" class="sub contato-tirado" data-test="contato-historico-tirado">tirado por {{ h.removido_por_nome ?? '—' }} em {{ diaHora(h.removido_em) }}</div>
         </div>
-        <ConfirmarAntes titulo="Tirar este registro?" v-if="!h.removido_em" positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(h.id)">
+        <ConfirmarAntes titulo="Tirar este registro?" v-if="!h.removido_em" positive-text="Tirar" :positive-button-props="{ type: 'error' }" @positive-click="remover(h.id)">
           <template #trigger>
             <n-button type="error" ghost size="small" :loading="removendo === h.id" data-test="contato-remover">tirar</n-button>
           </template>
-          Tirar este registro? Use só se foi lançado por engano.
+          Remova o registro só se ele foi criado por engano.
         </ConfirmarAntes>
       </div>
     </div>

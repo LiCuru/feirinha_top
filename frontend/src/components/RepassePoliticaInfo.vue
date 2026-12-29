@@ -15,7 +15,7 @@ interface Politica {
   tolerancia_dias: number
   prazo_contestacao_dias?: number
   responsaveis: Array<Pessoa & { papel: 'criador' | 'financeiro'; desde: string; concedido_por: Pessoa | null }>
-  avisos: { gestora: Array<{ tipo: string; quando: string }>; produtor: Array<{ tipo: string; quando: string }>; moderacao: Array<{ tipo: string; quando: string }> }
+  avisos: { gestora: Array<{ tipo: string; quando: string }>; produtor: Array<{ tipo: string; quando: string }> }
   canais: string[]
   hora_dos_avisos: string
 }
@@ -42,7 +42,7 @@ const carregando = ref(false)
 const erro = ref<string | null>(null)
 const mostrarHistorico = ref(false)
 const erroHistorico = ref(false)
-const publicos = { produtor: 'Quem recebe', gestora: 'Quem paga', moderacao: 'Moderação' } as const
+const publicos = { produtor: 'Quem recebe', gestora: 'Quem paga' } as const
 
 function formatData(s: string | null | undefined): string {
   return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }) : ''
@@ -115,7 +115,7 @@ async function abrirHistorico() {
               Você tem <strong class="prazo">{{ politica.prazo_contestacao_dias }} dias</strong> após o envio do comprovante.
             </template>
           </li>
-          <li>Após <strong>{{ politica.tolerancia_dias }} dias de atraso</strong>, o grupo para de vender até pagar o que venceu.</li>
+          <li>Após <strong>{{ politica.tolerancia_dias }} dias de atraso</strong>, o app avisa quem paga e quem espera. O grupo continua vendendo.</li>
         </ul>
 
         <details>
@@ -125,7 +125,7 @@ async function abrirHistorico() {
             <li v-if="politica.ciclo.definido">A venda liberada entra no próximo repasse.</li>
             <li v-else>Sem dia definido, o grupo deve pagar assim que a venda for liberada.</li>
             <li v-if="politica.prazo_contestacao_dias">Se você não reclamar no prazo, o app encerra o repasse como pago.</li>
-            <li>Recusou o comprovante? O grupo precisa resolver, mas pode continuar vendendo.</li>
+            <li>Recusou o comprovante? O valor volta a aparecer como pendente, e vocês resolvem no grupo.</li>
             <li>Sem comprovante, o atraso volta a contar quando você toca em <b>Não recebi</b>.</li>
           </ul>
         </details>
@@ -133,7 +133,7 @@ async function abrirHistorico() {
 
       <details>
         <summary>Quem cuida do dinheiro?</summary>
-        <p>O grupo recebe e paga. A Feirinha não guarda o dinheiro nem garante o repasse.</p>
+        <p>O grupo recebe e paga. A Feirinha não guarda o dinheiro, não garante o repasse e não decide desacordos do grupo.</p>
         <ul class="pessoas">
           <li v-for="r in politica.responsaveis" :key="r.usuario_id">
             <b>{{ nome(r) }}</b>

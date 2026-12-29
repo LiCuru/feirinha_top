@@ -187,7 +187,7 @@ async function ensureAnuncio(rosa: string, titulo: string, descricao: string, em
     const existe = await prisma.produtoTitulo.findFirst({ where: { titulo, produto: { usuario_vendedor_id: rosa, grupo_vendedor_id: null } }, select: { produto_id: true } });
     if (existe) { log(`= anúncio "${titulo}" (já existe)`); return existe.produto_id; }
     const produto = await ProdutoVendaService.create(rosa, {
-        titulo, descricao, imagem_ids: [await imagem(rosa, emoji, '2d6a4f')], compliance_attested: true,
+        titulo, descricao, imagem_ids: [await imagem(rosa, emoji, '2d6a4f')],
         unidades_tipo: [{ unidade, quantidade_por_unidade: 1, preco, quantidade_inicial: 60 }],
     } as any);
     if (atividades.length) await ProdutoVendaService.update(produto.id, rosa, { atividade_ids: atividades } as any);

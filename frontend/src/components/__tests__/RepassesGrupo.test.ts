@@ -155,7 +155,7 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         setGrupoContexto(null)
     })
 
-    it('atraso (> 30 dias sem repassar o quinhão): faixa vermelha com quem espera e a trava de anunciar', async () => {
+    it('atraso (> 30 dias sem repassar o quinhão): faixa vermelha com quem espera, sem falar em trava nem em moderação (D174)', async () => {
         mockApi(undefined, undefined, [{ ...POR_PESSOA[0], atraso_dias: 41, atrasado: true }], COM_ATRASO)
         setGrupoContexto(null)
         setGrupoContexto({ id: 'g1', nome: 'Associação' })
@@ -166,7 +166,7 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         expect(faixa.exists()).toBe(true)
         expect(faixa.text()).toContain('41 dias')
         expect(faixa.text()).toContain('Dona Cida')
-        expect(faixa.text()).toContain('não publica anúncio novo')
+        expect(faixa.text()).not.toMatch(/anúncio|moderação/i)
         expect(wrapper.find('[data-test="por-pessoa-atraso"]').text()).toContain('41 dias')
         setGrupoContexto(null)
     })

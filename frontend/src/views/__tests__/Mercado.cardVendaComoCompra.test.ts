@@ -5,6 +5,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import naive, { NMessageProvider, NDialogProvider } from 'naive-ui'
 import { createPinia, setActivePinia } from 'pinia'
 import Mercado from '../Mercado.vue'
+import { divisaoLinhas } from '../mercado/useMercadoCarrinho'
 import ComprovantesPix from '../../components/ComprovantesPix.vue'
 
 // O card de Vendas feitas tem o mesmo desenho do card de Minhas compras
@@ -92,6 +93,12 @@ describe('Mercado — card da venda no desenho do card da compra', () => {
             // Só de quem vende: a fileira de etapas segue no card.
             expect(corpo.querySelector('.workflow-row')).not.toBeNull()
         } finally { w.unmount() }
+    })
+
+    it('D174: venda de grupo mostra a soma de quem produziu, sem nomes', () => {
+        const c = (valor: number, grupo: number) => ({ divisao: { grupo: { nome: 'Associação', valor: grupo, pct: 10 }, produtor: { valor }, produtores: [], frete: null } }) as any
+        expect(divisaoLinhas(c(90, 10)).map((l) => [l.nome, l.valor])).toEqual([['Grupo — Associação', 10], ['Quem produziu', 90]])
+        expect(divisaoLinhas(c(0, 100)).map((l) => l.nome)).toEqual(['Grupo — Associação']) // tudo do grupo
     })
 
     it('o card da compra e o da venda mostram a divisão do mesmo jeito', async () => {

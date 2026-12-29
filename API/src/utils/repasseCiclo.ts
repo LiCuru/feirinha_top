@@ -52,6 +52,28 @@ export function semRepasse(c: CicloRepasse | null | undefined): boolean {
     return !!c && c.repasse_ciclo === 'nenhum';
 }
 
+/**
+ * O grupo cobra comissão mas não tem dia de repasse (D171, 2026-12-27).
+ * Comissão entre 0 e 100% quer dizer que o RESTO da venda é de quem produziu:
+ * sem dia de repasse (nem definido, ou "sem repasse") ninguém sabe quando essa
+ * parte é paga. 0% (sem comissão) e 100% (tudo do grupo) não travam nada.
+ */
+export function faltaRepasseParaComissao(comissao: number, c: CicloRepasse | null | undefined): boolean {
+    return comissao > 0 && comissao < 100 && !cicloDefinido(c);
+}
+
+/**
+ * Comissão e repasse são cadastrados JUNTOS (D172, 2026-12-27): qual dos dois
+ * falta para o par ficar completo? null = completo, ou nenhum dos dois ainda.
+ * `comissao` null = nunca definida (0% é uma escolha, não falta).
+ * "Sem repasse" conta como repasse marcado, menos com comissão entre 0 e 100%.
+ */
+export function oQueFaltaNoPar(comissao: number | null, c: CicloRepasse | null | undefined): 'comissao' | 'repasse' | null {
+    const temRepasse = cicloDefinido(c) || semRepasse(c);
+    if (comissao == null) return temRepasse ? 'comissao' : null;
+    return !temRepasse || faltaRepasseParaComissao(comissao, c) ? 'repasse' : null;
+}
+
 /** Partes de calendário de um instante, em São Paulo. */
 function partesSP(d: Date): { ano: number; mes: number; dia: number; semana: number } {
     const local = new Date(d.getTime() - OFFSET_SP_MS);

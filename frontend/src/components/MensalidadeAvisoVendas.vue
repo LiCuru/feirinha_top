@@ -28,10 +28,12 @@
     <p v-if="dto?.pagamento?.valor_centavos" class="aviso-texto">
       Valor: <strong>{{ formatBRL(dto.pagamento.valor_centavos) }}</strong> por mês, pago por Pix com o comprovante anexado.
     </p>
-    <div class="aviso-acoes">
-      <n-button type="info" ghost class="aviso-cta" data-test="mensalidade-aviso-pagar" @click="pagar">Pagar agora</n-button>
-      <n-button quaternary data-test="mensalidade-aviso-depois" @click="aberto = false">Agora não</n-button>
-    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary data-test="mensalidade-aviso-depois" @click="aberto = false">Agora não</n-button>
+        <n-button type="primary" data-test="mensalidade-aviso-pagar" @click="pagar">Pagar agora</n-button>
+      </div>
+    </template>
   </n-modal>
 </template>
 
@@ -79,6 +81,4 @@ function formatData(iso: string | null | undefined) {
 
 <style scoped>
 .aviso-texto { margin: 0 0 10px; line-height: 1.45; }
-.aviso-acoes { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; }
-.aviso-cta { background: rgb(24, 24, 28); width: max-content; }
 </style>

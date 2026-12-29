@@ -46,22 +46,20 @@
     <n-modal :show="confirmar !== null" preset="card" :title="confirmar === 'cancelar' ? 'Cancelar a etiqueta?' : 'Gerar a etiqueta?'" style="width: min(92vw, 420px);" size="small" :bordered="false" @update:show="(v: boolean) => { if (!v) confirmar = null }">
       <div class="etq-confirm">
         <span v-if="confirmar === 'gerar'">
-          O valor da etiqueta sai agora do saldo da carteira do Melhor Envio
-          conectada. Para gerar, o site envia ao Melhor Envio o nome, o CPF, o
-          telefone e o endereço de quem vende e de quem comprou.
+          <strong>O valor sai agora da carteira do Melhor Envio.</strong> Vamos enviar ao Melhor Envio o nome, o CPF, o telefone e o endereço de quem vende e de quem compra.
         </span>
         <span v-else>
-          O Melhor Envio devolve o valor para a carteira (segundo eles, em até
-          12 horas). Só é possível enquanto o pacote não foi postado nem a
-          transportadora avisada.
+          Só é possível cancelar antes da postagem e do aviso à transportadora. O Melhor Envio informa que devolve o valor à carteira em até 12 horas.
         </span>
-        <div class="etq-acoes">
-          <n-button size="small" secondary :disabled="ocupado" @click="confirmar = null">Voltar</n-button>
-          <n-button size="small" :type="confirmar === 'cancelar' ? 'error' : 'primary'" :loading="ocupado" data-test="etiqueta-confirmar" @click="confirmar === 'cancelar' ? cancelar() : gerar()">
+      </div>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary :disabled="ocupado" @click="confirmar = null">Voltar</n-button>
+          <n-button :type="confirmar === 'cancelar' ? 'error' : 'primary'" :loading="ocupado" data-test="etiqueta-confirmar" @click="confirmar === 'cancelar' ? cancelar() : gerar()">
             {{ confirmar === 'cancelar' ? 'Cancelar etiqueta' : 'Gerar etiqueta' }}
           </n-button>
         </div>
-      </div>
+      </template>
     </n-modal>
   </div>
 </template>
@@ -155,5 +153,4 @@ async function cancelar() {
 .etq-botoes { display: flex; flex-wrap: wrap; gap: 14px 16px; align-items: center; justify-content: center; }
 .etq-link { color: #70c0e8; text-decoration: underline; }
 .etq-confirm { display: flex; flex-direction: column; gap: 12px; }
-.etq-acoes { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

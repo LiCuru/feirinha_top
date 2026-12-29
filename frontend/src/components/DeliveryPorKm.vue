@@ -23,14 +23,10 @@
     </div>
     <p class="dkm-explica">
       <template v-if="(valor ?? 0) > 0">
-        Quem compra paga a taxa mais {{ brl(valor ?? 0) }} por km do caminho
-        entre o seu endereço e o dele. Exemplo: 5 km = {{ brl((taxa ?? 0) + 5 * (valor ?? 0)) }}.
-        Se o mapa não responder na hora da compra, é cobrada só a taxa.
+        Taxa fixa + {{ brl(valor ?? 0) }} por km. Para 5 km, o total é {{ brl((taxa ?? 0) + 5 * (valor ?? 0)) }}.
+        Sem mapa, vale só a taxa fixa.
       </template>
-      <template v-else>
-        Deixe em 0,00 para cobrar só a taxa fixa. Com um valor aqui, o site
-        mede o caminho até o endereço de quem compra e soma à taxa.
-      </template>
+      <template v-else>Deixe em zero para cobrar só a taxa fixa.</template>
     </p>
   </div>
 </template>

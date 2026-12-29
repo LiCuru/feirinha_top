@@ -24,14 +24,16 @@
       <n-alert v-if="status === 'rejeitada'" type="error" :show-icon="false" data-test="ei-rejeitada">
         Seu documento não foi aceito{{ motivo ? `: ${motivo}` : '' }}. Envie outro.
       </n-alert>
-      <p class="ei-texto">
+      <p v-if="!compacto" class="ei-texto">
         Envie um documento de identidade com foto (RG ou CNH, foto ou PDF).
       </p>
       <!-- Sem `capture`: junto com PDF, o toque morria no Android (ver IdentidadeGate). -->
       <input ref="inputRef" type="file" accept="image/*,application/pdf" style="display: none;" :disabled="enviando" @change="enviar" />
-      <n-button type="primary" block :loading="enviando" :disabled="enviando" data-test="ei-enviar" @click="inputRef?.click()">
-        📎 {{ status === 'rejeitada' ? 'Enviar outro documento' : 'Enviar documento (foto ou PDF)' }}
+      <n-button type="primary" :secondary="compacto" block :loading="enviando" :disabled="enviando" data-test="ei-enviar" @click="inputRef?.click()">
+        <template v-if="compacto">Enviar RG ou CNH</template>
+        <template v-else>📎 {{ status === 'rejeitada' ? 'Enviar outro documento' : 'Enviar documento (foto ou PDF)' }}</template>
       </n-button>
+      <span v-if="compacto" class="ei-formatos">Foto ou PDF</span>
       <span v-if="erro" class="ei-erro" data-test="ei-erro">{{ erro }}</span>
     </template>
   </div>
@@ -49,6 +51,7 @@ import PreviaDocumento, { type PreviaDoDocumento } from './PreviaDocumento.vue'
 export type StatusIdentidade = 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada'
 
 const props = withDefaults(defineProps<{
+  compacto?: boolean
   /** Estado já conhecido pela página (evita uma chamada a mais). */
   statusInicial?: StatusIdentidade | null
   motivoInicial?: string | null
@@ -123,7 +126,7 @@ async function enviar(e: Event) {
 let offRealtime: (() => void) | null = null
 onMounted(() => {
   if (props.statusInicial == null) void carregar()
-  offRealtime = onRealtime('notificacao', (n: any) => {
+  offRealtime = onRealtime('notificacao', (n: { tipo?: string }) => {
     if (n?.tipo === 'identidade_aprovada' || n?.tipo === 'identidade_rejeitada') void carregar()
   })
 })
@@ -133,6 +136,7 @@ onBeforeUnmount(() => { offRealtime?.() })
 
 <style scoped>
 .ei { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.ei-formatos { color: #c4ccd1; font-size: .8rem; text-align: center; margin-top: -5px; }
 .ei-texto { font-size: 0.9rem; line-height: 1.5; margin: 0; }
 .ei-erro { font-size: 0.85rem; color: #e88080; }
 </style>

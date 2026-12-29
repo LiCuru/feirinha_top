@@ -66,16 +66,15 @@
 
 
   <!-- ══════════════ DEVOLUÇÃO (CDC art. 49) — comprador ══════════════ -->
-  <n-modal :mask-closable="false" v-model:show="showDevolucaoModal" preset="card" :title="tituloComGrupo('Quero devolver esta compra')" style="width: 92vw; max-width: 460px;">
-    <p class="modal-sub" style="margin-bottom: 8px;">
-      Pelo <strong>art. 49 do Código de Defesa do Consumidor</strong> você
-      pode desistir da compra em até <strong>7 dias após o recebimento</strong>
-      (produtos perecíveis não têm essa janela). Devolvendo o pedido
-      inteiro, o reembolso inclui o frete; devolvendo parte, o frete fica
-      com quem vendeu, porque a entrega dos outros itens aconteceu.
-      Combine a entrega de volta com o vendedor pelo WhatsApp; o custo do
-      retorno é do vendedor.
-    </p>
+  <n-modal :mask-closable="false" v-model:show="showDevolucaoModal" preset="card" title="Solicitar devolução?" style="width: min(440px, 94vw);">
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <AvisoConfiguracao tipo="info" detalhes="Como fica o frete?">
+      Você pode desistir da compra em até <strong>7 dias após o recebimento</strong>, exceto para produtos perecíveis (CDC, art. 49).
+      <template #detalhes>
+        O reembolso inclui o frete se você devolver o pedido inteiro. Na devolução parcial, você recebe apenas o valor dos itens devolvidos.
+        Combine a devolução pelo WhatsApp. Quem vendeu paga o envio de volta.
+      </template>
+    </AvisoConfiguracao>
     <!-- Devolução por item (2026-11-24): depois de receber, a pessoa
          marca o que volta e quantas unidades. Perecível e item não
          recebido aparecem desligados, com o motivo. Antes de receber, a
@@ -134,42 +133,50 @@
       Prazo: até <strong>{{ formatData(String((devolucaoTarget as any).devolucao.ate)) }}</strong>
     </p>
     <p v-if="devolucaoAutoAceiteDias" class="modal-sub" style="margin-bottom: 8px;">
-      Se o vendedor não responder em <strong>{{ devolucaoAutoAceiteDias }} dia(s)</strong>,
-      a devolução é aceita automaticamente e o reembolso sai sozinho.
+      Se o vendedor não responder em <strong>{{ devolucaoAutoAceiteDias }} {{ devolucaoAutoAceiteDias === 1 ? 'dia' : 'dias' }}</strong>,
+      a Feirinha aceita a devolução e inicia o reembolso automaticamente.
     </p>
     <n-input
       v-model:value="devolucaoMotivo"
       type="textarea"
       :rows="3"
       :maxlength="2000"
-      placeholder="Motivo (opcional — a lei não exige justificativa)"
+      placeholder="Quer contar o motivo? (opcional)"
     />
-    <n-space justify="end" style="margin-top: 12px;">
-      <n-button @click="showDevolucaoModal = false">Voltar</n-button>
-      <n-button type="warning" :loading="devolucaoBusy !== null" :disabled="devolucaoPorItem && devolucaoQtdEscolhida === 0" data-test="devolucao-confirmar" @click="confirmarDevolucao">
-        Solicitar devolução
-      </n-button>
-    </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="showDevolucaoModal = false">Cancelar</n-button>
+        <n-button type="primary" :loading="devolucaoBusy !== null" :disabled="devolucaoPorItem && devolucaoQtdEscolhida === 0" data-test="devolucao-confirmar" @click="confirmarDevolucao">
+          Solicitar devolução
+        </n-button>
+      </div>
+    </template>
   </n-modal>
 
 
   <!-- ══════════════ DEVOLUÇÃO — denunciar comprador abusivo ══════════════ -->
   <!--
-    "Recebi o reembolso" — confirmação antes de fechar o ciclo: depois de
+    "Recebeu o reembolso?" — confirmação antes de fechar o ciclo: depois de
     confirmar não há volta (o vendedor é avisado e a contestação deixa de
     existir). Back do celular fecha pelo useBackButtonClose.
   -->
-  <n-modal :mask-closable="false" v-model:show="showConfirmarReembolso" preset="card" :title="tituloComGrupo('Recebi o reembolso')" header-style="text-align: center;" style="width: 92vw; max-width: 460px;">
-    <p class="modal-sub" style="margin: 35px 0;">
-      Confirme só depois de ver o valor
-      <strong v-if="confirmarReembolsoCompra?.total != null"> de {{ formatBRL(confirmarReembolsoCompra.total) }}</strong>
-      no extrato do seu banco. Ao confirmar, o vendedor é avisado e o
-      reembolso deste pedido é dado como concluído — não dá para contestar depois.
-    </p>
-    <n-space justify="space-around">
-      <n-button type="error" ghost :disabled="reembolsoConfirmando !== null" @click="showConfirmarReembolso = false">Voltar</n-button>
-      <n-button type="info" ghost :loading="reembolsoConfirmando !== null" @click="confirmarReembolsoDoModal">Confirmar recebimento</n-button>
-    </n-space>
+  <n-modal :mask-closable="false" v-model:show="showConfirmarReembolso" preset="card" title="Recebeu o reembolso?" style="width: min(440px, 94vw);">
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <div class="dados-confirmacao">
+      <p class="texto-confirmacao">
+        Confira se o reembolso<strong v-if="confirmarReembolsoCompra?.total != null"> de {{ formatBRL(confirmarReembolsoCompra.total) }}</strong>
+        já aparece no extrato do banco.
+      </p>
+      <AvisoConfiguracao tipo="alerta" tom="atencao">
+        Vamos avisar quem vendeu e encerrar o reembolso. <strong>Depois, você não poderá contestar.</strong>
+      </AvisoConfiguracao>
+    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="reembolsoConfirmando !== null" @click="showConfirmarReembolso = false">Cancelar</n-button>
+        <n-button type="primary" :loading="reembolsoConfirmando !== null" @click="confirmarReembolsoDoModal">Confirmar recebimento</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
@@ -187,10 +194,10 @@
   <n-modal :mask-closable="false"
     v-model:show="showContestarReembolso"
     preset="card"
-    :title="tituloComGrupo('Não recebi o reembolso')"
-    header-style="text-align: center;"
-    style="width: 92vw; max-width: 460px; align-self: flex-start; margin: 12px auto auto;"
+    title="Contestar reembolso?"
+    style="width: min(440px, 94vw); align-self: flex-start; margin: 12px auto auto;"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <n-input
       v-model:value="contestarReembolsoNota"
       type="textarea"
@@ -200,49 +207,43 @@
       @focus="rolarCampoParaVista"
     />
     <p class="modal-sub" style="margin: 12px 0 8px;">
-      Antes de contestar, confira o extrato do seu banco — o Pix pode levar
-      alguns minutos e o nome do remetente pode ser diferente do esperado.
+      Confira o extrato. O Pix pode demorar alguns minutos ou aparecer em outro nome.
       <template v-if="contestarReembolsoCompra?.reembolso?.e2e_id">
         Procure pelo identificador <code>{{ contestarReembolsoCompra.reembolso.e2e_id }}</code>.
       </template>
     </p>
-    <p class="modal-sub" style="margin-bottom: 8px;">
-      O vendedor será avisado para conferir a transferência e reenviar o
-      comprovante. A plataforma não movimenta o dinheiro: se o impasse
-      continuar, o caminho é o seu banco (devolução de Pix) e o
-      consumidor.gov.br.
-    </p>
-    <n-space justify="end" style="margin-top: 12px;">
-      <n-button type="error" ghost :disabled="contestarReembolsoBusy" @click="showContestarReembolso = false">Voltar</n-button>
-      <n-button type="error" :loading="contestarReembolsoBusy" @click="confirmarContestarReembolso">Contestar reembolso</n-button>
-    </n-space>
+    <AvisoConfiguracao tipo="info" detalhes="E se o dinheiro não chegar?">
+      Vamos pedir a quem vendeu que confira o Pix e reenvie o comprovante.
+      <template #detalhes>A Feirinha não movimenta o dinheiro. Você pode procurar seu banco ou acessar consumidor.gov.br.</template>
+    </AvisoConfiguracao>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="contestarReembolsoBusy" @click="showContestarReembolso = false">Cancelar</n-button>
+        <n-button type="error" :loading="contestarReembolsoBusy" @click="confirmarContestarReembolso">Contestar reembolso</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
-  <!--
-    Confirmar cancelamento de um pedido (Minhas Compras → "Cancelar").
-    Card em vez do preset `dialog` porque os botões ficam numa linha
-    space-around (mesma forma do confirm de reprovar anúncio); o Back do
-    celular fecha pelo bridge `compraCancelOpen`.
-  -->
+  <!-- O Voltar do celular fecha a confirmação pelo campo compraCancelOpen. -->
   <n-modal :mask-closable="false"
     v-model:show="compraCancelOpen"
     preset="card"
-    :title="tituloComGrupo('Cancelar pedido?')"
-    header-style="text-align: center;"
-    style="width: min(92vw, 420px);"
+    title="Cancelar pedido?"
+    style="width: min(440px, 94vw);"
     size="small"
     :bordered="false"
   >
-    <!-- Respiro de 35px em volta do texto explicativo (acima e abaixo) e
-         acima dos botões — ver .confirm-form-cancelar. -->
-    <div class="confirm-form confirm-form-cancelar">
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <div class="confirm-form">
       <span class="confirm-hint">
         O pedido de <strong>{{ compraToCancel ? nomeVendedorCompra(compraToCancel) : '' }}</strong>
         no valor de <strong>{{ formatBRL(compraToCancel?.total ?? null) }}</strong>
-        será cancelado e os itens voltam para o estoque do vendedor.
-        Esta ação não pode ser desfeita.
+        será cancelado. Os itens voltam ao estoque.
       </span>
+      <AvisoConfiguracao tipo="alerta" tom="atencao">
+        <strong>Não dá para desfazer o cancelamento.</strong>
+      </AvisoConfiguracao>
       <!-- Motivo (D37): o vendedor recebe o porquê, não um "cancelado" seco.
            20px entre as duas opções. -->
       <n-radio-group v-model:value="cancelMotivo">
@@ -259,15 +260,15 @@
         maxlength="500"
         placeholder="Conte ao vendedor o motivo"
       />
-      <div class="confirm-acoes">
-        <n-button size="small" secondary :disabled="cancelandoCompra" @click="compraToCancel = null">
-          Voltar
-        </n-button>
-        <n-button size="small" type="error" :loading="cancelandoCompra" :disabled="cancelMotivo === 'outro' && !cancelNota.trim()" @click="confirmarCancelamento">
+    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="cancelandoCompra" @click="compraToCancel = null">Manter pedido</n-button>
+        <n-button type="error" :loading="cancelandoCompra" :disabled="cancelMotivo === 'outro' && !cancelNota.trim()" @click="confirmarCancelamento">
           Cancelar pedido
         </n-button>
       </div>
-    </div>
+    </template>
   </n-modal>
 
 
@@ -281,9 +282,10 @@
   <n-modal :mask-closable="false"
     :show="compraNaoRecebi !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="warning"
-    :title="tituloComGrupo('Reportar não recebimento?')"
-    positive-text="Sim, não recebi"
+    title="O pedido não chegou?"
+    positive-text="Avisar que não recebi"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'error', loading: enviandoNaoRecebi, disabled: enviandoNaoRecebi }"
     @positive-click="confirmarNaoRecebi"
@@ -291,18 +293,19 @@
     @close="cancelarNaoRecebi"
     @mask-click="cancelarNaoRecebi"
   >
-    <p>
-      O vendedor receberá uma notificação e o pedido aparecerá como
-      <strong>"Comprador não recebeu"</strong> em
-      <em>Minhas vendas</em>.
-      Use isso só se realmente o produto não chegou.
-    </p>
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <div class="dados-confirmacao">
+      <p class="texto-confirmacao">Vamos avisar quem vendeu e a equipe da Feirinha que você ainda não recebeu o pedido.</p>
+      <AvisoConfiguracao tipo="seguro">Para ajudar, a equipe poderá ver a compra e os comprovantes.</AvisoConfiguracao>
+    </div>
   </n-modal>
 </template>
 
 <script setup lang="ts">
+import { grupoContexto } from '../../stores/GrupoContexto'
+import AvisoConfiguracao from '../../components/AvisoConfiguracao.vue'
 import { useMercadoCtx } from './useMercado'
-import { ehDespacho, formatBRL, formatData, formatDataHora, nomeUser, nomeVendedorCompra, statusLabel, tituloPedido, tituloComGrupo } from './useMercadoBase'
+import { ehDespacho, formatBRL, formatData, formatDataHora, nomeUser, nomeVendedorCompra, statusLabel, tituloPedido } from './useMercadoBase'
 import { auditoriaRows, rolarCampoParaVista } from './useMercadoCompras'
 
 const {
@@ -414,22 +417,6 @@ const {
   color: rgba(255, 255, 255, 0.75)
   line-height: 1.4
 
-.confirm-acoes
-  display: flex
-  justify-content: space-around
-  align-items: center
-  gap: 8px
-
-// Confirm de cancelar pedido (Minhas Compras): título centrado e 35px de
-// respiro acima e abaixo do texto explicativo e acima dos botões. Só este
-// confirm — os outros .confirm-form seguem com o gap de 12px.
-// O .confirm-form já separa os filhos com gap de 12px, então as margens
-// internas são 35 − 12 = 23px para o respiro total dar exatos 35px.
-.confirm-form-cancelar
-  .confirm-hint
-    margin: 35px 0 23px
-  .confirm-acoes
-    margin-top: 23px
 
 // "Minhas Compras" batch card — same surface as .pedido-row, but the header is
 // a tap-target that toggles the item listing below it.

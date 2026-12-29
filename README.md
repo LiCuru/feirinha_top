@@ -28,7 +28,7 @@ Produto registrado no INPI (Instituto Nacional da Propriedade Industrial)
 
 Estimativa refeita em dezembro de 2026. O sistema só vai ser considerado pronto depois de três coisas, nesta ordem: percorrer todas as jornadas, passar o sistema a limpo e fazer um bom scan de vulnerabilidade. A abertura ao público está marcada para **25 de março de 2028**.
 
-**Onde as jornadas estão:** das 43 jornadas de [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), 12 estão percorridas e aprovadas e 31 ainda faltam (8 pela metade e 23 não começadas).
+**Onde as jornadas estão:** das 43 jornadas de [`docs/JORNADAS_A_PERCORRER.md`](docs/JORNADAS_A_PERCORRER.md), 22 estão percorridas e aprovadas e 21 ainda faltam (4 pela metade e 17 não começadas).
 
 **Como ele vai ao ar:** em passos, e não de uma vez. Quem decide cada passo é uma lista de conferência, não o calendário: as datas abaixo são previsões pelo ritmo de trabalho até aqui.
 
@@ -42,28 +42,28 @@ Estimativa refeita em dezembro de 2026. O sistema só vai ser considerado pronto
 **Andamento da lista de conferência:** cada fase abaixo é um pedaço da lista que decide os passos da tabela. As barras são refeitas a cada item conferido.
 
 <!-- ANDAMENTO:INICIO -->
-Atualizado em 19/12/2026.
+Atualizado em 28/12/2026.
 
-Até entrar a primeira pessoa de fora: **7 de 75** itens conferidos.
+Até entrar a primeira pessoa de fora: **22 de 91** itens conferidos.
 
 ```
-██░░░░░░░░░░░░░░░░░░
+█████░░░░░░░░░░░░░░░
 ```
 
 | Fase | Andamento | Feitos |
 |---|---|---|
 | 0. Pedidos e decisões que dependem de fora | `██████████` | 4 de 4 ✔ |
-| 1. Jornadas: o grupo do teste vira vendedor | `█░░░░░░░░░` | 2 de 15 |
-| 2. Jornadas: vender pelo grupo, devolver, avisar, finanças | `█░░░░░░░░░` | 1 de 13 |
-| 3. O servidor no ar, vazio | `░░░░░░░░░░` | 0 de 19 |
+| 1. Jornadas: o grupo do teste vira vendedor | `██████████` | 14 de 14 ✔ |
+| 2. Vendas individuais e em grupo, devoluções, repasses, avisos e finanças | `██░░░░░░░░` | 4 de 26 |
+| 3. O servidor no ar, vazio | `░░░░░░░░░░` | 0 de 20 |
 | 4. A conferência e o código parado | `░░░░░░░░░░` | 0 de 2 |
-| 5. Segurança | `░░░░░░░░░░` | 0 de 8 |
-| 6. Papéis em ordem | `░░░░░░░░░░` | 0 de 7 |
-| 7. Entra a primeira pessoa de fora | `░░░░░░░░░░` | 0 de 7 |
-| 8. Entra o segundo grupo | `░░░░░░░░░░` | 0 de 9 |
+| 5. Segurança | `░░░░░░░░░░` | 0 de 9 |
+| 6. Papéis em ordem e ensaio do grupo com repasse | `░░░░░░░░░░` | 0 de 8 |
+| 7. Entra a primeira pessoa de fora | `░░░░░░░░░░` | 0 de 8 |
+| 8. Entra o segundo grupo | `░░░░░░░░░░` | 0 de 2 |
 | 9. Até a abertura ao público | `░░░░░░░░░░` | 0 de 4 |
 
-Lista inteira, até a abertura ao público: 7 de 88.
+Lista inteira, até a abertura ao público: 22 de 97.
 <!-- ANDAMENTO:FIM -->
 
 **O que precisa estar conferido antes de entrar a primeira pessoa de fora** (a lista completa, explicada item por item para quem está começando, está em [`docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md`](docs/ANTES_DE_ENTRAR_GENTE_DE_VERDADE.md)):

@@ -105,6 +105,7 @@ describe('Índice das configurações pessoais', () => {
         try {
             await flushPromises()
             const botoes = w.findAll('nav.indice button')
+            expect(w.find('.ph-acoes + .ph-header').exists()).toBe(true)
             expect(botoes.map(b => b.text())).toEqual([
                 'Entregas', 'Pix e vendas', 'Cadastro fiscal', ...(opcionais ? ['Mensalidade'] : []),
                 'Avisos', 'Senha', 'Duas etapas', 'Termos e privacidade',
@@ -113,6 +114,122 @@ describe('Índice das configurações pessoais', () => {
             expect(botoes.map(b => [b.attributes('aria-controls'), b.text()])).toEqual(
                 w.findAll('h2.subtitulo').map(h => [h.attributes('id'), h.text()]),
             )
+        } finally {
+            w.unmount()
+        }
+    })
+})
+
+describe('Pix e vendas no perfil individual', () => {
+    it.each([
+        ['aprovada', 'Você já pode vender.', false],
+        ['pendente', 'Pedido em análise', false],
+        ['aguardando_documento', 'Falta enviar um documento', true],
+        ['rejeitada', 'Pedido recusado', true],
+        ['revogada', 'Autorização revogada', true],
+        ['livre', 'Ative para pedir autorização.', false],
+    ] as const)('mantém o estado %s junto ao interruptor e separa o recebimento', async (status, texto, retomar) => {
+        setGrupoContexto(null)
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url === '/auth/vendedor/tier') return ok({ anunciar: {
+                requisitos: { aprovado_como_vendedor: status === 'aprovada' },
+                solicitacao: status === 'livre' ? null : {
+                    status, documento_pedido: 'Comprovante de endereço', rejection_reason: 'Foto cortada',
+                },
+            } })
+            if (['/auth/profile/enderecos', '/auth/profile/social-profiles', '/auth/profile/whatsapp'].includes(url)) return ok([])
+            return { ok: false, json: async () => ({}) }
+        })
+        await router.push({ name: 'perfil' })
+        const w = mount(Host, {
+            global: { plugins: [pinia, naive, router], stubs: { VendedorOnboarding: true } },
+            attachTo: document.body,
+        })
+        try {
+            await flushPromises()
+            const vendas = w.get('section[aria-labelledby="financeiro"]')
+            expect(vendas.findAll('h3').map(t => t.text())).toEqual(['Vender na Feirinha', 'Receber por Pix'])
+            expect(vendas.get('.vendedor-toggle').text()).toContain(texto)
+            expect(vendas.get('[data-test="vendedor-switch"]').attributes('aria-checked')).toBe(String(status === 'aprovada'))
+            expect(vendas.find('[data-test="receb-pix-key"]').exists()).toBe(true)
+            const acao = vendas.find('[data-test="vendedor-retomar"]')
+            expect(acao.exists()).toBe(retomar)
+            if (retomar) {
+                expect(vendas.text()).toContain(status === 'aguardando_documento' ? 'Comprovante de endereço' : 'Foto cortada')
+                await acao.trigger('click')
+                expect(w.getComponent({ name: 'VendedorOnboarding' }).props('show')).toBe(true)
+            }
+        } finally {
+            w.unmount()
+        }
+    })
+})
+
+describe('Avisos nas configurações do perfil', () => {
+    it('salva a privacidade da pessoa e a exibição dos grupos separadamente', async () => {
+        setGrupoContexto(null)
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url === '/auth/profile/full') return ok({ username_slug: 'ana', perfil_publico: false })
+            if (['/auth/profile/enderecos', '/auth/profile/social-profiles', '/auth/profile/whatsapp'].includes(url)) return ok([])
+            return { ok: false, json: async () => ({}) }
+        })
+        apiMock.patch.mockResolvedValue(ok())
+        await router.push({ name: 'perfil' })
+        const w = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
+        try {
+            await flushPromises()
+            const perfil = w.get('[data-test="perfil-publico"]')
+            const grupos = w.get('[data-test="perfil-mostra-grupos"]')
+            expect(perfil.attributes('aria-checked')).toBe('false')
+            expect(perfil.text()).toContain('ocultos')
+            await perfil.trigger('click')
+            await flushPromises()
+            expect(apiMock.patch).toHaveBeenCalledWith('/usuarios/me/perfil-publico', { publico: true })
+            expect(perfil.attributes('aria-checked')).toBe('true')
+            expect(grupos.attributes('aria-checked')).toBe('false')
+            await grupos.trigger('click')
+            await flushPromises()
+            expect(apiMock.patch).toHaveBeenCalledWith('/usuarios/me/perfil-mostra-grupos', { mostra: true })
+            expect(grupos.attributes('aria-checked')).toBe('true')
+        } finally {
+            w.unmount()
+        }
+    })
+
+    it.each([true, false])('mostra a verificação por e-mail com aplicativo obrigatório = %s', async obrigatorio => {
+        setGrupoContexto(null)
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url === '/auth/2fa/status') return ok({
+                mobile_enabled: obrigatorio, mobile_required: obrigatorio,
+                email_enabled: true, backupCodesRemaining: 1,
+            })
+            if (url === '/auth/profile/full') return ok({ retirada_local: true, cadastro_fiscal: { respondido: false } })
+            if (url === '/auth/melhor-envio') return ok({ disponivel: true, conectada: false })
+            if (['/auth/profile/enderecos', '/auth/profile/social-profiles', '/auth/profile/whatsapp'].includes(url)) return ok([])
+            return { ok: false, json: async () => ({}) }
+        })
+        await router.push({ name: 'perfil' })
+        const w = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
+        try {
+            await flushPromises()
+            const seguranca = w.get('.twofa-card')
+            expect(seguranca.find('[data-test="twofa-email-suspenso"]').exists()).toBe(obrigatorio)
+            if (obrigatorio) {
+                expect(seguranca.text()).toContain('Pausado')
+                expect(seguranca.text()).toContain('1 código de backup disponível')
+                expect(seguranca.text()).not.toContain('A cada login')
+            } else {
+                expect(seguranca.text()).toContain('A cada login')
+            }
+            const aviso = w.get('[data-test="despacho-sem-conta"]')
+            expect(aviso.text()).toContain('cadastro fiscal')
+            expect(aviso.text()).toContain('Melhor Envio')
+            expect(w.findAll('[data-test="entrega-retirada"]')).toHaveLength(1)
+            const exclusao = w.get('.aviso-configuracao.perigo')
+            expect(exclusao.text()).toContain('30 dias')
+            expect(exclusao.text()).toContain('Manter minha conta')
+            expect(exclusao.get('details').text()).toContain('6 anos')
+            expect(exclusao.get('details').text()).toContain('2 anos')
         } finally {
             w.unmount()
         }

@@ -178,7 +178,7 @@ export function useGrupoContatos(grupoId: Ref<string> | ComputedRef<string>) {
             if (p.tipo === 'whatsapp') await loadWhatsapps()
             else if (p.tipo === 'social') await loadSocials()
             else await loadEnderecos()
-            message.success(p.publico ? 'Agora é público' : 'Agora é privado')
+            message.success('Visibilidade salva')
         } catch { message.error('Erro de conexão') }
     }
 

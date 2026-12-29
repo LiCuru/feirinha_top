@@ -13,42 +13,42 @@
   -->
   <div v-if="dto && visivel" ref="caixa" class="mens-caixa" :class="'mens-' + dto.situacao" data-test="mensalidade-caixa">
     <div class="mens-cabeca">
-      <span class="mens-titulo">{{ grupoId ? 'Mensalidade do grupo' : 'Sua mensalidade' }}</span>
+      <h3 class="mens-titulo">{{ grupoId ? 'Mensalidade do grupo' : 'Sua mensalidade' }}</h3>
       <n-tag size="small" round :type="tagType" data-test="mensalidade-situacao">{{ tagTexto }}</n-tag>
     </div>
 
-    <p class="mens-linha" data-test="mensalidade-texto">
+    <AvisoConfiguracao tipo="carteira" data-test="mensalidade-texto"
+      :tom="dto.situacao === 'suspensa' ? 'perigo' : dto.situacao === 'vencida' ? 'atencao' : dto.situacao === 'ativa' ? 'sucesso' : 'info'">
       <template v-if="dto.situacao === 'fase_teste'">
-        Durante a fase de teste da {{ NOME_DA_FEIRINHA }} não há mensalidade: {{ grupoId ? 'o grupo vende' : 'você vende' }} sem pagar nada.
-        Quando a mensalidade passar a valer, avisamos antes, e o primeiro mês ainda será de teste, sem custo.
+        Durante a fase de teste da {{ NOME_DA_FEIRINHA }} não há mensalidade.
+        O primeiro mês será grátis e avisamos antes de cobrar.
       </template>
       <template v-else-if="dto.situacao === 'sem_uso'">
-        <template v-if="!grupoId">Caso você queira vender pela {{ NOME_DA_FEIRINHA }}, tem que pagar uma mensalidade. </template>O primeiro mês é de teste, sem custo. Ele começa quando {{ grupoId ? 'o grupo publicar' : 'você publicar' }} o primeiro anúncio.
+        <template v-if="!grupoId">Caso você queira vender pela {{ NOME_DA_FEIRINHA }}, tem que pagar uma mensalidade. </template>O primeiro mês é de teste, grátis a partir do primeiro anúncio.
       </template>
       <template v-else-if="dto.situacao === 'teste'">
-        Mês de teste até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}). Depois dele a mensalidade passa a valer.
+        Mês de teste até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}). Depois, começa a cobrança.
       </template>
       <template v-else-if="dto.situacao === 'ativa'">
         Em dia até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}).
       </template>
       <template v-else-if="dto.situacao === 'cortesia'">
-        Cortesia até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}): {{ grupoId ? 'o grupo' : 'você' }} não paga até lá.
+        Cortesia até <strong>{{ formatData(dto.valido_ate) }}</strong> ({{ diasTexto }}).
       </template>
       <template v-else-if="dto.situacao === 'vencida'">
         Venceu em <strong>{{ formatData(dto.valido_ate) }}</strong>.
-        <template v-if="dto.comprovante_pendente">O comprovante está aguardando conferência; nada muda enquanto isso.</template>
-        <template v-else>Nada muda até <strong>{{ formatData(dto.tolerancia_ate) }}</strong>; depois disso os anúncios saem da vitrine até o pagamento.</template>
+        <template v-if="dto.comprovante_pendente">Comprovante em análise, nada muda enquanto isso.</template>
+        <template v-else>Nada muda até <strong>{{ formatData(dto.tolerancia_ate) }}</strong>. Depois, os anúncios saem do ar até o pagamento.</template>
       </template>
       <template v-else>
-        Venceu em <strong>{{ formatData(dto.valido_ate) }}</strong> e o prazo de tolerância acabou: os anúncios estão fora da
-        vitrine e não entram pedidos novos. Os pedidos já feitos, os repasses e os seus dados seguem normais.
+        Venceu em <strong>{{ formatData(dto.valido_ate) }}</strong>. Anúncios e novos pedidos suspensos.
+        Os pedidos já feitos, os repasses e seus dados continuam disponíveis.
       </template>
-    </p>
+    </AvisoConfiguracao>
 
-    <!-- Último comprovante recusado: o motivo que a operadora escreveu. -->
-    <p v-if="ultimo?.status === 'recusado'" class="mens-linha mens-aviso" data-test="mensalidade-recusado">
-      O comprovante enviado em {{ formatData(ultimo.enviado_em) }} não foi aceito: {{ ultimo.motivo_recusa }}.
-    </p>
+    <AvisoConfiguracao v-if="ultimo?.status === 'recusado'" tipo="alerta" tom="atencao" data-test="mensalidade-recusado">
+      Comprovante de {{ formatData(ultimo.enviado_em) }} recusado. {{ ultimo.motivo_recusa }}
+    </AvisoConfiguracao>
 
     <div v-if="dto.pagamento" class="mens-pagar">
       <div v-if="dto.pagamento.valor_centavos != null" data-test="mensalidade-valor">
@@ -57,7 +57,7 @@
 
       <!-- Comprovante aguardando conferência: não há o que fazer além de esperar. -->
       <div v-if="pendente" class="mens-pendente" data-test="mensalidade-pendente">
-        Comprovante enviado em {{ formatData(pendente.enviado_em) }}, aguardando conferência. Você recebe um aviso quando for confirmado.
+        Comprovante de {{ formatData(pendente.enviado_em) }} aguardando conferência.
       </div>
 
       <p v-else-if="!dto.pagamento.disponivel" class="mens-sub" data-test="mensalidade-indisponivel">
@@ -66,8 +66,7 @@
 
       <template v-else>
         <span class="mens-sub">
-          Pague o Pix abaixo para <strong>{{ dto.pagamento.recebedor }}</strong> e anexe o comprovante. Cada pagamento libera mais 1 mês,
-          contado do fim do período atual.
+          Pague por Pix a <strong>{{ dto.pagamento.recebedor }}</strong> e anexe o comprovante para renovar por mais um mês.
         </span>
         <img v-if="dto.pagamento.qr_code_base64" :src="dto.pagamento.qr_code_base64" class="mens-qr" alt="QR Code Pix da mensalidade" />
         <n-input :value="dto.pagamento.copia_cola ?? ''" type="textarea" readonly size="small" :autosize="{ minRows: 2, maxRows: 3 }" />
@@ -136,6 +135,7 @@
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -264,14 +264,10 @@ async function escolher(e: Event) {
 </script>
 
 <style scoped>
-.mens-caixa { border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 10px 12px; color: #ddd; background: rgba(255, 255, 255, 0.04); font-size: 0.88rem; display: flex; flex-direction: column; gap: 8px; text-align: left; }
-.mens-vencida { border-color: #f0a020; background: rgba(240, 160, 32, 0.1); }
-.mens-suspensa { border-color: #d03050; background: rgba(208, 48, 80, 0.1); }
+.mens-caixa { padding: 14px 16px; color: #e5ebed; background: var(--janela-fundo, #191b20); border-radius: 12px; font-size: .88rem; display: flex; flex-direction: column; gap: 12px; text-align: left; }
 .mens-cabeca { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mens-titulo { font-weight: 600; }
-.mens-linha { margin: 0; line-height: 1.4; }
-.mens-aviso { color: #f5b350; }
-.mens-sub { color: #999; font-size: 0.8rem; line-height: 1.4; }
+.mens-sub { color: #becbd1; font-size: 0.8rem; line-height: 1.4; }
 .mens-forte { font-weight: 600; }
 .mens-pagar { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed rgba(255, 255, 255, 0.15); }
 .mens-pendente { display: flex; flex-direction: column; gap: 6px; line-height: 1.4; }

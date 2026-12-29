@@ -18,7 +18,7 @@ import type { DadosEmailPostagem } from '../marketplace/compraEmailPostagem';
  * verificação de e-mail — sem validade: o link de um e-mail antigo continua
  * funcionando, que é o que a pessoa espera de "parar de receber".
  */
-export const CATEGORIAS_EMAIL: Record<string, { rotulo: string }> = {
+export const CATEGORIAS_EMAIL: Record<string, { rotulo: string; porque?: string }> = {
     repasses: { rotulo: 'repasses do grupo' },
     // 2026-12-11 (D125): o resultado da conferência do documento. Quem se
     // cadastra como entregador fecha o site e espera; o e-mail é o aviso que
@@ -27,6 +27,8 @@ export const CATEGORIAS_EMAIL: Record<string, { rotulo: string }> = {
     // 2026-12-20: o pedido foi postado — dados do pedido, código e link de
     // rastreio para quem comprou.
     postagem: { rotulo: 'postagem dos seus pedidos' },
+    // D178 (2026-12-27): entregas há 7 dias sem a nota exigida, para quem modera.
+    notas_atrasadas: { rotulo: 'notas fiscais atrasadas', porque: 'cuida da moderação' },
 };
 
 const b64url = (buf: Buffer) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -108,6 +110,7 @@ export class EmailAvisoService {
             url: aviso.url ? `${base}${aviso.url}` : null,
             descadastroUrl: `${base}/avisos/descadastrar?token=${encodeURIComponent(token)}`,
             categoriaRotulo: CATEGORIAS_EMAIL[aviso.categoria].rotulo,
+            porque: CATEGORIAS_EMAIL[aviso.categoria].porque,
         });
         return true;
     }

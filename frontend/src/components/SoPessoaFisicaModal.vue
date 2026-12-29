@@ -25,17 +25,19 @@ function sairDoGrupo() {
   <n-modal
     v-model:show="aberto"
     preset="card"
-    title="Só a pessoa física pode comprar"
+    title="Comprar no seu nome?"
     style="width: 92vw; max-width: 400px;"
     data-test="so-pessoa-fisica-modal"
   >
     <p style="margin: 0; line-height: 1.5;">
-      Você está atuando como <strong>{{ grupoContexto?.nome ?? 'um grupo' }}</strong>, e um grupo
-      não compra nem põe no carrinho. Saia do grupo para comprar no seu nome.
+      Você está usando o perfil de <strong>{{ grupoContexto?.nome ?? 'um grupo' }}</strong>.
+      Para comprar, mude para o seu perfil pessoal. Você continua no grupo.
     </p>
-    <n-space justify="end" style="margin-top: 16px;">
-      <n-button data-test="so-pessoa-fisica-fechar" @click="aberto = false">Agora não</n-button>
-      <n-button type="info" ghost data-test="so-pessoa-fisica-sair" @click="sairDoGrupo">Sair do grupo</n-button>
-    </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary data-test="so-pessoa-fisica-fechar" @click="aberto = false">Agora não</n-button>
+        <n-button type="primary" data-test="so-pessoa-fisica-sair" @click="sairDoGrupo">Usar meu perfil</n-button>
+      </div>
+    </template>
   </n-modal>
 </template>

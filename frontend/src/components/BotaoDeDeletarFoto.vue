@@ -63,10 +63,10 @@ export default defineComponent({
     return {
       handleConfirm() {
         dialog.warning({
-          title: 'Deletar Foto',
-          content: 'Tem certeza que quer deletar essa foto?',
-          positiveText: 'Sim',
-          negativeText: 'Não',
+          title: 'Excluir foto?',
+          content: 'A foto será removida do produto.',
+          positiveText: 'Excluir',
+          negativeText: 'Cancelar',
           draggable: true,
           onPositiveClick: () => {
             deletarFoto();

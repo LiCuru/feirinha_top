@@ -4,6 +4,8 @@
 // Parte do serviço de pedidos. O resto do sistema chama tudo por `CompraService`
 // (compraService.ts), que é a porta de entrada; não importe este arquivo direto.
 
+import { situacaoNaoRecebi } from './tetoVendasService';
+import { avisarModeracao } from '../security/avisoModeracaoService';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { FiscalService } from '../fiscal/fiscalService';
@@ -14,7 +16,6 @@ import { CompraBase } from './compraBase';
 import { CompraConsulta } from './compraConsulta';
 import { CompraPagamento } from './compraPagamento';
 import { CompraEmailPostagem } from './compraEmailPostagem';
-import { avisarModeracao } from '../security/avisoModeracaoService';
 import { reais } from '../../utils/dinheiro';
 
 // Por que uma entrega não foi feita (2026-11-13). O rótulo vai para a história
@@ -179,21 +180,8 @@ export class CompraEntrega {
             }
             await CompraPagamento.estamparLiberacao(id, tx);
         });
-        // 2026-12-22 (pedido dela): a moderação fica sabendo na hora que uma
-        // entrega saiu sem a nota exigida. O aviso não traz nome, documento nem
-        // valor (ele também vira push); o cartão "Vendas entregues sem a nota
-        // exigida", na fila de Usuários, mostra quem e quantas. Nunca lança.
-        // Suspender continua sendo decisão de quem modera, nunca automática.
-        if (motivoNotaAusente) {
-            await avisarModeracao({
-                tipo: 'moderacao_entrega_sem_nota',
-                titulo: 'Entrega sem a nota exigida',
-                corpo: 'Um pedido foi marcado como entregue sem a nota fiscal exigida. Veja na fila de Usuários.',
-                refTipo: 'compra',
-                refId: id,
-                createdBy: userId,
-            });
-        }
+        // A moderação só é avisada se a nota não aparecer em 7 dias (D178,
+        // 2026-12-27): ver fiscal/vendasSemNotaService.ts.
         const res = await CompraConsulta.getById(id, userId);
         // Despacho por transportadora (2026-12-13): quem vende entregou o
         // pacote à transportadora, não a quem comprou. O aviso diz "postado"
@@ -282,13 +270,15 @@ export class CompraEntrega {
     static async reverterStatus(id: string, userId: string) {
         const c = await prisma.compra.findUnique({ where: { id }, select: { id: true, status: true, usuario_vendedor_id: true, grupo_vendedor_id: true } });
         if (!c) throw new NotFoundError('Pedido');
+        // 2026-12-26: a entrega marcada POR ENGANO se desfaz, numa janela
+        // curta e com travas próprias (ver desfazerEntrega).
+        if (c.status === 'entregue') return CompraEntrega.desfazerEntrega(id, userId);
         // ALT-5: desfazer a BAIXA ('pago' → 'pending') é mexer no caixa, e é de
         // quem cuida do financeiro; as outras etapas continuam de quem vende.
         if (c.status === 'pago') await CompraBase.assertPodeMexerNaBaixa(c, userId);
         else await CompraBase.assertSeller(id, userId);
-        // 'entregue' NÃO se desfaz: a entrega é o gatilho do repasse e do
-        // relógio do arrependimento — voltar atrás reabriria dinheiro já em
-        // movimento. Erro na entrega vira disputa (não recebi / devolução).
+        // 'entregue' não passa por aqui (ver desfazerEntrega, acima): fora da
+        // janela do engano, erro na entrega vira disputa (não recebi / devolução).
         // 'pago' só se desfaz quando a baixa foi MANUAL (o vendedor confirmou
         // por engano); pago por webhook pertence ao PSP.
         const PREV: Record<string, string> = { pago: 'pending', separado: 'pago', conferido: 'separado' };
@@ -310,6 +300,96 @@ export class CompraEntrega {
         await CompraBase.notifyBuyers(
             id, userId, 'pedido_revertido', 'Etapa do pedido desfeita',
             `O vendedor desfez a última etapa — seu pedido voltou para "${ROTULO[prev] ?? prev}".`,
+        );
+        return res;
+    }
+
+    /** Quanto tempo depois de marcar a entrega ainda dá para desfazer o engano. */
+    static readonly DESFAZER_ENTREGA_MINUTOS = 30;
+
+    /**
+     * Desfaz uma entrega marcada POR ENGANO (2026-12-26, pedido dela).
+     *
+     * A entrega dispara três coisas: o prazo de arrependimento de quem comprou,
+     * a data de liberação do repasse e o aviso "pedido entregue". Por isso ela
+     * não se desfazia. Mas marcar é um toque numa lista de pedidos parecidos, e
+     * o engano deixava o pedido "entregue" sem ter sido, com aviso falso a quem
+     * comprou. Agora o engano se corrige, só enquanto TODAS estas travas valem:
+     *
+     *  1. no máximo 30 minutos desde a marcação (tempo de perceber o engano,
+     *     pouco para servir de manobra depois de uma reclamação);
+     *  2. nenhum repasse deste pedido foi pago;
+     *  3. quem comprou não pediu devolução, não marcou "não recebi" e não
+     *     avaliou o produto nem quem vende depois da marcação;
+     *  4. quem desfaz é quem pode marcar a entrega deste pedido;
+     *  5. não é despacho por transportadora: ali a "entrega" é a postagem, com
+     *     etiqueta e e-mail de rastreio já enviados.
+     *
+     * O pedido volta à etapa em que estava antes da entrega, a data de
+     * liberação do repasse é apagada (é regravada quando a entrega for marcada
+     * de novo) e quem comprou é avisado de que foi engano. O histórico guarda
+     * as duas linhas: a entrega e o desfazer, com quem fez cada uma.
+     */
+    private static async desfazerEntrega(id: string, userId: string) {
+        await CompraBase.assertPodeEntregar(id, userId);
+        const RECUSA = 'A entrega não pode mais ser desfeita';
+        const FORA = `${RECUSA} — se houve erro, trate pela devolução ou pelo "não recebi" de quem comprou`;
+        const prev = await prisma.$transaction(async (tx) => {
+            const c = await tx.compra.findUnique({
+                where: { id },
+                select: {
+                    status: true, frete_metodo: true, usuario_comprador_id: true,
+                    usuario_vendedor_id: true, grupo_vendedor_id: true,
+                    itens: { select: { post_id: true, nao_entregue: true } },
+                },
+            });
+            if (!c) throw new NotFoundError('Pedido');
+            if (c.status !== 'entregue') throw new ValidationError('O pedido mudou de etapa agora há pouco — atualize a tela e confira');
+            if (c.frete_metodo === 'correios') {
+                throw new ValidationError('A postagem não pode ser desfeita: a etiqueta já foi usada e quem comprou já recebeu o rastreio. Se houve erro, trate pela devolução');
+            }
+            const entrega = await tx.compraStatusEvento.findFirst({
+                where: { compra_id: id, acao: 'entregar', para_status: 'entregue' },
+                orderBy: { criado_em: 'desc' },
+                select: { criado_em: true, de_status: true },
+            });
+            if (!entrega) throw new ValidationError(FORA);
+            const limite = entrega.criado_em.getTime() + CompraEntrega.DESFAZER_ENTREGA_MINUTOS * 60_000;
+            if (Date.now() > limite) {
+                throw new ValidationError(`${RECUSA}: já passaram ${CompraEntrega.DESFAZER_ENTREGA_MINUTOS} minutos. Se houve erro, trate pela devolução ou pelo "não recebi" de quem comprou`);
+            }
+            if (await tx.repasse.count({ where: { compra_id: id } })) {
+                throw new ValidationError(`${RECUSA}: o repasse deste pedido já foi pago`);
+            }
+            if (c.itens.some((i) => i.nao_entregue) || await tx.compraDevolucaoItem.count({ where: { compra_id: id } })) {
+                throw new ValidationError(`${RECUSA}: quem comprou já abriu uma devolução ou informou que não recebeu`);
+            }
+            const [avaliouProduto, avaliouVendedor] = await Promise.all([
+                tx.avaliacaoProduto.count({
+                    where: { usuario_id: c.usuario_comprador_id, produto_id: { in: c.itens.map((i) => i.post_id) }, updated_at: { gte: entrega.criado_em } },
+                }),
+                tx.avaliacaoVendedor.count({
+                    where: {
+                        comprador_id: c.usuario_comprador_id, updated_at: { gte: entrega.criado_em },
+                        ...(c.grupo_vendedor_id ? { grupo_vendedor_id: c.grupo_vendedor_id } : { usuario_vendedor_id: c.usuario_vendedor_id }),
+                    },
+                }),
+            ]);
+            if (avaliouProduto || avaliouVendedor) throw new ValidationError(`${RECUSA}: quem comprou já avaliou este pedido`);
+
+            const antes = ['pago', 'separado', 'conferido'].includes(entrega.de_status ?? '') ? entrega.de_status as string : 'conferido';
+            // Só grava se o pedido AINDA está 'entregue' (dois toques, ou um
+            // pedido de devolução que entrou neste instante).
+            const { count } = await tx.compra.updateMany({ where: { id, status: 'entregue' }, data: { status: antes, liberacao_prevista: null } });
+            if (count === 0) throw new ValidationError('O pedido mudou de etapa agora há pouco — atualize a tela e confira');
+            await CompraBase.logEvento(tx, id, 'entregue', antes, 'reverter', userId, 'entrega marcada por engano');
+            return antes;
+        });
+        const res = await CompraConsulta.getById(id, userId);
+        const ROTULO: Record<string, string> = { pago: 'pagamento confirmado', separado: 'separado', conferido: 'conferido' };
+        await CompraBase.notifyBuyers(
+            id, userId, 'pedido_revertido', 'A entrega foi marcada por engano',
+            `Seu pedido tinha sido marcado como entregue por engano e voltou para "${ROTULO[prev] ?? prev}". Ele ainda não foi entregue; o prazo de arrependimento só começa quando a entrega for registrada de verdade.`,
         );
         return res;
     }
@@ -397,6 +477,46 @@ export class CompraEntrega {
             },
         });
         await CompraBase.notifySellers(compraId, compra.usuario_vendedor_id, userId, 'pedido_nao_entregue', 'Item não recebido', 'O comprador reportou um item como não entregue.');
+        return CompraConsulta.getById(compraId, userId);
+    }
+
+    /**
+     * "Não recebi" do pedido inteiro (D179). Avisa quem vende e a moderação, e
+     * vale também para o pedido pago e atrasado, em que a entrega nunca foi
+     * marcada. Fica registrado como evento; o status não muda.
+     */
+    static async naoRecebi(compraId: string, userId: string) {
+        const compra = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true },
+        });
+        if (!compra) throw new NotFoundError('Pedido');
+        await CompraBase.assertPodeAtuarComoComprador(compra, userId, 'gerenciar');
+        await prisma.$transaction(async (tx) => {
+            // Dois toques seguidos entram em fila: o segundo já acha a reclamação.
+            await tx.$queryRaw`SELECT id FROM compra WHERE id = ${compraId}::uuid FOR UPDATE`;
+            const c = await tx.compra.findUniqueOrThrow({
+                where: { id: compraId },
+                select: { status: true, frete_metodo: true, frete_prazo_dias: true, pagamento: { select: { paid_at: true } }, eventos: { orderBy: { criado_em: 'asc' }, select: { acao: true } } },
+            });
+            const s = situacaoNaoRecebi(c);
+            if (s.avisado) throw new ValidationError('A Feirinha Top já foi avisada deste pedido');
+            if (!s.pode) throw new ValidationError('Este pedido ainda está no prazo de entrega');
+            if (c.status === 'entregue') {
+                await tx.compraProduto.updateMany({
+                    where: { compra_id: compraId },
+                    data: { nao_entregue: true, nao_entregue_informado_por: userId, nao_entregue_informado_at: new Date(), nao_entregue_note: 'Não recebido' },
+                });
+            }
+            await CompraBase.logEvento(tx, compraId, c.status, c.status, 'nao_recebi', userId, null, null, compra.grupo_comprador_id);
+        });
+        await CompraBase.notifySellers(compraId, compra.usuario_vendedor_id, userId, 'pedido_nao_entregue', 'Pedido não recebido', 'Quem comprou avisou que não recebeu este pedido. A Feirinha Top também foi avisada.', true);
+        await avisarModeracao({
+            tipo: 'moderacao_nao_recebi',
+            titulo: 'Pedido não recebido',
+            corpo: 'Uma pessoa pagou e avisou que não recebeu o pedido. Veja em Vendas em aberto.',
+            refTipo: 'compra', refId: compraId, createdBy: userId,
+        });
         return CompraConsulta.getById(compraId, userId);
     }
 }

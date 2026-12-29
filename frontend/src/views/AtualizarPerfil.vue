@@ -57,35 +57,26 @@
                      "Público" — é o que as outras pessoas veriam. -->
                 <n-card v-if="!perfilVazio && slugDaVitrine && !profileLoading && !perfilPublico" class="perfil-card" size="small" data-test="meu-perfil-privado">
                     <p class="campo-explicacao" style="margin: 0;">
-                        Seu perfil está privado: as outras pessoas não o veem. Ligue
-                        <strong>Público</strong> aqui embaixo e ele aparece nesta tela como elas o veem.
+                        Ative <strong>Perfil público</strong> para ver como seu perfil aparece para outras pessoas.
                     </p>
                 </n-card>
                 <n-card v-if="!perfilVazio && !slugDaVitrine" class="perfil-card" size="small" data-test="meu-perfil-sem-slug">
-                    <p class="campo-explicacao" style="margin-top: 0;">
-                        Você ainda não tem um perfil porque ainda não definiu o seu <strong>@</strong>.
-                        Não precisa vender para ter um: defina o <strong>@</strong> em Configurações,
-                        ponha foto, nome e descrição, e o seu perfil aparece aqui como as outras
-                        pessoas o veem, caso ele esteja público.
-                    </p>
-                    <n-button type="info" ghost size="small" style="display: flex; width: max-content; margin: 50px auto 0;" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
+                    <n-space vertical align="center" :size="16">
+                        <p class="meu-perfil-sem-slug">
+                            Você ainda não tem um perfil porque ainda não definiu o seu <strong>@</strong>.
+                        </p>
+                        <n-button type="info" ghost size="small" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
+                    </n-space>
                 </n-card>
                 <!-- Público/privado também aqui (2026-11-26): é nesta aba que a
                      pessoa vê o perfil como os outros veem, então é aqui que ela
                      decide se os outros veem. Mesmo interruptor das Configurações. -->
                 <div v-if="!profileLoading && !perfilVazio" class="meu-perfil-privacidade" data-test="meu-perfil-privacidade">
-                    <n-switch
-                        :value="!!perfilPublico"
-                        :loading="togglingPublico"
-                        :disabled="togglingPublico"
-                        size="small"
-                        data-test="meu-perfil-publico"
-                        @update:value="togglePerfilPublico"
-                    >
-                        <template #checked>Público</template>
-                        <template #unchecked>Privado</template>
-                    </n-switch>
-                    <span>{{ perfilPublico ? 'Qualquer pessoa vê seu perfil' : 'Só você vê seu perfil' }}</span>
+                    <OpcaoPrivacidade
+                        tipo="pessoa" data-test="meu-perfil-publico"
+                        :value="perfilPublico" :sem-arroba="!slugDaVitrine"
+                        :loading="togglingPublico" @update:value="togglePerfilPublico"
+                    />
                 </div>
             </div>
             <!-- Ao ligar, a página recarrega e abre já com a vitrine; ao desligar, ela some na hora. -->
@@ -115,6 +106,7 @@
                 :editavel="true"
                 :salvando="identidadeSaving"
                 :slug-hint="`URL pública: ${ENDERECO_DO_SITE}/u/<seu-@>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres.`"
+                :perfil-publico="perfilPublico"
                 com-contatos
                 :whatsapps="whatsappsHeader"
                 :redes-sociais="sociaisHeader"
@@ -134,66 +126,23 @@
                 @alterar-publico="handleAlterarPublico"
                 @salvar-horario="onSalvarHorario"
             >
-                <!--
-                  Privacidade no canto superior direito do cabeçalho: é um
-                  estado da vitrine, então fica junto da identidade que ela
-                  publica, não numa seção à parte lá embaixo.
-                -->
                 <template #acoes>
-                    <n-switch
-                        :value="!!perfilPublico"
-                        :loading="togglingPublico"
-                        :disabled="togglingPublico"
-                        size="small"
+                    <OpcaoPrivacidade
+                        tipo="pessoa" data-test="perfil-publico"
+                        :value="perfilPublico" :sem-arroba="!slugDaVitrine"
+                        :loading="togglingPublico" :disabled="profileLoading"
                         @update:value="togglePerfilPublico"
-                    >
-                        <template #checked>Público</template>
-                        <template #unchecked>Privado</template>
-                    </n-switch>
-                    <span class="privacidade-hint">
-                        {{ perfilPublico ? 'Qualquer pessoa vê seu perfil' : 'Só você vê seu perfil' }}
-                    </span>
-                    <!-- 2026-10-31: os grupos e os anúncios feitos pelo grupo só
-                         aparecem no perfil com a autorização da pessoa. Nasce
-                         desligado. Interruptor, não campo digitado: salva na hora. -->
-                    <n-switch
-                        :value="!!perfilMostraGrupos"
-                        :loading="togglingMostraGrupos"
-                        :disabled="togglingMostraGrupos"
-                        size="small"
-                        class="mostra-grupos-switch"
+                    />
+                    <OpcaoPrivacidade
+                        tipo="grupos" data-test="perfil-mostra-grupos"
+                        :value="perfilMostraGrupos" :loading="togglingMostraGrupos" :disabled="profileLoading"
                         @update:value="togglePerfilMostraGrupos"
-                    >
-                        <template #checked>Grupos</template>
-                        <template #unchecked>Grupos</template>
-                    </n-switch>
-                    <span class="privacidade-hint">
-                        {{ perfilMostraGrupos
-                            ? 'Seu perfil mostra seus grupos e os anúncios que você faz por eles'
-                            : 'Seu perfil não mostra seus grupos nem os anúncios feitos por eles' }}
-                    </span>
-                    <!-- 2026-12-05 (D116): os anúncios pessoais entram no catálogo
-                         que outras feirinhas leem. Nasce ligado; só aparece com a
-                         federação ligada no servidor. Interruptor: salva na hora. -->
-                    <template v-if="federacao">
-                        <n-switch
-                            :value="anunciosViajam"
-                            :loading="togglingViajam"
-                            :disabled="togglingViajam"
-                            size="small"
-                            class="mostra-grupos-switch"
-                            data-test="anuncios-viajam"
-                            @update:value="toggleAnunciosViajam"
-                        >
-                            <template #checked>Outras feirinhas</template>
-                            <template #unchecked>Outras feirinhas</template>
-                        </n-switch>
-                        <span class="privacidade-hint" data-test="anuncios-viajam-hint">
-                            {{ anunciosViajam
-                                ? 'Seus anúncios podem aparecer em outras feirinhas; a venda continua aqui'
-                                : 'Seus anúncios aparecem só nesta feirinha' }}
-                        </span>
-                    </template>
+                    />
+                    <OpcaoPrivacidade
+                        v-if="federacao" tipo="anuncios" data-test="anuncios-viajam"
+                        :value="anunciosViajam" :loading="togglingViajam" :disabled="profileLoading"
+                        @update:value="toggleAnunciosViajam"
+                    />
                 </template>
             </PerfilHeader>
         </div>
@@ -211,16 +160,16 @@
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
-                <n-space vertical size="medium">
-                    <div class="grupo-campo-titulo sem-topo">Delivery</div>
+                <div class="campos-perfil">
+                    <h3 class="grupo-campo-titulo sem-topo">Entrega local</h3>
                     <!-- Caixas e cidades gravam NA HORA (2026-10-10); a taxa grava
                          ao sair do campo, no Enter e no botão "Salvar"
                          (2026-10-25; máscara de centavos em 2026-11-27). Ver gravarEntrega. -->
                     <n-checkbox v-model:checked="entregaForm.local_ativa" data-test="entrega-local-ativa" @update:checked="onLocalAtiva">
-                        Faço Delivery
+                        Faço entregas locais
                     </n-checkbox>
-                    <n-form-item v-if="entregaForm.local_ativa" label="Taxa do Delivery" :show-feedback="false">
-                        <div class="campo-com-salvar">
+                    <n-form-item v-if="entregaForm.local_ativa" label="Taxa fixa de entrega" :show-feedback="false">
+                        <div class="campo-com-salvar taxa-entrega">
                             <!-- Máscara de centavos (vírgula fixa, teclado numérico
                                  no celular, sem botões + e −). Grava ao sair do
                                  campo, no Enter ou no "Salvar". -->
@@ -242,17 +191,15 @@
                     <DeliveryPorKm v-if="entregaForm.local_ativa" :inicial="kmValorSalvo" :taxa="taxaSalva" @salvo="(v: number | null) => { kmValorSalvo = v }" />
                     <!-- As cidades gravam NA HORA, a cada tag marcada ou tirada
                          (onCidadesEntrega) — não dependem do botão lá embaixo. -->
-                    <n-form-item v-if="entregaForm.local_ativa" label="Cidades onde eu entrego" :show-feedback="false">
+                    <n-form-item v-if="entregaForm.local_ativa" label="Outras cidades onde entrego" :show-feedback="false">
                         <EntregaCidadesPicker
                             :model-value="entregaForm.cidades"
-                            data-test="entrega-cidades"
+                            placeholder="Cidade/UF" data-test="entrega-cidades"
                             @update:model-value="onCidadesEntrega"
                         />
                     </n-form-item>
                     <p v-if="entregaForm.local_ativa" class="campo-explicacao">
-                        Além do seu próprio município (do seu endereço). O comprador só vê
-                        o Delivery se estiver numa delas. As cidades são salvas
-                        na hora, ao marcar ou tirar uma.
+                        Sua cidade já está incluída. As alterações são salvas na hora.
                     </p>
 
                     <!-- D117 (2026-12-05): o despacho só existe pela conta do
@@ -260,27 +207,25 @@
                          com ela conectada (desligar é sempre possível). -->
                     <!-- id: o aviso do card da venda (nota anexada num pedido
                          cotado sem seguro) traz a pessoa para cá, já rolado. -->
-                    <div id="melhor-envio" tabindex="-1" class="grupo-campo-titulo">Despacho por transportadora</div>
+                    <h3 id="melhor-envio" tabindex="-1" class="grupo-campo-titulo">Envio por transportadora</h3>
                     <MelhorEnvioConta @estado="onEstadoMelhorEnvio" />
                     <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado || (!melhorEnvio.conectada && !entregaForm.correios)" data-test="entrega-correios" @update:checked="onCorreios">
-                        Oferecer envio de produtos não perecíveis
+                        Enviar produtos não perecíveis
                     </n-checkbox>
-                    <p v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" class="campo-explicacao" data-test="despacho-indisponivel">
-                        Esta feirinha ainda não oferece envio por transportadora.
-                    </p>
-                    <p v-else-if="melhorEnvio.carregado && !melhorEnvio.conectada" class="campo-explicacao" data-test="despacho-sem-conta">
-                        Conecte sua conta do Melhor Envio e depois marque esta opção.
-                    </p>
-                    <!-- D112: quem vende só com CPF pode despachar; a tela avisa do risco. -->
-                    <p v-if="correiosBloqueado" class="campo-explicacao">
-                        Para ativar o envio, preencha o <strong>Cadastro fiscal</strong>.
-                    </p>
-                    <p v-else-if="despachoSemNota" class="campo-explicacao" data-test="despacho-sem-nota">
-                        <strong>Vende só com CPF?</strong> A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
-                        Sem nota, o pedido não pode ser despachado e precisa ser reembolsado.
-                    </p>
-                    <p v-else-if="!correiosBloqueado" class="campo-explicacao" data-test="despacho-com-nota">
-                        A etiqueta do despacho só é gerada com a nota fiscal anexada ao pedido.
+                    <AvisoConfiguracao v-if="melhorEnvio.carregado && !melhorEnvio.disponivel" data-test="despacho-indisponivel">
+                        Envio por transportadora indisponível nesta feirinha.
+                    </AvisoConfiguracao>
+                    <AvisoConfiguracao v-else-if="correiosBloqueado || faltaConectarEnvio"
+                        tipo="alerta" tom="atencao" :data-test="faltaConectarEnvio ? 'despacho-sem-conta' : undefined">
+                        <template v-if="correiosBloqueado && faltaConectarEnvio">Para enviar, complete o <strong>cadastro fiscal</strong> e conecte o <strong>Melhor Envio</strong>.</template>
+                        <template v-else-if="correiosBloqueado">Complete o <strong>cadastro fiscal</strong> para enviar.</template>
+                        <template v-else>Conecte o <strong>Melhor Envio</strong> para enviar.</template>
+                    </AvisoConfiguracao>
+                    <AvisoConfiguracao v-if="despachoSemNota && !correiosBloqueado" tom="atencao" tipo="fiscal" data-test="despacho-sem-nota">
+                        Sem nota fiscal, você não consegue gerar a etiqueta e precisa reembolsar o pedido.
+                    </AvisoConfiguracao>
+                    <p v-else-if="!correiosBloqueado && melhorEnvio.disponivel" class="campo-explicacao" data-test="despacho-com-nota">
+                        Anexe a nota fiscal ao pedido para gerar a etiqueta.
                     </p>
 
                     <!-- Seguro do despacho: sempre ligado desde a D158 (todo
@@ -293,23 +238,21 @@
                             data-test="entrega-seguro"
                             @update:checked="onSeguro"
                         >
-                            Incluir seguro no valor dos produtos
+                            Incluir seguro no frete
                         </n-checkbox>
                         <AvisoSeguroEnvio :obrigatorio="seguroObrigatorio" :ativo="entregaForm.seguro" />
                     </template>
 
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
                          (seu município + as cidades declaradas). -->
-                    <div class="grupo-campo-titulo">Retirada no local</div>
+                    <h3 class="grupo-campo-titulo">Retirada no local</h3>
                     <n-checkbox v-model:checked="entregaForm.retirada" data-test="entrega-retirada" @update:checked="onRetirada">
-                        Aceito retirada no local (o comprador busca no meu endereço)
+                        Aceito retirada no meu endereço
                     </n-checkbox>
-                    <p v-if="entregaForm.retirada" class="campo-explicacao">
-                        Sem frete, para compradores do seu município e das cidades que
-                        você atende. Seu endereço aparece para o comprador na hora de
-                        escolher a entrega.
-                    </p>
-                </n-space>
+                    <AvisoConfiguracao v-if="entregaForm.retirada" tipo="local">
+                        Retirada grátis para quem mora nas cidades atendidas. O comprador vê <strong>seu endereço</strong> ao escolher a entrega.
+                    </AvisoConfiguracao>
+                </div>
             </n-card>
         </div>
 
@@ -318,44 +261,44 @@
           O que você precisa para RECEBER. Sem "Comissão do grupo": a divisão
           por comissão é do grupo, não de uma pessoa.
         -->
-        <div class='container'>
+        <section class="container pix-vendas" aria-labelledby="financeiro">
             <TituloSecaoPerfil secao="financeiro" />
-        </div>
-        <div class='container'>
             <n-card class="perfil-card" size="small">
-                <n-space vertical size="medium">
+                <div class="campos-perfil">
                     <!--
                       Ser vendedor é a aprovação da moderação (Tier 0), não um
                       campo: ligar abre o pedido; já aprovado, o switch fica
                       travado — quem revoga é a moderação.
                     -->
                     <div class="vendedor-toggle">
+                        <div>
+                            <h3 class="grupo-campo-titulo sem-topo">Vender na Feirinha</h3>
+                            <p v-if="vendedorAprovado" class="situacao-venda autorizada">
+                                <CheckmarkCircleOutline aria-hidden="true" /> Você já pode vender.
+                            </p>
+                            <p v-else-if="vendedorPendente" class="situacao-venda">Pedido em análise</p>
+                            <p v-else-if="vendedorFaltaDocumento" class="situacao-venda">Falta enviar um documento</p>
+                            <p v-else-if="vendedorRecusado" class="situacao-venda recusada">
+                                {{ vendedorSolicitacao?.status === 'revogada' ? 'Autorização revogada' : 'Pedido recusado' }}
+                            </p>
+                            <p v-else-if="!vendedorInscricaoFechada" class="situacao-venda neutra">Ative para pedir autorização.</p>
+                        </div>
                         <n-switch
+                            aria-label="Vender na Feirinha"
                             :value="vendedorAprovado"
                             :disabled="vendedorAprovado || vendedorPendente || vendedorInscricaoFechada"
                             data-test="vendedor-switch"
                             @update:value="onToggleVendedor"
-                        >
-                            <template #checked>Vendedor</template>
-                            <template #unchecked>Não vendedor</template>
-                        </n-switch>
-                        <n-tag v-if="vendedorInscricaoFechada" size="small" data-test="vendedor-inscricao-fechada">fase de teste</n-tag>
-                        <n-tag v-else-if="vendedorPendente" type="warning" size="small">em análise</n-tag>
-                        <n-tag v-else-if="vendedorFaltaDocumento" type="warning" size="small">falta um documento</n-tag>
-                        <n-tag v-else-if="vendedorRecusado" type="error" size="small">
-                            {{ vendedorSolicitacao?.status === 'revogada' ? 'revogado' : 'recusado' }}
-                        </n-tag>
+                        />
                     </div>
-                    <AvisoVendaEmTeste v-if="vendedorInscricaoFechada" com-titulo />
-                    <p v-else class="campo-explicacao" style="text-align: center;">
-                        {{ vendedorStatusTexto }}
-                    </p>
+                    <AvisoVendaEmTeste v-if="vendedorInscricaoFechada" compacto data-test="vendedor-inscricao-fechada" />
+                    <template v-else-if="vendedorFaltaDocumento || vendedorRecusado">
+                        <p v-if="vendedorDetalhe" class="campo-explicacao">{{ vendedorDetalhe }}</p>
+                        <n-button type="primary" size="small" data-test="vendedor-retomar" @click="showVendedorAutorizacao = true">
+                            {{ vendedorFaltaDocumento ? 'Ver pedido e enviar documento' : 'Enviar novo pedido' }}
+                        </n-button>
+                    </template>
 
-                    <!-- Dados financeiros (2026-10-10): o CPF grava quando fica
-                         válido (11 dígitos certos); o tipo de chave, ao escolher.
-                         CPF e chave PIX têm botão "Salvar" (2026-10-25) — sem ele,
-                         a chave só gravava no Enter e quem não sabia perdia o que
-                         digitou. Enter continua valendo. -->
                     <n-form-item label="CPF" :show-feedback="false">
                         <div class="campo-com-salvar">
                             <!-- Máscara 000.000.000-00 enquanto digita (InputCpf). -->
@@ -369,12 +312,13 @@
                             <n-button v-if="!cpfTravado" strong size="small" type="primary" :disabled="somenteDigitos(recebForm.cpf) === cpfSalvo" data-test="receb-cpf-salvar" @click="salvarCpf">Salvar</n-button>
                         </div>
                     </n-form-item>
-                    <p v-if="cpfErro" class="campo-explicacao campo-erro" data-test="receb-cpf-erro">{{ cpfErro }}</p>
+                    <AvisoConfiguracao v-if="cpfErro" tipo="alerta" tom="erro" data-test="receb-cpf-erro">{{ cpfErro }}</AvisoConfiguracao>
                     <!-- D106: com venda em análise ou aprovada, o CPF só muda por
                          pedido à moderação — o bloco abaixo trava o campo e
                          oferece o pedido de correção. -->
                     <CpfCorrecao @travado="(v: boolean) => { cpfTravado = v }" />
-                    <n-form-item label="Tipo de chave PIX" :show-feedback="false">
+                    <h3 class="grupo-campo-titulo">Receber por Pix</h3>
+                    <n-form-item label="Tipo de chave" :show-feedback="false">
                         <!-- Tipo e chave gravam juntos no "Salvar" da chave. -->
                         <n-select
                             v-model:value="recebForm.pix_key_type"
@@ -384,23 +328,23 @@
                             data-test="pix-tipo"
                         />
                     </n-form-item>
-                    <n-form-item label="Chave PIX" :show-feedback="false">
+                    <n-form-item label="Chave Pix" :show-feedback="false">
                         <div class="campo-com-salvar">
                             <!-- CPF, CNPJ e telefone: teclado numérico e máscara
                                  conforme o tipo escolhido (InputChavePix). -->
                             <InputChavePix
                                 v-model:value="recebForm.pix_key"
                                 :tipo="recebForm.pix_key_type"
-                                placeholder="A chave que recebe suas vendas"
+                                placeholder="Chave para receber as vendas"
                                 data-test="receb-pix-key"
                                 @keydown.enter.prevent="salvarPixKey"
                             />
                             <n-button strong size="small" type="primary" :disabled="!pixMudou" data-test="receb-pix-key-salvar" @click="salvarPixKey">Salvar</n-button>
                         </div>
                     </n-form-item>
-                </n-space>
+                </div>
             </n-card>
-        </div>
+        </section>
 
         <!--
           ── Cadastro fiscal ──
@@ -414,25 +358,14 @@
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
-                <n-alert
-                    v-if="vendedorAprovado && cadastroFiscal && !cadastroFiscal.respondido"
-                    type="warning"
-                    :show-icon="false"
-                    style="margin-bottom: 10px;"
-                >
-                    <!-- O que a pessoa precisa saber: o que falta, o que isso trava e
-                         até quando (grace). Sem jargão ("cadastro fiscal" sozinho não
-                         diz nada) e sem listar travas que não existem. -->
-                    <strong>Falta uma resposta: qual documento você tem?</strong>
-                    Sem ela, você não consegue publicar anúncio novo nem ligar o despacho por transportadora.
+                <AvisoConfiguracao v-if="vendedorAprovado && cadastroFiscal && !cadastroFiscal.respondido"
+                    tipo="fiscal" tom="atencao" class="antes-do-campo">
+                    Complete o cadastro para anunciar e enviar por transportadora.
                     <template v-if="graceAteTexto">
-                        Seus anúncios atuais continuam no ar e você tem até <strong>{{ graceAteTexto }}</strong> para responder.
+                        Seus anúncios continuam no ar. Responda até <strong>{{ graceAteTexto }}</strong>.
                     </template>
-                    <template v-else>
-                        Marque uma das opções abaixo e informe o documento. Para vender é preciso ter MEI, Inscrição Estadual ou CNPJ.
-                    </template>
-                </n-alert>
-                <div class="grupo-campo-titulo sem-topo">Qual destes você tem?</div>
+                </AvisoConfiguracao>
+                <h3 class="grupo-campo-titulo sem-topo">Qual documento você tem?</h3>
                 <CadastroFiscalForm
                     endpoint="/auth/perfil/cadastro-fiscal"
                     :inicial="cadastroFiscal"
@@ -469,7 +402,31 @@
             <TituloSecaoPerfil secao="senha" />
         </div>
         <div class='container'>
-            <n-card class="senha-card" size="small">
+            <!-- D166: quem entrou pelo Google e nunca cadastrou senha cadastra
+                 aqui. O servidor pede o código mandado ao e-mail da conta. -->
+            <n-card v-if="!temSenha" class="senha-card" size="small" data-test="cadastrar-senha">
+                <n-space vertical :size="12">
+                    <AvisoConfiguracao tipo="senha" tom="sucesso"><strong>Cadastre sua senha</strong> se você entrou pelo Google</AvisoConfiguracao>
+                    <n-input
+                        v-model:value="novaSenhaCadastro.novaSenha" type="password" show-password-on="click"
+                        placeholder="Nova senha"
+                        :maxlength="128" :disabled="cadastrandoSenha" autocomplete="new-password"
+                    />
+                    <p class="campo-explicacao">{{ dicaSenha }}</p>
+                    <n-input
+                        v-model:value="novaSenhaCadastro.confirmar" type="password" show-password-on="click"
+                        placeholder="Repita a senha" :maxlength="128" :disabled="cadastrandoSenha"
+                        autocomplete="new-password" @keyup.enter="cadastrarSenha"
+                    />
+                    <n-text v-if="erroSenhaCadastro" type="error">{{ erroSenhaCadastro }}</n-text>
+                    <n-space justify="center">
+                        <n-button type="primary" :loading="cadastrandoSenha" :disabled="!novaSenhaCadastro.novaSenha || !novaSenhaCadastro.confirmar" @click="cadastrarSenha">
+                            Cadastrar senha
+                        </n-button>
+                    </n-space>
+                </n-space>
+            </n-card>
+            <n-card v-else class="senha-card" size="small">
                 <n-form
                     ref="passwordFormRef"
                     :model="passwordData"
@@ -492,11 +449,12 @@
                             v-model:value="passwordData.novaSenha"
                             type="password"
                             show-password-on="click"
-                            placeholder="Mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo"
+                            placeholder="Nova senha"
                             :maxlength="128"
                             :disabled="passwordSaving"
                         />
                     </n-form-item>
+                    <p class="campo-explicacao dica-senha">{{ dicaSenha }}</p>
                     <n-form-item label="Confirme a nova senha" path="confirmarNovaSenha">
                         <n-input
                             v-model:value="passwordData.confirmarNovaSenha"
@@ -527,134 +485,53 @@
             <TituloSecaoPerfil secao="duas-etapas" />
         </div>
 
-        <!-- Mobile (celular) 2FA card -->
-        <div class='container'>
+        <div class="container">
             <n-card class="twofa-card" size="small">
-                <template #header>2FA via celular (aplicativo autenticador)</template>
                 <n-spin v-if="statusLoading" />
-
                 <template v-else>
-                    <n-space class="twofa-status-row" vertical align="center" justify="center" style="gap: 12px;">
-                        <n-space class="twofa-status-info" align="center" justify="center">
-                            <n-tag :type="mobileEnabled ? 'success' : 'warning'" size="large">
-                                {{ mobileEnabled ? '2FA via celular ativado' : '2FA via celular desativado' }}
-                            </n-tag>
-                            <!-- Exigência ligada por quem concedeu acesso administrativo
-                                 (mobile_required): o login só aceita o aplicativo. -->
-                            <n-tag v-if="mobileRequired" type="error" size="small" round data-test="twofa-obrigatorio">
-                                obrigatório para a sua conta
-                            </n-tag>
-                            <n-text v-if="mobileEnabled" depth="3">
-                                {{ backupCodesRemaining }} código(s) de backup restante(s)
-                            </n-text>
-                        </n-space>
-                        <n-space class="twofa-status-actions" justify="center">
-                            <n-button
-                                v-if="!mobileEnabled"
-                                type="primary"
-                                size="small"
-                                :loading="actionLoading"
-                                @click="startSetup"
-                            >
-                                Ativar 2FA via celular
-                            </n-button>
+                    <div class="metodo">
+                        <div class="metodo-topo">
+                            <h3 class="grupo-campo-titulo sem-topo">Aplicativo autenticador</h3>
+                            <n-tag size="small" round :type="mobileEnabled ? 'success' : 'default'">{{ mobileEnabled ? 'Ativo' : 'Inativo' }}</n-tag>
+                            <n-tag v-if="mobileRequired" type="warning" size="small" round data-test="twofa-obrigatorio">Obrigatório</n-tag>
+                        </div>
+                        <AvisoConfiguracao v-if="mobileRequired || mobileEnabled" tipo="seguro"
+                            :tom="mobileRequired ? 'atencao' : 'sucesso'" :data-test="mobileRequired ? 'twofa-obrigatorio-aviso' : undefined">
+                            <p v-if="mobileRequired">Para administrar, use o código do aplicativo ao entrar.</p>
+                            <p v-if="mobileEnabled">Guarde os códigos de backup caso perca o celular.</p>
+                        </AvisoConfiguracao>
+                        <p v-else class="campo-explicacao">Confirme o login com um código gerado no celular.</p>
+                        <p v-if="mobileEnabled" class="campo-explicacao">
+                            {{ backupCodesRemaining }} {{ backupCodesRemaining === 1 ? 'código de backup disponível' : 'códigos de backup disponíveis' }}
+                        </p>
+                        <div class="metodo-acoes">
+                            <n-button v-if="!mobileEnabled" type="primary" size="small" :loading="actionLoading" @click="startSetup">Ativar aplicativo</n-button>
                             <template v-else>
-                                <n-button
-                                    size="small"
-                                    :loading="actionLoading"
-                                    @click="startRegenBackup"
-                                >
-                                    Gerar novos códigos de backup
-                                </n-button>
-                                <n-button
-                                    type="error"
-                                    size="small"
-                                    :loading="actionLoading"
-                                    @click="startDisable"
-                                >
-                                    Desativar 2FA via celular
-                                </n-button>
+                                <n-button size="small" :loading="actionLoading" @click="startRegenBackup">Gerar novos códigos de backup</n-button>
+                                <n-button type="error" secondary size="small" :loading="actionLoading" @click="startDisable">Desativar aplicativo</n-button>
                             </template>
-                        </n-space>
-                    </n-space>
-
-                    <n-alert v-if="mobileRequired" type="warning" style="margin-top: 14px" :show-icon="false" data-test="twofa-obrigatorio-aviso">
-                        <n-text>
-                            Sua conta tem acesso administrativo, por isso o aplicativo autenticador é
-                            <strong>obrigatório</strong>: é o único segundo fator que o login aceita. O código
-                            por e-mail não vale para esta conta, mesmo que esteja ativado abaixo.
-                        </n-text>
-                    </n-alert>
-                    <n-alert v-if="mobileEnabled" type="info" style="margin-top: 14px" :show-icon="false">
-                        <n-text>
-                            O 2FA via celular protege sua conta mesmo que sua senha seja comprometida.
-                            Guarde seus códigos de backup em local seguro — eles permitem acesso de emergência caso perca o dispositivo autenticador.
-                        </n-text>
-                    </n-alert>
-                </template>
-            </n-card>
-        </div>
-
-        <!-- Email 2FA card — `margin-top` adds extra breathing room above so
-             this card reads as a sibling option to the celular 2FA card above
-             it, not a continuation of it. (The `.container`'s own
-             `margin-bottom` already gives a small gap, but the two cards belong
-             to the same "Autenticação em dois fatores" section heading, so a
-             larger break makes the separation visible.) -->
-        <div class='container' style="margin-top: 1.5rem;">
-            <n-card class="twofa-card" size="small">
-                <template #header>2FA via email</template>
-                <n-spin v-if="statusLoading" />
-
-                <template v-else>
-                    <n-space class="twofa-status-row" vertical align="center" justify="center" style="gap: 12px;">
-                        <n-space class="twofa-status-info" align="center" justify="center">
-                            <n-tag :type="emailEnabled ? 'success' : 'warning'" size="large">
-                                {{ emailEnabled ? '2FA via email ativado' : '2FA via email desativado' }}
+                        </div>
+                    </div>
+                    <div class="metodo">
+                        <div class="metodo-topo">
+                            <h3 class="grupo-campo-titulo sem-topo">Código por e-mail</h3>
+                            <n-tag size="small" round :type="emailEnabled && !mobileRequired ? 'success' : 'default'">
+                                {{ emailEnabled ? (mobileRequired ? 'Pausado' : 'Ativo') : 'Inativo' }}
                             </n-tag>
-                        </n-space>
-                        <n-space class="twofa-status-actions" justify="center">
-                            <n-button
-                                v-if="!emailEnabled"
-                                type="primary"
-                                size="small"
-                                :loading="emailActionLoading"
-                                @click="startEnableEmail"
-                            >
-                                Ativar 2FA via email
-                            </n-button>
-                            <n-button
-                                v-else
-                                type="error"
-                                size="small"
-                                :loading="emailActionLoading"
-                                @click="startDisableEmail"
-                            >
-                                Desativar 2FA via email
-                            </n-button>
-                        </n-space>
-                    </n-space>
-
-                    <!-- Com o aplicativo obrigatório, o servidor tira o e-mail da lista de
-                         métodos do login (metodosDeSegundoFator). A configuração fica
-                         guardada; dizer isso aqui evita "ativei e o login não oferece". -->
-                    <n-alert v-if="emailEnabled && mobileRequired" type="warning" style="margin-top: 14px" :show-icon="false" data-test="twofa-email-suspenso">
-                        <n-text>
-                            Enquanto o aplicativo autenticador for obrigatório para a sua conta, o código por
-                            e-mail fica <strong>desativado no login</strong>. A configuração continua guardada e
-                            volta a valer se a exigência for retirada.
-                        </n-text>
-                    </n-alert>
-                    <n-alert v-else-if="emailEnabled" type="info" style="margin-top: 14px" :show-icon="false">
-                        <n-text>
-                            A cada login será enviado um código de verificação para o seu email cadastrado.
-                        </n-text>
-                    </n-alert>
-                    <n-alert v-else type="default" style="margin-top: 14px" :show-icon="false">
-                        <n-text depth="3">
-                            Ao ativar, um código será enviado ao seu email em cada login. Não é necessário aplicativo autenticador.
-                        </n-text>
-                    </n-alert>
+                        </div>
+                        <AvisoConfiguracao v-if="mobileRequired" tipo="email" tom="atencao" :data-test="emailEnabled ? 'twofa-email-suspenso' : undefined">
+                            Com o aplicativo obrigatório, o login não aceita códigos por e-mail.
+                            <template v-if="emailEnabled">Sua escolha fica salva.</template>
+                        </AvisoConfiguracao>
+                        <AvisoConfiguracao v-else-if="emailEnabled" tipo="email" tom="sucesso">
+                            A cada login, você recebe um <strong>código por e-mail</strong>.
+                        </AvisoConfiguracao>
+                        <p v-else class="campo-explicacao">Receba um código por e-mail a cada login.</p>
+                        <div class="metodo-acoes">
+                            <n-button v-if="!emailEnabled" type="primary" size="small" :loading="emailActionLoading" @click="startEnableEmail">Ativar por e-mail</n-button>
+                            <n-button v-else type="error" secondary size="small" :loading="emailActionLoading" @click="startDisableEmail">Desativar por e-mail</n-button>
+                        </div>
+                    </div>
                 </template>
             </n-card>
         </div>
@@ -663,7 +540,7 @@
         <n-modal v-model:show="showSetupPasswordModal" :mask-closable="false" :closable="false">
             <n-card style="width: 400px" title="Confirmar identidade" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="large">
-                    <n-text depth="3">Confirme sua senha para começar a configuração do 2FA.</n-text>
+                    <n-text depth="3">Digite sua senha para configurar o aplicativo.</n-text>
                     <n-form ref="setupPasswordFormRef" :model="setupPasswordData" :rules="setupPasswordRules" @submit.prevent="confirmSetupPassword">
                         <n-form-item label="Sua senha" path="senha">
                             <n-input
@@ -676,24 +553,25 @@
                         </n-form-item>
                     </n-form>
                     <n-alert v-if="setupPasswordError" type="error" :title="setupPasswordError" closable @close="setupPasswordError = null" />
-                    <n-space justify="end">
-                        <n-button :disabled="setupPasswordLoading" @click="showSetupPasswordModal = false; setupPasswordData.senha = ''; setupPasswordError = null">Cancelar</n-button>
-                        <n-button type="primary" :loading="setupPasswordLoading" @click="confirmSetupPassword">Continuar</n-button>
-                    </n-space>
                 </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="setupPasswordLoading" @click="showSetupPasswordModal = false; setupPasswordData.senha = ''; setupPasswordError = null">Cancelar</n-button>
+                  <n-button type="primary" :loading="setupPasswordLoading" @click="confirmSetupPassword">Continuar</n-button>
+                </div>
+              </template>
             </n-card>
         </n-modal>
 
         <!-- ── Modal: Ativar 2FA — passo 1: QR code ── -->
         <n-modal v-model:show="showSetupModal" :mask-closable="false" :closable="false">
-            <n-card style="width: 480px" title="Ativar autenticação em dois fatores" :bordered="false" size="huge" role="dialog" aria-modal="true">
+            <n-card style="width: 480px" title="Ativar aplicativo autenticador" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-spin v-if="setupLoading" style="display: flex; justify-content: center; padding: 24px;" />
 
                 <template v-else-if="setupStep === 'qr'">
                     <n-space vertical size="large">
                         <n-text>
-                            Escaneie o QR code abaixo com o seu aplicativo autenticador
-                            (Google Authenticator, Authy, etc.).
+                            Escaneie o QR Code com o aplicativo autenticador.
                         </n-text>
 
                         <div style="display: flex; justify-content: center;">
@@ -710,19 +588,19 @@
                             </n-collapse-item>
                         </n-collapse>
 
-                        <n-space justify="end">
-                            <n-button :disabled="setupLoading" @click="cancelSetup">Cancelar</n-button>
-                            <n-button type="primary" @click="setupStep = 'verify'">
-                                Já escaneei — verificar código
-                            </n-button>
-                        </n-space>
+                        <div class="acoes-confirmacao">
+                          <n-button secondary :disabled="setupLoading" @click="cancelSetup">Cancelar</n-button>
+                          <n-button type="primary" @click="setupStep = 'verify'">
+                              Já escaneei — verificar código
+                          </n-button>
+                        </div>
                     </n-space>
                 </template>
 
                 <template v-else-if="setupStep === 'verify'">
                     <n-space vertical size="large">
                         <n-text>
-                            Digite o código de 6 dígitos exibido no seu aplicativo para confirmar que o 2FA foi configurado corretamente.
+                            Digite os 6 números que aparecem no aplicativo.
                         </n-text>
                         <n-form ref="verifyFormRef" :model="verifyData" :rules="codeRules" @submit.prevent="confirmSetup">
                             <n-form-item label="Código do aplicativo" path="code">
@@ -730,28 +608,26 @@
                                     v-model:value="verifyData.code"
                                     placeholder="000000"
                                     maxlength="6"
+                                    :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }"
                                     @keyup.enter="confirmSetup"
                                 />
                             </n-form-item>
                         </n-form>
                         <n-alert v-if="setupError" type="error" :title="setupError" closable @close="setupError = null" />
-                        <n-space justify="end">
-                            <n-button @click="setupStep = 'qr'">Voltar</n-button>
-                            <n-button type="primary" :loading="setupLoading" @click="confirmSetup">Ativar 2FA</n-button>
-                        </n-space>
+                        <div class="acoes-confirmacao">
+                          <n-button secondary @click="setupStep = 'qr'">Voltar</n-button>
+                          <n-button type="primary" :loading="setupLoading" @click="confirmSetup">Ativar aplicativo</n-button>
+                        </div>
                     </n-space>
                 </template>
 
                 <template v-else-if="setupStep === 'done'">
                     <n-space vertical size="large">
-                        <n-result status="success" title="2FA ativado com sucesso!" />
+                        <n-result status="success" title="Aplicativo ativado!" />
 
-                        <n-alert type="warning" title="Salve seus códigos de backup agora">
-                            <n-text>
-                                Se você perder acesso ao seu aplicativo autenticador, precisará desses códigos para entrar na sua conta.
-                                Guarde-os em local seguro — eles <n-text strong>não serão exibidos novamente</n-text>.
-                            </n-text>
-                        </n-alert>
+                        <AvisoConfiguracao tipo="alerta" tom="atencao" titulo="Salve os códigos de backup agora">
+                            Se perder o celular, use um deles para entrar. <strong>Eles só aparecem uma vez.</strong>
+                        </AvisoConfiguracao>
 
                         <n-card size="small" style="background: #1a1a2e;">
                             <n-grid :cols="2" :x-gap="8" :y-gap="4">
@@ -766,7 +642,7 @@
                         </n-button>
 
                         <n-space justify="end">
-                            <n-button type="primary" @click="closeSetup">Já salvei meus códigos — fechar</n-button>
+                            <n-button type="primary" @click="closeSetup">Já salvei os códigos</n-button>
                         </n-space>
                     </n-space>
                 </template>
@@ -775,12 +651,11 @@
 
         <!-- ── Modal: Desativar 2FA ── -->
         <n-modal v-model:show="showDisableModal" :mask-closable="false" :closable="false">
-            <n-card style="width: 400px" title="Desativar autenticação em dois fatores" :bordered="false" size="huge" role="dialog" aria-modal="true">
+            <n-card style="width: 400px" title="Desativar aplicativo autenticador" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="large">
-                    <n-alert type="warning" title="Atenção">
-                        Desativar o 2FA reduz a segurança da sua conta.
-                        Confirme sua senha e o código do aplicativo para continuar.
-                    </n-alert>
+                    <AvisoConfiguracao tipo="alerta" tom="atencao" titulo="Sua conta ficará menos protegida">
+                        Confirme com sua senha e o código do aplicativo ou de backup.
+                    </AvisoConfiguracao>
                     <!-- 2026-10-13: senha E código. A senha prova quem está logado;
                          o código prova que a pessoa ainda tem o aparelho. -->
                     <n-form ref="disableFormRef" :model="disableData" :rules="disableRules" @submit.prevent="confirmDisable">
@@ -802,44 +677,47 @@
                         </n-form-item>
                     </n-form>
                     <n-alert v-if="disableError" type="error" :title="disableError" closable @close="disableError = null" />
-                    <n-space justify="end">
-                        <n-button :disabled="disableLoading" @click="showDisableModal = false; disableData.senha = ''; disableData.codigo = ''; disableError = null">Cancelar</n-button>
-                        <n-button type="error" :loading="disableLoading" @click="confirmDisable">Desativar 2FA</n-button>
-                    </n-space>
                 </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="disableLoading" @click="showDisableModal = false; disableData.senha = ''; disableData.codigo = ''; disableError = null">Cancelar</n-button>
+                  <n-button type="error" :loading="disableLoading" @click="confirmDisable">Desativar aplicativo</n-button>
+                </div>
+              </template>
             </n-card>
         </n-modal>
 
         <!-- ── Modal: Confirmar ativação de email 2FA ── -->
         <n-modal v-model:show="showEnableEmailModal" :mask-closable="false" :closable="false">
-            <n-card style="width: 400px" title="Ativar 2FA via email" :bordered="false" size="huge" role="dialog" aria-modal="true">
+            <n-card style="width: 400px" title="Ativar código por e-mail" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="large">
-                    <n-text depth="3">
-                        Ao ativar, um código de verificação será enviado ao seu email em cada login.
-                        Você não precisará de um aplicativo autenticador.
-                    </n-text>
+                    <AvisoConfiguracao v-if="mobileRequired" tipo="email" tom="atencao">
+                        Sua escolha ficará salva. O login só aceitará e-mail quando o aplicativo deixar de ser obrigatório.
+                    </AvisoConfiguracao>
+                    <AvisoConfiguracao v-else tipo="email">Vamos enviar um código por e-mail a cada login.</AvisoConfiguracao>
                     <n-alert v-if="enableEmailError" type="error" :title="enableEmailError" closable @close="enableEmailError = null" />
-                    <n-space justify="end">
-                        <n-button :disabled="emailActionLoading" @click="showEnableEmailModal = false; enableEmailError = null">Cancelar</n-button>
-                        <n-button type="primary" :loading="emailActionLoading" @click="confirmEnableEmail">Ativar 2FA via email</n-button>
-                    </n-space>
                 </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="emailActionLoading" @click="showEnableEmailModal = false; enableEmailError = null">Cancelar</n-button>
+                  <n-button type="primary" :loading="emailActionLoading" @click="confirmEnableEmail">Ativar código por e-mail</n-button>
+                </div>
+              </template>
             </n-card>
         </n-modal>
 
         <!-- ── Modal: Desativar email 2FA (confirmação de senha) ── -->
         <n-modal v-model:show="showDisableEmailModal" :mask-closable="false" :closable="false">
-            <n-card style="width: 400px" title="Desativar 2FA via email" :bordered="false" size="huge" role="dialog" aria-modal="true">
+            <n-card style="width: 400px" title="Desativar código por e-mail" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="large">
-                    <n-alert type="warning" title="Atenção">
-                        Desativar o 2FA por email reduz a segurança da sua conta.
-                        Confirme sua senha e o código que acabamos de enviar ao seu email.
-                    </n-alert>
+                    <AvisoConfiguracao tipo="alerta" tom="atencao" titulo="Sua conta ficará menos protegida">
+                        Confirme com sua senha e o código enviado por e-mail.
+                    </AvisoConfiguracao>
                     <!-- 2026-10-13: senha E o código enviado ao e-mail ao abrir este
                          modal (prova de que a pessoa ainda lê a caixa protegida). -->
-                    <n-alert v-if="disableEmailOtpEnviado" type="success" :show-icon="false">
-                        Um código de 6 dígitos foi enviado para o email da sua conta. Ele expira em 10 minutos.
-                    </n-alert>
+                    <AvisoConfiguracao v-if="disableEmailOtpEnviado" tipo="email" tom="sucesso">
+                        Enviamos um código de 6 dígitos por e-mail. Ele vale por 10 minutos.
+                    </AvisoConfiguracao>
                     <n-form ref="disableEmailFormRef" :model="disableEmailData" :rules="disableEmailRules" @submit.prevent="confirmDisableEmail">
                         <n-form-item label="Sua senha" path="senha">
                             <n-input
@@ -854,6 +732,7 @@
                                 v-model:value="disableEmailData.codigo"
                                 placeholder="000000"
                                 maxlength="6"
+                                :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }"
                                 @keyup.enter="confirmDisableEmail"
                             />
                         </n-form-item>
@@ -862,11 +741,13 @@
                         Reenviar código
                     </n-button>
                     <n-alert v-if="disableEmailError" type="error" :title="disableEmailError" closable @close="disableEmailError = null" />
-                    <n-space justify="end">
-                        <n-button :disabled="emailActionLoading" @click="showDisableEmailModal = false; disableEmailData.senha = ''; disableEmailData.codigo = ''; disableEmailError = null">Cancelar</n-button>
-                        <n-button type="error" :loading="emailActionLoading" @click="confirmDisableEmail">Desativar 2FA via email</n-button>
-                    </n-space>
                 </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="emailActionLoading" @click="showDisableEmailModal = false; disableEmailData.senha = ''; disableEmailData.codigo = ''; disableEmailError = null">Cancelar</n-button>
+                  <n-button type="error" :loading="emailActionLoading" @click="confirmDisableEmail">Desativar código por e-mail</n-button>
+                </div>
+              </template>
             </n-card>
         </n-modal>
 
@@ -874,10 +755,9 @@
         <n-modal v-model:show="showBackupConfirmModal" :mask-closable="false" :closable="false">
             <n-card style="width: 400px" title="Confirmar identidade" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="large">
-                    <n-alert type="warning" :show-icon="true">
-                        Gerar novos códigos <n-text strong>invalida todos os códigos anteriores</n-text>.
-                        Confirme sua senha e o código do aplicativo para continuar.
-                    </n-alert>
+                    <AvisoConfiguracao tipo="alerta" tom="atencao" titulo="Os códigos antigos deixarão de valer">
+                        Confirme com sua senha e o código do aplicativo.
+                    </AvisoConfiguracao>
                     <n-form ref="regenFormRef" :model="regenData" :rules="regenRules" @submit.prevent="confirmRegen">
                         <n-form-item label="Sua senha" path="senha">
                             <n-input
@@ -900,11 +780,13 @@
                         </n-form-item>
                     </n-form>
                     <n-alert v-if="regenError" type="error" :title="regenError" closable @close="regenError = null" />
-                    <n-space justify="end">
-                        <n-button :disabled="regenLoading" @click="showBackupConfirmModal = false; regenData.senha = ''; regenData.codigo = ''; regenError = null">Cancelar</n-button>
-                        <n-button type="primary" :loading="regenLoading" @click="confirmRegen">Gerar novos códigos</n-button>
-                    </n-space>
                 </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="regenLoading" @click="showBackupConfirmModal = false; regenData.senha = ''; regenData.codigo = ''; regenError = null">Cancelar</n-button>
+                  <n-button type="primary" :loading="regenLoading" @click="confirmRegen">Gerar novos códigos</n-button>
+                </div>
+              </template>
             </n-card>
         </n-modal>
 
@@ -912,10 +794,9 @@
         <n-modal v-model:show="showBackupModal" :mask-closable="false" :closable="false">
             <n-card style="width: 440px" title="Novos códigos de backup" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="large">
-                    <n-alert type="warning" title="Os códigos anteriores foram invalidados">
-                        Guarde estes novos códigos em local seguro.
-                        Eles <n-text strong>não serão exibidos novamente</n-text>.
-                    </n-alert>
+                    <AvisoConfiguracao tipo="alerta" tom="atencao" titulo="Os códigos antigos perderam a validade">
+                        Guarde os novos códigos em local seguro. <strong>Eles só aparecem uma vez.</strong>
+                    </AvisoConfiguracao>
                     <n-card size="small" style="background: #1a1a2e;">
                         <n-grid :cols="2" :x-gap="8" :y-gap="4">
                             <n-gi v-for="code in newBackupCodes" :key="code">
@@ -970,18 +851,13 @@
             </div>
             <div class='container'>
                 <n-card class="perfil-card" size="small" data-test="conta-anterior">
-                    <p style="margin: 0 0 8px 0; font-size: 13px; line-height: 1.6;">
-                        A moderação ligou esta conta à sua conta apagada em
-                        {{ fmtData(contaAnterior.apagada_em) }} (vínculo feito em {{ fmtData(contaAnterior.vinculada_em) }}).
-                        O que foi guardado por obrigação legal voltou a ser seu:
-                    </p>
-                    <ul style="margin: 0 0 8px 18px; font-size: 13px; line-height: 1.6;">
-                        <li>{{ contaAnterior.cadastro_fiscal_historico.length }} registro(s) de cadastro fiscal</li>
-                        <li>{{ contaAnterior.compras.length }} compra(s) e {{ contaAnterior.vendas.length }} venda(s)</li>
-                    </ul>
-                    <p style="margin: 0; font-size: 13px; line-height: 1.6;">
-                        O detalhe completo está em “Meus dados”, logo abaixo.
-                    </p>
+                    <AvisoConfiguracao tipo="ok" tom="sucesso" titulo="Histórico recuperado" detalhes="O que foi recuperado?">
+                        A conta apagada em {{ fmtData(contaAnterior.apagada_em) }} foi vinculada em {{ fmtData(contaAnterior.vinculada_em) }}.
+                        <template #detalhes>
+                            Registros fiscais ({{ contaAnterior.cadastro_fiscal_historico.length }}), compras ({{ contaAnterior.compras.length }})
+                            e vendas ({{ contaAnterior.vendas.length }}). Veja a lista completa em “Meus dados”.
+                        </template>
+                    </AvisoConfiguracao>
                 </n-card>
             </div>
         </template>
@@ -992,14 +868,12 @@
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
-                <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.6;">
-                    Gera um arquivo com uma cópia dos seus dados pessoais guardados
-                    aqui — conta, contatos, endereços, aceites, grupos, produção,
-                    finanças pessoais, compras, vendas, mensagens que você enviou e
-                    o histórico de acessos. É o seu direito de acesso e portabilidade
-                    previsto na LGPD. Senhas e códigos de segurança não vão no arquivo.
-                </p>
-                <!-- Mesmo desenho dos botões "Ativar 2FA" acima (primary, small). -->
+                <AvisoConfiguracao tipo="dados" class="antes-do-campo" detalhes="O que vem no arquivo?">
+                    Baixe uma cópia dos seus dados, sem senhas ou códigos de segurança.
+                    <template #detalhes>
+                        Inclui cadastro, contatos, endereços, aceites, grupos, produção, finanças pessoais, compras, vendas, mensagens enviadas e histórico de acessos.
+                    </template>
+                </AvisoConfiguracao>
                 <n-space justify="center">
                     <n-button type="primary" size="small" :loading="baixandoDados" @click="baixarMeusDados">
                         Baixar meus dados
@@ -1014,16 +888,14 @@
         </div>
         <div class='container'>
             <n-card class="perfil-card" size="small">
-                <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.6;">
-                    Pede o apagamento da sua conta. Na hora, você é desconectada de
-                    todos os aparelhos e seus anúncios saem da vitrine. O apagamento
-                    acontece <strong>30 dias depois</strong>: até lá, se mudar de ideia,
-                    basta entrar de novo e escolher "Manter minha conta". Depois do
-                    prazo, nome, e-mail, contatos, endereços, documentos enviados e
-                    chave Pix são apagados de vez. Dados fiscais ficam guardados por
-                    6 anos e registros de acesso por 2 anos, por obrigação legal,
-                    como explica a Política de Privacidade.
-                </p>
+                <AvisoConfiguracao tipo="apagar" tom="perigo" titulo="Exclusão em 30 dias" class="antes-do-campo" detalhes="Quais dados ficam guardados?">
+                    Você sai de todos os aparelhos e seus anúncios somem da vitrine na hora.
+                    Para cancelar, entre de novo antes do prazo e escolha <strong>Manter minha conta</strong>.
+                    <template #detalhes>
+                        Dados fiscais ficam por 6 anos e registros de acesso por 2 anos, conforme a Política de Privacidade.
+                        Após os 30 dias, apagamos nome, e-mail, contatos, endereços, documentos enviados e chave Pix.
+                    </template>
+                </AvisoConfiguracao>
                 <n-space justify="center">
                     <n-button type="error" :loading="apagandoConta" @click="showApagarConta = true">
                         Apagar minha conta
@@ -1041,12 +913,12 @@
             :closable="!apagandoConta"
             style="max-width: 440px;"
         >
-            <n-alert type="error" :show-icon="false" style="margin-bottom: 12px;">
-                Sua conta será desconectada agora e apagada em 30 dias. Para desistir
-                dentro desse prazo, entre de novo e escolha "Manter minha conta".
-            </n-alert>
-            <p style="margin: 0 0 8px 0; font-size: 13px;">
-                Para confirmar, digite <strong>APAGAR</strong> abaixo e a sua senha.
+            <AvisoConfiguracao tipo="apagar" tom="perigo" class="antes-do-campo">
+                Você sai agora e a conta será apagada em <strong>30 dias</strong>.
+                Para cancelar, entre antes do prazo e escolha “Manter minha conta”.
+            </AvisoConfiguracao>
+            <p style="margin: 0 0 8px; font-size: 13px;">
+                Digite <strong>APAGAR</strong>{{ temSenha ? ' e sua senha' : '' }} para confirmar.
             </p>
             <n-input v-model:value="confirmacaoApagar" placeholder="APAGAR" :disabled="apagandoConta" />
             <!-- Senha (2026-10-21): prova que é a dona, não só alguém com a
@@ -1056,22 +928,22 @@
                 v-model:value="senhaApagar"
                 type="password"
                 show-password-on="click"
-                placeholder="Sua senha (quem entra só pelo Google deixa em branco)"
+                :placeholder="temSenha ? 'Sua senha' : 'Sem senha? Deixe em branco'"
                 :disabled="apagandoConta"
                 style="margin-top: 8px;"
             />
             <template #footer>
-                <n-space justify="end">
-                    <n-button :disabled="apagandoConta" @click="showApagarConta = false">Cancelar</n-button>
-                    <n-button
-                        type="error"
-                        :loading="apagandoConta"
-                        :disabled="confirmacaoApagar.trim().toUpperCase() !== 'APAGAR'"
-                        @click="apagarMinhaConta"
-                    >
-                        Pedir o apagamento
-                    </n-button>
-                </n-space>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="apagandoConta" @click="showApagarConta = false">Cancelar</n-button>
+                  <n-button
+                      type="error"
+                      :loading="apagandoConta"
+                      :disabled="confirmacaoApagar.trim().toUpperCase() !== 'APAGAR'"
+                      @click="apagarMinhaConta"
+                  >
+                      Confirmar exclusão
+                  </n-button>
+                </div>
             </template>
         </n-modal>
 
@@ -1084,6 +956,7 @@
 </template>
 
 <script setup lang="ts">
+import { CheckmarkCircleOutline } from '@vicons/ionicons5'
 import AbasMenu from '../components/AbasMenu.vue'
 import { cabecalhoDeSessao, CREDENCIAIS_DA_SESSAO } from '../utils/sessaoNoPedido'
 import AvisoVendaEmTeste from '../components/AvisoVendaEmTeste.vue'
@@ -1109,6 +982,7 @@ import MeusGrupos from './MeusGrupos.vue'
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
 import MelhorEnvioConta from '../components/MelhorEnvioConta.vue'
+import AvisoConfiguracao from '../components/AvisoConfiguracao.vue'
 import ConfirmarSenhaModal from '../components/ConfirmarSenhaModal.vue'
 import AvisoSeguroEnvio from '../components/AvisoSeguroEnvio.vue'
 import DocumentoLegalBotao from '../components/DocumentoLegalBotao.vue'
@@ -1116,7 +990,8 @@ import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import NotificacoesConfig from '../components/NotificacoesConfig.vue'
 import IndiceConfiguracoes from '../components/IndiceConfiguracoes.vue'
 import TituloSecaoPerfil from '../components/TituloSecaoPerfil.vue'
-import { irParaSecao } from '../utils/secoesPerfil'
+import { irParaSecaoAoChegar } from '../utils/secoesPerfil'
+import OpcaoPrivacidade from '../components/OpcaoPrivacidade.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
@@ -1418,22 +1293,9 @@ const vendedorInscricaoFechada = computed(
 const vendedorRecusado = computed(
   () => vendedorSolicitacao.value?.status === 'rejeitada' || vendedorSolicitacao.value?.status === 'revogada',
 )
-const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection_reason ?? null)
-
-/** Frase de estado sob o switch — o que está acontecendo e o que fazer. */
-const vendedorStatusTexto = computed(() => {
-  if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
-  if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
-  if (vendedorFaltaDocumento.value) return `A moderação pediu um documento: ${vendedorSolicitacao.value?.documento_pedido ?? 'veja a mensagem'}. Ligue para ler a mensagem e enviar a foto.`
-  if (vendedorRecusado.value) {
-    const revogada = vendedorSolicitacao.value?.status === 'revogada'
-    const cabeca = revogada ? 'Autorização revogada' : 'Pedido recusado'
-    return vendedorMotivoRecusa.value
-      ? `${cabeca}: ${vendedorMotivoRecusa.value} Ligue para enviar de novo.`
-      : `${cabeca}. Ligue para enviar de novo.`
-  }
-  return 'Vender exige aprovação da moderação. Ligue para enviar seu pedido.'
-})
+const vendedorDetalhe = computed(() => vendedorFaltaDocumento.value
+  ? vendedorSolicitacao.value?.documento_pedido
+  : vendedorSolicitacao.value?.rejection_reason)
 
 async function carregarTierVendedor() {
   try {
@@ -1444,7 +1306,7 @@ async function carregarTierVendedor() {
       vendedorTesteFechado.value = t?.anunciar?.teste_fechado?.ativo === true && t?.anunciar?.teste_fechado?.inscricao_aberta !== true
       const sol = t?.anunciar?.solicitacao
       vendedorSolicitacao.value = sol
-        ? { status: String(sol.status), rejection_reason: sol.rejection_reason ?? null }
+        ? { status: String(sol.status), rejection_reason: sol.rejection_reason ?? null, documento_pedido: sol.documento_pedido ?? null }
         : null
     }
   } catch { /* sem tier: o switch fica desligado e abre o pedido ao ligar */ }
@@ -1612,6 +1474,7 @@ async function salvarTaxaEntrega() {
 }
 // D117: o despacho só liga com a conta do Melhor Envio conectada.
 const melhorEnvio = ref({ carregado: false, disponivel: false, conectada: false })
+const faltaConectarEnvio = computed(() => melhorEnvio.value.carregado && melhorEnvio.value.disponivel && !melhorEnvio.value.conectada)
 function onEstadoMelhorEnvio(v: { disponivel: boolean; conectada: boolean }) {
   melhorEnvio.value = { carregado: true, ...v }
   // Desconectou: o servidor já desligou o despacho junto.
@@ -1674,7 +1537,7 @@ async function togglePerfilMostraGrupos(v: boolean) {
     const r = await api.patch('/usuarios/me/perfil-mostra-grupos', { mostra: v })
     if (r.ok) {
       perfilMostraGrupos.value = v
-      message.success(v ? 'Seu perfil passa a mostrar seus grupos' : 'Seu perfil deixa de mostrar seus grupos')
+      message.success(v ? 'Grupos incluídos no perfil' : 'Grupos ocultos no perfil')
     } else {
       message.error('Não foi possível alterar a exibição dos grupos')
     }
@@ -2140,7 +2003,7 @@ async function handleAlterarPublico(p: { tipo: 'whatsapp' | 'social' | 'endereco
     if (p.tipo === 'whatsapp') await loadWhatsapps()
     else if (p.tipo === 'social') await loadSocials()
     else await loadEnderecos()
-    message.success(p.publico ? 'Agora é público' : 'Agora é privado')
+    message.success('Visibilidade salva')
   } catch {
     message.error('Erro de conexão')
   }
@@ -2165,6 +2028,7 @@ async function handleRemoveWhatsapp(id: string) {
 }
 
 // ── Alterar senha ───────────────────────────────────────────────────────────
+const dicaSenha = 'Use 8 ou mais caracteres, com maiúscula, minúscula, número e símbolo.'
 const passwordFormRef = ref<FormInst | null>(null)
 const passwordSaving  = ref(false)
 const passwordData    = ref({
@@ -2174,6 +2038,40 @@ const passwordData    = ref({
 })
 
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/
+
+// D166: primeira senha de quem entrou pelo Google. `temSenha` vem do status do
+// 2FA; até ele chegar, a tela mostra o formulário de sempre ("Alterar senha").
+const temSenha = ref(true)
+const cadastrandoSenha = ref(false)
+const novaSenhaCadastro = ref({ novaSenha: '', confirmar: '' })
+const erroSenhaCadastro = computed(() => {
+  const { novaSenha, confirmar } = novaSenhaCadastro.value
+  if (!novaSenha) return ''
+  if (novaSenha.length < 8) return 'Mínimo 8 caracteres'
+  if (!PASSWORD_PATTERN.test(novaSenha)) return 'Use ao menos: 1 minúscula, 1 maiúscula, 1 número e 1 símbolo (@$!%*?&)'
+  if (confirmar && confirmar !== novaSenha) return 'As duas senhas não são iguais'
+  return ''
+})
+async function cadastrarSenha() {
+  const { novaSenha, confirmar } = novaSenhaCadastro.value
+  if (cadastrandoSenha.value || !novaSenha || !confirmar) return
+  if (erroSenhaCadastro.value || novaSenha !== confirmar) { message.error(erroSenhaCadastro.value || 'As duas senhas não são iguais'); return }
+  cadastrandoSenha.value = true
+  try {
+    // O servidor responde pedindo o código do e-mail; a janela de confirmação
+    // abre sozinha e este mesmo pedido é repetido depois (utils/api.ts).
+    const res = await api.post('/auth/senha/cadastrar', { novaSenha })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      if (data?.code !== 'CONFIRMACAO_EXIGIDA') message.error(data?.error ?? 'Não foi possível cadastrar a senha')
+      return
+    }
+    novaSenhaCadastro.value = { novaSenha: '', confirmar: '' }
+    temSenha.value = true
+    message.success(data?.message ?? 'Senha cadastrada')
+  } catch { message.error('Erro de conexão') }
+  finally { cadastrandoSenha.value = false }
+}
 
 const passwordRules: FormRules = {
   senhaAtual: [
@@ -2344,6 +2242,7 @@ async function refreshStatus() {
     mobileRequired.value       = !!status.mobile_required
     emailEnabled.value         = status.email_enabled
     backupCodesRemaining.value = status.backupCodesRemaining
+    temSenha.value             = status.tem_senha !== false
   }
   statusLoading.value = false
 }
@@ -2355,9 +2254,15 @@ onMounted(async () => {
   // a página rola até o despacho, já carregado.
   if (route.hash === '#melhor-envio') {
     await nextTick()
-    irParaSecao('melhor-envio')
+    irParaSecaoAoChegar('melhor-envio')
+  }
+  // D166: "Cadastrar senha" (aviso global) chega com #senha.
+  if (route.hash === '#senha') {
+    await nextTick()
+    irParaSecaoAoChegar('senha')
   }
 })
+// Já nesta tela, quem rola é o próprio aviso (main.ts).
 
 // ── Enable flow ───────────────────────────────────────────────────────────────
 
@@ -2375,7 +2280,7 @@ async function confirmSetupPassword() {
   const result = await authStore.setup2FA(setupPasswordData.value.senha)
   setupPasswordLoading.value = false
   if (!result.ok) {
-    setupPasswordError.value = result.error ?? 'Erro ao iniciar configuração do 2FA'
+    setupPasswordError.value = result.error ?? 'Não foi possível configurar o aplicativo'
     return
   }
   showSetupPasswordModal.value  = false
@@ -2441,7 +2346,7 @@ async function confirmDisable() {
   const result = await authStore.disable2FA(disableData.value.senha, disableData.value.codigo.trim())
   disableLoading.value = false
   if (!result.ok) {
-    disableError.value = result.error ?? 'Erro ao desativar 2FA'
+    disableError.value = result.error ?? 'Não foi possível desativar o aplicativo'
     return
   }
   showDisableModal.value     = false
@@ -2449,7 +2354,7 @@ async function confirmDisable() {
   disableData.value.codigo   = ''
   mobileEnabled.value        = false
   backupCodesRemaining.value = 0
-  message.success('2FA via celular desativado com sucesso')
+  message.success('Aplicativo autenticador desativado')
 }
 
 // ── Email 2FA flow ────────────────────────────────────────────────────────────
@@ -2465,12 +2370,12 @@ async function confirmEnableEmail() {
   const result = await authStore.enableEmail2FA()
   emailActionLoading.value = false
   if (!result.ok) {
-    enableEmailError.value = result.error ?? 'Erro ao ativar 2FA por email'
+    enableEmailError.value = result.error ?? 'Não foi possível ativar o código por e-mail'
     return
   }
   showEnableEmailModal.value = false
   emailEnabled.value         = true
-  message.success('2FA via email ativado com sucesso')
+  message.success('Código por e-mail ativado')
 }
 
 function startDisableEmail() {
@@ -2502,14 +2407,14 @@ async function confirmDisableEmail() {
   const result = await authStore.disableEmail2FA(disableEmailData.value.senha, disableEmailData.value.codigo.trim())
   emailActionLoading.value    = false
   if (!result.ok) {
-    disableEmailError.value = result.error ?? 'Erro ao desativar 2FA por email'
+    disableEmailError.value = result.error ?? 'Não foi possível desativar o código por e-mail'
     return
   }
   showDisableEmailModal.value   = false
   disableEmailData.value.senha  = ''
   disableEmailData.value.codigo = ''
   emailEnabled.value           = false
-  message.success('2FA via email desativado com sucesso')
+  message.success('Código por e-mail desativado')
 }
 
 // ── Regenerate backup codes ───────────────────────────────────────────────────
@@ -2632,29 +2537,20 @@ useBackButtonClose(showEnableEmailModal)
 useBackButtonClose(showDisableEmailModal)
 useBackButtonClose(showBackupModal)
 useBackButtonClose(showBackupConfirmModal)
+useBackButtonClose(showApagarConta)
 </script>
 
 <style scoped lang="sass">
+@use "./configuracoesPerfil"
+
 // Verde no perfil pessoal. O grupo mantém o âmbar dos componentes compartilhados.
 .indice-pessoal, .container
     --secao-cor: #85e9af
+    --subtitulo-cor: #a3d7ba
     --secao-fundo: #14231c
     --secao-borda: #397b59
     --secao-realce: #214730
 
-
-// Campo digitado + botão "Salvar" embaixo, centralizado (2026-10-25).
-.campo-com-salvar
-    display: flex
-    flex-direction: column
-    align-items: center
-    gap: 8px
-    width: 100%
-    > .n-input
-        width: 100%
-
-#melhor-envio
-    scroll-margin-top: 2rem
 
 // Cards read as plain panels — no outline box (mirrors AtualizarGrupo).
 :deep(.n-card.n-card--bordered)
@@ -2665,105 +2561,35 @@ useBackButtonClose(showBackupConfirmModal)
 :deep(.n-divider:not(.n-divider--vertical) .n-divider__line)
     background-color: transparent
 
-$tablet: 640px
-$desktop: 900px
+.dica-senha
+    margin-bottom: 8px
 
-.container
+.antes-do-campo
+    margin-bottom: 14px
+
+.metodo
+    display: grid
+    grid-template-columns: minmax(0, 1fr)
+    gap: 12px
+    & + &
+        margin-top: 20px
+        padding-top: 20px
+        border-top: 1px solid #ffffff1c
+
+.metodo-topo, .metodo-acoes
     display: flex
+    align-items: center
+    gap: 8px
+    flex-wrap: wrap
+
+.metodo-acoes
     justify-content: center
-
-// Match MinhasPlantas's .plantas-card width (max-width: 600px) so every card
-// on this page lines up at the same width, even though the wrapping
-// .container goes wider on tablet/desktop (90vw / 50vw).
-.perfil-card
-    width: 100%
-    max-width: 600px
-
-.senha-card
-    width: 100%
-    max-width: 600px
-
-.twofa-card
-    width: 100%
-    max-width: 600px
-    // 2026-10-13: a seção inteira é centralizada em qualquer largura — o
-    // cabeçalho do card, a linha de status (tag em cima, botões embaixo) e os
-    // avisos. Antes só o celular centralizava; no desktop o status ficava à
-    // esquerda e os botões à direita.
-    :deep(.n-card-header__main)
-        text-align: center
-    :deep(.n-alert-body)
-        text-align: center
-    :deep(.n-alert-body__content)
-        text-align: center
-
-.terms-card
-    width: 100%
-    max-width: 600px
 
 .docs-legais
     display: flex
     flex-direction: column
     gap: 24px
     padding: 8px 0
-
-//phone
-@media (max-width: $tablet)
-    .container
-        width: 100vw
-        margin-bottom: 1rem
-
-//tablet
-@media (min-width: $tablet)
-    .container
-        width: 90vw
-        margin: auto
-        margin-bottom: 3rem
-
-//desktop
-@media (min-width: $desktop)
-    .container
-        width: 50vw
-        margin: auto
-        margin-bottom: 3rem
-
-// ── Seções "Entregas e/ou retiradas" e "Dados financeiros" ──────────────────
-// Mesmas classes (e mesmos valores) da tela do grupo, para as duas telas
-// lerem igual. Escopo é por arquivo, então precisam existir aqui também.
-.grupo-campo-titulo
-    color: var(--secao-cor)
-    margin-top: 50px
-    font-size: 1.2rem
-    font-weight: 700
-    opacity: 1
-
-    // Abre o cartão: não há bloco anterior do qual se separar.
-    &.sem-topo
-        margin-top: 0
-
-.vendedor-toggle
-    display: flex
-    justify-content: center
-    padding: 4px 0 2px
-
-.salvar-centro
-    display: flex
-    justify-content: center
-
-.campo-explicacao
-    margin: 0
-    font-size: 0.9rem
-    opacity: 0.85
-
-// Ar acima de cada rótulo, igual à tela do grupo.
-.perfil-card :deep(.n-form-item .n-form-item-label)
-    padding-top: 20px
-    font-weight: 700
-
-// Legenda do toggle de privacidade, no canto do cabeçalho.
-// Segundo interruptor do canto: um respiro acima, para ler como outro ajuste.
-.mostra-grupos-switch
-    margin-top: 6px
 
 // O .container é flex em linha (centraliza um card só); aqui são vários
 // blocos, um embaixo do outro: aviso, mensagem e, por último, o interruptor.
@@ -2775,26 +2601,24 @@ $desktop: 900px
         max-width: 600px
 
 .meu-perfil-privacidade
-    display: flex
-    align-items: center
-    justify-content: center
-    gap: 10px
-    margin: 50px 0 12px
-    font-size: 0.82rem
+    margin: 14px 0 12px
+    border-radius: 14px
+    overflow: hidden
+    background: var(--janela-fundo)
+    border: 1px solid var(--janela-borda)
 
 .meu-perfil-vazio
     margin-block: 16px 12px
 
+.meu-perfil-sem-slug
+    margin: 0
+    text-align: center
+    text-wrap: balance
+    line-height: 1.5
+    strong
+        color: var(--secao-cor)
+
 .meu-perfil-cta
     background-color: rgb(24, 24, 28)
 
-.privacidade-hint
-    font-size: 0.72rem
-    color: white
-    max-width: 150px
-    text-align: right
-    line-height: 1.25
-
-.campo-erro
-  color: #d03050
 </style>

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { bancoDoEndereco, nomesDosBancosAceitos } from './bancosAceitos';
 
 /**
  * Configuração do "Pix conferido pelo banco" (D123, 2026-12-09).
@@ -14,6 +15,9 @@ import fs from 'fs';
  * próprio (PIX_BANCO_1_USUARIO_ID). O bloco sem número (PIX_BANCO_GRUPO_ID…)
  * continua valendo como mais uma conta. Um bloco com erro não liga e não
  * derruba os outros.
+ *
+ * Aviso do banco (webhook, D164, 2026-12-25): opcional, por conta, ligado por
+ * PIX_BANCO_<n>_WEBHOOK_SEGREDO. Ver pixBancoAvisoService.ts.
  *
  * O banco precisa falar a API Pix do Banco Central (cob imediata). O que muda
  * de banco para banco — endereços, como pedir o token, cabeçalhos — também
@@ -41,10 +45,6 @@ export interface ConfigPixBanco {
     tokenCredencial: 'basic' | 'corpo';
     /** Escopos PEDIDOS ao banco no token. */
     escopos: string[];
-    /** Escopos que o token PODE trazer. Qualquer outro recusa a ligação. */
-    escoposPermitidos: string[];
-    /** O banco não devolve os escopos no token e quem instalou assumiu o risco. */
-    aceitarSemEscopos: boolean;
     cabecalhos: Record<string, string>;
     simulador: boolean;
     /**
@@ -52,21 +52,23 @@ export interface ConfigPixBanco {
      * 0 = não informada: Finanças não mostra tarifa para esta conta.
      */
     tarifaPercentual: number;
+    /**
+     * Segredo do endereço de aviso (webhook) desta conta (D164). null = a conta
+     * não recebe aviso; só a pergunta periódica ao banco.
+     */
+    webhookSegredo: string | null;
 }
 
-/** Só o que a confirmação precisa: criar e ler cobrança. */
-export const ESCOPOS_NECESSARIOS = ['cob.write', 'cob.read'];
+/** A lista é fixa no código. Nenhuma variável pode ampliá-la. */
+export const ESCOPOS_NECESSARIOS = ['cob.write', 'cob.read'] as const;
+export const ESCOPO_DO_WEBHOOK = 'webhook.write';
 
-/**
- * Escopos da API Pix do BC que NÃO movem dinheiro para fora da conta:
- * cobranças, leitura de Pix recebido, webhook, location. Ficam de fora, de
- * propósito, `pix.write` (devolução) e qualquer escopo de envio/pagamento que
- * cada banco invente — um token com eles é recusado.
- */
-export const ESCOPOS_PERMITIDOS_PADRAO = [
-    'cob.write', 'cob.read', 'cobv.write', 'cobv.read', 'lotecobv.write', 'lotecobv.read',
-    'pix.read', 'webhook.write', 'webhook.read', 'payloadlocation.write', 'payloadlocation.read',
-];
+export function escoposPermitidos(webhookSegredo: string | null): string[] {
+    return webhookSegredo ? [...ESCOPOS_NECESSARIOS, ESCOPO_DO_WEBHOOK] : [...ESCOPOS_NECESSARIOS];
+}
+
+/** Segredo do endereço de aviso: 32 a 128 letras, números, `-` ou `_`. */
+export const WEBHOOK_SEGREDO_RE = /^[A-Za-z0-9_-]{32,128}$/;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -116,6 +118,7 @@ export function lerContasPixBanco(): LeituraContas {
     const ordem = (p: string) => (p === 'PIX_BANCO_' ? 0 : Number(p.slice('PIX_BANCO_'.length, -1)));
     const saida: LeituraContas = { contas: [], invalidas: [] };
     const donos = new Set<string>();
+    const segredos = new Set<string>();
     for (const prefixo of [...prefixos].sort((a, b) => ordem(a) - ordem(b))) {
         const rotulo = prefixo.slice(0, -1);
         const l = lerConfigPixBanco(prefixo);
@@ -126,6 +129,11 @@ export function lerContasPixBanco(): LeituraContas {
             saida.invalidas.push({ rotulo, problemas: [`outro bloco já ligou uma conta para este mesmo ${l.config.dono.tipo === 'grupo' ? 'grupo' : 'usuário'}`] });
             continue;
         }
+        if (l.config.webhookSegredo && segredos.has(l.config.webhookSegredo)) {
+            saida.invalidas.push({ rotulo, problemas: [`${rotulo}_WEBHOOK_SEGREDO repete o segredo de outra conta: cada conta tem o seu`] });
+            continue;
+        }
+        if (l.config.webhookSegredo) segredos.add(l.config.webhookSegredo);
         donos.add(chaveDono);
         saida.contas.push(l.config);
     }
@@ -163,6 +171,19 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
         else tarifaPercentual = n;
     }
 
+    // Aviso do banco (webhook): o segredo vai no endereço que o banco chama.
+    let webhookSegredo: string | null = null;
+    try { webhookSegredo = envOuArquivo(`${P}WEBHOOK_SEGREDO`) || null; }
+    catch (e) { problemas.push(`não consegui ler ${P}WEBHOOK_SEGREDO_ARQUIVO (${(e as Error).message})`); }
+    if (webhookSegredo && !WEBHOOK_SEGREDO_RE.test(webhookSegredo)) {
+        problemas.push(`${P}WEBHOOK_SEGREDO precisa ter de 32 a 128 letras, números, "-" ou "_" (gere com: openssl rand -hex 32)`);
+    }
+    const permitidos = escoposPermitidos(webhookSegredo);
+    const escopos = simulador ? permitidos : lista(`${P}ESCOPOS`, permitidos);
+    if (escopos.some((e) => !permitidos.includes(e))) {
+        problemas.push(`${P}ESCOPOS só pode pedir ${permitidos.join(', ')}`);
+    }
+
     const chave = env(`${P}CHAVE`);
     if (!chave) problemas.push(`falta ${P}CHAVE (a chave Pix da conta do grupo no banco)`);
 
@@ -171,13 +192,12 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
         return {
             estado: 'ok',
             config: {
-                rotulo, dono, chave, simulador: true, tarifaPercentual,
+                rotulo, dono, chave, simulador: true, tarifaPercentual, webhookSegredo,
                 urlApi: 'simulador://banco/v2', urlToken: 'simulador://banco/oauth/token',
                 clientId: env(`${P}CLIENT_ID`) || 'feirinha-dev', clientSecret: env(`${P}CLIENT_SECRET`) || 'segredo-dev',
                 certificado: Buffer.alloc(0), certificadoSenha: null,
                 tokenFormato: 'form', tokenCredencial: 'basic',
-                escopos: ESCOPOS_NECESSARIOS, escoposPermitidos: ESCOPOS_PERMITIDOS_PADRAO,
-                aceitarSemEscopos: env(`${P}ACEITAR_SEM_ESCOPOS`) === 'true', cabecalhos: {},
+                escopos, cabecalhos: {},
             },
         };
     }
@@ -187,6 +207,12 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
     for (const [nome, v] of [[`${P}URL_API`, urlApi], [`${P}URL_TOKEN`, urlToken]] as const) {
         if (!v) problemas.push(`falta ${nome}`);
         else if (!/^https:\/\//i.test(v)) problemas.push(`${nome} precisa começar com https://`);
+        // 2026-12-26: o endereço tem de ser de um banco da lista fixa do
+        // código. Só o arquivo de ambiente não aponta a conta para outro lugar.
+        else if (!bancoDoEndereco(v)) problemas.push(`${nome} não é de um banco da lista aceita (${nomesDosBancosAceitos()}); a lista fica em API/src/services/marketplace/pixBanco/bancosAceitos.ts`);
+    }
+    if (urlApi && urlToken && bancoDoEndereco(urlApi) && bancoDoEndereco(urlToken) && bancoDoEndereco(urlApi) !== bancoDoEndereco(urlToken)) {
+        problemas.push(`${P}URL_API e ${P}URL_TOKEN são de bancos diferentes`);
     }
 
     const clientId = env(`${P}CLIENT_ID`);
@@ -222,14 +248,11 @@ export function lerConfigPixBanco(P: string = 'PIX_BANCO_'): LeituraConfig {
     return {
         estado: 'ok',
         config: {
-            rotulo, dono, chave, simulador: false, tarifaPercentual, urlApi, urlToken, clientId, clientSecret,
+            rotulo, dono, chave, simulador: false, tarifaPercentual, webhookSegredo, urlApi, urlToken, clientId, clientSecret,
             certificado, certificadoSenha: env(`${P}CERTIFICADO_SENHA`) || null,
             tokenFormato: tokenFormato as 'form' | 'json',
             tokenCredencial: tokenCredencial as 'basic' | 'corpo',
-            escopos: lista(`${P}ESCOPOS`, ESCOPOS_NECESSARIOS),
-            escoposPermitidos: lista(`${P}ESCOPOS_PERMITIDOS`, ESCOPOS_PERMITIDOS_PADRAO),
-            aceitarSemEscopos: env(`${P}ACEITAR_SEM_ESCOPOS`) === 'true',
-            cabecalhos,
+            escopos, cabecalhos,
         },
     };
 }

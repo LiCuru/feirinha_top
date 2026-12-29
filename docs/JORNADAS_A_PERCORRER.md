@@ -29,6 +29,9 @@
 > suspensão ganhou o que faltava para ela ser percorrida (D101). A F1
 > ganhou o registro de conversa e visita com quem pede para vender (D102).
 >
+> Revisado em 2026-12-27: suspensão e quarentena saíram do sistema (D178);
+> F3, F6, F7, F9 e F10 reescritas.
+>
 > Revisado em 2026-11-26: entrou a F10 (suspender um grupo, D103). F8
 > ganhou a lista de convites retirados; F9 ganhou a tabela "o que
 > acontece" antes de suspender e o aviso no cartão "Bloqueio de conta" da
@@ -56,20 +59,20 @@
   recue a data no banco e dispare a varredura correspondente, como os testes
   automatizados fazem.
 
-## O que falta percorrer (em 2026-12-20)
+## O que falta percorrer (em 2026-12-27)
 
-Das 43 jornadas vivas, 17 estão percorridas e aprovadas (A1, A2, B1, B2,
-C1, C3, C4, C5, C6, D4, D5, D6, D7, D11, F1, F3, F8), 6 estão pela metade
-e 20 não foram começadas. O teste fechado, só de convidados, começa em 11/04/2027
+Das 43 jornadas vivas, 22 estão percorridas e aprovadas (A1, A2, A3, B1,
+B2, C1, C3, C4, C5, C6, D1, D2, D4, D5, D6, D7, D11, F1, F2, F3, F7, F8), 4
+estão pela metade e 17 não foram começadas. O teste fechado, só de convidados, começa em 11/04/2027
 (D100). A ordem de trabalho agora é a das **fases** (seção seguinte); a
 lista abaixo agrupa as mesmas jornadas por assunto:
 
 1. **Pessoa comprando e vendendo (primeira onda).**
    - Aprovadas em 2026-11-24: A1, A2, B1, B2, C3, C4, C5, C6.
    - Percorridas em dezembro: C1 (13/12) e F8, convidar para o teste
-     fechado (20/12).
-   - Não começadas: A3, C2, C7 (mensalidade), F4 (conferir a
-     mensalidade), F5, F7.
+     fechado (20/12); A3 e F7 (26/12).
+   - Não começadas: C2, C7 (mensalidade), F4 (conferir a
+     mensalidade), F5.
    - Aprovadas, mas com trecho novo sem conferir no celular: A1 e A2 (o
      anúncio tocado antes de entrar vai para o carrinho, 26/11; o botão
      "Ver mais" no fim do Mercado, 07/12), B1 (o
@@ -84,105 +87,24 @@ lista abaixo agrupa as mesmas jornadas por assunto:
 3. **O resto do grupo.**
    - Percorridas em 2026-12-20: D4 (enviar a identidade), D5 (o grupo
      vira vendedor) e D6 (anunciar pelo grupo, até o primeiro produto à
-     venda).
-   - Pela metade: D1, E3 (andadas em outubro, com achados
+     venda). Em 2026-12-26: D1. Em 2026-12-27: D2.
+   - Pela metade: E3 (andada em outubro, com achados
      corrigidos; falta fechar do começo ao fim).
-   - Não começadas: D2, D3, D12, E4.
+   - Não começadas: D3 (fica para antes de convidar o segundo grupo), D12, E4.
 4. **Conta e pós-venda.** Não começadas: A4, A5 (com o que o apagamento
    passou a fazer em 26/11), A6, B3 (inclui a devolução por item, de
    24/11).
 5. **Produção e finanças pessoais.** Pela metade: E2. Não começadas: E1,
    E5.
-6. **Operadora.** Pela metade: F2 (falta o vínculo com a conta anterior),
-   F6 (falta a unificação de espécies; o painel ganhou o aviso no cartão
-   "Bloqueio de conta", 26/11). Repetir a suspensão de F3, agora com a
-   tabela "o que acontece". Não começadas: F9 (conta denunciada como
-   fraude; as quatro faltas que ela revelou na suspensão foram corrigidas
-   em 25/11, D101), F10 (suspender um grupo, D103) e F5 (há uma versão
+6. **Operadora.** F2 percorrida em 2026-12-26. Pela metade: F6 (falta a unificação de espécies; o painel ganhou o aviso no cartão
+   "Bloqueio de conta", 27/12). Não começadas: F9 (conta denunciada como
+   fraude), F10 (revogar a venda de um grupo, D178) e F5 (há uma versão
    nova dos textos, de 25/11, para publicar).
 
-A lista completa do que mudou em 25 e 26/11 e ainda não foi visto no
-celular está na seção "Trechos novos ainda não vistos no celular", logo
-depois das fases.
-
-As marcas "pela metade" de D1, E2 e E3 vêm do diário de bordo, não
-de uma conferência com quem percorreu: confirmar até onde cada uma foi.
-
-## Fases — as jornadas gerais (definidas em 2026-11-25)
-
-As jornadas de A1 a F8 são trechos. Uma **fase** é um caminho inteiro que
-uma pessoa faz de ponta a ponta, costurando vários trechos na ordem em que
-acontecem na vida real. As fases são a ordem de trabalho: cada uma só
-fecha quando todos os trechos dela estão `[x]` e a fase foi percorrida de
-uma vez, no celular, sem pular etapa.
-
-Uma jornada pode aparecer em mais de uma fase. Trecho já aprovado não
-precisa ser refeito com o mesmo cuidado, mas é percorrido de novo dentro
-da fase, porque é na emenda entre dois trechos que as coisas quebram.
-
-| Fase | Jornada geral | Trechos | Estado |
-|---|---|---|---|
-| 0 | Quem usa: entrar e comprar | A1, A2, B1, B2 | `[x]` 2026-11-24 |
-| 1 | Quem vende: de conta sem autorização, no teste fechado, até vender online | F8, C1, F1, A3, D1, D2, D3, D4, F2, D5, C2, D6, C7, A4 | `[ ]` próxima |
-| 2 | Quem compra: comprar e depois se arrepender ou cancelar | B1, B2, B3 (com C3, C4, C5 do outro lado) | `[ ]` |
-| 3 | Registrar uma produção | E1 (com E4 e E5) | `[ ]` |
-| 4 | Administrar as finanças | E2, E3 | `[ ]` |
-| 5 | Adicionar uma despesa | E2 (trecho dos gastos) | `[ ]` |
-| 6 | Adicionar um ganho | E2 (trecho dos ganhos) | `[ ]` |
-| 7 | Fazer os repasses | D7, D8, D9 | `[ ]` |
-| 8 | Receber os repasses | D10 | `[ ]` |
-
-### Fase 0 — Quem usa: entrar e comprar
-**Estado:** `[x]` concluída em 2026-11-24.
-**Roteiro:** chegar por um link e criar a conta (A1) ou entrar com o Google
-(A2) → comprar (B1) → pagar, enviar o comprovante e acompanhar o pedido até
-a entrega (B2).
-**Ficou por conferir depois da aprovação:** o nome completo exigido no modal
-de dados da primeira compra (B1, de 24/11), que entra na Fase 2; e o
-anúncio tocado antes de entrar, que agora vai sozinho para o carrinho
-depois do login (A1 e A2, de 26/11). Este último muda o fim da fase: vale
-refazer a emenda A1 → B1 uma vez, do link até o carrinho aberto.
-
-### Fase 1 — Quem vende: do zero, no teste fechado, até vender online
-**Quem:** uma conta nova, sem autorização para vender; a operadora do outro
-lado, como moderação.
-**Preparar:** ligar `MODO_TESTE_FECHADO=true` no `API/.env.docker` e recriar
-o container (`docker compose up -d server`). Duas contas: a nova e a de
-moderação. Uma terceira para ser a pessoa convidada ao grupo.
-**Roteiro:**
-1. **Porta fechada.** Com a conta nova, abrir "Quero vender" e as
-   Configurações do perfil: aparece o aviso de fase de teste, sem
-   formulário (F8).
-2. **Convite.** Na moderação, aba Convites, convidar o e-mail da conta. A
-   conta recarrega e o formulário aparece (F8).
-3. **Pedir autorização para vender.** Preencher o que falta, enviar o
-   documento e pedir (C1). Do outro lado, a moderação aprova; vale também
-   pedir um documento que faltou e responder (F1).
-4. **Arrumar o perfil.** Nome, @, foto, contatos e endereço (A3).
-5. **Criar o grupo.** Nome, @, foto, contatos, endereço, cadastro fiscal,
-   chave Pix, dia do repasse, área de entrega (D1). Criar grupo continua
-   aberto mesmo sem convite.
-6. **Convidar pessoas.** Chamar membros por @ ou e-mail, escolher as
-   permissões, e cadastrar as pessoas sem conta (D2). Conferir o quadro de
-   permissões e o "Pedir acesso" de quem não tem (D3).
-7. **Identidade para agir pelo grupo.** Enviar o documento e esperar a
-   aprovação (D4); a moderação aprova (F2).
-8. **O grupo vira vendedor.** Nas Configurações do grupo aparece o aviso de
-   fase de teste; a moderação convida o grupo pelo endereço dele (F8); a
-   gestora pede a autorização de venda e a moderação aprova (D5).
-9. **Cadastrar produtos.** Um anúncio em nome próprio (C2) e um pelo grupo,
-   com a aprovação do anúncio (D6). O primeiro anúncio começa o mês de
-   teste da mensalidade: conferir a caixa da Mensalidade (C7, só o começo;
-   o pagamento em si fica com F4).
-10. **Compartilhar para vender online.** Compartilhar o perfil da pessoa
-    (A4) e a página do grupo (`/g/:slug`, fim da D1), abrir o link no
-    WhatsApp, ver a prévia e abrir deslogada. Deslogada, tocar em "Entrar
-    para comprar" num produto e seguir até o carrinho (trecho novo da A1).
 **Na moderação, ao longo da fase (trechos novos):** registrar a conversa
 e a visita antes de aprovar a pessoa e o grupo (F1, D102); depois de
-aprovar o grupo, abrir "Ver histórico" na aba Grupos e só olhar o cartão:
-números do grupo, a frase que diferencia revogar de suspender e o botão
-"Suspender grupo" (D5; a suspensão em si é a F10).
+aprovar o grupo, abrir "Ver histórico" na aba Grupos vendedores e só olhar
+o cartão e o botão "Revogar autorização" (D5; a revogação em si é a F10).
 **Fecha quando:** uma pessoa de fora consegue abrir o link compartilhado e
 ver os produtos à venda, e nenhum passo precisou de ajuda fora da tela.
 
@@ -276,7 +198,7 @@ Continuam valendo, sem fase por enquanto: A5 e A6 (apagar a conta e
 voltar), C6 e D11 (já aprovadas), D12 (migrar de pessoa para grupo), F3
 (outras moderações), F4 (conferir a mensalidade, junto com o resto da C7),
 F5 (publicar termos e viver o reaceite), F6 (segurança e espécies), F7
-(avisos), F9 (conta denunciada como fraude) e F10 (suspender um grupo).
+(avisos), F9 (conta denunciada como fraude) e F10 (revogar um grupo).
 Das necessárias para o teste de 11/04/2027, ficam de fora das fases: F4,
 F5, F7, F9 e F10 (com gente de fora vendendo, a reclamação pode chegar, e
 pode ser contra um grupo).
@@ -289,6 +211,34 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 
 | Feito | O que mudou | Jornada | Onde olhar |
 |---|---|---|---|
+| `[ ]` | Moderação sem a fila de sementes (D177, 2026-12-27). (1) A grade tem sete botões, sem "Sementes crioulas"; (2) anunciar um produto comum continua funcionando; (3) um aviso antigo de sementes abre a Moderação. | D5 | Moderação, Mercado |
+| `[ ]` | "Quero vender" em partes e documento em PDF (D176, 2026-12-27). (1) Conta sem convite: Vender mostra o mesmo "Gratidão pelo interesse!" no perfil pessoal e no do grupo; (2) conta convidada: "Quero vender" abre em "Seus dados", e tocar nas outras partes abre e fecha sem perder o que foi digitado; (3) enviar com algo faltando abre a parte marcada "Revisar"; (4) anexar um PDF mostra o nome do arquivo; (5) na Moderação, "Abrir documento (PDF)" abre o arquivo; (6) o mesmo com PDF na identidade e no documento pedido. | F1, C1, D5 | Mercado, Moderação |
+| `[ ]` | Avisos da moderação a quem quer vender (2026-12-27). Com o site FECHADO no celular de quem pediu e os avisos ligados: (1) pedir documento à pessoa: o toque abre a janela do documento no perfil pessoal; (2) pedir documento ao grupo: abre "Vender pelo grupo" no perfil do grupo; (3) aprovar a pessoa: abre Minhas vendas, com "Venda autorizada"; (4) aprovar o grupo: abre Nossas vendas no perfil do grupo; (5) num grupo com duas gestoras, as duas recebem (2) e (4). | F1, C1, D5 | Notificações, Mercado |
+| `[ ]` | Vender fechado para quem não foi convidada, mesmo com grupo (2026-12-27). Com uma conta sem convite que criou um grupo ainda sem autorização, no perfil pessoal: (1) tocar em Vender abre "Gratidão pelo interesse!" e a tela continua em Comprar; (2) fechar e reabrir o app não volta para Vendas; (3) na lente do grupo, Vender abre o aviso do grupo; (4) com o grupo já autorizado, no perfil pessoal Vender continua fechado e no perfil do grupo abre (D175); (5) uma pessoa que só entrega faz a entrega pelo perfil do grupo; (6) em Repasses, no perfil pessoal, "Ver esta venda" abre o perfil do grupo. | F8, C1, D5 | Mercado |
+| `[ ]` | "Cadastrar senha" leva até a senha (2026-12-27). Com uma conta que entrou pelo Google e não tem senha, tentar criar um grupo: na janela "Cadastre uma senha primeiro", tocar em "Cadastrar senha". A tela para com o título "Senha" no alto e o campo logo abaixo, mesmo depois de tudo carregar; ao tocar na tela, ela não puxa de volta. | A3, D1 | Configurações do perfil |
+| `[ ]` | Criar o primeiro grupo e pedir a venda (2026-12-27). (1) Com uma conta nova, criar o grupo: a janela "Ligamos a verificação em duas etapas" fica aberta até tocar em "Entendi", e só então o site entra no grupo. (2) Em "Vender pelo grupo", digitar uma chave Pix de CPF com menos de 11 dígitos e confirmar: aparece "O pedido ainda não foi enviado à moderação". (3) Corrigir e confirmar: quem modera recebe "Novo pedido de venda por grupo", e o toque abre o cartão do grupo na Moderação. | D1, D5 | Meus grupos, Vender pelo grupo, Moderação |
+| `[ ]` | O grupo cuida dos próprios repasses (D174, 2026-12-27). (1) Com repasse atrasado, a faixa em Repasses avisa e o grupo segue vendendo e anunciando. (2) `/moderacao` sem a aba Repasses. (3) Venda de grupo com dois produtores: o cartão mostra "Quem produziu" com a soma, sem nomes, para quem vende e para quem compra. (4) Quem tem o financeiro ainda vê o valor de cada pessoa em Repasses. (5) O "i" dos repasses e o convite do grupo não falam em parar de vender. | D9, F3 | Repasses, Moderação, Mercado |
+| `[ ]` | Senha e código em "Pix e vendas" (D173, 2026-12-27). (1) Perfil → Pix e vendas: cadastrar a primeira chave Pix e trocar a chave pedem senha e código; cancelar a janela não grava. (2) Pedir para vender: pede uma vez só no formulário inteiro. (3) Grupo → Pix e vendas: desligar "Vender pelo grupo" explica, pede senha e código e tira os anúncios do ar. (4) Tentar anunciar pelo grupo: recusado, com o caminho. (5) Ligar logo em seguida: pede senha e código de novo; reativar um anúncio funciona. (6) Um pedido feito antes de desligar segue até a entrega. (7) Fechar uma compra informando o CPF pela primeira vez: não pede senha. | D9, E2 | Perfil e Configurações do grupo → Pix e vendas |
+| `[ ]` | Comissão e repasse cadastrados juntos (D171 e D172, 2026-12-27). (1) Configurações do grupo → Comissão e repasse: os dois ficam no mesmo cartão, com um botão Salvar só, e nada grava antes dele. (2) Preencher só a comissão e salvar: abre "Marque o dia do repasse" e nada é gravado. (3) Preencher só o repasse e salvar: abre "Defina a comissão". (4) Comissão de 15% com "Sem repasse": abre "Marque o dia do repasse"; com 0%, grava. (5) Preencher os dois: grava, com 2FA se já havia valor. (6) No "Vender pelo grupo", os dois campos aparecem juntos e o erro fica no campo que falta. (7) Grupo que já estava com comissão e "Sem repasse" (Área Gourmet): Mercado → Vendas mostra "Vendas travadas" e o caminho; Entregas abre; cadastrado o dia, a aba volta. (8) Quem não cuida das finanças lê "Avise essa pessoa". | D9, E2 | Configurações do grupo → Comissão e repasse; Vender pelo grupo; Mercado → Vendas |
+| `[ ]` | Convite para o grupo chega ao celular (2026-12-26). A pessoa convidada precisa ter ligado os avisos do aparelho. (1) Com o site FECHADO no celular dela, convidá-la: chega "Convite para o grupo …", dizendo que agora ela pode fazer parte do grupo e com qual acesso (das 21h às 7h chega sem som). (2) Tocar: abre Meus grupos com o convite no alto da tela, com Aceitar e Recusar, mesmo que ela estivesse na lente de outro grupo. (3) Pelo sino: o mesmo aviso e o mesmo destino. (4) Com Meus grupos já aberta quando o convite chega: ele aparece sem recarregar. | D2 | celular da convidada; sino; Meus grupos |
+| `[ ]` | Membros do grupo: áreas e aviso de gestora única (2026-12-26). Num grupo com uma gestora só, em Configurações do grupo → Membros: (1) em "Área do grupo" não aparece "Compras do grupo", e a primeira letra de "Gestão do grupo (acesso total)" é maiúscula, também na etiqueta da pessoa e em Meus grupos. (2) Convidar alguém para a gestão: na hora, sem recarregar, o aviso vermelho "Só uma pessoa administra este grupo" vira o amarelo "Convite de gestão enviado, falta a pessoa aceitar". (3) Com a tela aberta, a pessoa aceita no celular dela: o aviso some sozinho e a etiqueta "Convite pendente" também. (4) Se ela recusar, o aviso vermelho volta. | D2, D3 | Configurações do grupo → Membros; Meus grupos |
+| `[ ]` | Gerenciar membros do grupo pede senha e código (D170, 2026-12-26). Em Configurações do grupo → Membros, com o 2FA ligado: (1) convidar uma pessoa: abre "Confirme que é você" pedindo o código E a senha; confirmar envia o convite sem precisar tocar de novo. (2) Logo depois, adicionar uma pessoa sem conta: não pede de novo (vale 10 minutos). Tirar uma permissão ou cancelar um convite: pede código e senha TODA VEZ, mesmo logo depois de outra confirmação; por e-mail, pode ser preciso esperar 1 minuto e tocar em "Mandar outro código". (3) Passados os 10 minutos, trocar a chave Pix de uma pessoa: pede de novo; fechar a janela no X ou no voltar deixa a chave como estava. (4) Com uma gestora SEM 2FA: aparece "Ative a verificação em duas etapas" e nada muda. (5) Quem foi convidada aceita o convite sem código. | D2, D3 | Configurações do grupo → Membros; Meus grupos |
+| `[ ]` | Desfazer a entrega marcada por engano (D169, 2026-12-26). Com um pedido pago de Delivery ou retirada: (1) em Entregas, "Registrar entrega": a janela mostra a quantidade de itens, o total e o aviso "Marcou o pedido errado? Dá para desfazer por 30 minutos". (2) Confirmar; em Vendas, o pedido aparece com "Entregue" marcado e LIBERADO para desmarcar. (3) Desmarcar: a janela explica que é só para engano; confirmar. O pedido volta para a etapa anterior e reaparece em Entregas pendentes. (4) No celular de quem comprou chega "A entrega foi marcada por engano". (5) Marcar a entrega de novo funciona. (6) Um pedido entregue há mais de 30 minutos, ou despachado (Postado), fica com "Entregue" travado. (7) Com um "não recebi" de quem comprou, desmarcar mostra a recusa com o motivo. (8) No Histórico de entregas, abrir a gaveta de uma entrega feita há menos de 30 minutos: aparece o botão "Desfazer entrega"; tocar abre a confirmação com o nome de quem comprou; confirmar tira a entrega do histórico e ela volta para Entregas pendentes. Entrega antiga ou despachada não mostra o botão. | C4, C5, B2 | Mercado → Vender → Entregas e Vendas |
+| `[ ]` | "Para colher e separar": o produto abre com a etiqueta de quanto separar (2026-12-26). Com pelo menos um pedido PAGO ainda não separado: (1) em Vendas, na lista "Para colher e separar", tocar no nome de um produto: abre a página do anúncio e, na frente do card, aparece a etiqueta amarela "Para separar: …" com a mesma quantidade que a lista mostrava. (2) Produto com duas variantes pagas: a etiqueta traz as duas, separadas por um ponto. (3) Sob a lente do grupo, escolher outra produtora no seletor e tocar no produto: a etiqueta mostra a quantidade DELA. (4) Produto que só aparece em "Aguardando baixa": abre sem etiqueta. (5) Abrir o mesmo anúncio pelo feed: sem etiqueta. | C3, D6 | Mercado → Vender → Vendas |
+| `[ ]` | Botão voltar fecha as janelas das Configurações (2026-12-26). No CELULAR, em Configurações do perfil, abrir cada janela e tocar no voltar do aparelho: a janela fecha e a tela continua nas Configurações. (1) "Apagar conta". (2) Trocar a chave Pix já cadastrada: abre "Confirme que é você" (código); voltar fecha e a chave NÃO muda. (3) Onde ainda abre "Confirme a sua senha": voltar fecha e nada muda. (4) Melhor Envio → "Desconectar a conta?". (5) Quero vender → depois de enviar, a janela "Pedido enviado": voltar fecha a janela e o formulário. (6) Nas Configurações do grupo: histórico do Pix e anúncios excluídos. (7) Código por e-mail na janela "Confirme que é você" abre o teclado numérico. | C1, D5 | Configurações do perfil e do grupo |
+| `[ ]` | Modal de anunciar sem "Semente crioula" e "É uma doação", e uma pergunta só para perecível (2026-12-26). (1) Abrir "Anunciar": não aparecem as caixas "Semente crioula" nem "É uma doação"; o campo de preço está sempre liberado. (2) Na pergunta "Este produto é perecível?", marcar "Sim, é perecível": não aparecem os campos de peso e medidas. (3) Marcar "Não é perecível": aparecem o peso (obrigatório) e as medidas; publicar sem peso mostra o aviso pedindo o peso. (4) Publicar sem responder a pergunta mostra o aviso da pergunta. (5) Um anúncio não perecível publicado aparece com despacho para quem compra, se quem vende tem o Melhor Envio ligado. (6) A caixa "Produto de origem animal" continua lá. | C1 | Mercado → Vender → Anunciar |
+| `[ ]` | Banco do Pix só da lista do código e aviso de mudança da ligação (D168, 2026-12-26). Com a conta do Efí de Homologação ligada de novo: (1) comprar de quem tem a conta ligada ao banco e ver o QR aparecer normalmente (o código do banco passa na conferência nova). (2) No arquivo de ambiente, trocar `PIX_BANCO_1_CHAVE` por outra chave da mesma conta e reiniciar a API: quem modera recebe no sino "A ligação de uma conta ao banco mudou". Desfazer a troca gera outro aviso. | A2, moderação | Carrinho → Pagar com PIX; sino da conta de moderação |
+| `[ ]` | Janela "Pagamento PIX" sem "Anexar comprovante" e sem "WhatsApp" no Pix conferido pelo banco (2026-12-26). (1) Comprar de quem tem a conta ligada ao banco (hoje, o NIP Artes): na janela aparecem o QR, "Copiar código" e "Já paguei — conferir agora", e NÃO aparecem "Anexar comprovante" nem "WhatsApp". (2) Comprar de quem recebe por Pix com comprovante: os dois botões continuam lá. (3) Em Compras feitas → "Pagar com PIX" de um pedido do banco: a mesma janela, sem os dois botões. | A2 | Carrinho → Pagar com PIX; Compras feitas → Pagar com PIX |
+| `[ ]` | Teclado numérico no código do 2FA (2026-12-25). No celular: (1) entrar com uma conta que recebe o código por e-mail: ao tocar no campo do código abre o teclado só de números. (2) Em Configurações, ligar o 2FA pelo aplicativo: o campo "Código do aplicativo" abre o teclado de números. (3) Entrar com uma conta que usa o aplicativo: o campo continua com o teclado inteiro, porque ali também vale o código de backup, que tem letras. | login; segurança da conta | tela de login; Configurações → 2FA |
+| `[ ]` | Vitrines de quem vende com os cards largos na tela cheia (2026-12-24). Conferir NO COMPUTADOR, em tela cheia: (1) na vitrine de uma pessoa que vende (`/u/@`), o cabeçalho (foto, nome, contatos) e os filtros continuam na coluna estreita, e SÓ os cards vão de um lado ao outro, na mesma largura da aba Segurança, do mesmo tamanho e na mesma disposição do feed da feirinha. (2) O mesmo na vitrine de um grupo (`/g/@`) e na subaba Perfil do grupo. Nas vitrines de grupo, a linha das visitas nos últimos 30 dias e o botão Compartilhar ficam alinhados com o cabeçalho, não nas bordas da página. (3) Abrir as três também sem estar logada: os cards ficam centrados, sem barra de rolagem para os lados e sem card cortado na borda. (4) Com a janela entre o tamanho de tablet e 900px, e no tablet: as vitrines de grupo passaram a mostrar dois cards por linha, como o feed (antes era um). (5) No celular nada mudou: um por linha. | A1, D5 | `/u/@`; `/g/@`; lente do grupo → Perfil |
+| `[ ]` | Feed de produtos largo na tela cheia (2026-12-24). Conferir NO COMPUTADOR, com a janela em tela cheia: (1) em Mercado → Produtos, a parte dos anúncios vai de um lado ao outro da área do app (a mesma largura da aba Segurança), com três ou mais anúncios por linha conforme a largura; a cidade, a busca e os filtros continuam na coluna estreita do meio. (2) O mesmo no feed de quem não entrou (tela de login → aba da feirinha). (3) Rolar bastante, tocar em "Ver mais", abrir um produto e voltar: a tela volta no mesmo lugar, sem pular. (4) Estreitar a janela: abaixo de 900px volta a ser dois por linha. (5) No celular nada mudou. | A1, C1 | Mercado → Produtos; tela de login |
+| `[ ]` | Subabas da Moderação e da Segurança em botões também no computador (2026-12-24). Conferir NO COMPUTADOR, com a janela em tela cheia: (1) em Moderação, as nove filas aparecem como botões com contorno (o mesmo desenho dos botões de subaba do topo), a aberta com a cor de destaque e a barrinha em cima, as que têm coisa esperando em âmbar; trocar de fila funciona e o Voltar reabre a anterior. (2) Em Segurança, as doze abas aparecem do mesmo jeito, com o nome inteiro de cada uma ("Alertas de Segurança", "Logs de Atividades Suspeitas"…), e a faixa antiga de abas não aparece mais; as faixas internas ("Alertas atuais" / "Histórico de alertas") continuam. (3) Estreitar a janela: os botões quebram em mais linhas sem cortar texto. (4) No celular nada mudou. | Moderação, Segurança | `/moderacao`; `/seguranca` |
+| `[ ]` | Aviso do documento pedido abre a janela do documento (D163, 2026-12-24). Com uma conta de moderação e outra comum, cada uma num aparelho: (1) a moderação pede um documento no pedido de venda da PESSOA: tocar no aviso do sino abre o "Quero vender" já parado no quadro amarelo "A moderação pediu um documento", com o botão de enviar a foto. (2) A moderação pede um documento no pedido de venda de um GRUPO: quem fez o pedido recebe o aviso; tocar nele abre o "Vender pelo grupo" com o quadro "Documento solicitado" no topo, e o app fica na lente do grupo (conferir estando antes na lente pessoal). (3) Repetir os dois com o app fechado, tocando no aviso que chega no celular. (4) Enviar a foto por ali: o pedido volta para a fila da moderação. | F1, D5 | sino; aviso do celular; `/moderacao` → Vendedores e Grupos |
+| `[ ]` | Aviso "Pagamento confirmado" abre o card da compra (2026-12-25). Como quem comprou, com o pedido pago: tocar no aviso do sino, e depois no aviso do celular com o app fechado, abre Compras feitas com o card DAQUELE pedido aberto e a tela parada nele, sem janela por cima. Conferir que os avisos de separado, conferido e entregue continuam abrindo a janela da etapa. | A2 | sino; aviso do celular; Compras feitas |
+| `[ ]` | "Pagamento recebido" para quem cuida da conta do grupo (2026-12-25). Num grupo com duas contas, uma que publicou o anúncio e outra que só tem o acesso de financeiro (ou criou o grupo): quando o pedido do grupo fica pago, as DUAS recebem "Pagamento recebido" no sino e no celular, com o texto "O grupo Tal recebeu um Pix de R$ … de um pedido.". Conferir também que tocar no aviso leva a algum lugar útil para quem só tem o acesso de financeiro. | B1, D1 | sino; aviso do celular |
+| `[ ]` | Código de confirmação, cadastro de senha e 2FA automático (D166, 2026-12-25). (1) Com uma conta que entrou pelo Google e não tem senha: em Configurações → Senha aparece "Cadastrar senha"; ao cadastrar, abre a janela "Confirme que é você", chega um código no e-mail, e com ele a senha é cadastrada. (2) Com outra conta do Google sem senha: tentar "Quero vender" e criar um grupo abre "Cadastre uma senha primeiro", e o botão leva à seção Senha. (3) Com senha: enviar o "Quero vender" (ou criar um grupo) mostra "Ligamos a verificação em duas etapas da sua conta"; sair e entrar com e-mail e senha passa a pedir o código do e-mail. (4) Mudar um campo já preenchido nas configurações abre a janela do código; confirmado, a mudança salva sozinha, e as mudanças seguintes não pedem código por 10 minutos. (5) Trocar a senha e pedir a exclusão da conta pedem o código; a exclusão pede também a senha. (6) Ligar o 2FA de aplicativo pede a senha e o código do e-mail. (7) Trocar a chave Pix pede o código e a senha na mesma janela (D167). (8) D167: mudar a descrição, a foto, os horários ou as formas de entrega salva direto, sem janela. (9) D167: com uma conta que só compra e não tem 2FA, mudar o endereço ou o WhatsApp abre a janela do código por e-mail (não a de "Ative a verificação em duas etapas"). | A5, F1, D1 | `/perfil`; "Quero vender"; criar grupo; e-mail da conta |
+| `[ ]` | 2FA para alterar o que já está preenchido (D165, ajustada pela D167, 2026-12-25). Com uma conta que VENDE (ou criou grupo) e está SEM verificação em duas etapas: (1) em Configurações do perfil, cadastrar o primeiro WhatsApp salva normalmente. (2) Apagar esse WhatsApp, ou mudar o nome, abre a janela "Ative a verificação em duas etapas" e nada muda. (3) O mesmo nas configurações de um grupo: mudar o nome, trocar a chave Pix, apagar um WhatsApp. (4) Ativar o 2FA em Configurações → Duas etapas e repetir: abre a janela do código e, confirmado, a mudança passa. (5) Com uma conta que tem só o acesso de financeiro no grupo: consegue trocar a chave Pix e não consegue mudar o nome. | A5, D5 | `/perfil`; configurações do grupo |
+| `[ ]` | Aviso do banco no Pix (webhook, D164, 2026-12-25). No desenvolvimento, com o Banco de Mentira e `PIX_BANCO_1_WEBHOOK_SEGREDO` no arquivo de ambiente: (1) o log da partida diz "aviso do banco (webhook) cadastrado". (2) Fazer um pedido de quem foi ligado e deixar a tela do Pix aberta num aparelho; no outro, abrir o QR e tocar em **Pagar**: a tela do Pix fecha sozinha com "Pagamento confirmado pelo banco" em um ou dois segundos, sem tocar em "Já paguei". (3) Repetir com a tela do Pix fechada: o aviso "Pagamento confirmado" chega no sino e o pedido aparece pago em Compras. (4) Tirar a linha do segredo e reiniciar: tudo segue funcionando, só que em até um minuto. | A2, B1 | tela do Pix; sino; log da API |
 | `[ ]` | "Quero vender" com menos texto (2026-12-23). (1) Abrir o formulário com uma conta que ainda não pediu: não há mais a frase de introdução no topo, nem as frases explicativas em "Forma de entrega", "Cadastro fiscal" e "Documentos", nem o bloco "Quanto custa vender". Depois de marcar o cadastro fiscal, não aparece "Respondido em (data)". No "Vender pelo grupo", a frase de entrega também saiu. (2) Preencher alguns campos, marcar uma opção do cadastro fiscal e tocar em "O que é isso?": a ajuda abre numa janela por cima; fechar (X ou botão voltar do celular) e conferir que tudo o que foi digitado continua lá. (3) Com uma conta que já enviou o pedido, tocar em "Vender": aparece a janela curta "Pedido para vender na Feirinha Top enviado. Aguardando aprovação da moderação." | A2 | Mercado → Vender |
 | `[ ]` | "+ Registrar horas" sempre junto do gráfico de horas (2026-12-23). Com uma conta que é membro de um grupo e NÃO é dona de nenhum anúncio dele (ou num grupo em que todos os anúncios são "Do grupo"): na lente do grupo, em Minhas finanças, o gráfico "Horas da semana" aparece com o botão "+ Registrar horas" ao lado; tocar abre a janela, a lista "De qual card são estas horas?" traz os anúncios do grupo; registrar 1 hora num deles: o card desse anúncio passa a aparecer na tela com as horas e o botão "+ horas". | E1, E2 | lente do grupo → Minhas finanças |
 | `[ ]` | Sem "+ adicionar produção" (2026-12-23). (1) Em Produção e em Finanças (pessoal e na lente do grupo) não existe mais o botão "+ adicionar produção" no rodapé. (2) Em Produção, o card de um anúncio continua com "+ produção" (ou "+ novo lote") e registra normalmente. (3) Uma conta sem anúncio nenhum vê, em Produção, o texto que explica que a produção aparece quando houver um produto anunciado. (4) As produções que já existiam continuam lá, com os lotes delas. | B1, E1 | Produção; Finanças |
@@ -317,7 +267,6 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | `[ ]` | Card de anúncio na cor do fundo (2026-12-14). No feed, no perfil de quem vende, na página do grupo e em "Meus anúncios": o card não tem mais a caixa cinza nem os cantos arredondados; entre um anúncio e outro há um espaço maior e uma linha fina. Conferir (1) se dá para saber de qual anúncio é cada botão, (2) se a linha aparece o bastante sem pesar, (3) se a foto de canto reto agrada, (4) como fica o cartão roxo de outra feirinha ao lado dos cards sem cor. |
 | `[ ]` | Identidade só para grupo que vende (D137, 2026-12-14). (1) Conta sem documento cria um grupo: entra na lente e mexe em tudo SEM o aviso "Identidade necessária". (2) No "Vender pelo grupo", "Quem pede (você)" traz o botão de enviar o documento ali mesmo. (3) Depois que a moderação aprova a venda do grupo, um membro sem identidade aprovada abre a lente e vê o aviso, que não fecha; enviado o documento, aparece a janela "Documento enviado". (4) Nenhuma tela diz mais que o documento "fica em área privada". | Criar grupo; vender pelo grupo | Meus grupos → Criar grupo; Configurações do grupo; lente de um grupo que vende |
 | `[ ]` | "Ver dados" na moderação (D140, 2026-12-14). Em Vendedores, Identidades e Grupos, cada cartão chega fechado, só com nome, @, data e situação, e o botão azul "Ver dados". Ao tocar, o cartão abre com CPF, WhatsApp, cidade, documentos, conversas e os botões de aprovar e rejeitar. Depois de aprovar ou registrar uma conversa, o cartão continua aberto. Em Segurança → Consultas a dados aparece uma linha "Dados consultados" com o nome de quem foi aberto, e nenhuma para quem ficou fechado. | Moderação | Moderação → Vendedores, Identidades, Grupos |
-| `[ ]` | Suspensão com motivo visível e vendas sem nota (D142, 2026-12-14). (1) Suspender uma conta de teste com um motivo; tentar entrar com ela: a tela de entrada mostra "Conta suspensa pela moderação", a data, o motivo e como responder, e o texto cabe no celular. (2) Na janela de suspender, a tabela traz a linha "O motivo que você escrever". (3) Moderação → Usuários: havendo venda entregue sem a nota exigida, aparece o cartão "Vendas entregues sem a nota exigida" com nome, @ e contagem; sem nenhuma, o cartão não aparece. | Moderação | tela de entrada; Moderação → Usuários |
 | `[ ]` | Nomes clicáveis no registro (D141, 2026-12-14). Em Segurança → Consultas a dados, tocar no nome de quem consultou ou de quem foi consultada abre uma janela com nome, @, e-mail, CPF, WhatsApp, cidade, criação da conta, identidade e acessos de administração; o @ leva ao perfil público; o botão voltar do celular fecha a janela; ao atualizar a lista aparece uma linha nova dessa leitura. | Moderação | Segurança → Consultas a dados |
 | `[ ]` | Registro de consultas (D139, 2026-12-14). Segurança → "🔎 Consultas a dados": depois de abrir a Moderação e a foto de um documento, a lista mostra uma linha "Dados consultados" por fila e uma "Documento aberto" com quem consultou, de quem e a hora; o filtro "Quem consultou" e o de período funcionam; a lista cabe na tela do celular. | Moderação | Segurança → Consultas a dados |
 | `[ ]` | Moderação identificada e consulta registrada (D138, 2026-12-14). Com uma conta de moderação SEM identidade aprovada: as abas Vendedores, Identidades e Grupos mostram o aviso "Você ainda não se identificou" com o envio do documento, e as fotos dos documentos não abrem. Com a identidade aprovada: abrem, e a linha do tempo da conta consultada ganha "Documento consultado pela moderação" a cada abertura. | Moderação | Moderação → Vendedores, Identidades, Grupos |
@@ -343,15 +292,11 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | `[ ]` | Teste fechado: só vende quem foi convidado (D100) | F8, C1, D5 | "Quero vender", Configurações do perfil e do grupo, aba Convites |
 | `[ ]` | Convites retirados aparecem numa lista de histórico | F8 | `/moderacao` → Convites → "Convites retirados" |
 | `[ ]` | Tirar o convite de quem não criou conta apaga o e-mail | F8 | o aviso do botão "Tirar convite" e a lista depois |
-| `[ ]` | Suspender uma conta direto, sem denúncia (D101) | F9 | `/moderacao` → Usuários → "Suspender uma conta" |
-| `[ ]` | Conta suspensa: perfil, link do anúncio e compra fechados; vendas canceladas ou avisadas (D101) | F9, F3 | como compradora, depois de suspender |
-| `[ ]` | Tabela "O que acontece ao suspender a conta" | F9, F3 | janela do motivo, nos dois caminhos de suspender |
-| `[ ]` | Aviso no cartão "Bloqueio de conta": bloqueio não é suspensão | F6, F9 | `/seguranca` → Gerenciar Acessos |
-| `[ ]` | Suspender um grupo e reverter (D103) | F10 | `/moderacao` → Grupos → "Ver histórico" |
-| `[ ]` | Tabela "O que acontece ao suspender o grupo" | F10 | janela do motivo |
-| `[ ]` | Cartão do grupo com números e a frase revogar x suspender | D5, F10 | `/moderacao` → Grupos → "Ver histórico" |
+| `[ ]` | Denunciar pessoa ou grupo (D180, 2026-12-27). (1) Compras, pedido de um grupo: "Denunciar o grupo", escolher o motivo, contar o que houve, enviar. (2) Repetir: avisa que a anterior ainda está em análise. (3) Moderação → Denúncias, "Contra pessoas e grupos": aparece o grupo, "Ver a compra" abre. (4) "Procedente — Avisar": as gestoras recebem. (5) "Denunciar" no perfil de uma pessoa e na página do grupo; não aparece no próprio perfil nem para quem não entrou. (6) Na página pública de um grupo, cada cartão de anúncio tem o botão vermelho de denunciar no canto (28/12). | F3, F6, F10 | `/mercado?aba=compras`; `/moderacao?aba=denuncias` |
+| `[ ]` | Ordem e filtros das entregas (2026-12-28). (1) Com dois pedidos pagos, marcar o mais antigo como separado: ele sobe para o topo de Entregas pendentes, com "Separado em" e a hora. (2) Escolher uma etapa, "Sem nota fiscal" e "7 dias"; "Ver todas" limpa. (3) Entregar os dois: no Histórico, o último entregue vem primeiro. (4) No Histórico, filtrar com e sem nota fiscal. | F3 | `/mercado?aba=entregas`; `/mercado?aba=entregas-historico` |
+| `[ ]` | Teto de vendas em aberto (D179, 2026-12-27). (1) Com uma conta que vende e ainda não entregou nada, comprar R$ 700 de uma vez: abre "Quase lá" e o carrinho fica guardado. (2) O aviso leva a moderação a "Vendas em aberto"; "Liberar este pedido". (3) Quem comprou recebe o aviso, o carrinho abre e o Pix sai. (4) "Tirar o teto" e "Voltar o teto". (5) "Não recebi" num pedido entregue: a moderação é avisada, "Ver a compra" abre, "Resolvido" tira da lista. (6) A oitava aba cabe na grade do celular. | F3 | `/mercado?carrinho=1`; `/moderacao?aba=abertas` |
+| `[ ]` | Moderação simplificada (D178, 2026-12-27). (1) As sete abas: Usuários vendedores, Identidades, Grupos vendedores, Denúncias, Notas fiscais, Convites, Feirinhas; o número cabe em cada botão. (2) Denúncias: os blocos "Contra anúncios" e "Contra pessoas"; numa conta que vende aparece "Procedente — Revogar a venda". (3) Revogar a venda de uma pessoa e de um grupo: o anúncio some, o pedido sem pagamento é cancelado e quem comprou recebe o aviso; o pedido pago continua, e quem foi revogado ainda abre Vender e consegue reembolsar. (4) `/seguranca` → Gerenciar Acessos: ler o aviso do cartão "Bloqueio de conta" e bloquear uma conta de teste com ∞: ela cai, não entra mais e a venda é revogada. Depois de bloquear, abre a janela "Conta bloqueada para sempre", que explica a revogação com os números; repetir com uma conta que não vende. (5) "Comprovantes recusados" só consulta, sem botões. | F3, F6, F9, F10 | `/moderacao`; `/seguranca` |
 | `[ ]` | Conversa e visita antes de aprovar (D102) | F1, D5 | cartões das abas Vendedores e Grupos |
-| `[ ]` | Avisos novos: "A conta de quem vendeu seu pedido foi suspensa", "O grupo foi suspenso", "O grupo voltou ao ar" | F7, F9, F10 | sino e push, de quem comprou e de quem responde pelo grupo |
 | `[ ]` | Carrinho antes de entrar: vários produtos, prévia, tirar e pôr mais | A1, A2, B1 | "Comprar + 1" e "Ir para o carrinho" nas quatro vitrines deslogadas, a prévia, o aviso no login, o carrinho depois de entrar |
 | `[ ]` | Apagar a conta: some a anotação das conversas e visitas e o convite do teste; conta suspensa não é apagada | A5, A6 | depois da varredura, na moderação |
 | `[ ]` | Política de Privacidade de 25/11 (itens 2.1, 3.3, 3.5, 3.11, 3.12, 4.4, 5.6 a 5.9, 6.3) | F5 | `/admin/termos` → "Carregar texto redigido" → publicar |
@@ -481,7 +426,7 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | `[ ]` | Botões de período (2026-12-22): em Finanças, Repasses, Minhas compras, Vendas, Histórico de entregas, Produção e Visitas da vitrine, "Hoje / 7 dias / 30 dias / Tudo" aparecem com letra maior, os quatro numa linha só, e o escolhido fica com contorno e filete de cima verdes (âmbar na lente do grupo), como a aba ativa do menu |
 | `[ ]` | Filtros de pessoa em Nossas produções (2026-12-22): na lente do grupo, "Quem cadastrou" e "De quem é" aparecem um embaixo do outro, no centro, com espaço entre eles, letra mono e contorno cinza; escolher uma pessoa continua filtrando os cards |
 | `[ ]` | Filtro "Quem cadastrou" (2026-12-22, conserto): em Nossas produções, escolher uma pessoa deixa só os cards de anúncio que ela publicou (ou cujo produto ela cadastrou) e os cards de produto dela; limpar o filtro traz todos de volta |
-| `[ ]` | Alerta de entrega sem nota (2026-12-22): com outra conta vendedora que deve nota, marcar como entregue (em mãos ou retirada) um pedido sem nota anexada — a conta de moderação recebe o aviso "Entrega sem a nota exigida" no sino e no celular; tocar abre a Moderação na sub-aba Usuários, com o cartão "Vendas entregues sem a nota exigida"; o número da sub-aba conta esse vendedor; anexar a nota depois tira da conta |
+| `[ ]` | Nota fiscal atrasada (D178, 2026-12-27): com uma conta que deve nota, marcar como entregue em mãos um pedido sem nota. Na hora, a moderação não recebe nada. Sete dias depois, por volta das 9h, chega "Nota fiscal não cadastrada" no sino, no celular e por e-mail; tocar abre a aba Notas fiscais, com a pessoa ou o grupo, quantas entregas e "Revogar autorização". Cadastrar a nota no pedido tira a linha da lista |
 | `[ ]` | Tarifa do banco nas Finanças (2026-12-22): com uma conta de banco ligada e `PIX_BANCO_<n>_TARIFA_PERCENTUAL` preenchida, um pedido pago e confirmado pelo banco aparece em Finanças (lente do grupo, visão Frete) no card "Tarifa do banco (estimada)": recebido, tarifa (1,19% do Pix) e líquido; "ver pedidos" lista o pedido; comparar com o extrato do banco; pedido pago com comprovante não entra |
 | `[ ]` | Tela de Termos (2026-12-22): conta nova, na tela de aceite, sem título e sem borda em volta dos botões, aparecem só os dois botões dos documentos ("Termos de Uso" e "Política de Privacidade", sem "Ler:" na frente; tocar abre o texto) e o botão de aceitar — sem etiqueta ao lado dos documentos e sem "Meus aceites (histórico)"; não há botão "Sair" na tela, e o ícone de sair do menu do topo funciona dali; o botão de aceitar é azul como os outros e o texto dele cabe no cartão (quebra em duas linhas se precisar); aceitar leva adiante como antes |
 | `[ ]` | Revisão de segurança (D162), fotos e comprovantes: enviar foto de produto, foto de produção, logo do grupo, comprovante de Pix, comprovante de gasto e nota fiscal continua funcionando (todos esses envios mudaram o jeito de levar a sessão) |
@@ -493,7 +438,7 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 |---|---|---|---|
 | A1 | Entrar pela primeira vez | qualquer pessoa | `[x]` 2026-11-24: refeita do zero com conta nova, aprovada. + trecho novo de 26/11 (produto vai para o carrinho) |
 | A2 | Entrar com Google | qualquer pessoa | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada. + trecho novo de 26/11 (produto vai para o carrinho) |
-| A3 | Editar o perfil pessoal | qualquer pessoa | `[ ]` |
+| A3 | Editar o perfil pessoal | qualquer pessoa | `[x]` 2026-12-26: percorrida por ela |
 | A4 | Procurar o próprio perfil e compartilhar | vendedora | `[ ]` |
 | A5 | Apagar a conta e voltar dentro de 30 dias | qualquer pessoa | `[ ]` |
 | A6 | Conta apagada há mais de 30 dias quer os dados de volta (mesmo CPF) | pessoa + moderação | `[ ]` |
@@ -507,7 +452,7 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | C5 | Entregar o produto | vendedora | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada |
 | C6 | Verificar as próprias vendas | vendedora | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada |
 | C7 | Pagar a mensalidade (voltou na D93, 2026-11-18) | vendedora ou quem administra o grupo | `[ ]` |
-| D1 | Criar o grupo e atualizar o perfil do grupo | gestora | `[~]` 2026-10-25, até o cadastro fiscal do grupo |
+| D1 | Criar o grupo e atualizar o perfil do grupo | gestora | `[x]` 2026-12-26: percorrida por ela |
 | D2 | Adicionar membros e pessoas do grupo | gestora | `[ ]` |
 | D3 | Verificar membros e permissões | gestora e membro | `[ ]` |
 | D4 | Enviar a identidade para agir pelo grupo | membro | `[x]` 2026-12-20: percorrida por ela |
@@ -526,15 +471,15 @@ linha diz em que jornada o trecho mora. Riscar aqui quando conferir.
 | E5 | Olhar o risco ZARC | produtora | `[ ]` |
 | E6 | ~~Cadastrar dicas de cultivo~~ | — | removida em 2026-10-12 (D63) |
 | F1 | Aceitar que um perfil vire vendedor | moderação | `[x]` 2026-10-08. + trechos novos de 18/11 (pedir documento) e 25/11 (conversa e visita) |
-| F2 | Aceitar a identidade (e vincular a conta anterior) | moderação | `[~]` 2026-10-08, sem o vínculo (novo em 10/10) |
-| F3 | As outras moderações | moderação | `[x]` 2026-10-08. Repetir a suspensão, com os trechos novos de 25 e 26/11 |
+| F2 | Aceitar a identidade (e vincular a conta anterior) | moderação | `[x]` 2026-12-26: percorrida por ela, com o vínculo |
+| F3 | As outras moderações | moderação | `[x]` 2026-10-08. Repetir as denúncias com as abas da D178 |
 | F4 | Conferir a mensalidade e dar cortesia (voltou na D93, 2026-11-18) | operadora | `[ ]` |
 | F5 | Publicar termos e política e viver o reaceite | compliance + qualquer pessoa | `[ ]` |
 | F6 | Painel de segurança e unificação de espécies | operadora | `[x]` 2026-10-08 (painel, + aviso novo de 26/11); `[ ]` espécies |
-| F7 | Avisos: sino, push e e-mail | qualquer pessoa | `[ ]` |
+| F7 | Avisos: sino, push e e-mail | qualquer pessoa | `[x]` 2026-12-26: percorrida por ela |
 | F8 | Convidar para o teste fechado (nova na D100, 2026-11-25) | moderação + pessoa e grupo convidados | `[x]` 2026-12-20: percorrida por ela |
 | F9 | Conta denunciada como criada por um criminoso (nova em 2026-11-25) | moderação + vítima, conta falsa e compradora | `[ ]` |
-| F10 | Suspender um grupo (nova na D103, 2026-11-26) | moderação + grupo que vende e compradora | `[ ]` |
+| F10 | Revogar a venda de um grupo (D178, 2026-12-27) | moderação + grupo que vende e compradora | `[ ]` |
 
 ---
 
@@ -745,7 +690,7 @@ teste, sem dizer que é gratuito.
 **Quem:** vendedora aprovada.
 **Caminho:** `/mercado` → "Novo anúncio" → título, descrição, preço, unidade e
 estoque por variante → fotos → perecível, Correios → proveniência (ligar a
-plantio/colheita/fabricação, E1) → semente crioula pede autorização →
+plantio/colheita/fabricação, E1) →
 publicar → ver o próprio cartão na feirinha → pausar, ajustar estoque,
 excluir e recuperar da lixeira.
 **Conferir:** a imagem passa pela análise automática; cada ajuste vira
@@ -849,7 +794,7 @@ conta depois.
 **Conferir:** convite pendente não dá acesso; o convite com
 `financeiro / gerenciar` diz o que a pessoa assume; remover uma pessoa exclui
 os anúncios em nome dela com auditoria.
-**Estado:** `[ ]`
+**Estado:** `[x]` percorrida em 2026-12-27.
 
 ### D3 — Verificar membros e permissões
 **Quem:** gestora e um membro comum.
@@ -881,9 +826,7 @@ funcionando para todo o resto.
 **Conferir (2026-11-25 e 26, ainda não visto no celular):** antes de
 aprovar, o cartão do grupo na moderação mostra "Conhecer quem vende", com
 conversa e visita (D102); depois de aprovado, em "Ver histórico", o cartão
-mostra quantos anúncios e vendas em aberto o grupo tem, a frase "Revogar
-só impede anúncio novo... Suspender tira o grupo do ar" e o botão
-"Suspender grupo" (a suspensão em si é a F10).
+tem o botão "Revogar autorização" (a revogação em si é a F10).
 **Estado:** `[~]` 2026-10-25 e 26: pedido de autorização feito na jornada
 "vender no grupo". Falta a volta inteira com a moderação do outro lado.
 
@@ -922,11 +865,10 @@ refazer com a regra nova.
 
 ### D9 — Mandar o repasse depois de um alerta
 **Quem:** `financeiro / gerenciar`.
-**Caminho:** forçar o vencimento no banco → escada de avisos (2 dias antes,
-no dia, 7 depois, 3 antes do bloqueio) por sino, push e e-mail → clicar no
-e-mail abre o lote certo → pagar → aos 15 dias sem pagamento: grupo suspenso
-como vendedor, anúncios somem, checkout recusa → pagar a parcela vencida →
-desbloqueio.
+**Caminho:** forçar o vencimento no banco → avisos (2 dias antes, no dia, 7
+depois) por sino, push e e-mail → clicar no e-mail abre o lote certo → aos 15
+dias sem pagamento: aviso a quem paga e a quem espera, e o grupo **continua
+vendendo** (D174) → pagar a parcela vencida → a faixa some.
 **Conferir:** o "i" da tela de Repasses descreve exatamente os avisos que
 saem; o link de descadastro desliga só aquela categoria.
 **Estado:** `[ ]`
@@ -1051,24 +993,16 @@ conversa e visita é de 2026-11-25 (D102) e também não foi percorrido.
 rejeitar com motivo → quando houver aviso "bate com conta apagada":
 "Vincular histórico" só depois de aprovar → "Histórico de exclusão e
 recuperação".
-**Estado:** `[~]` 2026-10-08 sem o vínculo, que é de 2026-10-10 (A6).
+**Estado:** `[x]` 2026-12-26, com o vínculo.
 
 ### F3 — As outras moderações
 **Quem:** moderação.
-**Caminho:** grupos (autorização de venda) → sementes crioulas → denúncias
-(procedente com suspensão, quarentena de compra ou aviso; improcedente) →
-usuários (suspender com motivo, reverter) → repasses atrasados.
-**Conferir:** conta suspensa não entra por senha nem por Google e perde as
-sessões na hora; a quarentena libera.
-**Ao repetir a suspensão (trechos de 2026-11-25 e 26, ainda não vistos no
-celular):** em "Procedente — Suspender", a janela do motivo mostra a
-tabela "O que acontece ao suspender a conta"; depois de suspender, o
-perfil e o link do anúncio dizem "não encontrado", a compra é recusada e
-os pedidos em aberto da conta são cancelados ou avisados (o roteiro
-inteiro está na F9). Na aba Grupos, o caminho agora tem também
-"Suspender grupo" (F10), diferente de "Revogar autorização".
-**Estado:** `[x]` 2026-10-08 (modais de confirmação, CSV). Repetir a
-suspensão depois de 2026-10-10.
+**Caminho:** grupos (autorização de venda) → denúncias contra anúncios
+(retirar, avisar, improcedente) → denúncias contra pessoas (revogar a venda,
+avisar, improcedente) → notas fiscais.
+**Conferir:** a D178 (27/12) tirou a suspensão e a quarentena; o roteiro de
+golpe está na F9 e o de grupo na F10.
+**Estado:** `[x]` 2026-10-08, com as telas antigas. Repetir com as da D178.
 
 ### F4 — Conferir a mensalidade e dar cortesia
 **Atenção (D104, 2026-11-27):** com o teste fechado ligado a aba mostra o
@@ -1112,10 +1046,8 @@ numeração do 5 e do 6 não ficou repetida.
 **Caminho:** `/seguranca` (alertas, histórico, logs, dispositivos, IPs,
 contestações) → `/admin/plantas` (unificar duplicatas e desfazer).
 **Conferir (2026-11-26, ainda não visto no celular):** em Gerenciar
-Acessos, o cartão "Bloqueio de conta" tem o aviso que separa bloqueio de
-suspensão, com a lista do que a suspensão faz com as vendas; o link
-"Suspender uma conta, na moderação" abre `/moderacao` já na aba Usuários;
-o texto cabe na tela do celular sem empurrar a tabela para fora.
+Acessos, o cartão "Bloqueio de conta" explica o bloqueio por minutos e o
+permanente (D178); o texto cabe na tela do celular sem empurrar a tabela.
 **Estado:** `[x]` 2026-10-08 para o painel; `[ ]` para espécies.
 
 ### F7 — Avisos: sino, push e e-mail
@@ -1123,13 +1055,10 @@ o texto cabe na tela do celular sem empurrar a tabela para fora.
 **Caminho:** "Ativar avisos" → push chega com o app fechado (silêncio 21h às
 7h) → toque abre a tela certa na lente certa → e-mail de aviso com link de
 descadastro (`/avisos/descadastrar`) → sino continua.
-**Avisos novos de 2026-11-25 e 26 (ainda não vistos no celular):** "A
-conta de quem vendeu seu pedido foi suspensa" e "O grupo que vendeu seu
-pedido foi suspenso", para quem comprou e já tinha o pagamento
-confirmado; "O grupo foi suspenso pela moderação" e "O grupo voltou ao
-ar", para quem criou o grupo e para quem pediu a autorização. Conferir
-que os quatro chegam no sino e por push, e que o toque abre o pedido ou o
-grupo certo. Eles são disparados dentro da F9 e da F10.
+**Avisos novos (D178, ainda não vistos no celular):** "A conta de quem
+vendeu seu pedido foi bloqueada", para quem já pagou, e "Nota fiscal não
+cadastrada", para a moderação. Conferir o sino e o push, e se o toque abre
+o lugar certo. São disparados dentro da F9 e da regra dos 7 dias.
 **Estado:** `[ ]`
 
 ### F8 — Convidar para o teste fechado
@@ -1168,86 +1097,46 @@ continua no histórico.
 a "vítima", que fala de fora do sistema. Nova em 2026-11-25. O
 procedimento completo da operadora (o que pedir, o que nunca fazer, os
 modelos de resposta) fica fora do repositório público.
-**A regra:** não acreditar em nenhum dos dois lados de início. Congelar,
-guardar, conferir e só então decidir. Nada é apagado no começo.
+**A regra:** não acreditar em nenhum dos dois lados de início. Primeiro
+revogar a venda (a pessoa ainda entra e pode responder), guardar, conferir;
+só bloquear para sempre se o golpe se confirmar.
 **Preparar:** uma conta de teste aprovada como vendedora, com perfil
 público, um anúncio no ar e chave Pix; outra conta que compra dela e
 deixa um pedido pago e ainda não entregue; a conta "falsa" aberta em um
 segundo aparelho ou navegador.
 **Caminho:** chega a reclamação ("usaram meus dados nesta conta") →
-anotar data, canal e o endereço do perfil → `/moderacao` → aba Usuários →
-"Suspender uma conta" → colar o endereço (ou o link inteiro) → Buscar →
-conferir nome, anúncios no ar e vendas em aberto → "Suspender esta conta"
-→ motivo neutro ("suspensa para verificação de identidade") → no segundo
-aparelho a conta cai e não entra mais → abrir o perfil e o link direto do
-anúncio em janela anônima → na conta compradora, ver o pedido cancelado e
-o aviso do pedido pago → conferir o documento da "vítima" com o cadastro
-→ decidir: manter suspensa (confirmada) ou reverter no histórico, com
-motivo (não confirmada) → responder → só depois do prazo de guarda,
-apagar a conta.
+anotar data, canal e o endereço do perfil → `/moderacao` → Usuários
+vendedores → "Ver histórico" → achar a pessoa → "Revogar autorização" →
+motivo neutro ("venda interrompida para verificação de identidade") →
+abrir o link do anúncio em janela anônima → na conta compradora, ver o
+pedido cancelado → conferir o documento da "vítima" com o cadastro →
+decidir: não confirmado, "Reverter revogação"; confirmado, `/seguranca` →
+Gerenciar Acessos → "Bloqueio de conta" → bloquear com ∞ → no segundo
+aparelho a conta cai e não entra mais → responder → só depois do prazo de
+guarda, apagar a conta.
 **Segunda volta, conta invadida:** a dona ainda tem o e-mail do cadastro
 → redefine a senha por ele → as outras sessões caem → ela confere chave
 Pix, telefone e anúncios.
-**Conferir:** a busca acha a conta pelo endereço, pelo link inteiro e
-com `@`, e não mostra e-mail nem telefone; endereço que não existe avisa;
-a suspensão derruba a sessão aberta na hora e o login passa a responder
-"conta suspensa"; os anúncios somem da vitrine e da prévia de link; o
-perfil (`/u/...`) e o link direto do anúncio dão "não encontrado"; quem
-tinha o produto no carrinho não fecha a compra ("não está recebendo
-pedidos no momento"); o pedido ainda não pago é cancelado, o estoque
-volta e a compradora recebe o aviso, que diz só o fato (a conta foi
-suspensa, a moderação está verificando, guarde o comprovante) e não fala
-em golpe, boletim, devolução nem "não nos responsabilizamos"; o pedido
-já pago continua como está e a
-compradora recebe o aviso "a conta de quem vendeu seu pedido foi
-suspensa"; venda feita pelo grupo não é tocada; a conta suspensa aparece
-no histórico, com quem suspendeu, quando e o motivo; o motivo mostrado à
-dona da conta não cita a reclamante; reverter devolve o perfil e os
-anúncios, mas não desfaz os cancelamentos; redefinir a senha encerra as
-outras sessões.
-**O que faltava no sistema:** suspender direto, esconder o perfil, fechar
-o link direto e a compra, e encerrar as vendas da conta. As quatro
-entraram em 2026-11-25 (D101), com testes automáticos; nenhuma foi
-conferida no celular ainda.
-**Conferir (2026-11-26, ainda não visto no celular):** em `/seguranca` →
-Gerenciar Acessos, o cartão "Bloqueio de conta" explica que o bloqueio só
-impede a entrada, diz o que a suspensão faz com as vendas e tem o link que
-abre a moderação já na aba de usuários, no cartão "Suspender uma conta".
-**Conferir (2026-11-26, ainda não visto no celular):** ao tocar em
-"Suspender esta conta" (ou em "Procedente — Suspender", numa denúncia), a
-janela mostra a tabela "O que acontece ao suspender a conta", com onze
-linhas; ela cabe na tela do celular e dá para ler sem rolar de lado.
+**Conferir (D178):** a revogação tira os anúncios da vitrine e cancela o
+pedido sem pagamento; o pago e o que tem comprovante enviado continuam, e a
+conta "falsa" ainda entra. O bloqueio com ∞ derruba a sessão na hora, vale
+para senha e Google, cancela o que não foi pago e avisa quem já pagou. Os
+avisos dizem só o fato e pedem para guardar o comprovante: nada de golpe,
+boletim, devolução nem "não nos responsabilizamos". Venda feita pelo grupo
+não é tocada. Reverter a revogação deixa a pessoa publicar de novo, mas não
+desfaz os cancelamentos.
 **Estado:** `[ ]`
 
-### F10 — Suspender um grupo
+### F10 — Revogar a venda de um grupo
 **Quem:** `moderacao / gerenciar`, com um grupo que vende e uma compradora
-do outro lado. Nova na D103 (2026-11-26).
-**A regra:** revogar a autorização só impede anúncio novo; suspender tira
-o grupo do ar. As contas das integrantes não são atingidas.
-**Preparar:** um grupo de teste aprovado para vender, com um anúncio no
-ar; uma compradora com dois pedidos nesse grupo, um só feito e outro com
-o pagamento já confirmado pelo grupo.
-**Caminho:** `/moderacao` → aba Grupos → "Ver histórico" → no cartão do
-grupo, ler os números (anúncios e vendas em aberto) e a frase que
-diferencia revogar de suspender → "Suspender grupo" → ler a tabela "O que
-acontece ao suspender o grupo" → escrever o motivo → Confirmar. Depois,
-como compradora: abrir a vitrine, o link do anúncio e a página do grupo;
-ver os avisos dos dois pedidos. Como integrante: entrar na própria conta,
-abrir o caixa do grupo e tentar publicar um anúncio pelo grupo. Por fim,
-"Reverter suspensão".
-**Conferir:** a mensagem ao confirmar diz quantos pedidos foram cancelados
-e quantos foram avisados; o cartão passa a mostrar a etiqueta "grupo
-suspenso", o motivo e o histórico de suspensão; a página do grupo e o
-link do anúncio dizem "não encontrado"; o anúncio some da vitrine; o
-pedido sem pagamento confirmado aparece cancelado, com o aviso de que o
-grupo foi suspenso; o pedido pago continua de pé e a compradora recebe o
-aviso para guardar o comprovante; os avisos não falam em golpe, boletim
-nem devolução; quem criou o grupo recebe a notificação com o motivo; a
-integrante entra normalmente, vê o caixa e a prestação de contas, e é
-recusada ao publicar pelo grupo com a frase "o grupo está suspenso pela
-moderação"; depois de reverter, página e anúncio voltam e o pedido
-cancelado continua cancelado.
-**Escolhas a confirmar (D103):** a página do grupo some também para as
-integrantes; as integrantes não veem um aviso de suspensão dentro do
-grupo; grupo que nunca pediu autorização não tem botão de suspender.
+do outro lado. Era "suspender um grupo" até a D178 (2026-12-27).
+**Preparar:** um grupo aprovado para vender, com um anúncio no ar; uma
+compradora com dois pedidos nesse grupo, um só feito e outro já pago.
+**Caminho:** `/moderacao` → Grupos vendedores → "Ver histórico" → "Revogar
+autorização" → ler o que vai acontecer → motivo → "Revogar". Ver os dois
+pedidos na conta compradora. Depois, "Reverter revogação".
+**Conferir:** o anúncio some; o pedido sem pagamento é cancelado, com aviso;
+o pago continua e o grupo entrega; quem pediu a autorização recebe o motivo;
+as contas das integrantes e a página do grupo não mudam; depois de reverter,
+o grupo reativa os anúncios e o cancelado continua cancelado.
 **Estado:** `[ ]`

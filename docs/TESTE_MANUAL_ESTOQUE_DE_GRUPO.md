@@ -30,10 +30,7 @@ A vitrine mostra só as `disponivel`. O que é **específico de grupo**:
 3. **Toda edição**, inclusive só o estoque, derruba o endosso: o anúncio volta
    para "Aguardando aprovação" e sai da vitrine até alguém com `aprovar`
    aprovar de novo.
-4. Repasse atrasado (> 30 dias) **suspende o grupo como vendedor** (D48,
-   2026-09-16): anunciar e aprovar travam, os anúncios somem da feirinha e o
-   checkout recusa. Pedido já feito segue; editar o estoque segue (mas a
-   re-aprovação trava).
+4. Repasse atrasado **não** suspende as vendas do grupo (D174, 2026-12-27).
 5. Todo ajuste de estoque, para cima ou para baixo, fica no *Histórico* do
    anúncio como "Estoque adicionado +N" / "Estoque removido -N", com quem fez.
 
@@ -194,48 +191,9 @@ Esperado:
       voltou fisicamente, a gestora repõe pelo Editar → Estoque.
 - [ ] Pedro recebeu o sino "pedido reembolsado".
 
-## Passo 6 — Repasse atrasado: o grupo sai da venda até pagar
+## Passo 6 — retirado
 
-Este passo exige um quinhão liberado há mais de 30 dias sem repasse. Duas
-formas de chegar lá:
-
-- **Rápida (banco):** pegue um pedido do grupo já pago e entregue e recue o
-  campo `liberacao_prevista` da tabela `compra` em 45 dias. Confira em *Grupo → Repasses* que aparece o alerta
-  "atrasado há N dias".
-- **Ou pule** e confie no teste automatizado (caso 6), que simula o atraso.
-
-Antes de pôr o grupo em atraso: **Pedro** compra 1 de "Farinha de teste" e
-não paga (pedido pendente que vai atravessar a suspensão).
-
-Com o grupo em atraso:
-
-1. **Pedro** (sem lente): recarrega a feirinha e a vitrine pública da
-   Associação (`/g/<slug>`).
-2. **Lia**: abre "Farinha de teste" por link direto (ou pelo carrinho, se já
-   estava lá) e tenta fechar o pedido.
-3. **Gustavo**, lente: *Anunciar* um anúncio novo.
-4. **Gustavo**: Editar "Farinha de teste" → Estoque 20 → salvar. **Aparecida**
-   tenta aprovar.
-5. **Gustavo**: *Vendas feitas* → pedido pendente de Pedro → *Confirmar
-   pagamento recebido*.
-6. Pague o atraso em *Grupo → Repasses* (ou desfaça o recuo de
-   `liberacao_prevista`). Aparecida aprova. Lia compra 1.
-
-Esperado:
-- [ ] Passo 1: **nenhum** anúncio da Associação aparece, nem na feirinha nem
-      na vitrine pública.
-- [ ] Passo 2: "está suspenso no momento: o grupo vendedor tem repasses
-      pendentes com quem produziu" — **sem valor nenhum** na mensagem. Banco:
-      nada reservado a mais.
-- [ ] Passo 3: bloqueado — "atrasado há N dias: R$ X para Y pessoas do grupo
-      … os anúncios do grupo ficam suspensos".
-- [ ] Passo 4: o ajuste **salva** (banco `disponivel = 20`, anúncio na fila);
-      a aprovação é **recusada** com a mesma mensagem do passo 3; o anúncio
-      continua em *Aguardando aprovação*.
-- [ ] Passo 5: **passa** — pedido já feito não é tocado; unidade vira `vendido`.
-- [ ] Passo 6: aprovação passa, anúncio volta à feirinha, compra de Lia passa.
-- [ ] Sino da gestora: o alerta de atraso diz que "os anúncios no ar ficam
-      suspensos".
+Era a suspensão do grupo por repasse atrasado, que saiu na D174.
 
 ---
 

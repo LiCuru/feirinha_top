@@ -4,7 +4,7 @@
 -->
 <template>
   <!-- ══════ ENTREGAS — histórico (quem entregou o quê + a receber) ══════ -->
-  <div class="painel-venda">
+  <div class="painel-venda painel-pedidos">
     <!-- Badge: this surface is gerenciar-or-nothing (an entregador with
          only `entregar` cannot see it), so the level is either
          'gerenciar' or the red "Você não tem acesso" — never "pode
@@ -22,111 +22,38 @@
          Fica fora do v-if de loading para o date-picker não desmontar
          no meio de uma seleção. O recorte é todo no cliente: o GET já
          devolve o histórico inteiro. -->
-    <div class="hist-filtro">
-      <div class="filtro-presets">
-        <n-button size="small" :type="histPreset === '7' ? 'primary' : 'default'" @click="aplicarHistPreset(7)">7 dias</n-button>
-        <n-button size="small" :type="histPreset === '30' ? 'primary' : 'default'" @click="aplicarHistPreset(30)">30 dias</n-button>
-        <n-button size="small" :type="histPreset === 'all' ? 'primary' : 'default'" @click="aplicarHistPreset('all')">Tudo</n-button>
-      </div>
-      <div class="filtro-datas">
-        <n-date-picker
-          v-model:value="histFromDate"
-          type="date"
-          size="small"
-          clearable
-          input-readonly
-          format="dd/MM/yyyy"
-          placeholder="Início"
-          style="flex: 1;"
-          @update:value="onHistDateChange"
-        />
-        <span class="filtro-sep">→</span>
-        <n-date-picker
-          v-model:value="histToDate"
-          type="date"
-          size="small"
-          clearable
-          input-readonly
-          format="dd/MM/yyyy"
-          placeholder="Fim"
-          style="flex: 1;"
-          @update:value="onHistDateChange"
-        />
-      </div>
+    <div class="ferramentas">
+      <PeriodoPedidos
+        v-model:inicio="histFromDate" v-model:fim="histToDate" :preset="histPreset"
+        @aplicar="aplicarHistPreset" @mudar-data="onHistDateChange"
+      />
+      <BuscaPedidos v-model="buscaHistorico" placeholder="Cliente, produto ou rastreio" />
+      <FiltroEtapa v-model="histEtapaFiltro" :opcoes="histEtapaOptions" rotulo="Filtrar por nota fiscal" todas="Com ou sem nota fiscal" />
+      <FiltroEntregas :model-value="histMetodoFiltro" :opcoes="histFilterOptions" @update:model-value="filtrarMetodo" />
+      <label v-if="pagoPorFilterOptions.length || histPagoPorFiltro" class="pagador">
+        Quem pagou a postagem?
+        <select v-model="histPagoPorFiltro">
+          <option :value="null">Todos</option>
+          <option value="membro">Membro do grupo ({{ pagosPor('membro') }})</option>
+          <option value="grupo">Caixa do grupo ({{ pagosPor('grupo') }})</option>
+        </select>
+      </label>
     </div>
-
     <n-spin v-if="loadingHistoricoEntregas" />
-    <n-empty v-else-if="entregasHistorico.length === 0" description="Nenhuma entrega concluída ainda" />
     <template v-else>
-      <!-- Mesmo idioma do contador da fila, mas aqui ele responde aos
-           filtros: quantas entregas estão no recorte atual (período +
-           método + entregador) e quanto de frete vira repasse a quem
-           entregou nesse mesmo recorte. -->
-      <div class="entregas-contador">
-        <strong>{{ historicoFiltrado.length }}</strong>
-        {{ historicoFiltrado.length === 1 ? 'entrega concluída' : 'entregas concluídas' }}
-        <!-- "A repassar" só existe no grupo: na lente pessoal quem
-             vende é a única pessoa que entrega, não há a quem repassar
-             (2026-11-19). -->
-        <template v-if="grupoContexto">
-          <span class="contador-sep">·</span>
-          <strong class="entregador-valor-total">{{ formatBRL(histTotalAReceber) }}</strong> a repassar
-        </template>
-        <!-- O que saiu do caixa para os Correios no recorte (soma do
-             que foi pago no balcão em cada postagem, frete_custo_real).
-             O que saiu do bolso de um membro entra em "a repassar". -->
-        <template v-if="histTotalCorreios > 0">
-          <span class="contador-sep">·</span>
-          <strong class="correios-valor-total">{{ formatBRL(histTotalCorreios) }}</strong> pagos nos Correios
-        </template>
+      <div class="linha-resumo">
+        <strong role="status">{{ historicoFiltrado.length }} {{ historicoFiltrado.length === 1 ? 'entrega concluída' : 'entregas concluídas' }}</strong>
+        <button v-if="buscaHistorico || histEtapaFiltro || histMetodoFiltro || histPagoPorFiltro" class="atalho" type="button" @click="limparFiltros">
+          Limpar filtros
+        </button>
       </div>
-
-      <!-- Chips por método de entrega — mesma linguagem da fila de
-           Nossas entregas; a contagem respeita o período escolhido. -->
-      <div class="status-filter-row status-filter-row--coluna">
-        <n-tag
-          v-for="opt in histFilterOptions"
-          :key="opt.value ?? 'all'"
-          :checked="histMetodoFiltro === opt.value"
-          :class="{ 'chip-todos': opt.value === null }"
-          checkable
-          round
-          size="small"
-          @update:checked="(v: boolean) => histMetodoFiltro = v ? opt.value : null"
-        >
-          {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
-        </n-tag>
+      <div v-if="historicoFiltrado.length && (grupoContexto || histTotalCorreios > 0)" class="valores-historico">
+        <div v-if="grupoContexto">A repassar <strong>{{ formatBRL(histTotalAReceber) }}</strong></div>
+        <div v-if="histTotalCorreios > 0">Pago nos Correios <strong>{{ formatBRL(histTotalCorreios) }}</strong></div>
       </div>
-
-      <!-- Chips por quem pagou a postagem (venda de grupo pelos
-           Correios): separa o que o grupo deve reembolsar ("do bolso")
-           do que saiu do caixa do grupo. Só aparecem quando há
-           postagem com resposta no recorte. -->
-      <div v-if="pagoPorFilterOptions.length > 1" class="status-filter-row status-filter-row--coluna">
-        <n-tag
-          v-for="opt in pagoPorFilterOptions"
-          :key="opt.value ?? 'todos'"
-          :checked="histPagoPorFiltro === opt.value"
-          :class="{ 'chip-todos': opt.value === null }"
-          checkable
-          round
-          size="small"
-          @update:checked="(v: boolean) => histPagoPorFiltro = v ? opt.value : null"
-        >
-          {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
-        </n-tag>
-      </div>
-
-      <!-- Um card por entregador (2026-10-27): o cabeçalho diz quem
-           entregou quantas de cada tipo e quanto tem a receber (só o
-           frete das entregas na cidade e a postagem paga do bolso
-           viram repasse; retirada não tem frete, o frete de Correios
-           paga a postagem). Tocar no nome abre, como um dropdown, as
-           entregas daquela pessoa — gavetas no mesmo estilo dos gastos
-           e ganhos dos cards de Finanças (etiqueta do tipo, quem
-           comprou, data, valor à direita); cada gaveta abre os
-           detalhes da entrega. -->
-      <n-empty v-if="historicoFiltrado.length === 0" description="Nenhuma entrega nesse recorte" />
+      <n-empty v-if="!historicoFiltrado.length"
+        :description="buscaHistorico || histEtapaFiltro || histMetodoFiltro || histPagoPorFiltro ? 'Nenhuma entrega com esses filtros.' : 'Nenhuma entrega concluída neste período.'"
+      />
       <div v-else class="lista entregadores-resumo">
         <div
           v-for="r in entregadoresResumo"
@@ -147,12 +74,14 @@
           >
             <div class="pedido-topo">
               <span class="pedido-titulo">{{ r.entregador ? nomeUser(r.entregador) : 'Sistema' }}</span>
-              <strong v-if="grupoContexto" class="entregador-valor">{{ formatBRL(r.a_receber) }}</strong>
-              <span class="batch-chevron">{{ entregadoresAbertos[r.chave] ? '▴' : '▾' }}</span>
+              <strong v-if="grupoContexto" class="entregador-valor"><small>A repassar</small>{{ formatBRL(r.a_receber) }}</strong>
+              <span class="batch-chevron" aria-hidden="true">{{ entregadoresAbertos[r.chave] ? '▴' : '▾' }}</span>
             </div>
             <div class="pedido-sub">
               {{ r.total }} {{ r.total === 1 ? 'entrega' : 'entregas' }}
-              — 🛵 {{ r.por_metodo.local ?? 0 }} · 📦 {{ r.por_metodo.correios ?? 0 }} · 🏠 {{ r.por_metodo.retirada ?? 0 }}
+              <template v-for="(quantidade, metodo) in r.por_metodo" :key="metodo">
+                <span v-if="quantidade"> · {{ metodoLabel(String(metodo)) }} ({{ quantidade }})</span>
+              </template>
             </div>
           </div>
 
@@ -167,19 +96,19 @@
           >
             <n-collapse-item v-for="e in entregasDe(r.chave)" :key="e.id" :name="e.id" data-test="entrega-gaveta">
               <template #header>
-                <div class="proc-header">
+                <button type="button" class="proc-header" :aria-expanded="!!entregasExpandidas[e.id]">
                   <span class="proc-badge" :class="'metodo-' + (e.frete_metodo ?? 'outro')">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</span>
                   <span class="proc-rotulo">{{ nomeUser(e.comprador) }}</span>
                   <span v-if="e.entregue_em" class="proc-data">{{ formatData(e.entregue_em) }}</span>
-                </div>
+                </button>
               </template>
               <template #header-extra>
                 <!-- O dinheiro que essa entrega movimenta, no vermelho
                      de "sai do caixa" (mesma regra do total do card):
                      frete do Delivery a repassar, postagem paga do
                      bolso a reembolsar, ou o pago nos Correios. -->
-                <strong v-if="valorDaEntrega(e) != null" class="proc-total valor-saida">{{ formatBRL(valorDaEntrega(e)!) }}</strong>
-                <span v-else class="proc-total proc-sem-valor">sem frete</span>
+                <strong v-if="valorDaEntrega(e) != null" class="proc-total valor-saida"><small>{{ e.frete_metodo === 'correios' ? 'Postagem' : 'Frete' }}</small>{{ formatBRL(valorDaEntrega(e)!) }}</strong>
+                <span v-else class="proc-total proc-sem-valor">{{ e.frete_metodo === 'retirada' ? 'Sem frete' : 'Sem valor informado' }}</span>
               </template>
 
               <!-- Corpo no desenho do card de Minhas compras
@@ -187,13 +116,6 @@
                    títulos de bloco grandes, valores e itens em lista,
                    comprovante dos Correios em lista. -->
               <div class="entrega-info entrega-detalhe compra-detalhe" data-test="entrega-detalhe">
-            <!-- Blocos com título centrado (2026-10-12): tipo, valor,
-                 endereço, rastreio, itens, histórico e comprovante. -->
-            <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tipo de entrega</div>
-            <div class="pedido-sub">
-              {{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}
-            </div>
-
             <!-- Valor: no Correios, o frete cobrado do comprador e o que
                  foi pago no balcão ao postar (frete_custo_real — a conta
                  real da postagem); no Delivery, o frete que vira repasse
@@ -327,6 +249,19 @@
               titulo="Correios"
               rotulo="Comprovante dos Correios"
             />
+            <!-- D169 (2026-12-26): a entrega marcada por engano se desfaz
+                 por 30 minutos. Só Delivery e retirada; o servidor confere
+                 o resto e diz o motivo se recusar. -->
+            <div v-if="entregaDoHistoricoDesfazivel(e)" class="entrega-desfazer" data-test="entrega-desfazer">
+              <n-button
+                size="small" type="warning" ghost
+                :loading="desfazendoEntrega === e.id" :disabled="desfazendoEntrega !== null"
+                data-test="entrega-desfazer-botao" @click="pedirDesfazerEntrega(e)"
+              >
+                Desfazer entrega
+              </n-button>
+              <div class="pedido-sub">Marcou por engano? Dá para desfazer em até {{ DESFAZER_ENTREGA_MINUTOS_HISTORICO }} minutos.</div>
+            </div>
               </div>
             </n-collapse-item>
           </n-collapse>
@@ -334,31 +269,97 @@
       </div>
     </template>
     </template>
+
+    <!-- Confirmação do desfazer (D169). -->
+    <n-modal
+      v-model:show="desfazerEntregaOpen"
+      :mask-closable="false"
+      preset="card"
+      :title="tituloDesfazer"
+      :aria-label="tituloDesfazer"
+      aria-describedby="resumo-desfazer aviso-desfazer cuidado-desfazer"
+      style="width: min(440px, 94vw);"
+      content-style="padding: 12px var(--janela-recuo) 18px;"
+      size="small"
+      :bordered="false"
+      data-test="entrega-desfazer-modal"
+    >
+      <div v-if="desfazerEntregaAlvo" class="confirmar-desfazer">
+        <ResumoEntrega id="resumo-desfazer" :comprador="desfazerEntregaAlvo.comprador">
+          <span v-if="desfazerEntregaAlvo.entregue_em">Confirmada em {{ formatDataHora(desfazerEntregaAlvo.entregue_em) }}</span>
+        </ResumoEntrega>
+        <p id="aviso-desfazer">
+          O pedido volta para <strong>Entregas pendentes</strong>. Vamos avisar quem comprou que houve um engano.
+        </p>
+        <AvisoConfiguracao id="cuidado-desfazer" tipo="alerta" tom="atencao" detalhes="E o prazo para devolução?">
+          <template v-if="retirada">Só desfaça se a pessoa ainda não retirou o pedido.</template>
+          <template v-else>Só desfaça se o pedido ainda não foi entregue.</template>
+          <template #detalhes>
+            A Feirinha só começa a contar o prazo para desistir da compra quando a entrega for confirmada de novo.
+          </template>
+        </AvisoConfiguracao>
+      </div>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary @click="desfazerEntregaOpen = false">Cancelar</n-button>
+          <n-button type="primary" :disabled="!desfazerEntregaAlvo || desfazendoEntrega !== null" @click="confirmarDesfazerEntrega">
+            Desfazer
+          </n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { NTag } from 'naive-ui'
+import { computed } from 'vue'
+import './pedidosVendedor.sass'
+import ResumoEntrega from './ResumoEntrega.vue'
+import BuscaPedidos from './BuscaPedidos.vue'
+import PeriodoPedidos from './PeriodoPedidos.vue'
+import FiltroEntregas from './FiltroEntregas.vue'
+import FiltroEtapa from './FiltroEtapa.vue'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import AcessoTag from '../../components/AcessoTag.vue'
+import AvisoConfiguracao from '../../components/AvisoConfiguracao.vue'
 import GrupoAcessoPainel from '../../components/GrupoAcessoPainel.vue'
 import ComprovantesPix from '../../components/ComprovantesPix.vue'
 import { formatQuantidadeItem } from '../../utils/quantidadeItem'
 import { useMercadoCtx } from './useMercado'
 import { formatBRL, formatData, formatDataHora, nomeUser } from './useMercadoBase'
 import { ehCodigoDosCorreios, linkMelhorRastreio, linkRastreioCorreios } from './useMercadoCarrinho'
-import { metodoIcone, metodoLabel, valorDaEntrega } from './useMercadoEntregas'
+import { DESFAZER_ENTREGA_MINUTOS_HISTORICO, metodoIcone, metodoLabel, valorDaEntrega } from './useMercadoEntregas'
 import { formatarChaveNfe } from '../../utils/chaveNfe'
 import { useMessage } from 'naive-ui'
 
 const {
-  aplicarHistPreset, copiarRastreio, entregadoresAbertos, entregadoresResumo, entregasAbertasDe,
-  entregasDe, entregasHistorico, estiloItemSeparar, histFilterOptions, histFromDate, histMetodoFiltro,
+  histEtapaFiltro, histEtapaOptions,
+  buscaHistorico, aplicarHistPreset, confirmarDesfazerEntrega, copiarRastreio, desfazendoEntrega, desfazerEntregaAlvo,
+  desfazerEntregaOpen, entregaDoHistoricoDesfazivel, entregadoresAbertos, entregadoresResumo, entregasAbertasDe,
+  pedirDesfazerEntrega,
+  entregasDe, entregasExpandidas, estiloItemSeparar, histFilterOptions, histFromDate, histMetodoFiltro,
   histPagoPorFiltro, histPreset, histToDate, histTotalAReceber, histTotalCorreios, historicoFiltrado,
   loadingHistoricoEntregas, onHistDateChange, pagoPorFilterOptions, podeGerenciarEntregas,
   semAcessoHistoricoEntregas, setEntregasAbertas, toggleEntregador,
 } = useMercadoCtx()
 
+const retirada = computed(() => desfazerEntregaAlvo.value?.frete_metodo === 'retirada')
+const tituloDesfazer = computed(() => retirada.value ? 'Desfazer retirada?' : 'Desfazer entrega?')
+
+function filtrarMetodo(metodo: typeof histMetodoFiltro.value) {
+  histMetodoFiltro.value = metodo
+  // Retirada e delivery não têm postagem.
+  if (metodo === 'local' || metodo === 'retirada') histPagoPorFiltro.value = null
+}
+function limparFiltros() {
+  buscaHistorico.value = ''
+  histMetodoFiltro.value = null
+  histEtapaFiltro.value = null
+  histPagoPorFiltro.value = null
+}
+function pagosPor(quem: 'membro' | 'grupo') {
+  return pagoPorFilterOptions.value.find(o => o.value === quem)?.count ?? 0
+}
 const message = useMessage()
 async function copiarChaveNota(chave: string) {
   try { await navigator.clipboard.writeText(chave); message.success('Chave da nota copiada') }
@@ -367,6 +368,20 @@ async function copiarChaveNota(chave: string) {
 </script>
 
 <style scoped lang="sass">
+.confirmar-desfazer
+  display: grid
+  gap: 12px
+  > p
+    margin: 0
+    font-size: .9rem
+
+// Botão de desfazer a entrega marcada por engano (D169).
+.entrega-desfazer
+  margin-top: 24px
+  text-align: center
+  .pedido-sub
+    margin-top: 6px
+
 // Título e descrição de um item do carrinho como link para o anúncio: sem
 // cara de botão, título no azul `info` do Compartilhar (inline), descrição apagada, sublinha
 // no hover para dizer que abre algo.
@@ -532,44 +547,6 @@ async function copiarChaveNota(chave: string) {
   .batch-item-qtd
     font-size: 0.85rem
 
-// Status filter chips above the vendas list. `flex-wrap` so the row
-// breaks cleanly on a phone (we have 8 chips, more than fit on one line).
-.status-filter-row
-  display: flex
-  flex-wrap: wrap
-  gap: 6px
-  margin-bottom: 12px
-
-// Vendas feitas e Histórico de entregas: um chip por linha (ver comentário no template).
-.status-filter-row--coluna
-  flex-direction: column
-  align-items: flex-start
-
-// Histórico de entregas: 30px de ar acima do chip "Todos …" que abre cada
-// fileira (tipos de entrega, tipos de pagamento, entregadores).
-.status-filter-row--coluna .chip-todos
-  margin-top: 30px
-
-.status-filter-count
-  opacity: 0.65
-  margin-left: 2px
-
-.entregas-contador
-  text-align: center
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.75)
-  margin: 2px 0 10px
-  strong
-    font-size: 1.35rem
-    margin-right: 5px
-    color: rgba(255, 255, 255, 0.95)
-  // Os dois totais de saída — repasse aos entregadores e postagem dos
-  // Correios — usam o mesmo vermelho do valor por entregador
-  // (`.entregador-valor`), para que o dinheiro que sai leia junto.
-  strong.entregador-valor-total,
-  strong.correios-valor-total
-    color: #e88c8c
-
 // Valor que SAI em cada card do histórico (pago nos Correios, repasse ao
 // entregador) — mesmo vermelho dos totais do cabeçalho.
 .entrega-card strong.valor-saida,
@@ -635,128 +612,23 @@ async function copiarChaveNota(chave: string) {
   .entregador-valor
     margin-left: auto
 
-// As gavetas de entrega dentro do card — mesma receita dos gastos e ganhos
-// de Finanças (GastosResumo: .proc-header / .proc-badge / .proc-total).
-.entregas-gavetas
-  padding: 0 12px 12px
-  border-top: 1px solid rgba(255, 255, 255, 0.08)
-  :deep(.n-collapse-item)
-    margin-left: 0
-  :deep(.n-collapse-item .n-collapse-item__header)
-    padding-top: 10px
-  :deep(.n-collapse-item__content-inner)
-    padding-top: 0
-  // 2026-11-29: a divisória fica no TOPO de cada gaveta (a do Naive, do
-  // segundo item em diante; a do primeiro é o border-top deste bloco). A
-  // linha que fechava a lista embaixo da última gaveta saiu — mesmo ajuste
-  // dos detalhes de Finanças (GastosResumo).
-
-.venda-detalhe
-  > .pedido-sub-titulo
-    text-align: center
-    margin-top: 30px
-  > .pedido-sub-titulo + .pedido-sub
-    text-align: center
-  > .rastreio-linha
-    justify-content: center
-
-// Minhas compras: títulos de bloco ("Endereço de entrega", "Itens do pedido",
-// "Foto do pedido na conferência"…) do mesmo tamanho dos do modal Pagamento
-// PIX (`.checkout-bloco-titulo`), a pedido (2026-11-23). O card de Vendas
-// feitas usa a mesma classe desde o mesmo dia: os dois cards têm um desenho só.
-.compra-detalhe .pedido-sub-titulo
-  font-size: 1.36rem
-
-// O título dos comprovantes ("Pagamento", "Correios", "Reembolso") vive
-// dentro do ComprovantesPix (estilo scoped de lá), por isso o :deep. Mesmo
-// desenho dos outros títulos de bloco: tamanho, cor e 30px de ar acima.
-.compra-detalhe :deep(.cp-titulo)
-  font-size: 1.36rem
-  color: rgba(255, 255, 255, 0.82)
-  margin-top: 30px
-
-// "Código Pix e QR Code usados neste pagamento": 50px de ar acima e 30px
-// abaixo (a pedido, 2026-11-23) — os 30px de baixo coincidem com o ar do
-// título "Pagamento" que vem em seguida.
-.compra-detalhe :deep(.pix-usado)
-  margin: 50px 0 30px
-
-.proc-header
-  display: flex
-  flex-direction: column
-  align-items: flex-start
-  gap: 3px
-  text-align: left
-
-.proc-badge
-  align-self: flex-start
-  font-size: 0.72em
-  padding: 1px 7px
-  border-radius: 10px
-  background: rgba(255, 255, 255, 0.1)
-  white-space: nowrap
-  &.metodo-local
-    background: rgba(91, 141, 239, 0.3)
-  &.metodo-correios
-    background: rgba(232, 162, 74, 0.3)
-  &.metodo-retirada
-    background: rgba(99, 226, 183, 0.3)
-
-.proc-rotulo
-  font-weight: 600
-
-.proc-data
-  opacity: 0.55
-  font-size: 0.82em
-
-.proc-total
-  font-variant-numeric: tabular-nums
-  white-space: nowrap
-
-.proc-sem-valor
-  font-size: 0.8em
-  opacity: 0.5
-
-// O corpo da gaveta: os mesmos blocos centrados do card antigo do histórico.
-.entrega-detalhe
-  text-align: center
-  .entrega-titulo
-    margin-top: 30px
-  // Listas (itens, valores) e linhas rótulo/valor no desenho do card da
-  // compra (2026-11-23): alinhadas à esquerda, valor à direita.
-  .batch-itens,
-  .conferencia-foto-dados
-    text-align: left
-  .pedido-topo
-    justify-content: center
-  .entrega-centro
-    text-align: center
-
 .entregador-valor
-  white-space: nowrap
-  // Mesmo vermelho dessaturado do `.pedido-sub-warn` — legível no escuro
-  // sem gritar vermelho puro.
-  color: #e88c8c
+  color: #ffabab
 
-// Filtro de período do histórico — mesma receita do .gastos-filtro de
-// Minhas finanças (presets + dois pickers de data lado a lado).
-.hist-filtro
-  display: flex
-  flex-direction: column
-  gap: 8px
-  margin: 8px 0 18px
-
-.filtro-presets
+.valores-historico
   display: flex
   gap: 8px
-  justify-content: space-around
-
-.filtro-datas
-  display: flex
-  align-items: center
-  gap: 8px
-
-.filtro-sep
-  opacity: 0.5
-  flex-shrink: 0
+  margin-bottom: 12px
+  > div
+    flex: 1
+    color: #c5cfd1
+    font-size: .8rem
+    padding: 10px 12px
+    border-radius: 10px
+    background: var(--janela-fundo)
+  strong
+    display: block
+    font-size: 1rem
+    color: #ffabab
+    font-variant-numeric: tabular-nums
 </style>

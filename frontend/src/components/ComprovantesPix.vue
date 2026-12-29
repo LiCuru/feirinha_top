@@ -159,6 +159,8 @@ function estadoDe(cp: ComprovanteItem, i: number): string | null {
 
 // url resolvida por índice: data-URI passa direto; caminho /auth vira blob.
 const resolvidas = ref<Record<number, string | null>>({})
+// Documentos da moderação chegam sem `is_pdf`: quem diz é o próprio arquivo.
+const pdfPeloArquivo = ref<Record<number, boolean>>({})
 let objectUrls: string[] = []
 let geracao = 0
 
@@ -167,6 +169,7 @@ async function resolver() {
   objectUrls.forEach((u) => URL.revokeObjectURL(u))
   objectUrls = []
   resolvidas.value = {}
+  pdfPeloArquivo.value = {}
   await Promise.all(props.comprovantes.map(async (cp, i) => {
     const url = cp.imagem_url
     if (!url) return
@@ -180,7 +183,7 @@ async function resolver() {
       if (!resp.ok) throw new Error(String(resp.status))
       const blob = await resp.blob()
       const obj = URL.createObjectURL(blob)
-      if (g === geracao) { objectUrls.push(obj); resolvidas.value[i] = obj }
+      if (g === geracao) { objectUrls.push(obj); pdfPeloArquivo.value[i] = blob.type === 'application/pdf'; resolvidas.value[i] = obj }
       else URL.revokeObjectURL(obj)
     } catch {
       if (g === geracao) resolvidas.value[i] = null
@@ -278,6 +281,17 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
             download="comprovante.pdf"
           >
             ⬇️ Baixar comprovante (PDF)
+          </n-button>
+          <n-button
+            v-else-if="pdfPeloArquivo[i] && resolvidas[i]"
+            size="small"
+            tag="a"
+            :href="resolvidas[i] ?? undefined"
+            target="_blank"
+            rel="noopener"
+            data-test="cp-abrir-pdf"
+          >
+            📄 Abrir {{ nomeDoItem.toLowerCase() }} (PDF)
           </n-button>
           <!-- Toque na imagem abre o comprovante em tela cheia no lightbox do
                app (FotoLightbox, via data-lightbox): fecha no botão voltar do

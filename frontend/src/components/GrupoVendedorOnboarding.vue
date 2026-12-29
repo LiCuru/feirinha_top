@@ -12,17 +12,21 @@
 
     Os dados vêm de GET /auth/grupos/:id/vendedor-autorizacao/status
     (`requisitos_grupo`, `requisitos_solicitante`) e são gravados pelos mesmos
-    endpoints das Configurações do grupo. O que já está cumprido aparece com ✓.
+    endpoints das Configurações do grupo. Só aparecem os dados que faltam.
   -->
   <n-modal :mask-closable="false"
     :show="show"
     preset="card"
-    :title="!loading && inscricaoFechada ? TITULO_VENDA_EM_TESTE : grupoNome ? `Vender pelo grupo ${grupoNome}` : 'Vender pelo grupo'"
-    style="width: 92vw; max-width: 560px;"
+    :title="titulo"
+    :content-style="{ minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '12px var(--janela-recuo) 20px' }"
+    :style="{ maxHeight: 'calc(100dvh - 28px)', width: '92vw', maxWidth: somentePedido ? '440px' : '560px' }"
     @update:show="(v: boolean) => emit('update:show', v)"
   >
     <n-spin v-if="loading" style="width: 100%;" />
-    <n-alert v-else-if="!st" type="error" :show-icon="false">Não foi possível carregar a situação do grupo. Feche e tente de novo.</n-alert>
+    <AvisoConfiguracao v-else-if="!st" tipo="alerta" tom="erro">
+      Não foi possível carregar os dados do grupo.
+      <n-button text @click="carregar()">Tentar novamente</n-button>
+    </AvisoConfiguracao>
 
     <template v-else>
       <!-- Já autorizado: nada a pedir; pode ainda faltar algo para anunciar. -->
@@ -30,187 +34,155 @@
         O grupo já tem autorização para vender.
         <template v-if="faltaCampo"> Falta completar os dados abaixo para conseguir anunciar.</template>
       </n-alert>
-      <!-- D136: a moderação pediu um documento ao grupo. Quem administra lê
-           a mensagem, escolhe a foto (com prévia) e o pedido volta à fila. -->
-      <n-alert v-else-if="statusPedido === 'aguardando_documento'" type="warning" :show-icon="false" data-test="grupo-doc-pedido" style="margin-bottom: 12px;">
-        <div class="campo-titulo doc-pedido-titulo">Documento solicitado:</div>
-        <div class="doc-pedido-nome"><strong>{{ st.ultima?.documento_pedido }}</strong></div>
-        <p v-if="st.ultima?.documento_pedido_mensagem" class="doc-pedido-mensagem" data-test="grupo-doc-pedido-mensagem">{{ st.ultima.documento_pedido_mensagem }}</p>
-        <template v-if="st.pode_solicitar">
-          <p class="modal-sub" style="margin: 6px 0;">Tire uma foto nítida do documento e envie. Se precisar de mais de uma (frente e verso, por exemplo), dá para juntar até 5. O pedido do grupo volta para a análise.</p>
-          <input ref="inputDocPedido" type="file" accept="image/*,application/pdf" multiple hidden data-test="grupo-doc-pedido-arquivo" @change="onPickDocumentoPedido" />
-          <n-button class="doc-pedido-enviar" type="primary" :loading="enviandoDocPedido" :disabled="enviandoDocPedido" data-test="grupo-doc-pedido-enviar" @click="inputDocPedido?.click()">Enviar foto do documento</n-button>
-        </template>
-        <p v-else class="modal-sub" style="margin: 6px 0 0;">Quem administra o grupo envia o documento.</p>
-      </n-alert>
-      <n-alert v-else-if="statusPedido === 'pendente'" type="info" :show-icon="false" data-test="grupo-pendente" style="margin-bottom: 12px;">
-        O pedido do grupo está na fila da moderação. Vocês são avisados quando for revisado.
-        <template v-if="faltaCampo"> Enquanto isso, dá para completar os dados abaixo.</template>
-        <!-- D143: o pedido sai com o documento ainda em análise; se a moderação
-             recusar o documento, quem pediu envia outro aqui. -->
-        <div v-if="st.pode_solicitar && identidadeExigida && identidadeStatus === 'rejeitada'" class="identidade-recusada" data-test="grupo-identidade-recusada">
+      <SituacaoPedidoVenda
+        v-else-if="emAnalise && st.ultima"
+        grupo
+        :grupo-nome="grupoNome"
+        :pedido="st.ultima"
+        :com-formulario="mostraFormulario"
+        :pode-enviar="st.pode_solicitar"
+        :enviando="enviandoDocPedido"
+        @escolher="onPickDocumentoPedido"
+        @fechar="emit('update:show', false)"
+      >
+        <!-- D143: se a moderação recusar a identidade, quem pediu envia outra aqui. -->
+        <div v-if="st.pode_solicitar && identidadeExigida && identidadeStatus === 'rejeitada'" data-test="grupo-identidade-recusada">
           <EnviarIdentidade status-inicial="rejeitada" :motivo-inicial="st.requisitos_solicitante?.identidade_motivo" @mudou="onIdentidadeMudou" @enviado="(p: PreviaDoDocumento) => { previaIdentidade = p }" />
         </div>
-      </n-alert>
+      </SituacaoPedidoVenda>
       <!-- Teste fechado (D100): só o grupo convidado pede. -->
       <AvisoVendaEmTeste v-else-if="inscricaoFechada" data-test="grupo-inscricao-fechada" />
       <n-alert v-else-if="!st.pode_solicitar" type="info" :show-icon="false" data-test="grupo-sem-permissao">
-        O grupo ainda não tem autorização para vender. Só quem administra o grupo pode pedir.
+        Só quem administra o grupo pode pedir autorização para vender.
       </n-alert>
 
       <template v-if="mostraFormulario">
-        <!-- D145 (2026-12-16): só aparece o que falta; o que já está no
-             servidor não volta à tela. -->
         <div v-if="podePedir" class="modal-intro" data-test="grupo-intro">
-          <p v-if="faltaAlgo">Faltou esses dados para aprovar seu grupo como vendedor, por favor preencha abaixo:</p>
-          <p v-else>Os dados do grupo estão completos. Confirme para enviar o pedido.</p>
+          <p v-if="faltaAlgo" class="modal-sub">Preencha só o que falta.</p>
+          <AvisoConfiguracao v-else tipo="ok" tom="sucesso">Tudo pronto para enviar o pedido.</AvisoConfiguracao>
         </div>
 
-        <div class="form-central" data-test="grupo-onboarding-form">
-          <!-- Quem pede responde pelo grupo: CPF e identidade (2026-10-26). -->
-          <div v-if="podePedir && st.requisitos_solicitante && (!solicitanteOk || identidadeEnviadaAgora)" class="campo">
-            <div class="campo-titulo">Quem pede (você)</div>
-            <!-- D143 (2026-12-15): nome, CPF e documento de quem pede são
-                 preenchidos AQUI, sem sair para as Configurações do perfil. O
-                 nome e o CPF são gravados no botão do fim, junto com o resto;
-                 o documento sobe na hora em que a foto é confirmada. -->
-            <template v-if="!solicitanteOk || identidadeEnviadaAgora">
-              <p class="modal-sub">Quem pede responde pelo grupo. Estes dados são da sua conta, não do grupo.</p>
-              <template v-if="faltaNome">
-                <n-input v-model:value="nomeForm" :maxlength="255" :input-props="{ autocomplete: 'name' }" placeholder="Seu nome completo" :disabled="confirmando" data-test="grupo-nome" />
-                <span v-if="erros.nome" class="passo-erro" data-test="grupo-erro-nome">{{ erros.nome }}</span>
-              </template>
-              <template v-if="!st.requisitos_solicitante.cpf_valido">
-                <InputCpf v-model:value="cpfForm" :disabled="confirmando" data-test="grupo-cpf" />
-                <span v-if="erros.cpf" class="passo-erro" data-test="grupo-erro-cpf">{{ erros.cpf }}</span>
-              </template>
-              <template v-if="identidadeExigida && identidadeStatus !== 'aprovada'">
-                <p v-if="identidadeStatus === 'pendente' && identidadeEnviadaAgora" class="modal-sub" data-test="grupo-identidade-enviada">
-                  ✓ Documento de identidade enviado. A moderação confere o documento junto com o pedido do grupo.
-                </p>
-                <!-- D137: a lente já não pede o documento de grupo que ainda não vende; o envio é aqui. -->
-                <EnviarIdentidade
-                  v-else-if="identidadeStatus !== 'pendente'"
-                  :status-inicial="identidadeStatus as StatusIdentidade"
-                  :motivo-inicial="st.requisitos_solicitante.identidade_motivo"
-                  data-test="grupo-enviar-identidade"
-                  @mudou="onIdentidadeMudou"
-                  @enviado="(p: PreviaDoDocumento) => { previaIdentidade = p }"
-                />
-                <!-- Prévia do documento enviado agora (2026-12-20), como a foto do card de Minhas compras. -->
-                <PreviaDocumento v-if="identidadeStatus === 'pendente' && identidadeEnviadaAgora && previaIdentidade" :previa="previaIdentidade" />
-                <span v-if="erros.identidade" class="passo-erro" data-test="grupo-erro-identidade">{{ erros.identidade }}</span>
-              </template>
+        <!-- As seções recolhidas continuam montadas para preservar o preenchimento e o cadastro fiscal. -->
+        <div ref="formulario" class="form-central" data-test="grupo-onboarding-form">
+          <SecaoPedidoVenda v-if="mostraSolicitante && st.requisitos_solicitante"
+            titulo="Seus dados" :icone="PersonOutline" v-bind="estadoSecao('pessoa')">
+            <p class="modal-sub">Você representa o grupo neste pedido.</p>
+            <template v-if="faltaNome">
+              <n-input v-model:value="nomeForm" :maxlength="255" :input-props="{ autocomplete: 'name', 'aria-label': 'Seu nome completo' }" placeholder="Seu nome completo" :disabled="confirmando" data-test="grupo-nome" />
+              <span v-if="erros.nome" class="passo-erro" data-test="grupo-erro-nome">{{ erros.nome }}</span>
             </template>
-          </div>
+            <template v-if="!st.requisitos_solicitante.cpf_valido">
+              <InputCpf v-model:value="cpfForm" placeholder="Seu CPF" :disabled="confirmando" data-test="grupo-cpf" />
+              <span v-if="erros.cpf" class="passo-erro" data-test="grupo-erro-cpf">{{ erros.cpf }}</span>
+            </template>
+            <template v-if="identidadeExigida && identidadeStatus !== 'aprovada'">
+              <AvisoConfiguracao v-if="identidadeStatus === 'pendente' && identidadeEnviadaAgora" tipo="ok" tom="sucesso" data-test="grupo-identidade-enviada">
+                Documento de identidade enviado.
+              </AvisoConfiguracao>
+              <EnviarIdentidade v-else-if="identidadeStatus !== 'pendente'" compacto
+                :status-inicial="identidadeStatus as StatusIdentidade"
+                :motivo-inicial="st.requisitos_solicitante.identidade_motivo"
+                data-test="grupo-enviar-identidade"
+                @mudou="onIdentidadeMudou"
+                @enviado="(p: PreviaDoDocumento) => { previaIdentidade = p }"
+              />
+              <PreviaDocumento v-if="identidadeStatus === 'pendente' && identidadeEnviadaAgora && previaIdentidade" :previa="previaIdentidade" />
+              <span v-if="erros.identidade" class="passo-erro" data-test="grupo-erro-identidade">{{ erros.identidade }}</span>
+            </template>
+          </SecaoPedidoVenda>
 
-          <!-- Endereço do grupo: a origem das vendas. -->
-          <div v-if="!req.endereco_definido" class="campo">
-            <div class="campo-titulo">Endereço do grupo</div>
+          <SecaoPedidoVenda v-if="!req.endereco_definido || faltaWhatsapp"
+            :titulo="req.endereco_definido ? 'WhatsApp do grupo' : faltaWhatsapp ? 'Endereço e WhatsApp' : 'Endereço do grupo'"
+            :icone="req.endereco_definido ? LogoWhatsapp : LocationOutline" v-bind="estadoSecao('contato')">
             <template v-if="!req.endereco_definido">
-              <p class="modal-sub">É de onde os pedidos saem: define a cidade atendida e o remetente das etiquetas. Digite o CEP: o resto aparece sozinho.</p>
-              <n-input :value="cepForm" :input-props="{ inputmode: 'numeric', autocomplete: 'postal-code' }" placeholder="CEP (00000-000)" :disabled="confirmando" :loading="buscandoCep" data-test="grupo-cep" @update:value="onCep" />
-              <template v-if="enderecoDoCep">
-                <n-input :value="enderecoDoCep.logradouro || '(CEP sem rua: escreva no campo de baixo)'" readonly data-test="grupo-rua" />
-                <n-input :value="enderecoDoCep.bairro || '—'" readonly />
-                <n-input :value="cidadeDoCep" readonly data-test="grupo-cidade" />
-              </template>
-              <n-input v-model:value="complementoForm" placeholder="Número e complemento" :maxlength="255" :disabled="confirmando" />
+              <p class="modal-sub">De onde saem os pedidos?</p>
+              <n-input :value="cepForm" :input-props="{ inputmode: 'numeric', autocomplete: 'postal-code', 'aria-label': 'CEP do grupo' }" placeholder="CEP" :disabled="confirmando" :loading="buscandoCep" data-test="grupo-cep" @update:value="onCep" />
+              <div v-if="enderecoDoCep" class="endereco">
+                <n-input v-if="enderecoDoCep.logradouro" :value="enderecoDoCep.logradouro" readonly :bordered="false" size="small" data-test="grupo-rua" />
+                <n-input v-if="enderecoDoCep.bairro" :value="enderecoDoCep.bairro" readonly :bordered="false" size="small" />
+                <n-input :value="cidadeDoCep" readonly :bordered="false" size="small" data-test="grupo-cidade" />
+              </div>
+              <n-input v-model:value="complementoForm" :placeholder="enderecoDoCep && !enderecoDoCep.logradouro ? 'Rua, número e complemento' : 'Número e complemento'" :maxlength="255" :disabled="confirmando" />
               <span v-if="erros.endereco" class="passo-erro" data-test="grupo-erro-endereco">{{ erros.endereco }}</span>
             </template>
-          </div>
-
-          <!-- WhatsApp do grupo (D144): exigido para o pedido sair. -->
-          <div v-if="faltaWhatsapp" class="campo">
-            <div class="campo-titulo">WhatsApp do grupo</div>
             <template v-if="faltaWhatsapp">
-              <p class="modal-sub">É por ele que a moderação conversa com o grupo e quem compra fala com vocês. Ele aparece na página do grupo.</p>
-              <InputTelefone v-model:value="whatsappForm" :disabled="confirmando" data-test="grupo-whatsapp" />
+              <p class="modal-sub">O WhatsApp ficará visível no perfil do grupo.</p>
+              <InputTelefone v-model:value="whatsappForm" placeholder="WhatsApp com DDD" :disabled="confirmando" data-test="grupo-whatsapp" />
               <span v-if="erros.whatsapp" class="passo-erro" data-test="grupo-erro-whatsapp">{{ erros.whatsapp }}</span>
             </template>
-          </div>
+          </SecaoPedidoVenda>
 
-          <!-- Chave Pix do grupo: o dinheiro da venda do grupo entra nela. -->
-          <div v-if="!req.pix_configurado" class="campo">
-            <div class="campo-titulo">Chave Pix do grupo</div>
+          <SecaoPedidoVenda v-if="!req.entrega_configurada" titulo="Forma de entrega" :icone="CubeOutline" v-bind="estadoSecao('entrega')">
+            <p v-if="req.despacho_sem_conta && !(despachoForm && melhorEnvio.disponivel)" class="modal-sub" data-test="grupo-despacho-sem-conta">
+              O Melhor Envio está desconectado. Escolha como entregar.
+            </p>
+            <div class="entrega-opcoes">
+              <n-checkbox v-model:checked="retiradaForm" :disabled="confirmando" data-test="grupo-retirada">Retirada com o grupo</n-checkbox>
+              <n-checkbox v-model:checked="entregaLocalForm" :disabled="confirmando" data-test="grupo-entrega-local">Entrega na cidade</n-checkbox>
+              <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" :min="0" :step="1" :input-props="{ inputmode: 'decimal', 'aria-label': 'Taxa de entrega em reais' }" placeholder="Taxa de entrega" :disabled="confirmando">
+                <template #prefix>R$</template>
+              </n-input-number>
+              <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="grupo-despacho">Transportadora</n-checkbox>
+            </div>
+            <div v-if="despachoForm && melhorEnvio.disponivel" data-test="grupo-despacho-aviso">
+              <AvisoConfiguracao v-if="melhorEnvio.conectada" tipo="ok" tom="sucesso">
+                A conta do Melhor Envio já está conectada<template v-if="melhorEnvio.conta"> ({{ melhorEnvio.conta }})</template>.
+              </AvisoConfiguracao>
+              <template v-else>
+                <AvisoConfiguracao detalhes="Quais dados são enviados?">
+                  O cadastro no Melhor Envio é grátis. O grupo paga as etiquetas com o saldo da conta.
+                  <template #detalhes>Para gerar a etiqueta, o Melhor Envio recebe nome, CPF ou CNPJ, telefone e endereço de quem envia e de quem recebe.</template>
+                </AvisoConfiguracao>
+                <n-button block secondary type="primary" class="conectar-me" :loading="conectandoMe" :disabled="confirmando || conectandoMe" data-test="grupo-conectar-melhor-envio" @click="conectarMelhorEnvio">Conectar Melhor Envio</n-button>
+                <p class="modal-sub">Quando voltar, seus dados continuarão preenchidos.</p>
+              </template>
+            </div>
+            <span v-if="erros.entrega" class="passo-erro" data-test="grupo-erro-entrega">{{ erros.entrega }}</span>
+          </SecaoPedidoVenda>
+
+          <SecaoPedidoVenda v-if="!req.pix_configurado || !req.repasse_definido"
+            :titulo="req.pix_configurado ? 'Comissão e repasse' : req.repasse_definido ? 'Chave Pix do grupo' : 'Pix e repasses'"
+            :icone="WalletOutline" v-bind="estadoSecao('pagamento')">
             <template v-if="!req.pix_configurado">
-              <p class="modal-sub">É para ela que quem compra do grupo paga.</p>
-              <n-select v-model:value="pixTipoForm" :options="PIX_TIPOS" placeholder="Tipo da chave" :disabled="confirmando" />
+              <p class="modal-sub">Onde o grupo vai receber as vendas?</p>
+              <n-select v-model:value="pixTipoForm" :options="PIX_TIPOS" placeholder="Tipo de chave Pix" :disabled="confirmando" />
               <n-input v-model:value="pixForm" placeholder="Chave Pix do grupo" :maxlength="255" :disabled="confirmando" data-test="grupo-pix" />
               <span v-if="erros.pix" class="passo-erro" data-test="grupo-erro-pix">{{ erros.pix }}</span>
             </template>
-          </div>
-
-          <!-- Forma de entrega do grupo (D133). -->
-          <div v-if="!req.entrega_configurada" class="campo">
-            <div class="campo-titulo">Forma de entrega</div>
-            <template v-if="!req.entrega_configurada">
-              <div v-if="req.despacho_sem_conta" class="aviso-despacho" data-test="grupo-despacho-sem-conta">
-                A conta do grupo no Melhor Envio não está conectada. Conecte a conta para enviar por transportadora ou escolha outra forma de entrega.
-              </div>
-              <div class="entrega-opcoes">
-                <n-checkbox v-model:checked="retiradaForm" :disabled="confirmando" data-test="grupo-retirada">O comprador retira com o grupo</n-checkbox>
-                <n-checkbox v-model:checked="entregaLocalForm" :disabled="confirmando" data-test="grupo-entrega-local">O grupo entrega na cidade</n-checkbox>
-                <n-checkbox v-if="melhorEnvio.disponivel" v-model:checked="despachoForm" :disabled="confirmando" data-test="grupo-despacho">Envio por transportadora (Melhor Envio)</n-checkbox>
-              </div>
-              <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" :min="0" :step="1" placeholder="Taxa da entrega na cidade (R$)" :disabled="confirmando" style="width: 100%;" />
-              <div v-if="despachoForm && melhorEnvio.disponivel" class="aviso-despacho" data-test="grupo-despacho-aviso">
-                <template v-if="melhorEnvio.conectada">
-                  ✓ A conta do Melhor Envio do grupo já está conectada<template v-if="melhorEnvio.conta"> ({{ melhorEnvio.conta }})</template>. Ao confirmar, você ativa o envio por transportadora.
-                </template>
-                <template v-else>
-                  <!-- D145: conecta daqui. A autorização acontece na página do
-                       Melhor Envio; o que já foi digitado fica guardado e o
-                       formulário reabre preenchido na volta. -->
-                  <p>Conecte a conta do grupo no Melhor Envio para calcular o frete. Criar a conta é grátis. O grupo paga a etiqueta com o saldo dessa conta.</p>
-                  <p>Para gerar a etiqueta, compartilhamos com o Melhor Envio o nome, o CPF ou CNPJ, o telefone e o endereço de quem envia e de quem recebe.</p>
-                  <n-button size="small" type="info" ghost class="conectar-me" :loading="conectandoMe" :disabled="confirmando || conectandoMe" data-test="grupo-conectar-melhor-envio" @click="conectarMelhorEnvio">Conectar conta do Melhor Envio</n-button>
-                  <p>Você vai autorizar a conexão no Melhor Envio. Quando voltar, seus dados continuarão preenchidos.</p>
-                </template>
-              </div>
-              <span v-if="erros.entrega" class="passo-erro" data-test="grupo-erro-entrega">{{ erros.entrega }}</span>
-            </template>
-          </div>
-
-          <!-- Dia do repasse (D53): exigido para anunciar pelo grupo. -->
-          <div v-if="!req.repasse_definido" class="campo">
-            <div class="campo-titulo">Dia do repasse</div>
             <template v-if="!req.repasse_definido">
-              <p class="modal-sub">Quando o grupo paga a parte de quem produziu. É exigido para anunciar, mesmo que hoje tudo seja do grupo.</p>
-              <n-select v-model:value="repasseCicloForm" :options="REPASSE_CICLOS" placeholder="Com que frequência" :disabled="confirmando" data-test="grupo-repasse-ciclo" />
+              <p class="modal-sub">Quanto fica com o grupo? Use 0% se não houver comissão.</p>
+              <n-input-number v-model:value="comissaoForm" :input-props="{ inputmode: 'decimal', 'aria-label': 'Comissão do grupo em porcentagem' }" :min="0" :max="100" :step="0.5" placeholder="Comissão" :disabled="confirmando" data-test="grupo-comissao-form">
+                <template #suffix>%</template>
+              </n-input-number>
+              <span v-if="erros.comissao" class="passo-erro" data-test="grupo-erro-comissao">{{ erros.comissao }}</span>
+              <p class="modal-sub">Quando o grupo paga quem produziu?</p>
+              <n-select v-model:value="repasseCicloForm" :options="REPASSE_CICLOS" placeholder="Frequência do repasse" :disabled="confirmando" data-test="grupo-repasse-ciclo" />
               <n-select v-if="repasseCicloForm === 'semanal'" v-model:value="repasseDiaForm" :options="DIAS_DA_SEMANA" placeholder="Dia da semana" :disabled="confirmando" />
-              <n-input-number v-else-if="repasseCicloForm === 'mensal'" v-model:value="repasseDiaForm" :min="1" :max="28" :step="1" placeholder="Dia do mês (1 a 28)" :disabled="confirmando" style="width: 100%;" />
-              <p v-else-if="repasseCicloForm === 'nenhum'" class="modal-sub">Todo o dinheiro das vendas fica na chave Pix do grupo, e o site não cobra repasse a ninguém.</p>
+              <n-input-number v-else-if="repasseCicloForm === 'mensal'" v-model:value="repasseDiaForm" :input-props="{ inputmode: 'numeric' }" :min="1" :max="28" :step="1" placeholder="Dia do mês (1 a 28)" :disabled="confirmando" />
+              <p v-else-if="repasseCicloForm === 'nenhum'" class="modal-sub">O valor total fica com o grupo.</p>
               <span v-if="erros.repasse" class="passo-erro" data-test="grupo-erro-repasse">{{ erros.repasse }}</span>
             </template>
-          </div>
+          </SecaoPedidoVenda>
 
-          <!-- Cadastro fiscal do GRUPO: a venda pelo grupo usa o perfil dele. -->
-          <div v-if="mostraFiscal" class="campo">
-            <div class="campo-titulo">Cadastro fiscal do grupo — qual destes o grupo tem?</div>
-            <template v-if="mostraFiscal">
-              <div class="fiscal-caixa">
-                <CadastroFiscalForm ref="fiscalRef" :endpoint="`/auth/grupos/${grupoId}/cadastro-fiscal`" :rascunho="rascunhoFiscal" sem-botao @salvo="onFiscalSalvo" />
-              </div>
-              <span v-if="erros.fiscal" class="passo-erro" data-test="grupo-erro-fiscal">{{ erros.fiscal }}</span>
-            </template>
-          </div>
+          <SecaoPedidoVenda v-if="mostraFiscal" titulo="Cadastro fiscal" :icone="ReceiptOutline" v-bind="estadoSecao('fiscal')">
+            <CadastroFiscalForm ref="fiscalRef" :endpoint="`/auth/grupos/${grupoId}/cadastro-fiscal`" :rascunho="rascunhoFiscal" sem-botao @salvo="onFiscalSalvo" />
+            <span v-if="erros.fiscal" class="passo-erro" data-test="grupo-erro-fiscal">{{ erros.fiscal }}</span>
+          </SecaoPedidoVenda>
 
-          <div v-if="podePedir" class="campo">
+          <details v-if="podePedir" class="observacao" :open="!!observacao">
+            <summary><ChatbubbleOutline aria-hidden="true" /> Observação (opcional)</summary>
             <n-input v-model:value="observacao" type="textarea" :rows="2" :maxlength="2000" :disabled="confirmando"
-              placeholder="Observação (opcional): o que o grupo vende, quem faz parte…" />
-          </div>
+              :input-props="{ 'aria-label': 'Observação para a moderação' }" placeholder="Conte um pouco sobre o grupo…" />
+          </details>
         </div>
 
         <div v-if="temOQueConfirmar" class="form-central confirmar-bloco">
+          <p v-if="temErro" role="alert" class="passo-erro" data-test="grupo-erro-geral">Confira as seções marcadas para revisão.</p>
+          <AvisoConfiguracao v-if="erroEnvio" tipo="alerta" tom="erro" data-test="grupo-erro-envio">{{ erroEnvio }}</AvisoConfiguracao>
           <n-button type="primary" block size="large" :loading="confirmando" :disabled="confirmando" data-test="grupo-confirmar" @click="confirmarTudo">
-            {{ podePedir ? 'Confirmar e pedir a venda pelo grupo' : 'Confirmar' }}
+            {{ podePedir ? 'Enviar pedido' : 'Confirmar' }}
           </n-button>
-          <p v-if="temErro" class="passo-erro" data-test="grupo-erro-geral">Confira os campos marcados em vermelho acima.</p>
-          <n-alert v-if="erroEnvio" type="error" :show-icon="false" data-test="grupo-erro-envio">{{ erroEnvio }}</n-alert>
-        </div>
-        <div class="form-central" style="margin-top: 10px;">
-          <n-button size="tiny" quaternary @click="irParaConfiguracoesDoGrupo">Prefiro preencher nas Configurações do grupo</n-button>
+          <n-button v-if="router.currentRoute?.value.name !== 'atualizar-grupo'" size="small" quaternary @click="irParaConfiguracoesDoGrupo">Abrir configurações do grupo</n-button>
         </div>
       </template>
 
@@ -245,6 +217,10 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
+import { ChatbubbleOutline, CubeOutline, LocationOutline, LogoWhatsapp, PersonOutline, ReceiptOutline, WalletOutline } from '@vicons/ionicons5'
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
+import SecaoPedidoVenda from './SecaoPedidoVenda.vue'
+import SituacaoPedidoVenda from './SituacaoPedidoVenda.vue'
 import AvisoVendaEmTeste, { TITULO_VENDA_EM_TESTE } from './AvisoVendaEmTeste.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { api } from '../utils/api'
@@ -303,6 +279,12 @@ const faltaCampo = computed(() => {
 })
 /** Os campos são do grupo: só quem administra o grupo os grava. */
 const mostraFormulario = computed(() => !!st.value?.pode_solicitar && !inscricaoFechada.value && (podePedir.value || faltaCampo.value))
+const somentePedido = computed(() => !loading.value && !st.value?.autorizado && emAnalise.value && !mostraFormulario.value)
+const titulo = computed(() => {
+  if (somentePedido.value) return statusPedido.value === 'pendente' ? 'Pedido em análise' : 'Documento solicitado'
+  if (!loading.value && inscricaoFechada.value) return TITULO_VENDA_EM_TESTE
+  return props.grupoNome ? `Vender pelo grupo ${props.grupoNome}` : 'Vender pelo grupo'
+})
 const temOQueConfirmar = computed(() => podePedir.value || faltaCampo.value)
 // D143: quem pede preenche nome, CPF e documento aqui mesmo. Para o pedido
 // SAIR basta o documento ter sido enviado ('pendente'); a aprovação da venda
@@ -344,6 +326,7 @@ async function carregar(silencioso = false) {
       // Despacho já ligado, mas sem conta: a opção chega marcada, com o botão de conectar.
       if (st.value?.requisitos_grupo?.despacho_sem_conta) despachoForm.value = true
       await retomarRascunho()
+      secaoInicial.value = primeiraSecao()
     }
   } catch { st.value = null }
   finally { loading.value = false }
@@ -371,6 +354,7 @@ const entregaLocalValorForm = ref<number | null>(null)
 const despachoForm = ref(false)
 const repasseCicloForm = ref<'mensal' | 'semanal' | 'nenhum' | null>(null)
 const repasseDiaForm = ref<number | null>(null)
+const comissaoForm = ref<number | null>(null)
 const REPASSE_CICLOS = [
   { label: 'Uma vez por mês', value: 'mensal' }, { label: 'Uma vez por semana', value: 'semanal' },
   { label: 'Sem repasse', value: 'nenhum' },
@@ -378,8 +362,11 @@ const REPASSE_CICLOS = [
 const DIAS_DA_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'].map((label, value) => ({ label, value }))
 watch(repasseCicloForm, () => { repasseDiaForm.value = null })
 const observacao = ref('')
-const fiscalRef = ref<{ salvarAgora?: () => Promise<boolean>; lerRascunho?: () => RascunhoFiscal } | null>(null)
-function onFiscalSalvo() { if (st.value?.requisitos_grupo) st.value.requisitos_grupo.cadastro_fiscal_respondido = true }
+const fiscalRef = ref<{ erroLocal?: string | null; salvarAgora?: () => Promise<boolean>; lerRascunho?: () => RascunhoFiscal } | null>(null)
+function onFiscalSalvo() {
+  if (st.value?.requisitos_grupo) st.value.requisitos_grupo.cadastro_fiscal_respondido = true
+  erros.value.fiscal = null
+}
 
 interface EnderecoDoCep { logradouro?: string | null; bairro?: string | null; localidade?: string | null; uf?: string | null }
 const enderecoDoCep = ref<EnderecoDoCep | null>(null)
@@ -421,7 +408,7 @@ async function conectarMelhorEnvio() {
       nome: nomeForm.value, cpf: cpfForm.value, cep: cepForm.value, complemento: complementoForm.value,
       whatsapp: whatsappForm.value, pix: pixForm.value, pixTipo: pixTipoForm.value,
       retirada: retiradaForm.value, entregaLocal: entregaLocalForm.value, entregaLocalValor: entregaLocalValorForm.value,
-      repasseCiclo: repasseCicloForm.value, repasseDia: repasseDiaForm.value, observacao: observacao.value,
+      repasseCiclo: repasseCicloForm.value, repasseDia: repasseDiaForm.value, comissao: comissaoForm.value, observacao: observacao.value,
       fiscal: fiscalRef.value?.lerRascunho?.() ?? null,
     })
     // Sem onde guardar, sair apagaria tudo: melhor ficar e avisar.
@@ -447,6 +434,7 @@ async function retomarRascunho() {
   repasseCicloForm.value = c.repasseCiclo ?? null
   await nextTick() // trocar o ciclo zera o dia; o dia entra depois
   repasseDiaForm.value = c.repasseDia ?? null
+  comissaoForm.value = c.comissao ?? null
   if (c.cep) void onCep(c.cep)
 }
 // Voltar pelo botão do navegador pode trazer a página congelada, com o botão ainda girando.
@@ -454,7 +442,7 @@ const aoReaparecer = (e: PageTransitionEvent) => { if (e.persisted) conectandoMe
 onMounted(() => window.addEventListener('pageshow', aoReaparecer))
 onBeforeUnmount(() => window.removeEventListener('pageshow', aoReaparecer))
 
-function validarTudo(): boolean {
+const pendencias = computed(() => {
   const r = req.value
   const e: Record<string, string | null> = {}
   // Quem pede (D143): só é conferido quando o pedido vai sair agora.
@@ -465,7 +453,7 @@ function validarTudo(): boolean {
       if (!cpfForm.value.trim()) e.cpf = 'Informe o seu CPF'
       else if (!isValidCpf(somenteDigitos(cpfForm.value))) e.cpf = 'CPF inválido: confira os 11 dígitos'
     }
-    if (faltaIdentidade.value) e.identidade = 'Envie o seu documento de identidade no botão acima'
+    if (faltaIdentidade.value) e.identidade = 'Envie o seu documento de identidade.'
   }
   if (!r.endereco_definido) {
     if (cepForm.value.replace(/\D/g, '').length !== 8) e.endereco = 'Informe o CEP do grupo (8 dígitos)'
@@ -473,19 +461,76 @@ function validarTudo(): boolean {
   }
   if (faltaWhatsapp.value) {
     const d = somenteDigitos(whatsappForm.value)
-    if (d.length < 10 || d.length > 13) e.whatsapp = 'Informe o WhatsApp do grupo com DDD (ex.: 43 99999-9999)'
+    if (d.length < 10 || d.length > 13) e.whatsapp = 'Informe o WhatsApp com DDD.'
   }
   if (!r.pix_configurado && (!pixTipoForm.value || !pixForm.value.trim())) e.pix = 'Informe o tipo e a chave Pix do grupo'
   if (!r.entrega_configurada && !retiradaForm.value && !entregaLocalForm.value && !(despachoForm.value && melhorEnvio.value.disponivel)) {
     e.entrega = 'Marque ao menos uma forma de entrega'
   }
   if (!r.repasse_definido) {
+    if (comissaoForm.value == null) e.comissao = 'Defina a comissão'
     if (!repasseCicloForm.value) e.repasse = 'Escolha quando o grupo faz o repasse'
-    else if (repasseCicloForm.value !== 'nenhum' && repasseDiaForm.value == null) e.repasse = 'Escolha o dia do repasse'
+    else if (repasseCicloForm.value !== 'nenhum' && repasseDiaForm.value == null) e.repasse = 'Marque o dia do repasse'
+    else if (repasseCicloForm.value === 'nenhum' && comissaoForm.value != null && comissaoForm.value > 0 && comissaoForm.value < 100) e.repasse = 'Marque o dia do repasse. “Sem repasse” só vale para 0% ou 100%.'
   }
-  erros.value = e
-  return !Object.values(e).some(Boolean)
+  if (mostraFiscal.value && !r.cadastro_fiscal_respondido && !fiscalRef.value?.lerRascunho?.().opcao) {
+    e.fiscal = 'Escolha o documento do grupo.'
+  }
+  return e
+})
+
+const formulario = ref<HTMLElement | null>(null)
+const mostraSolicitante = computed(() => podePedir.value && !!st.value?.requisitos_solicitante && (!solicitanteOk.value || identidadeEnviadaAgora.value))
+const campos = {
+  pessoa: ['nome', 'cpf', 'identidade'],
+  contato: ['endereco', 'whatsapp'],
+  entrega: ['entrega'],
+  pagamento: ['pix', 'comissao', 'repasse'],
+  fiscal: ['fiscal'],
 }
+type Secao = keyof typeof campos
+const secaoInicial = ref<Secao | null>(null)
+function primeiraSecao(): Secao | null {
+  const r = req.value
+  if (despachoForm.value && !r.entrega_configurada && melhorEnvio.value.disponivel) return 'entrega'
+  if (mostraSolicitante.value) return 'pessoa'
+  if (!r.endereco_definido || faltaWhatsapp.value) return 'contato'
+  if (!r.entrega_configurada) return 'entrega'
+  if (!r.pix_configurado || !r.repasse_definido) return 'pagamento'
+  return mostraFiscal.value ? 'fiscal' : null
+}
+function estadoSecao(secao: Secao) {
+  return {
+    aberta: secaoInicial.value === secao,
+    erro: campos[secao].some(campo => erros.value[campo]),
+    pronta: secao === 'fiscal' ? req.value.cadastro_fiscal_respondido && !fiscalRef.value?.erroLocal
+      : !campos[secao].some(campo => pendencias.value[campo])
+        && !(secao === 'contato' && buscandoCep.value)
+        && !(secao === 'entrega' && despachoForm.value && !melhorEnvio.value.conectada),
+  }
+}
+
+// Limpa também erros do servidor quando a pessoa corrige o campo.
+watch(() => fiscalRef.value?.lerRascunho?.().opcao, () => { erros.value.fiscal = null })
+watch(nomeForm, () => { erros.value.nome = null })
+watch(cpfForm, () => { erros.value.cpf = null })
+watch(complementoForm, () => { if (enderecoDoCep.value) erros.value.endereco = null })
+watch(whatsappForm, () => { erros.value.whatsapp = null })
+watch([pixForm, pixTipoForm], () => { erros.value.pix = null })
+watch([retiradaForm, entregaLocalForm, entregaLocalValorForm, despachoForm], () => { erros.value.entrega = null })
+watch(comissaoForm, () => { erros.value.comissao = null })
+watch([repasseCicloForm, repasseDiaForm, comissaoForm], () => { erros.value.repasse = null })
+
+async function revelarErro() {
+  await nextTick()
+  const secao = formulario.value?.querySelector<HTMLDetailsElement>('details.secao-pedido.erro')
+  if (!secao) return
+  secao.open = true
+  const titulo = secao.querySelector('summary')
+  titulo?.focus({ preventScroll: true })
+  titulo?.scrollIntoView?.({ block: 'nearest' })
+}
+
 
 async function gravar(campo: string, fn: () => Promise<Response>): Promise<boolean> {
   try {
@@ -501,16 +546,25 @@ const confirmado = ref<'pedido' | 'dados' | 'documento' | null>(null)
 const faltaConectarMelhorEnvio = ref(false)
 /** Ainda há o que enviar por aqui (campo em branco ou documento pedido)? Então o formulário continua aberto. */
 const aindaFalta = computed(() => !!st.value?.pode_solicitar && (faltaCampo.value || statusPedido.value === 'aguardando_documento'))
+// 2026-12-26: o botão voltar do celular fecha a janela "Pedido enviado" /
+// "Dados salvos", como o botão "Entendi".
+useBackButtonClose(computed({ get: () => confirmado.value !== null, set: (v) => { if (!v) fecharConfirmado() } }))
 function fecharConfirmado() {
   const continuar = aindaFalta.value
   confirmado.value = null
   if (!continuar) emit('update:show', false)
 }
 
+/** Um campo recusado para tudo antes do pedido: sem esta frase parecia que ele tinha ido (2026-12-27). */
+function avisarNaoEnviado() {
+  if (podePedir.value) erroEnvio.value = 'O pedido ainda não foi enviado à moderação. Corrija o que está em vermelho e confirme de novo.'
+}
+
 async function confirmarTudo() {
   if (!st.value || !props.grupoId || confirmando.value) return
   erroEnvio.value = null
-  if (!validarTudo()) return
+  erros.value = { ...pendencias.value }
+  if (temErro.value) { avisarNaoEnviado(); return revelarErro() }
   const r = req.value
   const g = `/auth/grupos/${props.grupoId}`
   confirmando.value = true
@@ -542,11 +596,12 @@ async function confirmarTudo() {
     if (ok && (podePedir.value || !r.cadastro_fiscal_respondido)) {
       const gravou = fiscalRef.value?.salvarAgora ? await fiscalRef.value.salvarAgora() : r.cadastro_fiscal_respondido
       if (!gravou && !r.cadastro_fiscal_respondido) {
-        erros.value.fiscal = 'Responda o cadastro fiscal do grupo: marque uma das opções e informe o documento'
+        erros.value.fiscal = 'Escolha uma opção e informe o documento do grupo.'
         ok = false
       }
     }
-    if (ok && !r.repasse_definido) ok = await gravar('repasse', () => api.put(g, {
+    if (ok && !r.repasse_definido) ok = await gravar('repasse', () => api.put(`${g}/comissao`, {
+      percentual_grupo: comissaoForm.value,
       repasse_ciclo: repasseCicloForm.value, repasse_dia: repasseCicloForm.value === 'nenhum' ? null : repasseDiaForm.value,
     }))
     if (ok && !r.entrega_configurada) {
@@ -561,7 +616,7 @@ async function confirmarTudo() {
     }
     if (ok && podePedir.value) {
       if (!solicitanteOk.value) {
-        erroEnvio.value = 'Os dados do grupo foram salvos, mas o pedido ainda não saiu: falta completar o item "Quem pede (você)".'
+        erroEnvio.value = 'Salvamos os dados do grupo. Complete “Seus dados” para enviar o pedido.'
         ok = false
       } else {
         try {
@@ -576,23 +631,19 @@ async function confirmarTudo() {
     if (ok) {
       faltaConectarMelhorEnvio.value = despachoForm.value && melhorEnvio.value.disponivel && !melhorEnvio.value.conectada
       confirmado.value = enviouPedido ? 'pedido' : 'dados'
-    } else message.error(erroEnvio.value ?? 'Não deu para salvar tudo. Veja o campo em vermelho.')
+    } else if (temErro.value) { avisarNaoEnviado(); await revelarErro() }
   } finally { confirmando.value = false }
 }
 
 // D136: resposta ao pedido de documento da moderação.
-const inputDocPedido = ref<HTMLInputElement | null>(null)
 const enviandoDocPedido = ref(false)
-async function onPickDocumentoPedido(e: Event) {
-  const input = e.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
+async function onPickDocumentoPedido(files: File[], accept: string) {
   const u = st.value?.ultima
   if (files.length === 0 || !u || enviandoDocPedido.value) return
   try {
     const r = await enviarDocumentoPedido({
       files, rota: `/auth/grupo-vendedor/autorizacao/${u.id}/documento-pedido`, documento: u.documento_pedido,
-      accept: 'image/*,application/pdf', aoComecar: () => { enviandoDocPedido.value = true },
+      accept, aoComecar: () => { enviandoDocPedido.value = true },
     })
     if (!r.ok) { if (r.erro) message.error(r.erro); return }
     await carregar(true)
@@ -611,103 +662,68 @@ function irParaConfiguracoesDoGrupo() {
 </script>
 
 <style scoped lang="sass">
-// Mesmo desenho do "Quero vender na feirinha" (VendedorOnboarding.vue).
 .modal-intro
-  margin-bottom: 14px
-  padding-bottom: 10px
-  border-bottom: 1px solid rgba(128, 128, 128, 0.25)
-  p
-    font-size: 0.85rem
-    opacity: 0.85
-    margin: 0
-
-// A mensagem que a moderação escreveu, com as quebras de linha dela.
-.doc-pedido-mensagem
-  margin: 6px 0 0
-  white-space: pre-wrap
-  overflow-wrap: anywhere
-
-.doc-pedido-titulo
-  text-align: center
-
-.doc-pedido-nome
-  margin: 24.5px 0
-  text-align: center
-  overflow-wrap: anywhere
-
-.doc-pedido-enviar
-  display: flex
-  width: fit-content
-  margin: 35px auto 0
-
-.identidade-recusada
-  margin-top: 10px
+  margin-bottom: 12px
 
 .form-central
   display: flex
   flex-direction: column
-  align-items: stretch
-  gap: 16px
-  width: 100%
-  max-width: 340px
-  margin: 0 auto
-  text-align: center
+  gap: 10px
+  text-align: left
+  :deep(.n-input-number)
+    width: 100%
 
-.campo
-  display: flex
-  flex-direction: column
-  align-items: stretch
-  gap: 6px
-  .modal-sub
-    margin: 0
-
-.campo-titulo
-  font-weight: 700
-  font-size: 0.9rem
-
-.modal-sub
-  font-size: 0.8rem
-  opacity: 0.7
+.modal-sub, .passo-erro
+  font-size: .86rem
+  line-height: 1.45
+  color: #c4ccd1
   margin: 0
 
 .passo-erro
-  display: block
-  margin: 0
-  font-size: 0.8rem
-  color: #e88080
+  color: #ffaaaa
+
+.endereco
+  display: grid
+  gap: 2px
 
 .entrega-opcoes
-  display: inline-flex
+  display: flex
   flex-direction: column
-  align-items: flex-start
-  align-self: center
   gap: 6px
-  text-align: left
-
-.aviso-despacho
-  font-size: 0.8rem
-  line-height: 1.45
-  text-align: left
-  padding: 8px 10px
-  border-radius: 6px
-  border: 1px solid rgba(112, 192, 232, 0.35)
-  background: rgba(112, 192, 232, 0.08)
-  p
-    margin: 0 0 8px
-    &:last-child
-      margin-bottom: 0
+  .n-checkbox
+    border-radius: 9px
+    padding: 10px
+    background: #ffffff08
+    &.n-checkbox--checked
+      background: color-mix(in srgb, var(--janela-destaque) 9%, transparent)
 
 .conectar-me
-  display: flex
-  width: fit-content
-  margin: 0 auto 8px
+  margin: 10px 0
 
-.fiscal-caixa
-  text-align: left
+.observacao
+  summary
+    display: flex
+    align-items: center
+    gap: 8px
+    min-height: 42px
+    padding: 0 4px
+    cursor: pointer
+    list-style: none
+    color: #c4ccd1
+    font-size: .87rem
+    &::-webkit-details-marker
+      display: none
+    &:hover, &:focus-visible
+      color: var(--janela-destaque)
+    svg
+      width: 18px
+  &[open] summary
+    color: var(--janela-destaque)
 
 .confirmar-bloco
-  margin-top: 16px
+  margin-top: 12px
   gap: 8px
+  text-align: center
 
 .confirmado-corpo
   display: flex

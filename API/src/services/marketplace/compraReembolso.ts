@@ -16,6 +16,8 @@ import { ajustarSplitsPorDevolucao, devolucaoCompletaOPedido, restanteDevolvivel
 import type { ItemEscolhido, LinhaDevolucao } from './compraDevolucao';
 import { CompraBase } from './compraBase';
 import { CompraConsulta } from './compraConsulta';
+import { BLOQUEIO_PERMANENTE } from '../auth/bloqueioPermanente';
+import { avisarModeracao } from '../security/avisoModeracaoService';
 import { reais } from '../../utils/dinheiro';
 
 export class CompraReembolso {
@@ -490,6 +492,7 @@ export class CompraReembolso {
             select: {
                 id: true,
                 usuario_vendedor_id: true,
+                grupo_vendedor_id: true,
                 usuario_comprador_id: true,
                 eventos: {
                     where: { acao: 'solicitar_devolucao' },
@@ -505,6 +508,12 @@ export class CompraReembolso {
             const solicitadaEm = c.eventos[0]?.criado_em;
             if (!solicitadaEm || solicitadaEm > corte) continue;
             try {
+                // D179: a conta de quem vendeu foi bloqueada para sempre. Ninguém
+                // vai fazer esse Pix, então o pedido não vira "reembolsado".
+                if (await CompraReembolso.contaDeQuemVendeuBloqueada(c)) {
+                    await CompraReembolso.avisarDevolucaoSemConta(c.id, c.usuario_vendedor_id!, c.usuario_comprador_id);
+                    continue;
+                }
                 // Evento de aceite com ator NULL (sistema) + nota — mesmo shape
                 // do aceite manual, então o Histórico lê igual.
                 await CompraReembolso.executarReembolso(
@@ -526,6 +535,30 @@ export class CompraReembolso {
             }
         }
         return { aceitas };
+    }
+
+    /** Venda pessoal de conta bloqueada para sempre (o grupo tem outras pessoas para responder). */
+    private static async contaDeQuemVendeuBloqueada(c: { usuario_vendedor_id: string | null; grupo_vendedor_id: string | null }): Promise<boolean> {
+        if (!c.usuario_vendedor_id || c.grupo_vendedor_id) return false;
+        return (await prisma.usuarioLockout.count({ where: { usuario_id: c.usuario_vendedor_id, ...BLOQUEIO_PERMANENTE() } })) > 0;
+    }
+
+    /** Uma vez por pedido: entra na aba "Vendas em aberto" da Moderação e quem comprou é avisado. */
+    private static async avisarDevolucaoSemConta(compraId: string, vendedorId: string, compradorId: string): Promise<void> {
+        if (await prisma.compraStatusEvento.count({ where: { compra_id: compraId, acao: 'devolucao_sem_conta' } })) return;
+        await prisma.compraStatusEvento.create({
+            data: { compra_id: compraId, de_status: 'devolucao_solicitada', para_status: 'devolucao_solicitada', acao: 'devolucao_sem_conta', ator_id: null },
+        });
+        await CompraBase.notifyBuyers(
+            compraId, vendedorId, 'devolucao_sem_conta', 'Sobre a sua devolução',
+            'A conta de quem vendeu foi bloqueada e a devolução não foi respondida. A Feirinha Top foi avisada. Guarde o comprovante do Pix.',
+        );
+        await avisarModeracao({
+            tipo: 'moderacao_nao_recebi',
+            titulo: 'Devolução de uma conta bloqueada',
+            corpo: 'Uma devolução passou do prazo e a conta de quem vendeu está bloqueada. Veja em Vendas em aberto.',
+            refTipo: 'compra', refId: compraId, createdBy: compradorId,
+        });
     }
 
     // ── Arrependimento (CDC art. 49) ───────────────────────────────────────────

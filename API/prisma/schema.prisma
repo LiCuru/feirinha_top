@@ -1048,6 +1048,7 @@ model Grupo {
   atividades_avulsas        AtividadeAvulsa[]
   trabalho_registros        TrabalhoRegistro[]
   card_historicos           CardHistorico[]
+  denuncias_recebidas Denuncia[] @relation("DenunciaGrupoAlvo")
 
   @@map("grupo")
 }
@@ -1890,6 +1891,8 @@ model Denuncia {
   produto_id           String?   @db.Uuid
   usuario_id           String?   @db.Uuid
   atividade_id         String?   @db.Uuid
+  // D180: denúncia contra um grupo que vende.
+  grupo_id             String?   @db.Uuid
   denunciante_id       String    @db.Uuid
   // D56: pedido de onde a denúncia saiu (contexto, não alvo) — a moderação
   // abre pedido e comprovantes direto da fila.
@@ -1909,6 +1912,7 @@ model Denuncia {
   produto     ProdutoVenda?    @relation("DenunciaProdutoAlvo", fields: [produto_id], references: [id], onDelete: Cascade)
   usuario     Usuario?         @relation("DenunciaUsuarioAlvo", fields: [usuario_id], references: [id], onDelete: Cascade)
   atividade   Atividade?       @relation("DenunciaAtividadeAlvo", fields: [atividade_id], references: [id], onDelete: Cascade)
+  grupo       Grupo?           @relation("DenunciaGrupoAlvo", fields: [grupo_id], references: [id], onDelete: Cascade)
   denunciante Usuario          @relation("DenunciaReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
   reviewer    Usuario?         @relation("DenunciaReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
   compra      Compra?          @relation("DenunciaCompra", fields: [compra_id], references: [id], onDelete: SetNull)
@@ -1919,6 +1923,7 @@ model Denuncia {
   @@index([produto_id])
   @@index([usuario_id])
   @@index([atividade_id])
+  @@index([grupo_id])
   @@map("denuncia")
 }
 
@@ -3121,6 +3126,29 @@ model UsuarioBlock {
 /// pedidos pendentes do par, abre denúncia de golpe e passa a esconder os
 /// anúncios, barrar o carrinho e o checkout. Escopo = a relação dos dois.
 /// Exatamente um lado vendedor; revogado_em preenchido = histórico.
+// D179 (2026-12-27): liberações da moderação sobre o teto de vendas pagas e
+// ainda não entregues (tetoVendasService). comprador_id NULL = "Tirar o teto"
+// de quem vende; preenchido = um pedido grande à espera ou liberado. FKs só no
+// banco, sem relação Prisma.
+model VendaTetoLiberacao {
+  id                  String    @id @default(uuid()) @db.Uuid
+  usuario_vendedor_id String?   @db.Uuid
+  grupo_vendedor_id   String?   @db.Uuid
+  comprador_id        String?   @db.Uuid
+  valor               Decimal?  @db.Decimal(14, 2)
+  pedido_em           DateTime  @default(now()) @db.Timestamp(3)
+  liberado_por        String?   @db.Uuid
+  liberado_em         DateTime? @db.Timestamp(3)
+  encerrado_em        DateTime? @db.Timestamp(3)
+  compra_id           String?   @db.Uuid
+
+  @@index([usuario_vendedor_id])
+  @@index([grupo_vendedor_id])
+  @@index([comprador_id])
+  @@index([compra_id])
+  @@map("venda_teto_liberacao")
+}
+
 model CompraBloqueioComprador {
   id                  String    @id @default(uuid()) @db.Uuid
   comprador_id        String    @db.Uuid

@@ -58,7 +58,7 @@
         />
       </n-form-item>
       <p v-if="razaoVeioDaReceita" class="consulta-info" data-test="fiscal-razao-receita">
-        Preenchido com o nome que está na Receita. Confira e corrija se precisar.
+        Confira o nome que veio da Receita.
       </p>
     </div>
 
@@ -83,29 +83,18 @@
     <p v-else-if="erroServidor" class="erro">{{ erroServidor }}</p>
 
     <p v-if="opcao" class="perfil-derivado">
-      <strong>No site você fica como:</strong> {{ PERFIL_FISCAL_LABEL[perfilDerivado] }}
+      {{ PERFIL_FISCAL_LABEL[perfilDerivado] }}
     </p>
-    <p v-else class="perfil-derivado" data-test="fiscal-sem-opcao">Marque uma opção. Para vender na feirinha é preciso ter um destes documentos.</p>
+    <p v-else class="perfil-derivado" data-test="fiscal-sem-opcao">Marque uma opção. Para vender, é preciso ter um destes documentos.</p>
 
-    <div class="texto-d30" role="note">
-      <div class="aviso-titulo">
-        <n-icon :size="20" aria-hidden="true"><ReceiptOutline /></n-icon>
-        Nota fiscal e tributos
-      </div>
-      <p>
-        Você é responsável pelos seus tributos e pela emissão da nota fiscal.
-        A plataforma não emite nota de produto, não recolhe e não calcula imposto.
-      </p>
-      <p>
-        Você precisa <strong>anexar a nota</strong> quando enviar por transportadora ou quando quem compra pedir.
-      </p>
-      <!-- Abre numa janela por cima (2026-12-23): ir para a página de ajuda
-           apagava o que a pessoa já tinha digitado no "Quero vender". -->
+    <AvisoConfiguracao tipo="fiscal" titulo="Nota fiscal e tributos">
+      Você emite a nota e cuida dos impostos. A Feirinha não calcula nem recolhe tributos.
+      <p><strong>Anexe a nota</strong> ao enviar por transportadora ou se o comprador pedir.</p>
       <button type="button" class="ajuda-link" data-test="fiscal-ajuda" aria-haspopup="dialog" @click="ajudaAberta = true">
-        <n-icon :size="20" aria-hidden="true"><HelpCircleOutline /></n-icon>
-        O que é isso?
+        <n-icon :size="18" aria-hidden="true"><HelpCircleOutline /></n-icon>
+        Como emitir e anexar?
       </button>
-    </div>
+    </AvisoConfiguracao>
     <n-modal v-model:show="ajudaAberta" preset="card" title="Nota fiscal na feirinha" style="width: 92vw; max-width: 560px;" data-test="fiscal-ajuda-janela">
       <AjudaNotaFiscalTexto para-vendedor />
     </n-modal>
@@ -134,9 +123,10 @@
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useMessage, type NInput } from 'naive-ui'
-import { HelpCircleOutline, ReceiptOutline } from '@vicons/ionicons5'
+import { HelpCircleOutline } from '@vicons/ionicons5'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import AjudaNotaFiscalTexto from './AjudaNotaFiscalTexto.vue'
@@ -472,38 +462,25 @@ defineExpose({ perfilDerivado, erroLocal, respondido, salvarAgora, lerRascunho }
 <style scoped>
 .cadastro-fiscal { display: flex; flex-direction: column; gap: 10px; }
 .campos { display: flex; flex-direction: column; gap: 6px; padding-left: 4px; }
-.erro { color: #d03050; font-size: 0.85rem; margin: 0; }
+.erro { color: #ffa5a7; font-size: 0.85rem; margin: 0; }
 .perfil-derivado { margin: 0; font-size: 0.9rem; }
-.texto-d30 {
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--janela-destaque) 28%, transparent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--janela-destaque) 6%, transparent);
-  text-align: left;
-  font-size: .9rem;
-  line-height: 1.5;
-}
-.aviso-titulo, .ajuda-link {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--janela-destaque);
-  font-weight: 600;
-}
-.aviso-titulo { margin-bottom: 8px; font-size: .96rem; }
 .ajuda-link {
-  margin: 14px auto 0;
-  min-height: 44px;
-  padding: 8px 18px;
-  border: 1px solid currentColor;
-  border-radius: 24px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: #9dcbff;
+  font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 .ajuda-link:hover, .ajuda-link:active { background: color-mix(in srgb, currentColor 20%, transparent); }
 .ajuda-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .acoes { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.respondido { font-size: 0.8rem; color: #888; }
-.consulta-info { font-size: 0.8rem; color: #888; margin: 0; }
-.consulta-aviso { font-size: 0.85rem; color: #c77700; margin: 0; }
+.respondido { font-size: 0.8rem; color: #bcc8d0; }
+.consulta-info { font-size: 0.8rem; color: #bcc8d0; margin: 0; }
+.consulta-aviso { font-size: 0.85rem; color: #ffd18d; margin: 0; }
 </style>

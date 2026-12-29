@@ -1077,6 +1077,20 @@ describe('lens produção/finanças — responsável (D42: "de quem é", pessoa 
         const depois = await prisma.produtoVenda.findUnique({ where: { id: explicito.id }, select: { aprovado_em: true, excluido_em: true, ativo: true } });
         expect(depois).toMatchObject({ aprovado_em: null, excluido_em: null, ativo: false });
         expect((await ProdutoVendaService.listPendentesAprovacao(criadorId, grupoId)).some((p) => p.id === explicito.id)).toBe(true);
+        // 2026-12-25: anúncio de grupo que estava na lixeira por falta de estoque
+        // ou por reprovação e sai dela pela EDIÇÃO ("Recuperar" → "Salvar") deixa
+        // a linha "recuperado" no histórico, como o excluído deixa pelo restaurar.
+        const recuperados = async () => (await prisma.produtoEvento.findMany({ where: { produto_id: explicito.id, tipo: 'restaurado' }, orderBy: { created_at: 'asc' } })).map((e) => e.detalhe);
+        expect(await recuperados()).toEqual([null]); // o restaurar do excluído, acima
+        await ProdutoVendaService.aprovar(criadorId, grupoId, explicito.id);
+        await prisma.produtoUnidade.deleteMany({ where: { tipo: { produto_id: explicito.id } } });
+        expect((await ProdutoVendaService.listExcluidos(criadorId, grupoId)).find((x: any) => x.id === explicito.id)?.motivo_lixeira).toBe('esgotado');
+        await ProdutoVendaService.update(explicito.id, criadorId, { titulo: 'Farinha do grupo, de volta' } as any);
+        expect((await ProdutoVendaService.listExcluidos(criadorId, grupoId)).some((x: any) => x.id === explicito.id)).toBe(false);
+        expect(await recuperados()).toEqual([null, 'estava sem estoque']);
+        await ProdutoVendaService.reprovar(criadorId, grupoId, explicito.id, 'sem estoque');
+        await ProdutoVendaService.update(explicito.id, criadorId, { descricao: 'corrigido' } as any);
+        expect(await recuperados()).toEqual([null, 'estava sem estoque', 'estava reprovado']);
         // Anúncio pessoal com responsável é recusado.
         await expect(ProdutoVendaService.create(criadorId, {
             titulo: 'Pessoal com dona',

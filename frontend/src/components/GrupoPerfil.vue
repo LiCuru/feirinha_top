@@ -29,8 +29,6 @@ interface GrupoInfo {
   bio: string | null
   /** Creator, root admin, or holder of a perfil/gerenciar grant — sees the visits line. */
   can_manage: boolean
-  /** D48: repasse atrasado tira os anúncios do grupo da vitrine. */
-  vendas_suspensas?: boolean
 }
 const route = useRoute()
 const router = useRouter()
@@ -155,9 +153,7 @@ onMounted(load)
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
         <n-empty
           v-if="produtos.length === 0"
-          :description="grupo.vendas_suspensas
-            ? 'Os anúncios deste grupo estão suspensos no momento'
-            : 'Este grupo ainda não tem anúncios'"
+          description="Este grupo ainda não tem anúncios"
         />
         <div v-else class="grupo-produtos">
           <ProdutoCard
@@ -206,7 +202,12 @@ $desktop: 900px
   justify-content: flex-end
   gap: 10px
   padding: 0 4px
-  margin-top: 8px
+  // Mesma largura do cabeçalho (PerfilHeader: 600px no meio), para as visitas
+  // e o Compartilhar não escaparem para as bordas na tela cheia (2026-12-24).
+  width: 100%
+  max-width: 600px
+  box-sizing: border-box
+  margin: 8px auto 0
   > :last-child
     margin-left: auto
 
@@ -229,8 +230,23 @@ $desktop: 900px
   width: 100%
   max-width: 600px
   margin: 0 auto
-  display: flex
-  flex-direction: column
+  // Mesma grade do feed da feirinha: um por linha no celular, dois por linha
+  // a partir do tablet (coluna de 45rem, como lá).
+  display: grid
+  grid-template-columns: 1fr
   gap: 20px
+  @media (min-width: $tablet)
+    max-width: 45rem
+    grid-template-columns: repeat(2, 1fr)
+  // Tela cheia (2026-12-24, pedido dela): só a parte dos cards fica larga
+  // como a aba Segurança (80vw, ver App.vue), saindo da coluna estreita pelo
+  // meio; os cards têm o tamanho e a disposição do feed da feirinha
+  // (ComprarFeirinha.vue).
+  @media (min-width: $desktop)
+    width: 80vw
+    max-width: none
+    margin-left: calc(50% - 40vw)
+    margin-right: 0
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr))
 
 </style>

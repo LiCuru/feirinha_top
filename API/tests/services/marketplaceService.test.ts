@@ -71,18 +71,6 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
 }
 
-// Grant a seller standing authorization to list sementes crioulas. Crioula is
-// an opt-in compliance flag: only listings with semente_crioula=true are gated
-// on an approved usuario_sementes_autorizacao row. We insert an already-
-// `aprovada` row directly (skipping the doc-upload + moderation queue).
-// onDelete:Cascade on the usuario relation means deleting the user cleans these
-// up, so no explicit teardown is needed.
-async function autorizarSementes(userId: string): Promise<void> {
-    await prisma.usuarioSementesAutorizacao.create({
-        data: { usuario_id: userId, categoria: 'assentado', status: 'aprovada', reviewed_at: new Date() },
-    });
-}
-
 // Helper for the new variant-based shape. The shim exposes default_tipo_id +
 // the default-variant's preco/unidade/disponivel at the top level so existing
 // tests keep their old assertion idioms — only the truly variant-specific
@@ -115,11 +103,6 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
             preco: legacyPreco ?? 10.5,
             quantidade_inicial: legacyQuantidade ?? 5,
         }],
-        // Default to a crioula listing (the more constrained path — vendedor is
-        // authorized in beforeAll); tests override semente_crioula to exercise
-        // the ordinary-listing path.
-        semente_crioula: true,
-        compliance_attested: true,
         ...extra,
     } as any);
     const variant = (created as any).variantes[0];
@@ -145,7 +128,6 @@ beforeAll(async () => {
     // The suite's default listing is crioula, so the vendedor needs the
     // authorization grant. cleanMarketplace (beforeEach) doesn't touch
     // authorization rows, so this single grant persists across the whole suite.
-    await autorizarSementes(vendedor.id);
 });
 
 afterAll(async () => {
@@ -186,58 +168,16 @@ describe('ProdutoVendaService', () => {
         expect(miss.items.some((x) => x.id === p.id)).toBe(false);
     });
 
-    // ── Crioula as opt-in compliance flag ────────────────────────────────────
-    // The crioula-only MVP gate was reversed: any listing is allowed, and
-    // semente_crioula is the seller's explicit choice. Only crioula listings go
-    // through the sementes authorization + Lei 10.711/2003 attestation gates.
-    it('respects the client choice of semente_crioula (no forcing either way)', async () => {
-        const comum = await novoProduto({ semente_crioula: false } as any);
-        expect((comum as any).semente_crioula).toBe(false);
-        const crioula = await novoProduto({ titulo: 'Milho Crioulo' } as any); // default true in the helper
-        expect((crioula as any).semente_crioula).toBe(true);
-    });
-
-    it('rejects a CRIOULA listing from a seller without sementes authorization; allows a common one', async () => {
-        const semAuth = await createUserWithPassword({ email: `noauth-${randomUUID()}@example.com`, senha: 'Senha123!' });
-        // Anunciar exige endereço (define a região atendida) — este teste é
-        // sobre a autorização de sementes, então o endereço sai da frente.
-        await enderecoNoMunicipioPadrao(semAuth.id, '01310-500');
-        try {
-            await expect(ProdutoVendaService.create(semAuth.id, {
-                titulo: 'Milho Crioulo',
-                semente_crioula: true,
-                compliance_attested: true,
-                unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 8, quantidade_inicial: 3 }],
-            } as any)).rejects.toThrow(/autorização/);
-            // The same unauthorized seller CAN list an ordinary (non-crioula) product.
-            const comum = await ProdutoVendaService.create(semAuth.id, {
-                titulo: 'Alface Comum',
-                unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 3, quantidade_inicial: 10 }],
-            } as any);
-            expect((comum as any).semente_crioula).toBe(false);
-        } finally {
-            await cleanMarketplace([semAuth.id]);
-            await prisma.usuario.deleteMany({ where: { id: semAuth.id } });
-        }
-    });
-
-    it('rejects a CRIOULA listing without the compliance attestation; common needs none', async () => {
-        await expect(ProdutoVendaService.create(vendedor.id, {
-            titulo: 'Feijão Crioulo',
-            semente_crioula: true,
-            // compliance_attested omitted — required for crioula listings
-            unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 8, quantidade_inicial: 3 }],
-        } as any)).rejects.toThrow(/Lei 10\.711/);
-        const comum = await ProdutoVendaService.create(vendedor.id, {
-            titulo: 'Cenoura Comum',
-            unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 6, quantidade_inicial: 4 }],
-        } as any);
-        expect((comum as any).semente_crioula).toBe(false);
+    // D177: a marca saiu; quem mandar assim mesmo (app antigo) publica sem ela.
+    it('ignora a marca de semente crioula e não pede autorização à parte', async () => {
+        const p = await novoProduto({ titulo: 'Milho Crioulo', semente_crioula: true, compliance_attested: true });
+        expect((p as any).semente_crioula).toBe(false);
+        expect((p as any).compliance_attested_at).toBeNull();
     });
 
     it('search shows crioula and non-crioula listings alike', async () => {
         const p = await novoProduto();
-        await prisma.produtoVenda.update({ where: { id: p.id }, data: { semente_crioula: false } });
+        await prisma.produtoVenda.update({ where: { id: p.id }, data: { semente_crioula: true } });
         const res = await ProdutoVendaService.search({ q: 'tomate' });
         expect(res.items.some((x) => x.id === p.id)).toBe(true);
     });
@@ -475,9 +415,18 @@ describe('ProdutoVendaService', () => {
         expect(na!.excluido_em).toBeNull();
         // Esgotado não se "recupera": é editar e repor.
         await expect(ProdutoVendaService.restaurar(p.id, vendedor.id)).rejects.toThrow(/reponha o estoque/);
+        // 2026-12-25: a edição que tira o anúncio de "excluídos" deixa a linha
+        // "recuperado" no histórico; a que não tira (segue sem estoque), não.
+        const recuperados = async () => (await prisma.produtoEvento.findMany({ where: { produto_id: p.id, tipo: 'restaurado' } })).map((e) => e.detalhe);
+        await ProdutoVendaService.update(p.id, vendedor.id, { descricao: 'ainda sem estoque' });
+        expect(await recuperados()).toEqual([]);
         await ProdutoVendaService.update(p.id, vendedor.id, { unidades_tipo_patch: [{ id: p.default_tipo_id, quantidade_disponivel: 4 }] });
         expect((await ProdutoVendaService.listMine(vendedor.id)).some((x: any) => x.id === p.id)).toBe(true);
         expect((await ProdutoVendaService.listExcluidos(vendedor.id)).some((x: any) => x.id === p.id)).toBe(false);
+        expect(await recuperados()).toEqual(['estava sem estoque']);
+        // Edição comum, com o anúncio já na prateleira: nada de "recuperado" de novo.
+        await ProdutoVendaService.update(p.id, vendedor.id, { descricao: 'na prateleira' });
+        expect(await recuperados()).toEqual(['estava sem estoque']);
     });
 
     it('remove sets the listing inactive', async () => {
@@ -715,8 +664,12 @@ describe('CompraService + PIX', () => {
         expect((await CompraService.reverterStatus(compra.id, vendedor.id)).status).toBe('separado');
         await CompraService.marcarConferido(compra.id, vendedor.id);
         expect((await CompraService.marcarEntregue(compra.id, vendedor.id)).status).toBe('entregue');
-        // 'entregue' starts the payout clock — it is never undone.
-        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/entrega não pode ser desfeita/i);
+        // 'entregue' starts the payout clock. Since 2026-12-26 a mis-tick can be
+        // undone for 30 minutes (liberacaoPrevista.test.ts); after that, never.
+        await prisma.compraStatusEvento.updateMany({ where: { compra_id: compra.id, acao: 'entregar' }, data: { criado_em: new Date(Date.now() - 31 * 60_000) } });
+        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/entrega não pode mais ser desfeita/i);
+        // devolve a data, para a ordem dos eventos conferida abaixo ser a real
+        await prisma.compraStatusEvento.updateMany({ where: { compra_id: compra.id, acao: 'entregar' }, data: { criado_em: new Date() } });
 
         const eventos = await prisma.compraStatusEvento.findMany({
             where: { compra_id: compra.id },
@@ -1035,6 +988,27 @@ describe('Entrega não realizada (tentativa com motivo)', () => {
         expect(naFila.tentativas[0]!.motivo).toBe('Quem comprou pediu para remarcar — Pediu sábado de manhã');
     });
 
+    it('fila e histórico vêm na ordem do último estado, não na da data do pedido (2026-12-28)', async () => {
+        const p = await novoProduto();
+        const antiga = await compraPaga(p);
+        const nova = await compraPaga(p);
+        const fila = async () => (await CompraService.listEntregas(vendedor.id)).filter((e) => [antiga.id, nova.id].includes(e.id));
+        expect((await fila()).map((e) => e.id)).toEqual([nova.id, antiga.id]);
+        await CompraService.marcarSeparado(antiga.id, vendedor.id);
+        // Tentativa não é mudança de estado: não mexe na ordem.
+        await CompraService.registrarEntregaNaoRealizada(nova.id, vendedor.id, 'ausente');
+        const [primeira] = await fila();
+        expect(primeira!.id).toBe(antiga.id);
+        const separou = await prisma.compraStatusEvento.findFirst({ where: { compra_id: antiga.id, acao: 'separar' } });
+        expect(primeira!.estado_em.getTime()).toBe(separou!.criado_em.getTime());
+
+        await CompraService.marcarEntregue(nova.id, vendedor.id);
+        await CompraService.marcarEntregue(antiga.id, vendedor.id);
+        const feitas = (await CompraService.historicoEntregas(vendedor.id)).entregas.filter((e) => [antiga.id, nova.id].includes(e.id));
+        expect(feitas.map((e) => e.id)).toEqual([antiga.id, nova.id]);
+        expect(feitas[0]).toMatchObject({ nota_exigida: expect.any(Boolean), nota_anexada: false });
+    });
+
     it('quando o mesmo registro é tocado duas vezes juntas, então grava uma tentativa só e avisa uma vez', async () => {
         const p = await novoProduto();
         const compra = await compraPaga(p);
@@ -1323,15 +1297,14 @@ describe('Listing images (Phase 4)', () => {
 describe('Multi-item cart (Phase 6)', () => {
     it('groups cart items by seller into one order each', async () => {
         const vendedor2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
-        await autorizarSementes(vendedor2.id);
         // Mesmo município do comprador + retirada ligada: sem isso o checkout
         // recusa os itens deste vendedor por falta de método de entrega.
         await enderecoNoMunicipioPadrao(vendedor2.id, '01310-300');
         await prisma.usuario.update({ where: { id: vendedor2.id }, data: { retirada_local: true, pix_key: 'vend2@pix.test', pix_key_type: 'email' } });
         try {
-            const pA = await ProdutoVendaService.create(vendedor.id, { titulo: 'Alface', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 10, quantidade_inicial: 5 }] });
-            const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Beterraba', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
-            const pC = await ProdutoVendaService.create(vendedor2.id, { titulo: 'Cenoura', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 7, quantidade_inicial: 5 }] });
+            const pA = await ProdutoVendaService.create(vendedor.id, { titulo: 'Alface', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 10, quantidade_inicial: 5 }] });
+            const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Beterraba', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
+            const pC = await ProdutoVendaService.create(vendedor2.id, { titulo: 'Cenoura', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 7, quantidade_inicial: 5 }] });
 
             const compras = await CompraService.createFromCart(comprador.id, [
                 { produto_unidade_tipo_id: pA.variantes[0].id, quantidade: 2 },
@@ -1476,7 +1449,7 @@ describe('CarrinhoService — persistent shopping cart', () => {
 
     it('removeItem drops one line, leaves the rest in place', async () => {
         const pA = await novoProduto({ quantidade_disponivel: 5 });
-        const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Cenoura', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
+        const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Cenoura', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
         await CarrinhoService.setItem(comprador.id, pA.variantes[0].id, 1);
         await CarrinhoService.setItem(comprador.id, pB.variantes[0].id, 2);
 
@@ -1829,10 +1802,9 @@ describe('Search — extra filters (Phase 1)', () => {
         try {
             const mine = await novoProduto({ titulo: 'Pera Williams', preco: 9 });
             const v2 = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
-            await autorizarSementes(v2.id);
             await enderecoNoMunicipioPadrao(v2.id, '01310-600'); // anunciar exige endereço
             try {
-                await ProdutoVendaService.create(v2.id, { titulo: 'Pera Packham', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 9, quantidade_inicial: 5 }] });
+                await ProdutoVendaService.create(v2.id, { titulo: 'Pera Packham', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 9, quantidade_inicial: 5 }] });
 
                 const onlyMine = await ProdutoVendaService.search({ vendedorSlug: slug });
                 expect(onlyMine.items.some((x) => x.id === mine.id)).toBe(true);

@@ -3,7 +3,8 @@
 // O servidor recusa com SENHA_EXIGIDA a troca de uma chave Pix que já recebe;
 // a tela abre esta janela e repete o pedido com a senha. A janela só fecha
 // quando o servidor aceita ou a pessoa desiste.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 
 type Resultado = { ok: boolean; erro?: string }
 
@@ -49,6 +50,10 @@ function cancelar() {
   fechar()
 }
 
+// 2026-12-26: o botão voltar do celular fecha a janela, como o "Cancelar"
+// (a troca que pediu a senha é desfeita). Com o pedido em andamento, não fecha.
+useBackButtonClose(computed({ get: () => aberto.value, set: (v) => { if (!v) cancelar() } }))
+
 defineExpose({ pedir })
 </script>
 
@@ -76,10 +81,12 @@ defineExpose({ pedir })
         @keydown.enter.prevent="confirmar"
       />
       <n-alert v-if="erro" type="error" :title="erro" data-test="confirmar-senha-erro" />
-      <n-space justify="end">
-        <n-button :disabled="enviando" data-test="confirmar-senha-cancelar" @click="cancelar">Cancelar</n-button>
-        <n-button type="primary" :loading="enviando" :disabled="!senha" data-test="confirmar-senha-ok" @click="confirmar">Confirmar</n-button>
-      </n-space>
     </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="enviando" data-test="confirmar-senha-cancelar" @click="cancelar">Cancelar</n-button>
+        <n-button type="primary" :loading="enviando" :disabled="!senha" data-test="confirmar-senha-ok" @click="confirmar">Confirmar</n-button>
+      </div>
+    </template>
   </n-modal>
 </template>

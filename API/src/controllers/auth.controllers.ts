@@ -339,9 +339,9 @@ function gerarCodigoDeBackup(): string {
 const OTP_EMAIL_INTERVALO_MS = 60_000;
 const OTP_EMAIL_JANELA_MS = 10 * 60_000;
 const OTP_EMAIL_MAX_NA_JANELA = 3;
-const OTP_EMAIL_LIMITE_MSG = 'Já enviamos um código há pouco. Aguarde um minuto antes de pedir outro.';
+export const OTP_EMAIL_LIMITE_MSG = 'Já enviamos um código há pouco. Aguarde um minuto antes de pedir outro.';
 const otpEmailEnvios = new Map<string, number[]>();
-function otpPorEmailPermitido(usuarioId: string): boolean {
+export function otpPorEmailPermitido(usuarioId: string): boolean {
     if (isRateLimitingDisabled()) return true;
     const agora = Date.now();
     const envios = (otpEmailEnvios.get(usuarioId) ?? []).filter((t) => agora - t < OTP_EMAIL_JANELA_MS);
@@ -1808,6 +1808,8 @@ export const get2FAStatus = async (req: Request, res: Response): Promise<void> =
             mobile_required:  status.mobile_required,
             email_enabled:    status.email_enabled,
             backupCodesRemaining: backupCodesCount,
+            // D166: a tela mostra "Cadastrar senha" a quem entrou só pelo Google.
+            tem_senha: !!(await PasswordService.getLatestPassword(String(req.user!.id))),
         });
     } catch (error) {
         handleServiceError(error, res);

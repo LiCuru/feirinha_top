@@ -55,9 +55,10 @@
     <n-modal
       v-model:show="showLogoutConfirm"
       preset="dialog"
+      :negative-button-props="{ secondary: true, ghost: false }"
       type="warning"
-      title="Sair da conta"
-      content="Tem certeza que deseja sair? Você precisará entrar novamente para acessar sua conta."
+      title="Sair da conta?"
+      content="Você precisará entrar de novo para acessar sua conta."
       positive-text="Sair"
       negative-text="Cancelar"
       :positive-button-props="{ type: 'error', loading: authStore.isLoading }"

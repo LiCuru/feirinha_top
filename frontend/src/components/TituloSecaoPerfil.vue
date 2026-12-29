@@ -28,8 +28,7 @@ function voltar() {
   width: 100%;
   max-width: 600px;
   box-sizing: border-box;
-  padding: 0 12px;
-  margin: 1.5rem 0 .5rem;
+  margin: 14px 0 0;
   color: var(--secao-cor, #ffcd7e);
 }
 .subtitulo {
@@ -37,9 +36,10 @@ function voltar() {
   flex: 1;
   align-items: center;
   text-align: center;
-  gap: 12px;
+  gap: 8px;
   margin: 0;
-  font: 600 1.22rem/1.35 "IBM Plex Mono", monospace;
+  font: 600 clamp(1rem, 4.7vw, 1.18rem)/1.35 var(--janela-fonte);
+  text-wrap: balance;
   color: inherit;
   scroll-margin-top: 2rem;
 }
@@ -50,6 +50,9 @@ function voltar() {
   background: #ffffff35;
 }
 .subtitulo::before { margin-left: 42px; }
+@media (max-width: 380px) {
+  .subtitulo::before { margin-left: 8px; }
+}
 button {
   display: grid;
   place-items: center;

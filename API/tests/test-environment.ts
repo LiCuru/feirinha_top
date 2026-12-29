@@ -17,6 +17,11 @@ process.env.MARKETPLACE_EXIGIR_FORMA_DE_ENTREGA = process.env.MARKETPLACE_EXIGIR
 // Cadastro fiscal ("qual destes você tem?"): mesmo padrão — desligado no
 // global, ligado localmente por fiscalCadastro.test.ts.
 process.env.FISCAL_EXIGIR_CADASTRO = process.env.FISCAL_EXIGIR_CADASTRO ?? 'false';
+// 2FA para alterar o que já está preenchido (D165): mesmo padrão — desligado
+// no global, ligado por teste em doisFatoresParaAlterar.test.ts.
+process.env.DOIS_FATORES_EXIGIR = process.env.DOIS_FATORES_EXIGIR ?? 'false';
+// Teto de vendas em aberto (D179): desligado no global, ligado em tetoVendas.test.ts.
+process.env.MARKETPLACE_TETO_INICIAL = process.env.MARKETPLACE_TETO_INICIAL ?? '0';
 delete process.env.FISCAL_GRACE_ATE;
 delete process.env.FISCAL_PRODUTOR_IE_DISPENSA_PF;
 

@@ -207,7 +207,7 @@ export function podeVer(funcionalidade: Funcionalidade): boolean {
  * as "funcionalidade / acesso".
  */
 export function rotuloGrant(funcionalidade: string, acesso: string): string {
-  if (funcionalidade === 'perfil' && acesso === 'gerenciar') return 'gestão do grupo (acesso total)'
+  if (funcionalidade === 'perfil' && acesso === 'gerenciar') return 'Gestão do grupo (acesso total)'
   if (funcionalidade === 'compras') {
     return acesso === 'gerenciar'
       ? 'Compras do grupo / comprar em nome do grupo'
@@ -217,7 +217,7 @@ export function rotuloGrant(funcionalidade: string, acesso: string): string {
 }
 /** Label for a funcionalidade in pickers (the super-grant gets its honest name). */
 export function rotuloFuncionalidade(funcionalidade: string): string {
-  if (funcionalidade === 'perfil') return 'gestão do grupo (acesso total)'
+  if (funcionalidade === 'perfil') return 'Gestão do grupo (acesso total)'
   if (funcionalidade === 'compras') return 'Compras do grupo'
   switch (funcionalidade) {
     case 'produtos': return 'Anúncios e vendas'

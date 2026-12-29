@@ -4,7 +4,8 @@
 // Parte da tela do Mercado (src/views/Mercado.vue). Quem junta as partes é o
 // useMercado.ts; as seções da tela leem tudo pelo useMercadoCtx().
 
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
+import { on as onRealtime } from '../../utils/realtime'
 import { useThemeVars } from 'naive-ui'
 import { api } from '../../utils/api'
 import { pushPermissao, ativarPush } from '../../utils/push'
@@ -94,6 +95,12 @@ export function divisaoLinhas(c: Compra): Array<{ nome: string; detalhe: string;
     if (freteGrupo > 0) linhas.push({ nome: 'Frete', detalhe: 'vai para o grupo', valor: freteGrupo })
   }
   const produtores = d.produtores ?? []
+  // D174: venda de grupo traz só a soma de quem produziu, sem nomes.
+  if (d.grupo && !produtores.length) {
+    const valor = d.produtor.valor - freteProdutor
+    if (valor > 0) linhas.push({ nome: 'Quem produziu', detalhe: 'pelos produtos', valor })
+    return linhas
+  }
   if (produtores.length > 1) {
     for (const p of produtores) linhas.push({ nome: `Produtor${p.nome ? ` — ${p.nome}` : ''}`, detalhe: 'pelos produtos', valor: p.valor })
   } else {
@@ -440,6 +447,15 @@ export function useMercadoCarrinho(parteBase: MercadoBase) {
     document.addEventListener('visibilitychange', rodadaPixAutomatico)
   })
 
+  // D164: quando o banco avisa o servidor (webhook), o pedido fecha em um ou
+  // dois segundos e o aviso "Pagamento confirmado" chega pelo canal do sino.
+  // Com a tela do Pix aberta, ele dispara a conferência na hora, sem esperar
+  // os 8 s. Sem o canal ao vivo, o intervalo acima continua resolvendo.
+  const pararAvisoDoPix = onRealtime('notificacao', (n) => {
+    if (n?.tipo === 'pedido_pago' && temPixAutomaticoAberto()) void rodadaPixAutomatico()
+  })
+  onBeforeUnmount(() => { pararAvisoDoPix(); pararPixAutomatico() })
+
   async function anexarComprovante(c: Compra, e: Event) {
     const input = e.target as HTMLInputElement
     const file = input.files?.[0]
@@ -520,7 +536,7 @@ export function useMercadoCarrinho(parteBase: MercadoBase) {
     const it = cartStore.items.find((i) => i.variante.id === id)
     const t = it?.produto.titulo ?? 'este item'
     const label = it?.variante.rotulo ? ` (${it.variante.rotulo})` : ''
-    return `Tem certeza que deseja remover "${t}${label}" do carrinho?`
+    return `“${t}${label}” vai sair do carrinho.`
   })
   function askRemoveById(id: string) {
     idToRemove.value = id
@@ -701,6 +717,14 @@ export function useMercadoCarrinho(parteBase: MercadoBase) {
           showLimitePedidos.value = true
           return
         }
+        // D179: pedido acima do teto de quem vende. O carrinho fica guardado e
+        // a pessoa recebe um aviso quando puder pagar.
+        if (body?.code === 'PEDIDO_AGUARDA_LIBERACAO') {
+          pedidoEmConfirmacaoMsg.value = body.error ?? 'Este pedido precisa de uma confirmação. Avisaremos você quando puder pagar.'
+          fecharFluxoDoCarrinho()
+          showPedidoEmConfirmacao.value = true
+          return
+        }
         // Compra em nome do grupo: o 422/403 do servidor (sem CNPJ, auto-compra,
         // item informal, grant revogado…) aparece inline no bloco do carrinho,
         // não em toast.
@@ -731,6 +755,9 @@ export function useMercadoCarrinho(parteBase: MercadoBase) {
   // ── Teto de pedidos em aberto (MED-6) ───────────────────────────────────────
   const showLimitePedidos = ref(false)
   const limitePedidosMsg = ref('')
+  const showPedidoEmConfirmacao = ref(false)
+  const pedidoEmConfirmacaoMsg = ref('')
+  useBackButtonClose(showPedidoEmConfirmacao)
   /** "Ver minhas compras" do aviso: fecha o modal e cai na lista de pedidos. */
   async function irMinhasComprasDoAviso() {
     showLimitePedidos.value = false
@@ -909,7 +936,7 @@ export function useMercadoCarrinho(parteBase: MercadoBase) {
     onEnderecoAdicionado, onLocalizacaoMudou, onNomeAdicionado, onWhatsappAdicionado, pararPixAutomatico,
     produtosCompradosServidor, reabrirPix, recusarNotificacoesDoModal, removendoInformais,
     removerItensInformais, removerItensSemEntrega, showAtivarNotificacoes, showCheckoutModal,
-    showEnderecoGate, showFreteAviso, showFreteEscolha, showLimitePedidos, temCpf, temNome, vendas,
+    showEnderecoGate, showFreteAviso, showFreteEscolha, showLimitePedidos, showPedidoEmConfirmacao, pedidoEmConfirmacaoMsg, temCpf, temNome, vendas,
     whatsapps, whatsappsOk,
   }
 }

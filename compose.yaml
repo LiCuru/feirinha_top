@@ -70,6 +70,11 @@ services:
       - type: bind
         source: ./API/nodemon.json
         target: /repo/API/nodemon.json
+      # Pix conferido pelo banco (opcional): certificado e segredo da conta de
+      # teste, só para leitura, no mesmo caminho usado no servidor. A pasta
+      # fica fora do Git (API/secrets/). Ver a seção 15 de
+      # docs/COMO_LIGAR_O_PIX_PELO_BANCO.md.
+      - ./API/secrets/pix-banco:/run/secrets/pix-banco:ro
     depends_on:
       db:
         condition: service_healthy

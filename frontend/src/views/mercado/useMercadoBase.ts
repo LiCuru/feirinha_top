@@ -12,7 +12,6 @@ import { useMessage } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../../utils/api'
 import { useAuthStore } from '../../stores/AuthStore'
-import { grupoContexto } from '../../stores/GrupoContexto'
 import { linkWhatsapp } from '../../utils/contatoFormat'
 import { type EtiquetaDaFeira } from '../../components/FiltroEtiquetas.vue'
 import { type NivelAcesso, podeAprovar, acessoDe } from '../../stores/GrupoPermissoes'
@@ -46,12 +45,6 @@ export function ehReservaAberta(c: Compra): boolean {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
-/** Identifica o grupo na confirmação da ação, sem uma faixa permanente no topo. */
-export function tituloComGrupo(titulo: string): string {
-  const nome = grupoContexto.value?.nome
-  return nome ? `${titulo} · ${nome}` : titulo
-}
-
 export function formatBRL(v: number | null | undefined): string {
   return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }

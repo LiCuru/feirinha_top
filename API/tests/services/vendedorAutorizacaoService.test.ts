@@ -399,6 +399,9 @@ describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
             await expect(ProdutoVendaService.create(vendedor.id, anuncio, g.id)).rejects.toThrow(/grupo ainda não tem autorização de venda/);
 
             await prisma.grupoVendedorAutorizacao.create({ data: { grupo_id: g.id, requested_by: vendedor.id, status: 'aprovada', reviewed_by: comprador.id, reviewed_at: new Date() } });
+            // D173: autorizado, mas com a venda desligada pelo próprio grupo.
+            await expect(ProdutoVendaService.create(vendedor.id, anuncio, g.id)).rejects.toThrow(/parou de vender/);
+            await prisma.grupo.update({ where: { id: g.id }, data: { is_vendedor: true } }); // como a aprovação faz
             // Venda do grupo aprovada, identidade ainda não: a trava da lente.
             await expect(ProdutoVendaService.create(vendedor.id, anuncio, g.id)).rejects.toThrow(/identidade/i);
 
@@ -478,7 +481,6 @@ describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
         expect(t.anunciar.requisitos.cpf_valido).toBe(true);
         expect(t.anunciar.requisitos.aprovado_como_vendedor).toBe(false);
         expect(t.receber.pix_configurado).toBe(false);
-        expect(t.categorias.sementes_crioulas).toBe(false);
         // Gate is off in the test env → anunciar liberado even without approval.
         expect(t.anunciar.aprovacao_exigida).toBe(false);
         // O beforeEach dá endereço ao vendedor — o outro requisito do Tier 0.

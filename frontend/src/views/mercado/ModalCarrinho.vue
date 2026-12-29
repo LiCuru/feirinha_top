@@ -5,7 +5,7 @@
 -->
 <template>
   <!-- ══════════════ FRETE: ITENS SEM ENTREGA (aviso) ══════════════ -->
-  <n-modal :mask-closable="false" v-model:show="showFreteAviso" preset="card" title="Alguns itens não chegam até você" style="width: 92vw; max-width: 480px;">
+  <n-modal :mask-closable="false" v-model:show="showFreteAviso" preset="card" title="Alguns itens não chegam até você" style="width: min(440px, 94vw);">
     <p class="modal-sub" style="margin-bottom: 10px;">
       Estes itens não têm opção de entrega para o endereço escolhido —
       produtos perecíveis só saem por entrega local do vendedor:
@@ -14,12 +14,14 @@
       <strong>{{ i.titulo ?? 'Produto' }}</strong>
       <div class="frete-orfao-motivo">{{ i.motivo }}</div>
     </div>
-    <n-space justify="end" style="margin-top: 16px;">
-      <n-button @click="showFreteAviso = false">Cancelar</n-button>
-      <n-button type="warning" @click="removerItensSemEntrega">
-        Remover do carrinho e continuar
-      </n-button>
-    </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="showFreteAviso = false">Cancelar</n-button>
+        <n-button type="primary" @click="removerItensSemEntrega">
+          Remover e continuar
+        </n-button>
+      </div>
+    </template>
   </n-modal>
 
 
@@ -27,17 +29,27 @@
   <!-- O servidor recusou o checkout porque a conta já tem pedidos demais
        sem baixa. Modal, não toast: a pessoa precisa parar e ler — o texto
        distingue o que falta pagar do que falta o vendedor confirmar. -->
-  <n-modal :mask-closable="false" v-model:show="showLimitePedidos" preset="card" title="Você tem pedidos em aberto" style="width: 92vw; max-width: 480px;">
+  <n-modal :mask-closable="false" v-model:show="showLimitePedidos" preset="card" title="Você tem pedidos em aberto" style="width: min(440px, 94vw);">
     <p class="modal-sub" style="margin-bottom: 10px; white-space: pre-line;">{{ limitePedidosMsg }}</p>
-    <n-space justify="end" style="margin-top: 16px;">
-      <n-button @click="showLimitePedidos = false">Fechar</n-button>
-      <n-button type="info" ghost @click="irMinhasComprasDoAviso">Ver minhas compras</n-button>
-    </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="showLimitePedidos = false">Fechar</n-button>
+        <n-button type="primary" @click="irMinhasComprasDoAviso">Ver minhas compras</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
+  <!-- D179: pedido grande espera a Feirinha Top confirmar antes do Pix. -->
+  <n-modal :mask-closable="false" v-model:show="showPedidoEmConfirmacao" preset="card" title="Quase lá" style="width: 92vw; max-width: 480px;">
+    <p class="modal-sub" data-test="pedido-em-confirmacao">{{ pedidoEmConfirmacaoMsg }}</p>
+    <n-space justify="end" style="margin-top: 16px;">
+      <n-button type="info" ghost @click="showPedidoEmConfirmacao = false">Entendi</n-button>
+    </n-space>
+  </n-modal>
+
   <!-- ══════════════ FRETE: ESCOLHA DO MÉTODO ══════════════ -->
-  <n-modal :mask-closable="false" v-model:show="showFreteEscolha" preset="card" title="Como você quer receber?" :header-style="{ textAlign: 'center' }" style="width: 92vw; max-width: 480px;">
+  <n-modal :mask-closable="false" v-model:show="showFreteEscolha" preset="card" title="Como você quer receber?" style="width: min(440px, 94vw);">
     <div v-for="g in gruposComOpcoes" :key="grupoFreteKey(g)" class="frete-grupo">
       <n-radio-group v-model:value="freteEscolhas[grupoFreteKey(g)]" class="radios-azuis">
         <n-space vertical>
@@ -78,10 +90,12 @@
     <p v-else class="modal-sub cdc-linha" style="margin-top: 10px;">
       Você pode desistir em até 7 dias após receber (CDC art. 49). Itens perecíveis não têm essa janela<span v-if="itensPereciveisCheckout.length">: <strong>{{ itensPereciveisCheckout.join(', ') }}</strong></span>.
     </p>
-    <div class="confirm-acoes" style="margin-top: 35px;">
-      <n-button @click="showFreteEscolha = false">Cancelar</n-button>
-      <n-button type="info" ghost class="cta-pix frete-cta" @click="confirmarFreteEFinalizar">Confirmar e gerar Pix</n-button>
-    </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary @click="showFreteEscolha = false">Cancelar</n-button>
+        <n-button type="primary" @click="confirmarFreteEFinalizar">Gerar Pix</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
@@ -361,6 +375,7 @@
   <n-modal :mask-closable="false"
     :show="idToRemove !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="warning"
     title="Remover do carrinho?"
     :content="confirmRemoveText"
@@ -398,7 +413,7 @@ const {
   itensSemEntrega, lenteSemGerenciarCompras, limitePedidosMsg, mudarQuantidadeNoCarrinho, nomePerfil,
   onCpfAdicionado, onEnderecoAdicionado, onNomeAdicionado, onWhatsappAdicionado, pixConfigurado,
   removendoInformais, removerItensInformais, removerItensSemEntrega, showCartModal, showEnderecoGate,
-  showFreteAviso, showFreteEscolha, showLimitePedidos, verProduto,
+  showFreteAviso, showFreteEscolha, showLimitePedidos, showPedidoEmConfirmacao, pedidoEmConfirmacaoMsg, verProduto,
 } = useMercadoCtx()
 </script>
 
@@ -603,22 +618,6 @@ const {
   .cta-pix
     margin-top: 0
 
-.confirm-acoes
-  display: flex
-  justify-content: space-around
-  align-items: center
-  gap: 8px
-
-// Confirm de cancelar pedido (Minhas Compras): título centrado e 35px de
-// respiro acima e abaixo do texto explicativo e acima dos botões. Só este
-// confirm — os outros .confirm-form seguem com o gap de 12px.
-// O .confirm-form já separa os filhos com gap de 12px, então as margens
-// internas são 35 − 12 = 23px para o respiro total dar exatos 35px.
-.confirm-form-cancelar
-  .confirm-hint
-    margin: 35px 0 23px
-  .confirm-acoes
-    margin-top: 23px
 
 // Endereço da retirada dentro do radio de escolha de entrega.
 .frete-coleta

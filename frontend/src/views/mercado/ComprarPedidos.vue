@@ -455,13 +455,10 @@
           <!-- Cancelar não fica aqui: vai sozinho no fim do card, abaixo
                da linha do tempo (ver .pedido-acao-centro no rodapé). -->
           <div v-if="podeGerenciar('compras') && c.status !== 'pending'" class="pedido-acoes">
-            <!--
-              "Não recebi" only while the order is entregue *and* the
-              buyer hasn't already reported. Routes through a confirm
-              modal — see `naoRecebi` / `confirmarNaoRecebi`.
-            -->
-            <n-button v-if="c.status === 'entregue' && !temNaoEntregue(c)" size="tiny" tertiary type="error" @click="naoRecebi(c)">Não recebi</n-button>
-            <n-tag v-else-if="c.status === 'entregue' && temNaoEntregue(c)" size="small" type="warning" round>Aguardando vendedor</n-tag>
+            <!-- "Não recebi": o servidor diz quando pode (entregue, ou pago e
+                 atrasado; D179). Passa pelo modal de confirmação. -->
+            <n-button v-if="c.nao_recebi?.pode" size="tiny" tertiary type="error" data-test="btn-nao-recebi" @click="naoRecebi(c)">Não recebi</n-button>
+            <n-tag v-else-if="c.nao_recebi?.avisado" size="small" type="warning" round>A Feirinha Top foi avisada</n-tag>
             <!--
               Arrependimento (CDC art. 49): aparece só na janela — pedido
               entregue com item não perecível, até 7 dias do recebimento
@@ -519,6 +516,16 @@
           <div v-if="c.status === 'pending' && podeGerenciar('compras')" class="pedido-acao-centro">
             <n-button size="tiny" tertiary type="error" @click="cancelar(c)">Cancelar</n-button>
           </div>
+          <!-- D180: quem comprou denuncia quem vendeu; em venda de grupo, o grupo. -->
+          <div v-if="c.grupo_vendedor || c.vendedor" class="pedido-acao-centro">
+            <DenunciarBotao
+              :tipo="c.grupo_vendedor ? 'grupo' : 'usuario'"
+              :alvo-id="(c.grupo_vendedor ?? c.vendedor)!.id"
+              :nome="nomeVendedorCompra(c)"
+              :compra-id="c.id"
+              :rotulo="c.grupo_vendedor ? 'Denunciar o grupo' : 'Denunciar quem vendeu'"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -530,6 +537,7 @@ import { NTag } from 'naive-ui'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import { acessoDe, podeGerenciar } from '../../stores/GrupoPermissoes'
 import AcessoTag from '../../components/AcessoTag.vue'
+import DenunciarBotao from '../../components/DenunciarBotao.vue'
 import ArrependimentoAcao from '../../components/ArrependimentoAcao.vue'
 import NotaFiscalBloco from '../../components/NotaFiscalBloco.vue'
 import GrupoAcessoPainel from '../../components/GrupoAcessoPainel.vue'
@@ -539,7 +547,6 @@ import TituloSticky from '../../components/TituloSticky.vue'
 import { useMercadoCtx } from './useMercado'
 import { entregaTipo, formatBRL, formatData, formatDataHora, nomeUser, nomeVendedorCompra } from './useMercadoBase'
 import { divisaoLinhas, ehCodigoDosCorreios, horasRecusa, linkMelhorRastreio, linkRastreioCorreios, motivoRecusaTexto, podePagarPix, sairDoGrupoParaComprar } from './useMercadoCarrinho'
-import { temNaoEntregue } from './useMercadoCompras'
 import { devolucaoRecebidaDe } from './useMercadoVendas'
 import { metodoIcone } from './useMercadoEntregas'
 

@@ -1,5 +1,5 @@
 // Tudo que encerra um pedido sem entrega: cancelar, recusar o comprovante,
-// expirar a reserva, suspensão de quem vende e quarentena de quem compra.
+// expirar a reserva, revogação da venda e bloqueio permanente de uma conta.
 //
 // Parte do serviço de pedidos. O resto do sistema chama tudo por `CompraService`
 // (compraService.ts), que é a porta de entrada; não importe este arquivo direto.
@@ -10,7 +10,6 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware
 import { NotificacaoService } from './notificacaoService';
 import { GrupoRepasseService } from './grupoRepasseService';
 import { CompraBloqueioService, LadoVendedor } from './compraBloqueioService';
-import { CompraQuarentenaService } from './compraQuarentenaService';
 import { DenunciaService } from '../social/denunciaService';
 import { RECUSA_MOTIVOS, RECUSA_ROTULO, CANCELAMENTO_ROTULO } from './compraSerializacao';
 import type { RecusaMotivo, CancelamentoMotivo } from './compraSerializacao';
@@ -60,8 +59,8 @@ export class CompraCancelamento {
     /**
      * Cancela os pedidos `pending` de um comprador (unidades voltam), com
      * filtro opcional por lado vendedor e por "tem comprovante recusado".
-     * Usado pela suspensão (todos), pela quarentena (os com recusa) e pelo
-     * bloqueio do vendedor (os do par). Devolve quantos cancelou.
+     * Usado pelo bloqueio permanente da conta (todos) e pelo bloqueio do
+     * vendedor (os do par). Devolve quantos cancelou.
      */
     static async cancelarPendentesDoComprador(
         compradorId: string,
@@ -95,115 +94,54 @@ export class CompraCancelamento {
     }
 
     /**
-     * F9 (2026-11-25): a conta VENDEDORA foi suspensa pela moderação. As
-     * vendas pessoais dela (venda de grupo é do grupo, não entra) não podem
-     * seguir: ninguém mais vai conferir Pix nem entregar.
-     *   - pedido ainda cancelável (sem pagamento confirmado): cancela, devolve
-     *     o estoque e avisa quem comprou — que pode já ter feito o Pix e só
-     *     não teve a baixa;
-     *   - pedido com pagamento confirmado e não encerrado: não se cancela (a
-     *     regra do dinheiro), mas quem comprou é avisado.
+     * D178 (2026-12-27): a autorização de venda foi revogada (pessoa ou grupo),
+     * ou a conta de quem vende foi bloqueada para sempre.
+     *
+     * Só REVOGADA: cancela os pedidos sem pagamento e sem comprovante à espera
+     * de conferência, devolve o estoque e avisa quem comprou, para ninguém
+     * fazer Pix a quem perdeu a autorização. Pedido com comprovante enviado ou
+     * já pago fica: quem vende continua entrando, confere o Pix e entrega.
+     *
+     * BLOQUEADA (`contaBloqueada`): ninguém mais vai conferir Pix nem entregar.
+     * Cancela tudo o que ainda é cancelável e avisa quem já pagou.
+     *
      * A plataforma não devolve valor: o Pix foi direto para a chave de quem
-     * vendia. O aviso é só o FATO, sem conselho: não promete devolução (o
-     * banco só devolve Pix em caso de fraude, nunca por desacordo comercial)
-     * e não fala em golpe nem em boletim de ocorrência — a suspensão pode ter
-     * outro motivo, e um aviso automático não acusa ninguém. A orientação a
-     * cada pessoa, quando a fraude se confirma, é da operadora, caso a caso.
-     * Também não diz "a plataforma não se responsabiliza": num momento em que
-     * a pessoa pode ter perdido dinheiro, isso soa como lavar as mãos.
+     * vendia. O texto é só o FATO: não promete devolução nem acusa ninguém.
      */
-    static async encerrarVendasDoVendedorSuspenso(vendedorId: string, atorId: string | null): Promise<{ cancelados: number; avisados: number }> {
-        return CompraCancelamento.encerrarVendasSuspensas({ usuario_vendedor_id: vendedorId, grupo_vendedor_id: null }, atorId, {
-            notaCancelamento: 'A conta de quem vendia foi suspensa pela moderação, que está verificando o caso. Se você já pagou, guarde o comprovante do Pix.',
-            tituloAviso: 'A conta de quem vendeu seu pedido foi suspensa',
-            corpoAviso: 'A moderação suspendeu a conta de quem vendeu este pedido e está verificando o caso. Guarde o comprovante do Pix.',
-        });
-    }
-
-    /**
-     * D103 (2026-11-26): o mesmo, para as vendas feitas por um GRUPO que a
-     * moderação suspendeu.
-     */
-    static async encerrarVendasDoGrupoSuspenso(grupoId: string, atorId: string | null): Promise<{ cancelados: number; avisados: number }> {
-        return CompraCancelamento.encerrarVendasSuspensas({ grupo_vendedor_id: grupoId }, atorId, {
-            notaCancelamento: 'O grupo que vendia foi suspenso pela moderação, que está verificando o caso. Se você já pagou, guarde o comprovante do Pix.',
-            tituloAviso: 'O grupo que vendeu seu pedido foi suspenso',
-            corpoAviso: 'A moderação suspendeu o grupo que vendeu este pedido e está verificando o caso. Guarde o comprovante do Pix.',
-        });
-    }
-
-    private static async encerrarVendasSuspensas(
+    static async encerrarVendas(
         dono: { usuario_vendedor_id: string; grupo_vendedor_id: null } | { grupo_vendedor_id: string },
         atorId: string | null,
-        txt: { notaCancelamento: string; tituloAviso: string; corpoAviso: string },
+        opts: { contaBloqueada?: boolean } = {},
     ): Promise<{ cancelados: number; avisados: number }> {
         const abertas = await prisma.compra.findMany({
-            where: { ...dono, status: { notIn: [...CompraBase.STATUS_ENCERRADO] } },
+            where: {
+                ...dono,
+                ...(opts.contaBloqueada
+                    ? { status: { notIn: [...CompraBase.STATUS_ENCERRADO] } }
+                    : { status: 'pending', NOT: { pagamento: { is: { comprovantes: { some: { rejeitado_em: null } } } } } }),
+            },
             select: { id: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true },
         });
         let cancelados = 0;
         let avisados = 0;
         for (const c of abertas) {
             try {
-                await CompraCancelamento.executarCancelamento(c.id, c.status, atorId, null, txt.notaCancelamento, 'sistema');
+                await CompraCancelamento.executarCancelamento(c.id, c.status, atorId, null,
+                    'Quem vendia não tem mais autorização para vender aqui. Se você já pagou, guarde o comprovante do Pix.', 'sistema');
                 cancelados++;
             } catch {
-                // Não cancelável (pagamento confirmado, devolução em curso): o
-                // pedido fica como está e quem comprou é avisado.
-                try {
-                    await NotificacaoService.emit({
-                        usuarioId: c.usuario_comprador_id, tipo: 'vendedor_suspenso',
-                        titulo: txt.tituloAviso,
-                        corpo: txt.corpoAviso,
-                        refTipo: 'compra', refId: c.id, createdBy: null, grupoId: c.grupo_comprador_id ?? null,
-                    });
-                    avisados++;
-                } catch (e) {
-                    console.error(`encerrarVendasSuspensas: falha ao avisar a compra ${c.id}`, e);
-                }
+                // Deixou de ser cancelável (pagamento confirmado, devolução em curso).
+                if (!opts.contaBloqueada) continue;
+                await NotificacaoService.emit({
+                    usuarioId: c.usuario_comprador_id, tipo: 'vendedor_suspenso',
+                    titulo: 'A conta de quem vendeu seu pedido foi bloqueada',
+                    corpo: 'A conta de quem vendeu este pedido foi bloqueada. Guarde o comprovante do Pix.',
+                    refTipo: 'compra', refId: c.id, createdBy: null, grupoId: c.grupo_comprador_id ?? null,
+                });
+                avisados++;
             }
         }
         return { cancelados, avisados };
-    }
-
-    /**
-     * Coloca a conta em quarentena de compra e cancela os pedidos pendentes
-     * dela que já têm comprovante recusado (os presos). `por` NULL = sistema.
-     */
-    static async colocarEmQuarentena(userId: string, motivo: string, por: string | null, ip?: string | null): Promise<{ colocado: boolean; cancelados: number }> {
-        const colocado = await CompraQuarentenaService.colocar(userId, motivo, por, ip);
-        const cancelados = await CompraCancelamento.cancelarPendentesDoComprador(userId, 'Compras suspensas temporariamente pela moderação.', 'sistema', { comRecusa: true });
-        return { colocado, cancelados };
-    }
-
-    /**
-     * Gatilho AUTOMÁTICO da quarentena: comprovantes deste comprador recusados
-     * por N vendedores DISTINTOS na janela (padrão 2 em 30 dias) — o padrão do
-     * comprovante reciclado. Um vendedor só pode ser engano de chave/valor;
-     * dois não. Env MARKETPLACE_QUARENTENA_VENDEDORES_DISTINTOS (≤ 0 desliga)
-     * e MARKETPLACE_QUARENTENA_JANELA_DIAS.
-     */
-    private static async avaliarQuarentenaAutomatica(compradorId: string): Promise<void> {
-        const minimo = Number(process.env.MARKETPLACE_QUARENTENA_VENDEDORES_DISTINTOS ?? 2);
-        if (!Number.isFinite(minimo) || minimo <= 0) return;
-        const dias = Number(process.env.MARKETPLACE_QUARENTENA_JANELA_DIAS ?? 30);
-        const corte = new Date(Date.now() - (Number.isFinite(dias) && dias > 0 ? dias : 30) * 24 * 60 * 60 * 1000);
-        const recusas = await prisma.pagamentoPixComprovante.findMany({
-            where: { rejeitado_em: { gte: corte }, pagamento: { compra: { usuario_comprador_id: compradorId } } },
-            select: { pagamento: { select: { compra: { select: { usuario_vendedor_id: true, grupo_vendedor_id: true } } } } },
-        });
-        const lados = new Set(recusas.map((r) => {
-            const c = r.pagamento.compra;
-            return c.grupo_vendedor_id ? `g:${c.grupo_vendedor_id}` : `u:${c.usuario_vendedor_id ?? ''}`;
-        }));
-        if (lados.size < minimo) return;
-        if (await CompraQuarentenaService.estaEmQuarentena(compradorId)) return;
-        await CompraCancelamento.colocarEmQuarentena(
-            compradorId,
-            `Comprovantes de Pix seus foram recusados por ${lados.size} vendedores diferentes nos últimos ${dias} dias.`,
-            null,
-        );
-        console.log(`[CompraService] Quarentena de compra automática: comprador=${compradorId} vendedores_distintos=${lados.size}`);
     }
 
     /**
@@ -407,9 +345,6 @@ export class CompraCancelamento {
                 }
             }
         }
-        // (d) Quarentena automática (2+ vendedores distintos na janela).
-        await CompraCancelamento.avaliarQuarentenaAutomatica(comprador);
-
         // Tom: motivo objetivo, sem acusação — a maioria das recusas honestas
         // é chave errada ou valor trocado. Nunca "falso". Com o pedido já
         // cancelado acima o aviso de cancelamento (com motivo) basta.

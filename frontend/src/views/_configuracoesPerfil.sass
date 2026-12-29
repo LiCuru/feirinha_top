@@ -1,0 +1,112 @@
+// Uma coluna para o índice, o cabeçalho e as seções dos dois perfis.
+.container
+    display: flex
+    justify-content: center
+    width: min(600px, 100% - 24px)
+    margin: 0 auto 10px
+
+    > :deep(.n-card)
+        min-width: 0
+        width: 100%
+        border-radius: 14px
+
+    :deep(.ph-root)
+        padding: 0
+
+    :deep(.n-form-item .n-form-item-label)
+        padding-top: 8px
+        font-weight: 600
+
+    :deep(.n-button:not(.n-button--tiny-type, .n-input-number .n-button))
+        max-width: 100%
+        white-space: normal
+        height: auto
+        min-height: 36px
+        padding-block: 8px
+        line-height: 1.3
+
+// O título fixo é movido para o topo pelo TituloSticky.
+.container:empty
+    margin: 0
+
+#melhor-envio
+    scroll-margin-top: 2rem
+
+.campo-com-salvar
+    display: flex
+    flex-direction: column
+    align-items: center
+    gap: 8px
+    width: 100%
+    > .n-input
+        width: 100%
+
+    &.taxa-entrega
+        flex-direction: row
+        flex-wrap: wrap
+        justify-content: flex-start
+        gap: 10px
+
+.campos-perfil
+    display: flex
+    flex-direction: column
+    gap: 12px
+    > *
+        min-width: 0
+    > .n-tag
+        align-self: flex-start
+
+// Os títulos do índice usam o tom forte. Os subtítulos seguem a cor de cada perfil.
+.grupo-campo-titulo, .container :deep(.mens-titulo), .container :deep(.notif-titulo)
+    margin: 0
+    color: var(--subtitulo-cor, #e8c796)
+    font: 600 .94rem/1.4 var(--janela-fonte)
+    letter-spacing: -.025em
+    text-align: left
+    text-wrap: pretty
+
+.grupo-campo-titulo:not(.sem-topo)
+    margin-top: 10px
+    padding-top: 18px
+    border-top: 1px solid #ffffff1c
+
+.campo-explicacao
+    margin: 0
+    font-size: .85rem
+    line-height: 1.5
+    color: #c3cbd3
+
+.salvar-centro
+    display: flex
+    justify-content: center
+
+.pix-vendas
+    flex-direction: column
+    gap: 10px
+
+    .vendedor-toggle
+        display: flex
+        align-items: center
+        gap: 12px
+        justify-content: space-between
+        > div
+            min-width: 0
+            overflow-wrap: anywhere
+
+    .situacao-venda
+        display: flex
+        align-items: center
+        gap: 5px
+        margin: 3px 0 0
+        font-size: .84rem
+        line-height: 1.4
+        color: #ffd18d
+        &.autorizada
+            color: #83e7ae
+        svg
+            flex: 0 0 16px
+            height: 16px
+        &.neutra
+            color: #c3cbd3
+        &.recusada
+            color: #ffaaaa

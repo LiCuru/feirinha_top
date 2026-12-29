@@ -473,7 +473,7 @@ valor "para depois".
 | `CORS_DEBUG=true`, `ENABLE_DEBUG_ROUTES=true`, `DEBUG_HTTP=true`, `DEBUG_FORCE_PERMISSIVE=true` | Páginas e registros de depuração (cabeçalhos, endereços completos dos pedidos). |
 | `IDENTIDADE_EXIGIR=false` | A moderação abriria documentos de outras pessoas sem ter a própria identidade conferida. |
 
-Desde 2026-12-21 a API **não sobe** em produção com `PERMISSIVE_DEV_CORS`, `DEBUG_FORCE_PERMISSIVE`, `DEV_DISABLE_RATE_LIMIT`, `DEV_CORS_ALLOW_ORIGINS`, `FEDERACAO_DEV_INSEGURO`, `PIX_BANCO_SIMULADOR` (ou `PIX_BANCO_<n>_SIMULADOR`), `CORS_DEBUG`, `ENABLE_DEBUG_ROUTES`, `DEBUG_HTTP` ligadas, nem com `IDENTIDADE_EXIGIR=false`.
+Desde 2026-12-21 a API **não sobe** em produção com `PERMISSIVE_DEV_CORS`, `DEBUG_FORCE_PERMISSIVE`, `DEV_DISABLE_RATE_LIMIT`, `DEV_CORS_ALLOW_ORIGINS`, `FEDERACAO_DEV_INSEGURO`, `PIX_BANCO_SIMULADOR` (ou `PIX_BANCO_<n>_SIMULADOR`), `CORS_DEBUG`, `ENABLE_DEBUG_ROUTES`, `DEBUG_HTTP` ligadas, nem com `IDENTIDADE_EXIGIR=false`, `DOIS_FATORES_EXIGIR=false` ou `PIX_BANCO_SO_WEBHOOK=true`.
 
 Também nunca no servidor: `scripts/federacao-dev.sh`,
 `scripts/subir.sh`, os `seed-*.ts` (criam contas com senha escrita no
@@ -544,10 +544,22 @@ dono. Fica desligado se você não fizer nada. Antes de ligar, leia
 - O `compose.yaml` já monta `secrets/pix-banco/` no container da API, só para
   leitura. Arquivos com `chmod 600`, dono `1000:1000`, fora do repositório.
   Não entram no backup e não precisam: perdeu, gera-se outra credencial.
+- **Aviso do banco (webhook), opcional (D164):** com
+  `PIX_BANCO_<n>_WEBHOOK_SEGREDO` e `PIX_BANCO_WEBHOOK_URL_BASE`, o banco
+  avisa o servidor quando o Pix cai e o pedido fecha em segundos. Abre a rota
+  pública `POST /pix-banco/aviso/<segredo>` na API e pede a permissão
+  `webhook.write` na credencial. O aviso nunca dá baixa sozinho: o servidor
+  consulta o banco antes. O segredo aparece no log do proxy da frente; leia a
+  seção 14 do guia, que trata também do certificado do banco (mTLS).
+  **Antes de ligar o aviso no servidor, decida o certificado do banco:** o
+  cabeçalho que dispensa a conferência (`x-skip-mtls-checking`, no Efí) é
+  cômodo para testar por túnel; no servidor, o mais forte é tirar o cabeçalho
+  e conferir o certificado no proxy. Com a Cloudflare na frente no modo
+  comum essa conferência não funciona, e o guia mostra as saídas.
 - Quem cria a credencial é o dono da conta, no banco dele. A senha do banco
   nunca passa por quem instala.
 - Combine por escrito com cada dono o que você guarda e como ele cancela.
-- Nunca foi testado com um banco de verdade (ver "O que falta").
+- Testado com um banco de verdade só em Homologação, nunca em Produção (ver "O que falta").
 
 ## 14. Conferências
 
@@ -566,6 +578,12 @@ E de fora:
 - `https://api.SEU-DOMINIO/auth/moderacao/feirinhas` sem login → 401.
 - `https://SEU-DOMINIO/federacao/catalogo` → 404 com a federação desligada.
 - A prova de fora da seção 2, se o firewall foi tocado.
+- As telas publicadas são as que você construiu:
+  `scripts/vigia-das-telas.sh conferir https://SEU-DOMINIO telas-TAG.txt`,
+  no seu computador. A lista `telas-TAG.txt` se faz logo depois de construir
+  a imagem das telas (`scripts/vigia-das-telas.sh gerar IMAGEM > telas-TAG.txt`)
+  e fica guardada fora do servidor. Repita de tempos em tempos: é a única
+  conferência das telas que quem invadiu o servidor não consegue enganar.
 - Nenhuma conta de exemplo:
   `SELECT count(*) FROM usuario WHERE email LIKE '%@example.com';` → 0.
 
@@ -601,10 +619,12 @@ Coisas que este guia sabe que não resolve:
 - **Não há tabela de migrações aplicadas** no banco (seção 10, passo 4). O
   `scripts/marcar-producao.sh` cobre isso pelo git, desde que cada deploy
   seja marcado.
-- **O Pix conferido pelo banco (13.1) nunca foi ligado a um banco de
-  verdade.** Funciona nos testes e com o banco de mentira. O passo a passo
-  do banco escolhido no guia foi escrito pela documentação pública, sem abrir
-  conta: a primeira ligação real confere e corrige.
+- **O Pix conferido pelo banco (13.1) nunca foi ligado a uma conta de
+  Produção.** Em 25/12/2026 o caminho inteiro (cobrança, pagamento, pedido
+  fechado, com e sem o aviso do banco) funcionou com o Efí em Homologação,
+  num computador de desenvolvimento, com dinheiro de mentira. Falta a
+  primeira ligação com dinheiro de verdade, num servidor: ela confere e
+  corrige o passo a passo do guia.
 - **HTTPS e computador quântico:** as senhas e os tokens guardados pelo
   sistema usam só hash e criptografia simétrica (Argon2id, HMAC-SHA256,
   AES-256), que resistem. A conexão HTTPS e o certificado dependem do Caddy

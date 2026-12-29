@@ -303,6 +303,7 @@ onMounted(carregar)
 
 <style scoped lang="sass">
 $tablet: 640px
+$desktop: 900px
 
 // Same width as Mercado's shelf container so the cards read at the size the
 // logged Feirinha shows them.
@@ -312,6 +313,14 @@ $tablet: 640px
   // The grid used to sit below an intro hint line — keep its breathing room
   // from the sticky tab strip now that the hint is gone.
   margin: 12px auto 0
+  // Tela cheia (2026-12-24, pedido dela): mesma largura do Mercado logado
+  // (80vw, a da aba Segurança). Cidade e etiquetas continuam na coluna estreita.
+  @media (min-width: $desktop)
+    max-width: 80vw
+    > :not(.grid)
+      max-width: 45rem
+      margin-left: auto
+      margin-right: auto
 
 // Match Mercado's grid exactly: two products per line, one per line on mobile.
 // Mesma nota do Mercado: quantos anúncios ficaram fora por não chegarem na cidade.
@@ -340,4 +349,6 @@ $tablet: 640px
   gap: 12px
   @media (max-width: $tablet)
     grid-template-columns: 1fr
+  @media (min-width: $desktop)
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr))
 </style>

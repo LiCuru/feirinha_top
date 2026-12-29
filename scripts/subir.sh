@@ -22,11 +22,20 @@
 #   6. chama scripts/federacao-dev.sh subir --tuneis, que sobe a sua feirinha
 #      e uma segunda feirinha de exemplo (a "Feirinha do Vale"), já ligadas uma
 #      à outra pela federação, cada uma com endereço público por túnel do
-#      Cloudflare.
+#      Cloudflare. Com túnel aberto, o endereço público da API é escrito
+#      sozinho no API/.env.docker, na linha PIX_BANCO_WEBHOOK_URL_BASE: é para
+#      ele que o banco manda o aviso de Pix recebido (webhook). Sem túnel
+#      (--sem-tuneis) essa linha é desligada.
 #
 # Uso:
 #   scripts/subir.sh                 com túneis (precisa do cloudflared)
 #   scripts/subir.sh --sem-tuneis    só no seu computador
+#   scripts/subir.sh --webhook       só no seu computador, mais UM túnel: o da
+#                                    API da sua feirinha, para o banco conseguir
+#                                    mandar o aviso de Pix recebido (webhook).
+#                                    As telas continuam em localhost. Precisa
+#                                    do cloudflared. Ver a seção 15 de
+#                                    docs/COMO_LIGAR_O_PIX_PELO_BANCO.md.
 #   Qualquer outra opção vai para o federacao-dev.sh (--nome-a, --nome-b).
 #
 # Pode rodar de novo quantas vezes quiser: o que já está feito não é refeito,
@@ -46,11 +55,14 @@ diga()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 pare()  { printf '\n\033[1mNão dá para continuar:\033[0m %s\n' "$1" >&2; shift; for l in "$@"; do printf '  %s\n' "$l" >&2; done; exit 1; }
 
 tuneis=1
+webhook=0
 resto=()
 for a in "$@"; do
     case "$a" in
         --sem-tuneis) tuneis=0 ;;
-        -h|--ajuda|--help) sed -n '3,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # Só o túnel da API (aviso do banco): as telas ficam no computador.
+        --webhook) tuneis=0; webhook=1 ;;
+        -h|--ajuda|--help) sed -n '3,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) resto+=("$a") ;;
     esac
 done
@@ -66,7 +78,7 @@ docker info >/dev/null 2>&1 || pare "o Docker está instalado, mas não responde
     "Se o erro for de permissão no Linux: https://docs.docker.com/engine/install/linux-postinstall/"
 echo "Docker $(docker version --format '{{.Server.Version}}') e Compose $(docker compose version --short) respondendo."
 
-if [ "$tuneis" = 1 ] && ! command -v cloudflared >/dev/null; then
+if { [ "$tuneis" = 1 ] || [ "$webhook" = 1 ]; } && ! command -v cloudflared >/dev/null; then
     pare "o cloudflared (o programa dos túneis do Cloudflare) não está instalado." \
         "Como instalar: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/" \
         "Ou rode sem túneis, só no seu computador:  scripts/subir.sh --sem-tuneis"
@@ -173,6 +185,7 @@ echo "Na primeira vez isto constrói as imagens e semeia as duas feirinhas:"
 echo "conte de 10 a 20 minutos, conforme a internet e o computador."
 opcoes=()
 [ "$tuneis" = 1 ] && opcoes+=(--tuneis)
+[ "$webhook" = 1 ] && opcoes+=(--webhook)
 scripts/federacao-dev.sh subir ${opcoes[@]+"${opcoes[@]}"} ${resto[@]+"${resto[@]}"}
 
 cat <<'FIM'

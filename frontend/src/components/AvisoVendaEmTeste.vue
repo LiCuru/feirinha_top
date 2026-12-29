@@ -1,7 +1,10 @@
 <template>
   <div class="aviso-venda-teste">
     <h3 v-if="comTitulo">{{ TITULO_VENDA_EM_TESTE }}</h3>
-    <div class="aviso-texto">
+    <AvisoConfiguracao v-if="compacto" class="resumo-teste">
+      Por enquanto, só convidados podem vender. A mensalidade começa depois do teste.
+    </AvisoConfiguracao>
+    <div v-else class="aviso-texto">
       <p>
         Estamos em fase de teste.&nbsp;<svg
           class="robo-pixel" viewBox="0 0 14 12" width="28" height="24"
@@ -13,8 +16,8 @@
           <path fill="#15313b" d="M3 5h8v5H3z" />
           <path fill="#fff5bd" d="M4 6h1v2H4zM9 6h1v2H9zM6 8h2v1H6z" />
         </svg>
-        Isso significa que a venda está restrita a pessoas e grupos
-        convidados e que, durante o teste, <strong>ainda não há cobrança</strong> pelo uso da {{ NOME_DA_FEIRINHA }}.
+        Isso significa que a venda está <strong>restrita a pessoas e grupos
+        convidados</strong> e que, durante o teste, ainda não há cobrança pelo uso da {{ NOME_DA_FEIRINHA }}.
         Mas haverá futuramente.
       </p>
       <template v-if="whatsapp">
@@ -44,11 +47,12 @@ export const TITULO_VENDA_EM_TESTE = 'Gratidão pelo interesse!'
 </script>
 
 <script setup lang="ts">
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { LogoWhatsapp } from '@vicons/ionicons5'
 import { formatarTelefone, linkWhatsapp } from '../utils/contatoFormat'
 import { NOME_DA_FEIRINHA } from '../utils/nomeDaFeirinha'
 
-defineProps<{ comTitulo?: boolean }>()
+defineProps<{ comTitulo?: boolean; compacto?: boolean }>()
 
 // Cada instalação tem sua própria moderação.
 const whatsapp = NOME_DA_FEIRINHA === 'Feirinha Top' ? '13991590770' : ''
@@ -60,6 +64,7 @@ const whatsapp = NOME_DA_FEIRINHA === 'Feirinha Top' ? '13991590770' : ''
   line-height: 1.55;
   text-align: left;
 }
+.resumo-teste { margin-bottom: 10px; }
 .aviso-texto {
   display: grid;
   gap: 14px;

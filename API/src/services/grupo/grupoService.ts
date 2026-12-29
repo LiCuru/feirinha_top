@@ -3,7 +3,7 @@ import { prisma } from '../../prismaClient';
 import { MelhorEnvioService } from '../marketplace/melhorEnvioService';
 import { normalizarChavePix } from '../../utils/chavePix';
 import { FiscalService } from '../fiscal/fiscalService';
-import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
+import { AppError, ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { exigirSenhaAtual } from '../security/confirmacaoDeSenha';
 import { RotaService } from '../marketplace/rotaService';
 import { GrupoAuthService } from './grupoAuthService';
@@ -12,7 +12,7 @@ import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 import { parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
 import { GrupoRepasseService } from '../marketplace/grupoRepasseService';
-import { validarCiclo } from '../../utils/repasseCiclo';
+import { validarCiclo, oQueFaltaNoPar } from '../../utils/repasseCiclo';
 
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 
@@ -37,6 +37,8 @@ interface UpdateGrupoInput {
     pix_key_type?: string | null;
     /** A04-1: senha de quem troca uma chave Pix que já existe. */
     senhaAtual?: string | null;
+    /** D167: senha já conferida na confirmação em duas etapas desta sessão (vem do controller, nunca do corpo). */
+    senhaConfirmada?: boolean;
     is_vendedor?: boolean;
     perfil_publico?: boolean;
     /** D116: anúncios do grupo no catálogo lido por outras feirinhas. */
@@ -358,6 +360,7 @@ export class GrupoService {
             bio: grupo_bios[0]?.bio ?? null,
             // The split itself stays visible to every member — it is the deal
             // each produtor is under, not a bank detail.
+            comissao_definida: grupo_commissions.length > 0,
             comissao_percent: grupo_commissions[0] ? Number(grupo_commissions[0].commission_percent) : 0,
             entrega_cidades: entregaCidades,
             can_manage: canManage,
@@ -449,7 +452,6 @@ export class GrupoService {
                 is_vendedor: true,
                 perfil_publico: true,
                 created_at: true,
-                suspenso_em: true,
                 grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                 grupo_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
                 grupo_imagens: {
@@ -460,11 +462,9 @@ export class GrupoService {
                 },
             },
         }) : null;
-        // D103: grupo suspenso pela moderação some da vista pública, como o
-        // perfil da pessoa suspensa. As telas internas do grupo não passam aqui.
-        if (!grupo || grupo.suspenso_em) throw new NotFoundError('Grupo');
+        if (!grupo) throw new NotFoundError('Grupo');
 
-        const { grupo_nomes, grupo_bios, grupo_imagens, suspenso_em: _suspenso, ...rest } = grupo;
+        const { grupo_nomes, grupo_bios, grupo_imagens, ...rest } = grupo;
         const logo = grupo_imagens[0]?.imagem;
 
         // Contacts the grupo explicitly marked público — the identity header
@@ -493,20 +493,11 @@ export class GrupoService {
             }),
         ]) : [[], [], null] as const;
 
-        // D48: grupo com repasse atrasado sai da vitrine inteiro. A página
-        // pública precisa saber disso para não dizer "ainda não tem anúncios"
-        // quando há anúncios no ar, só escondidos. Só o booleano cruza esta
-        // fronteira — quanto e a quem é assunto de quem gere (Repasses). A
-        // mesma pergunta em lote que a vitrine faz (pré-filtro barato: grupo
-        // sem venda paga e liberada nunca está em atraso).
-        const vendas_suspensas = (await GrupoRepasseService.gruposEmAtraso([grupo.id])).has(grupo.id);
-
         return {
             ...rest,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
             logo_url: logo && !logo.deleted ? logo.imagem_url : null,
-            vendas_suspensas,
             whatsapps,
             redes_sociais: redesSociais,
             endereco: enderecoPrincipal?.endereco ?? null,
@@ -597,7 +588,24 @@ export class GrupoService {
     }
 
     static async update(grupoId: string, userId: string, input: UpdateGrupoInput) {
-        await GrupoAuthService.assertCanManage(userId, grupoId);
+        // D165 (2026-12-25): cada parte do cadastro tem o seu acesso.
+        //  • chave Pix e dia do repasse são dinheiro: `financeiro / gerenciar`
+        //    (como a comissão e os repasses já eram);
+        //  • todo o resto é o perfil do grupo: `perfil / gerenciar`.
+        // Quem criou o grupo e quem tem `perfil / gerenciar` passam nos dois
+        // (regra de hasGrupoGrant, a mesma do sistema inteiro).
+        const FINANCEIROS = ['pix_key', 'pix_key_type', 'repasse_ciclo', 'repasse_dia'];
+        const pedidos = Object.keys(input).filter((k) => (input as any)[k] !== undefined && k !== 'senhaAtual' && k !== 'senhaConfirmada');
+        const mexeNoDinheiro = pedidos.some((k) => FINANCEIROS.includes(k));
+        const mexeNoPerfil = pedidos.some((k) => !FINANCEIROS.includes(k));
+        if (mexeNoDinheiro) {
+            const existe = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+            if (!existe) throw new NotFoundError('Grupo');
+            if (!(await GrupoAuthService.hasGrupoGrant(userId, grupoId, 'financeiro', 'gerenciar'))) {
+                throw new ForbiddenError('Só quem gerencia as finanças do grupo altera a chave Pix e o dia do repasse');
+            }
+        }
+        if (mexeNoPerfil || !mexeNoDinheiro) await GrupoAuthService.assertCanManage(userId, grupoId);
 
         const data: Record<string, unknown> = {};
         if (input.slug !== undefined) {
@@ -628,7 +636,7 @@ export class GrupoService {
             // A04-1: trocar ou tirar a chave que já recebe pede a senha de
             // quem está trocando. A primeira chave do grupo não.
             if (atual?.pix_key && atual.pix_key !== data.pix_key) {
-                await exigirSenhaAtual(userId, input.senhaAtual, 'trocar a chave Pix do grupo');
+                if (!input.senhaConfirmada) await exigirSenhaAtual(userId, input.senhaAtual, 'trocar a chave Pix do grupo');
             }
         }
         if (input.is_vendedor !== undefined) {
@@ -675,7 +683,9 @@ export class GrupoService {
         // vencidos: o vencimento é calculado na leitura, da liberação de cada
         // venda com o ciclo ATUAL — o grupo não escapa do atraso trocando o dia.
         if (input.repasse_ciclo !== undefined || input.repasse_dia !== undefined) {
-            Object.assign(data, await this.normalizeCiclo(input.repasse_ciclo ?? null, input.repasse_dia ?? null, grupoId));
+            const ciclo = await this.normalizeCiclo(input.repasse_ciclo ?? null, input.repasse_dia ?? null, grupoId);
+            this.exigirParCompleto(await GrupoRepasseService.comissaoDefinida(grupoId), ciclo);
+            Object.assign(data, ciclo);
         }
         if (input.entrega_cidades !== undefined) {
             await replaceEntregaCidades({ grupoId }, parseEntregaCidades(input.entrega_cidades));
@@ -689,7 +699,10 @@ export class GrupoService {
             const pixAntes = data.pix_key !== undefined
                 ? (await prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true } }))?.pix_key ?? null
                 : undefined;
+            const vendiaAntes = data.is_vendedor === false
+                && !!(await prisma.grupo.findUnique({ where: { id: grupoId }, select: { is_vendedor: true } }))?.is_vendedor;
             await prisma.grupo.update({ where: { id: grupoId }, data });
+            if (vendiaAntes) await this.pausarAnuncios(grupoId, userId);
             // A04-1 (2026-12-21): a chave Pix do grupo mudou — todas as gestoras
             // e quem cuida do financeiro ficam sabendo (uma segunda gestora
             // trocava a chave em silêncio).
@@ -712,6 +725,22 @@ export class GrupoService {
         }
 
         return this.getById(grupoId, userId);
+    }
+
+    /**
+     * D173 (2026-12-27): o grupo parou de vender. Os anúncios ficam pausados
+     * (não apagados), como na revogação pela moderação; pedidos já feitos
+     * seguem normalmente. Religar a venda não religa os anúncios sozinho.
+     */
+    private static async pausarAnuncios(grupoId: string, userId: string): Promise<void> {
+        const noAr = await prisma.produtoVenda.findMany({ where: { grupo_vendedor_id: grupoId, ativo: true }, select: { id: true } });
+        if (noAr.length === 0) return;
+        await prisma.$transaction([
+            prisma.produtoVenda.updateMany({ where: { id: { in: noAr.map((p) => p.id) } }, data: { ativo: false, updated_at: new Date() } }),
+            prisma.produtoEvento.createMany({
+                data: noAr.map((p) => ({ produto_id: p.id, tipo: 'desativado', detalhe: 'o grupo parou de vender', created_by: userId })),
+            }),
+        ]);
     }
 
     /**
@@ -796,11 +825,14 @@ export class GrupoService {
         };
     }
 
-    static async setComissao(grupoId: string, userId: string, percentualGrupo: number) {
+    static async setComissao(
+        grupoId: string, userId: string, percentualGrupo: number,
+        repasse?: { repasse_ciclo?: string | null; repasse_dia?: number | null },
+    ) {
         // The group↔produtor split is a finance decision: whoever manages the
         // grupo's finances sets it, same as who registers repasses. canManage
         // (creator / perfil-gerenciar) passes through hasGrupoGrant anyway.
-        const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+        const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true, repasse_ciclo: true, repasse_dia: true } });
         if (!grupo) throw new NotFoundError('Grupo');
         if (!(await GrupoAuthService.hasGrupoGrant(userId, grupoId, 'financeiro', 'gerenciar'))) {
             throw new ForbiddenError('Só quem gerencia as finanças do grupo define a comissão');
@@ -811,9 +843,34 @@ export class GrupoService {
         }
         // DECIMAL(5,2): duas casas.
         const rounded = Math.round(pct * 100) / 100;
-        await prisma.grupoCommission.create({
-            data: { grupo_id: grupoId, commission_percent: rounded, created_by: userId },
-        });
-        return this.getComissao(grupoId, userId);
+        // D172 (2026-12-27): comissão e repasse são gravados juntos, na mesma
+        // transação; sem `repasse`, vale o que o grupo já tem marcado.
+        const ciclo = repasse
+            ? await this.normalizeCiclo(repasse.repasse_ciclo ?? null, repasse.repasse_dia ?? null, grupoId)
+            : { repasse_ciclo: grupo.repasse_ciclo, repasse_dia: grupo.repasse_dia };
+        this.exigirParCompleto(rounded, ciclo);
+        const antes = await GrupoRepasseService.comissaoDefinida(grupoId);
+        await prisma.$transaction([
+            ...(repasse ? [prisma.grupo.update({ where: { id: grupoId }, data: ciclo })] : []),
+            // Mudou só o dia: o histórico da comissão não ganha linha repetida.
+            ...(antes !== rounded ? [prisma.grupoCommission.create({
+                data: { grupo_id: grupoId, commission_percent: rounded, created_by: userId },
+            })] : []),
+        ]);
+        return { ...(await this.getComissao(grupoId, userId)), ...ciclo };
+    }
+
+    /** D172: não se cadastra comissão sem repasse, nem repasse sem comissão. */
+    private static exigirParCompleto(comissao: number | null, ciclo: { repasse_ciclo: string | null; repasse_dia: number | null }): void {
+        const falta = oQueFaltaNoPar(comissao, ciclo);
+        if (falta === 'comissao') {
+            throw new AppError(400, 'Defina a comissão do grupo junto com o repasse. Se o grupo não cobra nada, use 0%.', 'FALTA_COMISSAO');
+        }
+        if (falta === 'repasse') {
+            const pct = String(comissao).replace('.', ',');
+            throw new AppError(400, ciclo.repasse_ciclo === 'nenhum'
+                ? `Marque o dia do repasse: com ${pct}% de comissão, o restante de cada venda é de quem produziu. "Sem repasse" só vale com 0% ou 100% de comissão.`
+                : 'Marque o dia do repasse junto com a comissão, ou escolha "Sem repasse".', 'FALTA_REPASSE');
+        }
     }
 }

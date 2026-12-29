@@ -11,10 +11,10 @@ já existe e passou hoje (26 casos em 5 suítes da API + 5 da tela):
 | `API/tests/services/repasseService.test.ts` | janela do CDC (perecível libera na entrega; não perecível 7 dias), fila, pagar, duplicata, reembolso tira da fila |
 | `API/tests/services/grupoRepassePessoa.test.ts` | quinhão por pessoa (com e sem conta), legado (quem publicou), Minhas finanças na lente |
 | `API/tests/services/grupoRepasseComprovante.test.ts` | avisos do comprovante (primeiro, tardio, reenvio) e o selo após confirmar |
-| `API/tests/services/grupoRepasseAtraso.test.ts` | detecção do atraso, trava do anúncio, alerta à moderação e à gestora, destrava ao pagar |
+| `API/tests/services/grupoRepasseAtraso.test.ts` | detecção do atraso, aviso à gestora e a quem espera, sem trava nem moderação (D174) |
 | `API/tests/services/repasseLembreteService.test.ts` | o relógio (sexta 8h lembrete; diário 9h atraso + escada + lembretes de confirmação) |
 | `API/tests/utils/repasseCiclo.test.ts` | D53: vencimento a partir do dia do repasse (semanal/mensal, São Paulo), validação do par ciclo+dia |
-| `API/tests/services/grupoRepasseEscada.test.ts` | D53: sem dia não anuncia; escada V-2/V/V+7/V+12 uma vez cada; V+15 bloqueia; comprovante recusado reabre a dívida e pagar de novo move a linha; lembrete de confirmação 2d/7d; `politica()` e histórico de gestoras |
+| `API/tests/services/grupoRepasseEscada.test.ts` | D53: sem dia não anuncia; escada V-2/V/V+7 uma vez cada; V+15 é atraso; comprovante recusado reabre a dívida e pagar de novo move a linha; lembrete de confirmação 2d/7d; `politica()` e histórico de gestoras |
 | `API/tests/services/emailAviso.test.ts` | D53: aviso de repasse sai por e-mail com link da tela e de descadastro; token adulterado recusado; descadastro e religar |
 | `frontend/src/components/__tests__/RepassesGrupo.test.ts` | tabela "Por pessoa", faixa de atraso, lote de pessoa sem conta |
 
@@ -70,10 +70,9 @@ O que mais importa saber:
 4. **Meus repasses** é o outro lado: cada pessoa vê os lotes em que é
    favorecida (na aba *Repasses* de Minhas plantas, fora da lente) e é ali
    que confirma ou marca o comprovante como inválido.
-5. **Atraso:** quinhão liberado há **mais de 30 dias** sem repasse. Faixa
-   vermelha em Repasses do grupo, etiqueta "N dias" na linha da pessoa, aba
-   *Repasses* da Moderação, e o grupo **para de vender** (D48) até pagar a
-   parcela vencida. A notificação (sino/push) do atraso sai só pelo relógio
+5. **Atraso:** repasse vencido há **mais de 15 dias**. Faixa vermelha em
+   Repasses do grupo e etiqueta "N dias" na linha da pessoa. O grupo continua
+   vendendo e a moderação não é avisada (D174). A notificação (sino/push) do atraso sai só pelo relógio
    diário das 9h, uma vez a cada 6 dias por grupo.
 6. **Lembrete semanal:** sexta 8h, sino "Repasses a fazer" para quem gerencia
    o financeiro, se houver pendência. Não tem botão para forçar; só o teste
@@ -98,7 +97,7 @@ disso, ajuste em *Grupo → Horários* antes de começar.
 
 ⚠ Se a Associação estiver em **atraso** de um teste anterior (faixa vermelha
 em Repasses do grupo), pague ou desfaça o recuo no banco (Passo 7) antes de
-começar — com atraso o grupo não anuncia nem vende.
+começar.
 
 ### Elenco
 
@@ -307,16 +306,12 @@ Esperado:
       repasse **continua** (o relógio já correu); o pedido ganha a etiqueta
       "não recebido" e o vendedor é chamado a conferir.
 
-## Passo 7 — Atraso (> 30 dias): faixa vermelha, moderação e grupo suspenso
-
-Este passo exige um quinhão liberado há mais de 30 dias sem repasse.
+## Passo 7 — Atraso (> 15 dias do vencimento): avisa, não trava (D174)
 
 1. **Maria**, lente: *Anunciar* "Cenoura de teste", R$ 10, perecível, De quem
-   é: Vera → aprovar. **Pedro** compra 1 e **também** deixa **um segundo
-   pedido pendente** de 1 alface **sem pagar** (vai atravessar a suspensão).
-2. Maria confirma o pagamento da cenoura; Elias registra a entrega.
-   **Não pague o repasse.**
-3. Recue a liberação no banco:
+   é: Vera → aprovar. **Pedro** compra 1; Maria confirma o pagamento e Elias
+   registra a entrega. **Não pague o repasse.**
+2. Recue a liberação no banco:
 
 ```bash
 docker exec -it database psql -U ecde_user -d ecde_db -c "
@@ -324,37 +319,19 @@ UPDATE compra SET liberacao_prevista = now() - interval '45 days'
  WHERE id = '<uuid do pedido da cenoura>';"
 ```
 
-4. **Glória**: *Repasses*. **A sua conta**: */moderacao* → aba **Repasses**.
-5. **Pedro** (sem lente): recarrega a feirinha e a vitrine `/g/<slug>`.
-6. **Gustavo**, lente: *Anunciar* qualquer coisa. **Maria**: tenta aprovar
-   algo na fila.
-7. **Maria**: *Vendas feitas* → o pedido pendente do alface → *Confirmar
-   pagamento recebido*.
-8. **Glória**: paga a pendência da cenoura (Vera).
-9. **Pedro**: feirinha de novo. **Gustavo**: anuncia de novo.
+3. **Glória**: *Repasses*. **Pedro**: feirinha e `/g/<slug>`. **Gustavo**:
+   *Anunciar* qualquer coisa.
+4. **Glória**: paga a pendência da cenoura (Vera).
 
 Esperado:
-- [ ] Passo 4, Glória: faixa vermelha **"Repasse atrasado há 45 dias — o
-      grupo precisa pagar"**, com o **total atrasado** (só a parcela vencida:
-      a cenoura) e o **total devido** (tudo que se deve a quem está em
-      atraso — inclui o frete de Elias dessa venda, se ainda pendente).
-      *Por pessoa*, Vera: etiqueta vermelha **45 dias**.
-- [ ] Passo 4, moderação: a aba diz **Repasses (1)** e lista a Associação com
-      valor, favorecidos e dias — essa lista é calculada na hora, não depende
-      do relógio.
-- [ ] Passo 5: **nenhum** anúncio da Associação na feirinha nem na vitrine.
-- [ ] Passo 6: anunciar e aprovar **recusados** com a mensagem que diz quanto,
-      a quem e "os anúncios do grupo ficam suspensos".
-- [ ] Passo 7: **passa** — pedido já feito não é tocado.
-- [ ] Passo 8: a faixa **some na hora**; moderação volta a **Repasses (0)**;
-      *Por pessoa*, Vera: Aguardando = quinhão (ainda não confirmado — pagar
-      destrava, confirmar é outro passo).
-- [ ] Passo 9: anúncios de volta; anunciar passa.
-- [ ] **Sino/push do atraso** ("Repasse atrasado — o grupo precisa pagar" para
-      Glória/Maria e "Grupo com repasse atrasado" para a moderação) só sai no
-      relógio das **9h** do dia seguinte, uma vez a cada 6 dias por grupo. Se
-      quiser ver, deixe o atraso no banco até depois das 9h de amanhã e
-      confira os sinos; senão confie no teste automático (caso "alerta").
+- [ ] Glória: faixa vermelha "Repasse atrasado há N dias", com o valor vencido.
+      *Por pessoa*, Vera: etiqueta com os dias.
+- [ ] Os anúncios continuam na feirinha e na página do grupo; comprar, anunciar
+      e aprovar passam.
+- [ ] `/moderacao` não tem a aba Repasses e a moderação não recebe aviso.
+- [ ] Passo 4: a faixa some na hora.
+- [ ] O sino de Glória e o de Vera só saem no relógio das **9h**, uma vez a
+      cada 6 dias por grupo.
 
 ---
 

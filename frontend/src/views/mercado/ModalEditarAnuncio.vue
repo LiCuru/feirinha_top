@@ -172,11 +172,12 @@
   <n-modal :mask-closable="false"
     v-model:show="showConfirmarRecuperar"
     preset="card"
-    :title="tituloComGrupo('Recuperar anúncio?')"
-    style="width: min(92vw, 420px);"
+    title="Recuperar anúncio?"
+    style="width: min(440px, 94vw);"
     size="small"
     :bordered="false"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <div class="confirm-form">
       <span class="confirm-hint">
         <strong>{{ editForm.titulo.trim() || recuperandoAnuncio?.titulo || 'O anúncio' }}</strong> sai de "Anúncios excluídos"
@@ -184,11 +185,13 @@
         e volta {{ grupoContexto ? 'pela fila de aprovação do grupo' : 'pausado — reative quando quiser' }}.
         As alterações feitas aqui serão salvas.
       </span>
-      <div class="confirm-acoes">
-        <n-button size="small" secondary :disabled="salvandoEdicao" @click="showConfirmarRecuperar = false">Voltar</n-button>
-        <n-button size="small" type="primary" :loading="salvandoEdicao" data-test="btn-recuperar-confirmar" @click="confirmarRecuperar">Salvar e recuperar</n-button>
-      </div>
     </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="salvandoEdicao" @click="showConfirmarRecuperar = false">Cancelar</n-button>
+        <n-button type="primary" :loading="salvandoEdicao" data-test="btn-recuperar-confirmar" @click="confirmarRecuperar">Salvar e recuperar</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
@@ -200,9 +203,10 @@
   <n-modal :mask-closable="false"
     :show="editImagemToRemove !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="warning"
     title="Remover foto?"
-    content="Remover esta foto do anúncio? Esta ação não pode ser desfeita."
+    content="A foto sai do anúncio na hora, mesmo se você fechar sem salvar. Não dá para desfazer."
     positive-text="Remover"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'error' }"
@@ -221,7 +225,7 @@ import { selectOnFocus } from '../../utils/selectOnFocus'
 import InputDecimalMascara from '../../components/InputDecimalMascara.vue'
 import BotaoAdicionarFoto from '../../components/BotaoAdicionarFoto.vue'
 import { useMercadoCtx } from './useMercado'
-import { formatDataHora, tituloComGrupo } from './useMercadoBase'
+import { formatDataHora } from './useMercadoBase'
 import { numericKeypadInput, parseNumberLoose } from './useMercadoCarrinho'
 import { EXPLICACAO_ETIQUETAS, RESPONSAVEL_ORIGEM } from './useMercadoAnuncios'
 
@@ -260,22 +264,6 @@ const {
   color: rgba(255, 255, 255, 0.75)
   line-height: 1.4
 
-.confirm-acoes
-  display: flex
-  justify-content: space-around
-  align-items: center
-  gap: 8px
-
-// Confirm de cancelar pedido (Minhas Compras): título centrado e 35px de
-// respiro acima e abaixo do texto explicativo e acima dos botões. Só este
-// confirm — os outros .confirm-form seguem com o gap de 12px.
-// O .confirm-form já separa os filhos com gap de 12px, então as margens
-// internas são 35 − 12 = 23px para o respiro total dar exatos 35px.
-.confirm-form-cancelar
-  .confirm-hint
-    margin: 35px 0 23px
-  .confirm-acoes
-    margin-top: 23px
 
 // D42: trilha do "de quem é" no modal de edição.
 .responsavel-historico

@@ -5,6 +5,7 @@
 // useMercado.ts; as seções da tela leem tudo pelo useMercadoCtx().
 
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { useBuscaPedidos } from './buscaPedidos'
 import { somenteDigitos } from '../../utils/documentosFiscais'
 import { onBeforeRouteLeave } from 'vue-router'
 import { api } from '../../utils/api'
@@ -17,7 +18,7 @@ import { type FreteComprovante } from '../../components/FreteComprovanteBotao.vu
 import { useBackButtonClose } from '../../utils/backButtonClose'
 import { type AnunciarPrefill, consumirPrefill } from '../../utils/anunciarPrefill'
 import type {
-  Compra, Endereco, EntregaFeita, EventoPedidoInfo, NovaVariante, Produto, ProvenanciaOpcao, UserRef,
+  Compra, Endereco, EntregaFeita, EntregaPendente, EventoPedidoInfo, NovaVariante, Produto, ProvenanciaOpcao, UserRef,
 } from './tipos'
 import type { MercadoBase } from './useMercadoBase'
 import type { MercadoCarrinho } from './useMercadoCarrinho'
@@ -73,6 +74,14 @@ export const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string
   { label: 'Cancelado',             value: 'cancelado' },
   { label: 'Aguardando comprovante', value: 'pending' },
 ]
+/** `vendaNoFiltro` para as entregas (pendentes e feitas), que vêm em outro formato. */
+export function entregaNaEtapa(e: EntregaPendente | EntregaFeita, valor: string): boolean {
+  const pendente = 'status' in e
+  const anexada = pendente ? !!e.nota_fiscal?.anexada : !!e.nota_anexada
+  if (valor === 'com_nota') return anexada
+  if (valor === 'sem_nota') return !anexada && (pendente ? !!e.nota_fiscal?.exigida : !!e.nota_exigida)
+  return pendente && e.status === valor
+}
 /** O chip de status em que esta venda cai hoje (inverso de `vendaNoFiltro`
  *  para os baldes por status; a nota é transversal e não entra). */
 export function chipDaVenda(c: Compra): string | null {
@@ -92,6 +101,12 @@ export const ACAO_LABEL: Record<string, string> = {
   // nota fiscal e nenhuma foi anexada (compraService.entregar). Sem rótulo
   // caía no para_status e aparecia como um segundo "entregue".
   entregue_sem_nota: 'Aviso registrado: entregue sem nota fiscal anexada',
+  // D178: a rotina diária avisou a moderação (vendasSemNotaService.avisarAtrasadas).
+  aviso_nota_atrasada: 'A moderação foi avisada: nota fiscal não cadastrada',
+  // D179: reclamação de quem comprou e o fim dela.
+  nao_recebi: 'Quem comprou avisou que não recebeu',
+  devolucao_sem_conta: 'Devolução sem resposta: a Feirinha Top foi avisada',
+  queixa_resolvida: 'Reclamação resolvida pela Feirinha Top',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
   reembolsar_parcial: 'Devolução de parte do pedido reembolsada',
@@ -103,7 +118,8 @@ export const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
   reverter: 'muted', cancelar: 'error', reembolsar: 'muted', tentativa_entrega: 'error',
   solicitar_devolucao: 'muted', aceitar_devolucao: 'ok', devolucao_recebida: 'ok', reembolsar_parcial: 'muted',
-  contestar_reembolso: 'error', encerrar_reembolso: 'muted', entregue_sem_nota: 'muted',
+  nao_recebi: 'error', devolucao_sem_conta: 'error', queixa_resolvida: 'ok',
+  contestar_reembolso: 'error', encerrar_reembolso: 'muted', entregue_sem_nota: 'muted', aviso_nota_atrasada: 'muted',
 }
 export const STATUS_LABEL_PT: Record<string, string> = {
   pending: 'Pendente', pago: 'Pago', separado: 'Separado', conferido: 'Conferido',
@@ -158,7 +174,7 @@ export function auditoriaRows(c: Compra, paraComprador = false): Array<{ key: st
   })
   // Ordem cronológica: as linhas sintéticas entram no lugar certo da história
   // (sort estável — empates e datas nulas mantêm a ordem de inserção).
-  return (paraComprador ? rows.filter((r) => !r.key.startsWith('entregue_sem_nota-')) : rows)
+  return (paraComprador ? rows.filter((r) => !/^(entregue_sem_nota|aviso_nota_atrasada)-/.test(r.key)) : rows)
     .map((r, i) => ({ r, i, t: r.at ? new Date(r.at).getTime() : NaN }))
     .sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t)) ? a.i - b.i : (a.t - b.t || a.i - b.i))
     .map((x) => x.r)
@@ -252,7 +268,7 @@ export const EVENTO_ACAO: Record<string, string> = {
 
 export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: MercadoCarrinho) {
   const {
-    comprarView, compras, message, modo, route, router, venderView,
+    cartStore, comprarView, compras, message, modo, route, router, venderView,
   } = parteBase
   const {
     comprasExpandidas, cpfOk, enderecoSel, enderecos, enderecosOk, irMinhasCompras, loadMinhasCompras,
@@ -381,7 +397,7 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
   const novoForm = ref<{
     titulo: string; descricao: string;
     unidades_tipo: NovaVariante[];
-    semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
+    is_doacao: boolean;
     /** D80: origem animal + registro da inspeção sanitária. */
     origem_animal: boolean; registro_sanitario: string;
     enviavel_correios: boolean;
@@ -395,8 +411,7 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
   }>({
     titulo: '', descricao: '',
     unidades_tipo: [blankVariante()],
-    // Ordinary listing by default; the seller opts in to "semente crioula".
-    semente_crioula: false, is_doacao: false, compliance_attested: false,
+    is_doacao: false,
     origem_animal: false, registro_sanitario: '',
     // Frete: perecível por default (não vai pelos Correios).
     enviavel_correios: false,
@@ -443,31 +458,6 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     finally { provenanciaCarregada.value = true }
   }
 
-  // ── Sementes crioulas authorization gate ────────────────────────────────────
-  // Cached "is this user authorized to sell sementes crioulas?" check. Lazily
-  // fetched the first time the seller ticks the semente checkbox; the result is
-  // cached for the modal's lifetime (`abrirNovoProduto` resets it).
-  //
-  // Two reasons we don't show the compliance-attestation callout unconditionally:
-  //   1. If the user isn't authorized, ticking the legal-attestation box does
-  //      nothing — the server-side gate in `produtoVendaService.create` would
-  //      reject anyway.
-  //   2. We want to route unauthorized users into the request flow *before*
-  //      they fill out the rest of the form (matches "Open authorization modal
-  //      directly" UX answer).
-  const sementesAuthorized = ref(false)
-  const sementesAuthChecked = ref(false)
-  async function ensureSementesAuthChecked() {
-    if (sementesAuthChecked.value) return
-    try {
-      const r = await api.get('/auth/sementes/autorizacao/status')
-      if (r.ok) {
-        const data = await r.json()
-        sementesAuthorized.value = data?.authorized === true
-      }
-    } catch { /* fall through — treat as unauthorized */ }
-    finally { sementesAuthChecked.value = true }
-  }
   // A lista de compras muda de dona com a lente (pessoal ↔ "Compras do grupo",
   // nunca união): trocar a lente dentro do Mercado recarrega.
   watch(() => grupoContexto.value?.id ?? null, () => { void loadMinhasCompras() })
@@ -488,6 +478,8 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     } catch { pendenciasColheitaDeGrupo.value = [] }
   }
   let vendasDesdeCarregado: number | null | undefined = undefined
+  /** D171: o servidor recusou a lista (comissão sem dia de repasse). */
+  const vendasTravadas = ref(false)
   const vendasMaisAntigas = ref(0)
   const vendasPrimeiraEm = ref<number | null>(null)
   /** `silencioso`: recarrega sem trocar a lista pelo indicador de carga (ver loadMinhasCompras). */
@@ -499,7 +491,9 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     const desde = vendasFromDate.value
     try {
       const r = await api.get(`/auth/compras/vendas${recortePedidosQuery(desde, vendasExpandidas.value, vendas.value)}`)
-      const body = r.ok ? await r.json() : []
+      const resposta = await r.json().catch(() => null)
+      vendasTravadas.value = !r.ok && resposta?.code === 'REPASSE_NAO_CADASTRADO'
+      const body = r.ok ? resposta : []
       if (Array.isArray(body)) {
         vendas.value = body
         vendasMaisAntigas.value = 0
@@ -598,25 +592,15 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
   async function confirmarNaoRecebi() {
     const c = compraNaoRecebi.value
     if (!c) return
-    // "Não recebi" reports the whole *batch*, so flag every item still unflagged.
-    // Reporting only the first item (as before) made the seller see a single line
-    // marked instead of the batch as "Comprador não recebeu".
-    const itens = (c.itens ?? []).filter((i) => !i.nao_entregue)
-    if (itens.length === 0) { compraNaoRecebi.value = null; return }
     enviandoNaoRecebi.value = true
     try {
-      const results = await Promise.all(
-        itens.map((item) =>
-          api.post(`/auth/compras/${c.id}/itens/${item.id}/nao-entregue`, { note: 'Não recebido' }),
-        ),
-      )
-      if (results.every((r) => r.ok)) {
-        message.success('Reportado ao vendedor')
-      } else {
-        message.warning('Alguns itens não puderam ser reportados')
-      }
+      // D179: um pedido só para o servidor, que avisa quem vende e a moderação.
+      const r = await api.post(`/auth/compras/${c.id}/nao-recebi`, {})
+      if (r.ok) message.success('Quem vende e a Feirinha Top foram avisados')
+      else message.error((await r.json().catch(() => null))?.error ?? 'Não foi possível avisar. Tente de novo.')
       compraNaoRecebi.value = null
       irMinhasCompras()
+    } catch { message.error('Erro de conexão')
     } finally { enviandoNaoRecebi.value = false }
   }
 
@@ -654,6 +638,7 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
       return (from == null || t >= from) && (to == null || t < to + DIA)
     })
   })
+  const { busca: buscaVendas, resultados: vendasBuscadas } = useBuscaPedidos(vendasPeriodo)
   // Venda PENDENTE (toggle, 2026-10-27): comprovante já enviado e a venda ainda
   // não chegou ao fim — nem entregue, nem cancelada, nem reembolsada. Devolução
   // solicitada conta (está esperando o reembolso).
@@ -894,8 +879,13 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
       return (from == null || t >= from) && (to == null || t < to + DIA_MS)
     })
   })
+  const { busca: buscaHistorico, resultados: historicoBuscado } = useBuscaPedidos(historicoPeriodo)
+  // Com / Sem nota fiscal, como em Vendas feitas (aqui a etapa é sempre "entregue").
+  const histEtapaFiltro = ref<string | null>(null)
+  const historicoPorEtapa = computed(() =>
+    histEtapaFiltro.value ? historicoBuscado.value.filter((e) => entregaNaEtapa(e, histEtapaFiltro.value!)) : historicoBuscado.value)
   const historicoPorMetodo = computed(() => {
-    const porMetodo = histMetodoFiltro.value ? historicoPeriodo.value.filter((e) => e.frete_metodo === histMetodoFiltro.value) : historicoPeriodo.value
+    const porMetodo = histMetodoFiltro.value ? historicoPorEtapa.value.filter((e) => e.frete_metodo === histMetodoFiltro.value) : historicoPorEtapa.value
     return histPagoPorFiltro.value ? porMetodo.filter((e) => e.frete_custo_pago_por === histPagoPorFiltro.value) : porMetodo
   })
   /** As entregas de um entregador no recorte, mais recentes primeiro. */
@@ -955,8 +945,7 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     novoForm.value = {
       titulo: '', descricao: '',
       unidades_tipo: [blankVariante()],
-      // Ordinary listing by default; the seller opts in to "semente crioula".
-      semente_crioula: false, is_doacao: false, compliance_attested: false,
+      is_doacao: false,
       origem_animal: false, registro_sanitario: '',
       enviavel_correios: false,
       perecivel: null,
@@ -967,12 +956,6 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     }
     provenanciaCarregada.value = false
     void carregarProvenancia()
-    // Force a fresh authorization check on every open (the user may have been
-    // approved between opens). Because `semente_crioula` now starts true, the
-    // toggle-watch won't fire — so kick the check off here directly.
-    sementesAuthChecked.value = false
-    sementesAuthorized.value = false
-    void ensureSementesAuthChecked()
     novoImagemIds.value = []
     novoImagemPreviews.value = []
     // Vindo do card da produção: nome, descrição, fotos (as enviadas por quem
@@ -992,17 +975,6 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     showNovoModal.value = true
   }
 
-  // ── Sementes authorization request modal ────────────────────────────────────
-  // Opened from the "Solicitar autorização" button inside the Anunciar-produto
-  // modal when the seller doesn't have an `aprovada` row yet. Collects:
-  //   - categoria (Lei 11.326/2006: assentado | indigena | quilombola | outro)
-  //   - documentos (image uploads via the same /imagens endpoint produto images
-  //     and avatars use; the API attaches them as documento_imagem rows)
-  //   - observação (free-text context)
-  // POSTs to /auth/sementes/autorizacao; on success closes the modal and
-  // shows a toast pointing the user at the moderation queue. The Anunciar
-  // modal stays open so the user can keep working on the listing while the
-  // review is in flight (next attempt re-checks status).
   // Onboarding de vendedor (Tier 0) — aberto quando o usuário tenta anunciar
   // sem cadastro aprovado; ver components/VendedorOnboarding.vue.
   const showVendedorOnboarding = ref(false)
@@ -1087,7 +1059,10 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
       // para ?compra=&evento=, este handler rodava de novo e REABRIA o modal —
       // no celular a linha do tempo "não fechava".
       await router.replace({ query: { ...route.query, compra: undefined, evento: undefined, notificacoes: undefined } })
-      if (evento && EVENTO_PEDIDO_INFO[evento]) {
+      // "Pagamento confirmado" (2026-12-25, pedido dela): sem janela por cima.
+      // O aviso abre Compras feitas com o card DESTE pedido aberto e a tela
+      // parada nele — o próprio card já mostra que está pago.
+      if (evento && evento !== 'pedido_pago' && EVENTO_PEDIDO_INFO[evento]) {
         eventoPedidoModal.value = { tipo: evento, compraId }
         showEventoPedidoModal.value = true
       } else if (oferecerNotificacoes) {
@@ -1095,6 +1070,7 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
       }
     } else if (vendaId) {
       modo.value = 'vender'
+      buscaVendas.value = ''
       vendasExpandidas.value[vendaId] = true
       await irMinhasVendas()
       // O chip de status correspondente já selecionado: a notificação é sobre
@@ -1156,13 +1132,23 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
       if (aba === 'compras') await irMinhasCompras()
       else comprarView.value = 'produtos'
       router.replace({ query: { ...route.query, aba: undefined } })
+    } else if (route.query.carrinho) {
+      // D179: "o seu pedido já pode ser pago" abre o carrinho.
+      modo.value = 'comprar'
+      await router.replace({ query: { ...route.query, carrinho: undefined } })
+      cartStore.showModal = true
     } else if (route.query.vender) {
       // `?vender=1` (D95): o aviso "a moderação pediu um documento" abre o
       // formulário "Quero vender", onde estão a mensagem e o campo da foto.
-      modo.value = 'vender'
+      // D163: na lente de um grupo o mesmo aviso é do GRUPO, e abre o "Vender
+      // pelo grupo" (o grupo que espera documento ainda não entra em Vender).
+      // A janela abre sobre Comprar: quem espera documento ainda não entra em
+      // Vender, nem como pessoa (D175).
+      const doGrupo = !!grupoContexto.value
       // Mesma ordem do ?compra: URL limpa primeiro, modal depois.
       await router.replace({ query: { ...route.query, vender: undefined } })
-      showVendedorOnboarding.value = true
+      if (doGrupo) showGrupoVendedorOnboarding.value = true
+      else showVendedorOnboarding.value = true
     } else if (aba === 'vendas') {
       // Deep-link do lembrete matinal de baixas pendentes.
       modo.value = 'vender'
@@ -1194,19 +1180,20 @@ export function useMercadoCompras(parteBase: MercadoBase, parteCarrinho: Mercado
     contestarReembolsoBusy, contestarReembolsoCompra, contestarReembolsoNota, denunciaCompradorDetalhe,
     denunciaCompradorMotivo, devolucaoBusy, devolucaoMarcarTodos, devolucaoMotivo,
     devolucaoPedidoInteiro, devolucaoPorItem, devolucaoQtdEscolhida, devolucaoSel, devolucaoTarget,
-    devolucaoValorEscolhido, ensureSementesAuthChecked, entregadoresAbertos, entregasAbertasDe,
-    entregasDe, entregasHistorico, entregasPendentesAbertas, enviandoNaoRecebi, eventoPedidoCompra,
+    devolucaoValorEscolhido, entregadoresAbertos, entregasAbertasDe,
+    entregasDe, entregasExpandidas, entregasHistorico, entregasPendentesAbertas, enviandoNaoRecebi, eventoPedidoCompra,
     eventoPedidoInfo, eventoPedidoModal, eventoPedidoRowAtual, handleDeepLink, histFiltro, histFromDate,
-    histMetodoFiltro, histPagoPorFiltro, histPreset, histToDate, historicoPeriodo, historicoPorMetodo,
+    buscaHistorico, buscaVendas, historicoBuscado, vendasBuscadas,
+    histEtapaFiltro, historicoPorEtapa, histMetodoFiltro, histPagoPorFiltro, histPreset, histToDate, historicoPeriodo, historicoPorMetodo,
     irAprovarAnuncios, irMeusAnuncios, irMinhasVendas, loadCpf, loadEnderecos, loadWhatsapps,
     loadingAnuncios, loadingAprovacao, meusAnuncios, meusAtividades, naoRecebi, notaVendaAberta,
     novoForm, novoImagemIds, novoImagemPreviews, novoOrigem, onHistDateChange, onVendasDateChange,
     pendenciasColheitaDeGrupo, pendentesAprovacao, provenanciaCarregada, reembolsoConfirmando,
-    restaurarLotesAbertos, sementesAuthChecked, sementesAuthorized, setEntregasAbertas,
+    restaurarLotesAbertos, setEntregasAbertas,
     showConfirmarReembolso, showContestarReembolso, showDenunciaCompradorModal, showDevolucaoModal,
     showEventoPedidoModal, showGrupoVendedorOnboarding, showNovoModal, showVendedorOnboarding,
     tagsDaFeira, tagsExistentes, toggleCompra, toggleEntregador, toggleVenda, vendaPendente,
-    vendasExpandidas, vendasFromDate, vendasModo, vendasPeriodo, vendasPreset, vendasPrimeiraEm,
+    vendasExpandidas, vendasFromDate, vendasModo, vendasPeriodo, vendasPreset, vendasPrimeiraEm, vendasTravadas,
     vendasStatusFiltro, vendasToDate,
   }
 }

@@ -12,7 +12,7 @@ const ok = (body: unknown) => ({ ok: true, json: async () => body })
 async function abrir(ciclo: object) {
   get.mockResolvedValueOnce(ok({
     ciclo, tolerancia_dias: 12, prazo_contestacao_dias: 8,
-    responsaveis: [], avisos: { produtor: [], gestora: [], moderacao: [] },
+    responsaveis: [], avisos: { produtor: [], gestora: [] },
     canais: [], hora_dos_avisos: '9h de Brasília',
   }))
   const w = mount(RepassePoliticaInfo, {
@@ -35,7 +35,7 @@ describe('Regras do repasse', () => {
     expect(w.get('time').text()).toBe('10/12/2026')
     expect(w.text()).toContain('todo dia 10')
     expect(w.get('.regras').text()).toContain('8 dias')
-    expect(w.get('.regras').text()).toContain('12 dias de atraso')
+    expect(w.get('.regras').text()).toMatch(/12 dias de atraso.*continua vendendo/)
     expect(w.find('details[open]').exists()).toBe(false)
     expect(get).toHaveBeenCalledTimes(1)
     get.mockResolvedValueOnce(ok({ criador: null, concessoes: [] }))

@@ -77,7 +77,8 @@
         </div>
       </div>
       <p v-if="item.descricao" class="produto-descricao">{{ item.descricao }}</p>
-      <div class="produto-entrega produto-entrega-envio" data-test="federado-entrega">
+      <div class="produto-entrega produto-entrega-envio" data-test="federado-entrega"
+        :class="{ 'envio-com-retirada': item.entrega_correios_disponivel && item.entrega_retirada_disponivel && !item.entrega_local_disponivel }">
         <span>
           {{ entrega }}
           <span v-if="aConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
@@ -105,17 +106,15 @@
       </n-button>
     </div>
 
-    <n-modal v-model:show="esconderAberto" preset="card" title="Esconder este anúncio" style="max-width: 460px" :mask-closable="!escondendo">
+    <n-modal v-model:show="esconderAberto" preset="card" title="Esconder este anúncio?" style="max-width: 460px" :mask-closable="!escondendo">
       <p class="aviso-modal">
-        <strong>{{ item.titulo }}</strong> some do Mercado daqui na hora. Ele
-        continua existindo na feirinha de origem. Para mostrar de novo, vá em
-        Moderação → Feirinhas.
+        <strong>{{ item.titulo }}</strong> sai da vitrine daqui e continua na feirinha de origem. Para mostrar de novo, acesse Moderação → Feirinhas.
       </p>
       <n-input v-model:value="motivo" type="textarea" placeholder="Por que está escondendo (fica registrado)" maxlength="300" show-count :autosize="{ minRows: 2, maxRows: 5 }" data-test="federado-motivo" />
       <template #footer>
-        <div class="fim">
-          <n-button :disabled="escondendo" @click="esconderAberto = false">Voltar</n-button>
-          <n-button type="warning" :loading="escondendo" :disabled="motivo.trim().length < 3" data-test="federado-esconder-confirmar" @click="esconder">Esconder</n-button>
+        <div class="acoes-confirmacao">
+          <n-button secondary :disabled="escondendo" @click="esconderAberto = false">Cancelar</n-button>
+          <n-button type="primary" :loading="escondendo" :disabled="motivo.trim().length < 3" data-test="federado-esconder-confirmar" @click="esconder">Esconder</n-button>
         </div>
       </template>
     </n-modal>
@@ -271,8 +270,4 @@ async function esconder() {
 .aviso-modal
   font-size: 0.86rem
   margin: 0 0 10px
-.fim
-  display: flex
-  justify-content: flex-end
-  gap: 8px
 </style>

@@ -16,7 +16,6 @@ import { GrupoRepasseService } from './grupoRepasseService';
 import { SpacesService } from '../infra/spacesService';
 import { ImageService } from '../content/imageService';
 import { CompraBloqueioService, LadoVendedor } from './compraBloqueioService';
-import { CompraQuarentenaService } from './compraQuarentenaService';
 import { DenunciaService } from '../social/denunciaService';
 import { AdminActionLogService } from '../security/adminActionLogService';
 

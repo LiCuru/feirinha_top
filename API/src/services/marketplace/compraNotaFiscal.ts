@@ -275,7 +275,7 @@ export class CompraNotaFiscal {
      * entregues) cuja nota é exigida e não foi anexada — um aviso por
      * vendedor por dia. É lembrete, não cobrança: nada trava sem a nota —
      * vendedor por dia ("{n} pedidos aguardando nota fiscal"), dedupe pela
-     * tabela de notificação (tipo `nota_lembrete`, ref = vendedor).
+     * tabela de notificação (tipo `nota_lembrete`, ref = vendedor, ou o grupo quando a venda é dele).
      */
     static async lembrarNotasPendentes(): Promise<number> {
         // Vendas antigas sem snapshot ficariam fora do `not: 'nao_contribuinte'`
@@ -291,9 +291,11 @@ export class CompraNotaFiscal {
                 nota_fiscal_imagem_id: null,
                 // Sem filtro de perfil: no despacho a nota é exigida de todos (D158).
             },
-            select: { id: true, usuario_vendedor_id: true, frete_metodo: true, vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, frete_metodo: true, vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true },
         });
-        const porVendedor = new Map<string, number>();
+        // Venda do grupo e venda própria são avisos separados (2026-12-27): cada
+        // um abre Vendas na lente em que aqueles pedidos aparecem.
+        const porVendedor = new Map<string, { vendedorId: string; grupoId: string | null; n: number }>();
         for (const c of abertos) {
             const exige = FiscalService.notaObrigatoria({
                 vendedorPerfil: c.vendedor_perfil_fiscal,
@@ -303,12 +305,17 @@ export class CompraNotaFiscal {
             });
             if (!exige) continue;
             const alvos = c.usuario_vendedor_id ? [c.usuario_vendedor_id] : await CompraBase.produtoresDaCompra(c.id);
-            for (const a of alvos) porVendedor.set(a, (porVendedor.get(a) ?? 0) + 1);
+            for (const a of alvos) {
+                const chave = `${a}|${c.grupo_vendedor_id ?? ''}`;
+                const conta = porVendedor.get(chave) ?? { vendedorId: a, grupoId: c.grupo_vendedor_id, n: 0 };
+                conta.n++;
+                porVendedor.set(chave, conta);
+            }
         }
         let enviados = 0;
-        for (const [vendedorId, n] of porVendedor) {
+        for (const { vendedorId, grupoId, n } of porVendedor.values()) {
             const ja = await prisma.notificacao.findFirst({
-                where: { tipo: 'nota_lembrete', usuario_id: vendedorId, created_at: { gte: new Date(Date.now() - 20 * 3600_000) } },
+                where: { tipo: 'nota_lembrete', usuario_id: vendedorId, ref_id: grupoId ?? vendedorId, created_at: { gte: new Date(Date.now() - 20 * 3600_000) } },
                 select: { id: true },
             });
             if (ja) continue;
@@ -317,8 +324,9 @@ export class CompraNotaFiscal {
                 tipo: 'nota_lembrete',
                 titulo: n === 1 ? '1 pedido aguardando nota fiscal' : `${n} pedidos aguardando nota fiscal`,
                 corpo: 'A lei exige nota fiscal nesses pedidos. Anexe a chave de acesso ou o arquivo em Vendas feitas.',
-                refTipo: 'usuario',
-                refId: vendedorId,
+                refTipo: grupoId ? 'grupo' : 'usuario',
+                refId: grupoId ?? vendedorId,
+                grupoId,
             });
             enviados++;
         }

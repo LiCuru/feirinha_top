@@ -18,7 +18,7 @@ import type { PublicUserProfile } from '../user/userProfileSelect';
  *    lista só, da mais recente para a mais antiga — junta esta tabela com
  *    produto_evento, denuncia, os eventos de autorização e a suspensão.
  */
-export type AlvoTipo = 'produto' | 'usuario' | 'identidade' | 'denuncia' | 'grupo_documento';
+export type AlvoTipo = 'produto' | 'usuario' | 'identidade' | 'denuncia' | 'grupo' | 'grupo_documento';
 
 export interface RegistroEvento {
     alvoTipo: AlvoTipo;
@@ -52,6 +52,8 @@ const ROTULOS: Record<string, string> = {
     etiquetas_alteradas: 'Etiquetas corrigidas pela moderação',
     usuario_avisado: 'Conta avisada pela moderação',
     usuario_suspenso: 'Conta suspensa pela moderação',
+    venda_revogada: 'Autorização de venda revogada por uma denúncia',
+    conta_bloqueada: 'Denúncia encerrada: conta bloqueada',
     identidade_enviada: 'Documento de identidade enviado',
     identidade_aprovada: 'Identidade aprovada',
     identidade_rejeitada: 'Identidade rejeitada',
@@ -84,6 +86,8 @@ const ROTULOS: Record<string, string> = {
     // suspensão (admin_action_log)
     suspender_usuario: 'Conta suspensa pela moderação',
     reativar_usuario: 'Conta reativada pela moderação',
+    // Segurança → Bloqueio de conta (D178)
+    lock_account: 'Conta bloqueada na Segurança',
 };
 
 export class ModeracaoEventoService {
@@ -107,6 +111,24 @@ export class ModeracaoEventoService {
         } catch (err) {
             console.error('[ModeracaoEvento] falha ao registrar', e.acao, err);
         }
+    }
+
+    /**
+     * Igual a `registrar`, mas LANÇA se a gravação falhar. Para quando o
+     * registro é condição do que vem depois (D138: sem o registro da
+     * consulta, o documento não é entregue).
+     */
+    static async registrarOuFalhar(e: RegistroEvento): Promise<void> {
+        await prisma.moderacaoEvento.create({
+            data: {
+                alvo_tipo: e.alvoTipo, alvo_id: e.alvoId, acao: e.acao,
+                motivo: e.motivo?.trim() || null,
+                denuncia_id: e.denunciaId ?? null,
+                usuario_id: e.usuarioId ?? null,
+                produto_id: e.produtoId ?? null,
+                registrado_por: e.por ?? null,
+            },
+        });
     }
 
     static async linhaDoTempo(tipo: 'produto' | 'usuario', id: string): Promise<ItemLinhaDoTempo[]> {
@@ -143,7 +165,7 @@ export class ModeracaoEventoService {
                 select: { id: true, motivo: true, detalhe: true, created_at: true, produto_id: true },
             }),
             prisma.adminActionLog.findMany({
-                where: { target_type: 'usuario', target_id: usuarioId, action: { in: ['suspender_usuario', 'reativar_usuario'] } },
+                where: { target_type: 'usuario', target_id: usuarioId, action: { in: ['suspender_usuario', 'reativar_usuario', 'lock_account'] } },
                 orderBy: { created_at: 'desc' },
                 select: { id: true, action: true, reason: true, admin_id: true, created_at: true },
             }),

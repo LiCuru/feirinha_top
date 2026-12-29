@@ -8,6 +8,8 @@
 >
 > **Revisado em 2026-12-05 — federação entre feirinhas (D116), na mesma versão de 29/11/2026, ainda não publicada.** Nos Termos: 5.8 (o anúncio de quem vende pode aparecer em outras feirinhas, o que viaja, a venda continua aqui, a chave "Outras feirinhas" desliga) e 12.5 (anúncio "De outra feirinha" não é vendido aqui; compra e reclamação são na origem; a Feirinha Top só escolhe de quem mostra). Na Política: 4.5 (o catálogo e o que ele leva e não leva, a chave de saída, as outras feirinhas como controladoras independentes, o que guardamos dos anúncios de fora, o que a feirinha de destino fica sabendo no toque). Redação minha, a conferir com advogada: é a primeira vez que dado de quem vende sai para outro controlador.
 
+> **Revisado em 2026-12-27 — repasse atrasado avisa, não suspende (D174), na mesma versão de 29/11/2026, ainda não publicada.** Termos 9.7 (sem suspensão das vendas e sem aviso à moderação; a plataforma não decide desacordos do grupo) e 9.9 (só quem tem o financeiro do grupo vê o valor de cada pessoa). A Política não muda. Texto do agente, a conferir com advogada; em especial se deixar de suspender muda a responsabilidade da plataforma (ver D53).
+
 > **Revisado em 2026-12-05 — o código volta a ser software livre (D115), na mesma versão de 29/11/2026, ainda não publicada.** Os Termos 2.1 e 11.1 voltam a dizer que o aplicativo é software livre (licença AGPL), como antes da D108. A Política não muda.
 
 > **Revisado em 2026-11-30 — Delivery por km e motoboy (D114), na mesma versão de 29/11/2026, ainda não publicada.** O Uber Direct (D113) saiu antes de ser publicado: os trechos dele foram retirados. Na Política: 3.6 (o pedido guarda a distância do caminho e, se um motoboy for chamado, o nome e o WhatsApp de quem aceitou), 4.2 (duas linhas novas: o serviço de mapas recebe rua, bairro, cidade e CEP dos dois endereços, sem nome, telefone nem complemento, com aviso de possível tratamento fora do Brasil; o motoboy que aceita vê nome, WhatsApp e endereço dos dois lados enquanto o pedido aguarda entrega) e 4.3. Nos Termos: 7.1 (Delivery pode somar valor por km), 7.2 (mapa fora do ar: cobra só a taxa) e 7.3-B, novo (motoboy escolhido e pago por quem vende; a plataforma não envia mensagens, não contrata nem paga motoboy). Textos do agente, a conferir com advogada; em especial o dado pessoal do motoboy (pessoa sem conta) e a transferência internacional.
@@ -101,7 +103,7 @@ republicado:
 | Terceira recusa cancela; quarentena de compra; bloqueio pelo vendedor | D56, `UsuarioSuspensaoService` |
 | Devolução não perecível: 7 dias; auto-aceite em 3 dias; reembolso inclui frete | `devolucaoAutoAceiteService`, CDC art. 49 |
 | Contestação de reembolso: 7 dias | `reembolsoEncerramentoService` |
-| Repasse: dia escolhido pelo grupo, 15 dias → suspensão | D53, `grupoRepasseService` |
+| Repasse: dia escolhido pelo grupo, 15 dias → aviso a quem paga e a quem espera, sem suspensão | D53, D174, `grupoRepasseService` |
 | Logs de acesso/segurança e auditoria admin: 2 anos (730 dias) | `securityLogCleanupService` (D57) |
 | Apagar conta: carência de 30 dias, cancelável ao entrar de novo | `ContaExclusaoService`, rota `DELETE /auth/me` + `POST /auth/me/exclusao/cancelar` (D57) |
 | Trilha de exclusão/recuperação (pedido, cancelamento, execução, retenção, vínculo, purga; ator e IP) fora da poda de logs | `conta_exclusao_historico`, `ContaExclusaoHistoricoService`, `GET /auth/moderacao/usuarios/:id/historico-exclusao`, botão na fila de identidades (D57) |

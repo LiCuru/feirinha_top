@@ -3,6 +3,7 @@ import ConfirmarAntes from './ConfirmarAntes.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
+import { abrirNaLente } from '../utils/lente'
 import { api } from '../utils/api'
 import { formatQuantidadeItem } from '../utils/quantidadeItem'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -153,7 +154,7 @@ interface Atraso {
   dias: number
   /** Dívida total com quem está em atraso. */
   total: number
-  /** Só a parcela liberada há mais de `limite_dias` — o mínimo que destrava. */
+  /** Só a parcela vencida há mais de `limite_dias`. */
   total_atrasado: number
   favorecidos: Array<{ pessoa_id: string | null; usuario_id: string | null; nome: string | null; sem_conta: boolean; total: number; atrasado: number; dias: number }>
 }
@@ -162,8 +163,13 @@ const message = useMessage()
 // Sem router (testes unitários) a rota é undefined — tudo abaixo é opcional.
 const route = useRoute()
 const router = useRouter()
-/** Abre o card desta venda em Nossas Vendas (Mercado) — mesmo deep link dos avisos de pedido. */
-function abrirVenda(compraId: string) {
+/** Abre o card desta venda em Nossas Vendas (Mercado) — mesmo deep link dos avisos de pedido.
+ *  A venda é do grupo: fora da lente dele, troca para ela (2026-12-27). */
+function abrirVenda(compraId: string, grupoId?: string | null) {
+  if (router && grupoId && grupoId !== grupoContexto.value?.id) {
+    abrirNaLente(router, `/mercado?venda=${encodeURIComponent(compraId)}`, grupoId)
+    return
+  }
   void router?.push({ name: 'mercado', query: { venda: compraId } })
 }
 const podeVerLenteGrupo = computed(() => !!grupoContexto.value?.id)
@@ -582,8 +588,8 @@ useBackButtonClose(confirmarShow)
 const textoConfirmacao = computed(() => {
   const l = loteParaConfirmar.value
   if (!l) return ''
-  return `Confirme só depois de ver ${formatBRL(l.valor)} de ${l.grupo?.nome ?? 'o grupo'} na sua conta.`
-    + ' O grupo será avisado de que o repasse chegou, e isso não pode ser desfeito.'
+  return `Confira no extrato se recebeu ${formatBRL(l.valor)} de ${l.grupo?.nome ?? 'seu grupo'}. `
+    + 'Vamos avisar o grupo que o repasse chegou. Não dá para desfazer.'
 })
 
 function abrirConfirmacao(lote: Lote) {
@@ -792,22 +798,21 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 
       <!-- ─── REPASSES DO GRUPO (lente de grupo) ─────────────────────────── -->
       <template v-if="ehLenteGrupo">
-        <!-- ATRASO: quinhão liberado há mais de um mês sem repasse. Não é
-             lembrete — é a dívida do grupo com quem produziu, e enquanto
-             existir o grupo não publica anúncio novo. -->
+        <!-- ATRASO: repasse vencido e não pago. Avisa quem cuida do
+             financeiro; não trava as vendas do grupo (D174). -->
         <n-alert
           v-if="!carregando && !semAcesso && !semAcessoFinanceiro && atraso?.atrasado"
           type="error"
           class="repasse-atraso"
           data-test="repasse-atraso"
-          :title="`Repasse atrasado há ${atraso.dias} dias — o grupo precisa pagar`"
+          :title="`Repasse atrasado há ${atraso.dias} dias`"
         >
           O grupo está há mais de {{ atraso.limite_dias }} dias sem repassar <strong>{{ formatBRL(atraso.total_atrasado) }}</strong> a
           {{ atraso.favorecidos.length }} pessoa{{ atraso.favorecidos.length === 1 ? '' : 's' }}<template v-if="atraso.total > atraso.total_atrasado"> ({{ formatBRL(atraso.total) }} devidos no total)</template>:
           <span v-for="(f, i) in atraso.favorecidos" :key="f.pessoa_id ?? f.usuario_id ?? i">
             <strong>{{ f.nome ?? 'Produtor' }}</strong> ({{ formatBRL(f.atrasado) }} há {{ f.dias }} dias){{ i < atraso.favorecidos.length - 1 ? ', ' : '.' }}
           </span>
-          Enquanto não pagar, o grupo não publica anúncio novo. Pague pelas pendências abaixo e anexe o comprovante — com ele o repasse conta como pago. A moderação foi avisada.
+          Pague pelas pendências abaixo e anexe o comprovante: com ele o repasse conta como pago.
           <!-- O atraso é sobre TUDO o que se deve; a lista abaixo obedece ao
                filtro de período (7 dias por padrão). Sem este atalho a faixa
                falava de uma pendência que a lista não mostrava — e parecia
@@ -1146,7 +1151,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 </template>
                 <div class="venda-link-linha">
                   <!-- Mesmo azul do botão Compartilhar do card de produto (info + quaternary). -->
-                  <n-button type="info" quaternary size="small" class="venda-link" data-test="venda-link" @click="abrirVenda(v.compra_id)">
+                  <n-button type="info" quaternary size="small" class="venda-link" data-test="venda-link" @click="abrirVenda(v.compra_id, l.grupo?.id)">
                     Ver esta venda em Nossas Vendas ›
                   </n-button>
                 </div>
@@ -1195,7 +1200,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                   ✓ Confirmar recebimento
                 </n-button>
 
-                <ConfirmarAntes titulo="Marcar o comprovante como inválido?"
+                <ConfirmarAntes titulo="Recusar comprovante?" positive-text="Recusar comprovante"
                   v-if="comprovanteAtivo(l)"
                   @positive-click="rejeitarComprovante(l, comprovanteAtivo(l)!)"
                 >
@@ -1204,18 +1209,18 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                       ✕ Não recebi / comprovante inválido
                     </n-button>
                   </template>
-                  Marcar este comprovante como inválido? O repasse deixa de contar como pago e o grupo será avisado para anexar um comprovante correto ou pagar de novo.
+                  O repasse volta a ficar pendente. Vamos pedir ao grupo que envie o comprovante correto ou faça o pagamento.
                 </ConfirmarAntes>
 
                 <!-- Sem comprovante próprio não há o que recusar: a outra saída
                      é dizer que o dinheiro não caiu. -->
-                <ConfirmarAntes titulo="Registrar que não recebeu?" v-else-if="podeDizerNaoRecebi(l)" @positive-click="contestarLote(l)">
+                <ConfirmarAntes titulo="Não recebeu o repasse?" positive-text="Avisar o grupo" v-else-if="podeDizerNaoRecebi(l)" @positive-click="contestarLote(l)">
                   <template #trigger>
                     <n-button size="small" type="error" class="btn-acao" :loading="contestando === l.id" data-test="btn-nao-recebi">
                       ✕ Não recebi
                     </n-button>
                   </template>
-                  Registrar que você não recebeu este repasse? A dívida volta a contar e o grupo será avisado para anexar o comprovante ou pagar de novo.
+                  O valor volta a contar como dívida. Vamos pedir ao grupo que envie o comprovante ou faça o pagamento.
                 </ConfirmarAntes>
               </div>
               <div v-if="l.contestado && comprovantesProprios(l).length === 0" class="repasse-sub repasse-sub-centro">
@@ -1247,10 +1252,11 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
     <n-modal :mask-closable="false"
       v-model:show="confirmarShow"
       preset="dialog"
+      :negative-button-props="{ secondary: true, ghost: false }"
       type="success"
       title="Confirmar recebimento?"
       :content="textoConfirmacao"
-      positive-text="Já recebi, confirmar"
+      positive-text="Confirmar recebimento"
       negative-text="Cancelar"
       @positive-click="confirmarPeloModal"
     />

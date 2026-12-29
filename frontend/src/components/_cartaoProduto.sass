@@ -59,6 +59,7 @@
     font-size: 3rem
 
 .produto-info
+  container-type: inline-size
   padding: 8px 10px
 
 .produto-titulo
@@ -116,17 +117,22 @@
   border: 1px solid rgba(99, 226, 183, 0.28)
 
 // O selo do tipo de envio fica encostado à direita, como as etiquetas
-// (2026-11-28). Vira bloco do tamanho do texto, empurrado pela margem; frase
-// comprida quebra dentro do selo, alinhada à direita.
+// (2026-11-28). Dentro do selo, equilibra as linhas das frases compridas.
 .produto-entrega-envio
   display: flex
-  width: fit-content
+  width: max-content
   max-width: 100%
   margin-left: auto
-  text-align: right
+  text-align: center
+  text-wrap: balance
   // 2026-11-29: mesma letra das etiquetas (15,75px — o `.etiqueta` de
   // style.css); se uma mudar, mudar a outra.
   font-size: 15.75px
+  // Quando as duas opções não cabem juntas, ajuste o selo à linha
+  // “Envio por transportadora”, sem ocupar a largura toda do cartão.
+  @container (width < 334px)
+    &.envio-com-retirada:not(:has(.produto-entrega-nota))
+      max-width: min(100%, 12.5em)
   // 15px entre a pílula de envio e as etiquetas logo abaixo (antes ficavam
   // coladas). A margem é toda das etiquetas, para as duas não se somarem.
   &:has(+ .produto-tags)

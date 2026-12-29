@@ -284,48 +284,19 @@ describe('estoque de anúncio do grupo — quando vende', () => {
         expect(visaoVendedor.vendedor.id).toBe(criador.id);
     });
 
-    it('6. repasse atrasado: grupo sai da vitrine, checkout recusa sem expor valores, aprovar e anunciar travam; ajuste de estoque segue', async () => {
+    it('6. D174: repasse atrasado não tira o grupo da vitrine nem recusa compra, anúncio ou aprovação', async () => {
         const { id, tipoId } = await anuncioDoGrupo(5);
-        const pendente = await comprar(comprador, tipoId, 1);
-        expect(await contagem(tipoId)).toMatchObject({ disponivel: 4, reservado: 1 });
-        expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
-
-        // O grupo entra em atraso (a conta real tem suíte própria:
-        // grupoRepasseAtraso.test.ts; aqui só o efeito dela).
-        const atraso = { atrasado: true, limite_dias: 30, dias: 45, total: 50, total_atrasado: 30, favorecidos: [{ nome: 'Joana', total: 50, atrasado: 30, dias: 45 }] } as any;
-        jest.spyOn(GrupoRepasseService, 'atrasoDoGrupo').mockResolvedValue(atraso);
-        jest.spyOn(GrupoRepasseService, 'gruposEmAtraso').mockResolvedValue(new Set([grupoId]));
-
-        // Vitrine: some. Checkout avulso e do carrinho: recusam com mensagem
-        // para o comprador, sem o valor da dívida. Nada fica reservado.
-        expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(false);
-        // A página pública do grupo sabe que é suspensão, não prateleira vazia.
-        const slug = (await prisma.grupo.findUniqueOrThrow({ where: { id: grupoId }, select: { username_slug: true } })).username_slug!;
-        expect((await GrupoService.getPublicBySlug(slug)).vendas_suspensas).toBe(true);
-        await expect(comprar(comprador2, tipoId, 1, enderecoComprador2)).rejects.toThrow(/suspenso no momento/);
-        await expect(CompraService.createFromCart(comprador2.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], enderecoComprador2, []))
-            .rejects.toThrow(/suspenso no momento/);
-        const erroComprador = await comprar(comprador2, tipoId, 1, enderecoComprador2).catch((e: Error) => e);
-        expect(String(erroComprador.message)).not.toMatch(/R\$/);
-        expect(await contagem(tipoId)).toMatchObject({ disponivel: 4, reservado: 1 });
-
-        // Quem gere o grupo vê quanto e a quem: anunciar e aprovar travam.
-        await expect(anuncioDoGrupo(3, { autor: gerente })).rejects.toThrow(/atrasado há 45 dias: R\$ 30,00/);
-        await ajustarEstoque(id, tipoId, gerente, 10);   // edição segue (e derruba o endosso)
-        expect(await contagem(tipoId)).toMatchObject({ disponivel: 10, reservado: 1 });
-        await expect(ProdutoVendaService.aprovar(criador.id, grupoId, id)).rejects.toThrow(/atrasado há 45 dias/);
-        expect(await naFila(id)).toBe(true);
-
-        // O pedido já feito não é tocado: a gestora ainda confirma o pagamento.
-        await (CompraService as any).markPaidByTxid(pendente.pix.txid, 'E2E-TEST', {});
-        expect(await contagem(tipoId)).toMatchObject({ disponivel: 10, reservado: 0, vendido: 1 });
-
-        // Pagou o atraso: tudo volta.
-        jest.restoreAllMocks();
-        await ProdutoVendaService.aprovar(criador.id, grupoId, id);
-        expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
-        expect((await GrupoService.getPublicBySlug(slug)).vendas_suspensas).toBe(false);
-        await comprar(comprador2, tipoId, 1, enderecoComprador2);
-        expect(await contagem(tipoId)).toMatchObject({ disponivel: 9, reservado: 1, vendido: 1 });
+        const atraso = { atrasado: true, limite_dias: 15, dias: 45, total: 50, total_atrasado: 30, favorecidos: [{ nome: 'Joana', total: 50, atrasado: 30, dias: 45 }] } as any;
+        const conta = jest.spyOn(GrupoRepasseService, 'atrasoDoGrupo').mockResolvedValue(atraso);
+        try {
+            expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
+            await comprar(comprador, tipoId, 1);
+            await CompraService.createFromCart(comprador2.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], enderecoComprador2, []);
+            expect(await contagem(tipoId)).toMatchObject({ disponivel: 3, reservado: 2 });
+            await ajustarEstoque(id, tipoId, gerente, 10);
+            await ProdutoVendaService.aprovar(criador.id, grupoId, id);
+            expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
+            expect(conta).not.toHaveBeenCalled(); // ninguém pergunta pelo atraso para vender
+        } finally { conta.mockRestore(); }
     });
 });

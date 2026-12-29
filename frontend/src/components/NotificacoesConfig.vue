@@ -14,7 +14,7 @@
   <n-card class="perfil-card" size="small" data-test="notificacoes-config">
     <div class="notif-linha">
       <div class="notif-texto">
-        <strong>Notificações neste aparelho</strong>
+        <h3 class="notif-titulo">Notificações neste aparelho</h3>
         <span class="notif-estado" data-test="notificacoes-estado">{{ textoEstado }}</span>
       </div>
       <n-switch
@@ -22,15 +22,20 @@
         :value="estado === 'ligado'"
         :loading="mudando"
         :disabled="mudando"
+        aria-label="Notificações neste aparelho"
         data-test="notificacoes-chave"
         @update:value="mudar"
       />
     </div>
-    <p class="notif-ajuda" data-test="notificacoes-ajuda">{{ textoAjuda }}</p>
+    <AvisoConfiguracao v-if="textoAjuda" tipo="avisos" class="notif-ajuda" data-test="notificacoes-ajuda"
+      :tom="estado === 'ligado' ? 'sucesso' : estado === 'bloqueado' ? 'atencao' : 'info'">
+      {{ textoAjuda }}
+    </AvisoConfiguracao>
   </n-card>
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NCard, NSwitch, useMessage } from 'naive-ui'
 import { ativarPush, desativarPush, pushAtivoNesteAparelho, pushPermissao } from '../utils/push'
@@ -59,10 +64,10 @@ const textoEstado = computed(() => ({
 
 const textoAjuda = computed(() => ({
   carregando: '',
-  ligado: 'Você fica sabendo na hora quando uma compra ou venda sua anda, mesmo com o app fechado. Sem som entre 21h e 7h.',
-  desligado: 'Ative para ficar sabendo na hora quando uma compra ou venda sua anda, mesmo com o app fechado. Os avisos continuam aparecendo no sino.',
-  bloqueado: 'As notificações deste site foram bloqueadas no navegador, e só ele pode liberar: abra as configurações do site no navegador (o cadeado ao lado do endereço) e permita as notificações. Depois volte aqui.',
-  sem_suporte: 'No iPhone, as notificações só funcionam com o app instalado: no Safari, toque em Compartilhar e em "Adicionar à Tela de Início". Se você abriu a Feirinha por dentro de outro app (Instagram, WhatsApp), abra no navegador do celular.',
+  ligado: 'Avisos de compras e vendas mesmo com o app fechado. Sem som das 21h às 7h.',
+  desligado: 'Os avisos de compras e vendas continuam no sino.',
+  bloqueado: 'Abra as configurações do site no navegador e permita as notificações.',
+  sem_suporte: 'Abra a Feirinha no navegador. No iPhone, use o Safari e toque em Compartilhar → Adicionar à Tela de Início.',
 }[estado.value]))
 
 async function mudar(ligar: boolean) {
@@ -102,9 +107,5 @@ async function mudar(ligar: boolean) {
   opacity: 0.8
 
 .notif-ajuda
-  margin: 10px 0 0
-  font-size: 0.85rem
-  line-height: 1.4
-  opacity: 0.8
-  text-align: left
+  margin-top: 12px
 </style>

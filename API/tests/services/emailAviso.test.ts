@@ -49,7 +49,7 @@ describe('EmailAvisoService', () => {
         expect(aviso.url).toMatch(/\/entregador\?aviso=[0-9a-f-]{36}&lente=eu$/);
         expect(aviso.descadastroUrl).toMatch(/\/avisos\/descadastrar\?token=/);
         // A categoria é própria: descadastrar dela não mexe nos e-mails de repasse.
-        expect((await EmailAvisoService.estado(userId)).map((c) => c.categoria).sort()).toEqual(['identidade', 'postagem', 'repasses']);
+        expect((await EmailAvisoService.estado(userId)).map((c) => c.categoria).sort()).toEqual(['identidade', 'notas_atrasadas', 'postagem', 'repasses']);
         await EmailAvisoService.definir(userId, 'identidade', false);
         await NotificacaoService.create({ usuarioId: userId, tipo: 'identidade_rejeitada', titulo: 'Documento não aceito', corpo: 'foto ilegível', refTipo: 'usuario_identidade' });
         await new Promise((r) => setTimeout(r, 50));
@@ -58,6 +58,18 @@ describe('EmailAvisoService', () => {
         await NotificacaoService.create({ usuarioId: userId, tipo: 'identidade_rejeitada', titulo: 'Documento não aceito', corpo: 'foto ilegível', refTipo: 'usuario_identidade' });
         await new Promise((r) => setTimeout(r, 50));
         expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('D178: a nota fiscal atrasada sai por e-mail para quem modera, abrindo a aba Notas fiscais', async () => {
+        const send = jest.spyOn(emailService, 'sendAvisoEmail').mockResolvedValue(undefined);
+        send.mockClear();
+        await NotificacaoService.create({ usuarioId: userId, tipo: 'moderacao_nota_atrasada', titulo: 'Nota fiscal não cadastrada', corpo: 'Uma entrega completou 7 dias sem a nota fiscal exigida. Veja em Notas fiscais.' });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(send).toHaveBeenCalledTimes(1);
+        const [, aviso] = send.mock.calls[0] as any[];
+        expect(aviso.url).toMatch(/\/moderacao\?aba=notas/);
+        // O rodapé diz por que a pessoa recebe: ela cuida da moderação, não "participa de um grupo que vende".
+        expect(aviso).toMatchObject({ categoriaRotulo: 'notas fiscais atrasadas', porque: 'cuida da moderação' });
     });
 
     it('o link do e-mail descadastra a categoria; token adulterado é recusado; religar pela conta volta a enviar', async () => {

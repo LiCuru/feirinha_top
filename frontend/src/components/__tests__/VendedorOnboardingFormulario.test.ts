@@ -32,7 +32,6 @@ const tier = (req: Req = {}, extra: { pix?: boolean; status?: string | null } = 
         solicitacao: extra.status ? { id: 's-1', status: extra.status, submitted_at: '2026-12-13', rejection_reason: null } : null,
     },
     receber: { liberado: false, pix_configurado: extra.pix ?? false },
-    categorias: { sementes_crioulas: false },
 })
 
 /** GET por endereço: o tier e a conta do Melhor Envio. */
@@ -62,12 +61,10 @@ beforeEach(() => {
 })
 
 describe('Quero vender — formulário único', () => {
-    it('há um botão só; os botões "Salvar" de cada campo saíram', async () => {
+    it('um botão grava tudo; não há "Salvar" em cada campo', async () => {
         servidor(tier())
         montar(); await flushPromises()
-        const botoes = [...document.body.querySelectorAll('[data-test="onboarding-form"] button')]
-        expect(botoes).toHaveLength(0)
-        expect(q('[data-test="onboarding-confirmar"]')!.textContent).toContain('Confirmar e enviar para revisão')
+        expect(q('[data-test="onboarding-confirmar"]')!.textContent).toContain('Enviar pedido')
         expect(texto()).not.toContain('Salvar')
     })
 
@@ -132,13 +129,23 @@ describe('Quero vender — formulário único', () => {
         expect(apiMock.post).not.toHaveBeenCalled()
     })
 
-    it('tudo cumprido e pedido na fila: em vez do formulário, a janela curta de "pedido enviado"', async () => {
+    it('tudo cumprido e pedido na fila: a janela curta fecha com Entendi', async () => {
         servidor(tier({ cpf_valido: true, endereco_definido: true, whatsapp_cadastrado: true, entrega_configurada: true }, { pix: true, status: 'pendente' }))
-        montar(); await flushPromises()
+        const w = montar(); await flushPromises()
         expect(q('[data-test="onboarding-confirmar"]')).toBeNull()
         expect(q('[data-test="onboarding-ja-pediu"]')).not.toBeNull()
-        expect(texto()).toContain('Pedido para vender na')
-        expect(texto()).toContain('Aguardando aprovação da moderação')
+        expect(texto()).toContain('Pedido em análise')
+        expect(texto()).toContain('Na fila da moderação')
+        await tocar('[data-test="onboarding-ja-pediu-ok"]')
+        expect(w.findComponent(VendedorOnboarding).emitted('update:show')).toEqual([[false]])
+    })
+
+    it('pedido na fila com dados pendentes: dá para completar o formulário', async () => {
+        servidor(tier({}, { status: 'pendente' }))
+        montar(); await flushPromises()
+        expect(texto()).toContain('Pedido em análise')
+        expect(q('[data-test="onboarding-ja-pediu-ok"]')).toBeNull()
+        expect(q('[data-test="onboarding-confirmar"]')?.textContent?.trim()).toBe('Confirmar')
     })
 
     it('recusa do servidor num campo: para ali, mostra embaixo do campo e não segue', async () => {
@@ -302,5 +309,47 @@ describe('Quero vender — despacho pelo Melhor Envio', () => {
         expect(q('[data-test="onboarding-despacho-aviso"]')!.textContent).toContain('já está conectada')
         await tocar('[data-test="onboarding-confirmar"]')
         expect(apiMock.put).toHaveBeenCalledWith('/auth/profile/entrega', { retirada_local: false, entrega_local_valor: null, envio_correios: true })
+    })
+})
+
+describe('Quero vender — partes que abrem e fecham (2026-12-27)', () => {
+    const secao = (sel: string) => q(sel)!.closest('details') as HTMLDetailsElement
+    const pronto = { nome_preenchido: true, cpf_valido: true, endereco_definido: true, whatsapp_cadastrado: true, entrega_configurada: true }
+
+    it('abre na primeira parte com pendência; as outras ficam recolhidas, mas montadas', async () => {
+        servidor(tier())
+        montar(); await flushPromises()
+        expect(secao('[data-test="onboarding-cpf"]').open).toBe(true)
+        expect(secao('[data-test="onboarding-cep"]').open).toBe(false)
+        expect(secao('[data-test="onboarding-pix"]').open).toBe(false)
+    })
+
+    it('enviar com um erro só: abre a parte dele e diz que o pedido não foi enviado', async () => {
+        servidor(tier({ ...pronto, entrega_configurada: false, aprovado_como_vendedor: false }, { pix: true }))
+        const w = montar(); await flushPromises()
+        const s = (w.findComponent(VendedorOnboarding).vm as any).$.setupState
+        s.docs = [{ imagem_id: 'i-1', descricao: 'rg.jpg', preview: '' }]
+        await flushPromises()
+        expect(secao('[data-test="onboarding-retirada"]').open).toBe(false)
+        await tocar('[data-test="onboarding-confirmar"]')
+        expect(secao('[data-test="onboarding-retirada"]').open).toBe(true)
+        expect(q('[data-test="erro-envio"]')!.textContent).toContain('ainda não foi enviado')
+        await tocar('[data-test="onboarding-retirada"]')
+        expect(q('[data-test="erro-entrega"]')).toBeNull()
+    })
+
+    it('anexa um PDF: vai para a rota privada, mostra o nome e segue no pedido', async () => {
+        servidor(tier(pronto, { pix: true }))
+        apiMock.postForm.mockResolvedValue(ok({ imagem: { id: 'i-pdf' } }, 201))
+        montar(); await flushPromises()
+        const input = q('[data-test="onboarding-doc-arquivo"]') as HTMLInputElement
+        expect(input.accept).toContain('application/pdf')
+        Object.defineProperty(input, 'files', { value: [new File(['%PDF-1.4'], 'cnh.pdf', { type: 'application/pdf' })] })
+        input.dispatchEvent(new Event('change'))
+        await flushPromises()
+        expect(apiMock.postForm.mock.calls[0]![0]).toBe('/auth/vendedor/autorizacao/documento')
+        expect(q('[data-test="doc-previa-sem"]')!.textContent).toContain('cnh.pdf')
+        await tocar('[data-test="onboarding-confirmar"]')
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/vendedor/autorizacao', { documentos: [{ imagem_id: 'i-pdf', descricao: 'cnh.pdf' }], observacao: null })
     })
 })

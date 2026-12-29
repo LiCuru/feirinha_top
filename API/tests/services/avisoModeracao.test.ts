@@ -5,7 +5,6 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoWhatsappService } from '../../src/services/grupo/grupoWhatsappService';
 import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
-import { SementesAutorizacaoService } from '../../src/services/marketplace/sementesAutorizacaoService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
 import { DenunciaService } from '../../src/services/social/denunciaService';
 import { destinosDe } from '../../src/services/marketplace/notificacaoService';
@@ -87,21 +86,15 @@ describe('Aviso à moderação do que chega para conferir (D143)', () => {
         expect(destino.grupo).toBeNull();
     });
 
-    it('pedido de sementes: aviso que abre a aba Autorizações', async () => {
-        await SementesAutorizacaoService.request(pessoa.id, { categoria: 'outro', documentos: [{ imagem_id: await novaImagem(pessoa.id) }] } as any);
-        const [aviso] = await avisos(moderadora.id, 'moderacao_sementes_pedido');
-        expect((await destinoDe(aviso)).url).toBe('/moderacao?aba=autorizacoes');
-    });
-
     it('denúncia de uma conta: aviso sem dizer quem denunciou, quem foi denunciado nem o motivo', async () => {
         await DenunciaService.file(outra.id, 'usuario', pessoa.id, { motivo: 'golpe', detalhe: 'não entregou o pedido' });
         const [aviso] = await avisos(moderadora.id, 'moderacao_denuncia_usuario');
-        expect(aviso.corpo).toBe('Chegou uma denúncia de uma conta. Ela está na fila de Usuários.');
+        expect(aviso.corpo).toBe('Chegou uma denúncia de uma conta. Ela está na fila de Denúncias.');
         expect(`${aviso.titulo} ${aviso.corpo}`).not.toMatch(/golpe|entregou|Pessoa de Teste/);
-        expect((await destinoDe(aviso)).url).toBe('/moderacao?aba=usuarios');
+        expect((await destinoDe(aviso)).url).toBe('/moderacao?aba=denuncias');
     });
 
     it('cada aviso chegou pelo canal em tempo real, que é o que atualiza a tela da Moderação aberta', () => {
-        expect(recebidos).toEqual(['moderacao_identidade_enviada', 'moderacao_grupo_pedido', 'moderacao_sementes_pedido', 'moderacao_denuncia_usuario']);
+        expect(recebidos).toEqual(['moderacao_identidade_enviada', 'moderacao_grupo_pedido', 'moderacao_denuncia_usuario']);
     });
 });

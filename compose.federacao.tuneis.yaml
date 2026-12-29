@@ -23,6 +23,10 @@ services:
       - FEDERACAO_DEV_INSEGURO=false
       - FRONTEND_BASE_URL=${TUNEL_A_APP:?rode pelo scripts/federacao-dev.sh subir --tuneis}
       - DEV_CORS_ALLOW_ORIGINS=${TUNEL_A_APP:?}
+      # Aviso do banco (webhook do Pix): o endereço público da API é o túnel
+      # dela, que muda a cada subida. Só tem efeito na conta que tiver
+      # PIX_BANCO_<n>_WEBHOOK_SEGREDO no API/.env.docker.
+      - PIX_BANCO_WEBHOOK_URL_BASE=${TUNEL_A_API:?}
   frontend:
     environment:
       - VITE_API_URL=${TUNEL_A_API:?}

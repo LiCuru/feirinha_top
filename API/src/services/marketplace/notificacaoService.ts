@@ -21,24 +21,26 @@ const PUSH_TIPOS = new Set([
     'comprovante_recebido', 'comprovante_recusado', 'pagamento_recebido',
     'pedido_pago', 'pedido_separado', 'pedido_conferido', 'pedido_entregue',
     'pedido_revertido', 'pedido_cancelado', 'pedido_reembolsado',
-    // F9: a conta de quem vendeu foi suspensa e o pedido já estava pago.
+    // D178: a conta de quem vendeu foi bloqueada e o pedido já estava pago.
     'vendedor_suspenso',
-    // D103: o grupo foi suspenso / voltou ao ar — quem responde por ele sabe na hora.
-    'grupo_suspenso', 'grupo_reativado',
+    // 2026-12-26: convite para um grupo — só vira acesso quando a pessoa aceita,
+    // então ela precisa saber mesmo com o site fechado. Abre Meus grupos.
+    'grupo_convite',
     // Entrega que não deu certo: quem comprou precisa saber na hora para
     // combinar outra; quem vende, quando foi outra pessoa que tentou.
     'pedido_entrega_falhou', 'entrega_nao_realizada',
     'reembolso_comprovante', 'reembolso_confirmado', 'reembolso_contestado',
     'baixa_lembrete',
     'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado', 'repasse_nao_recebido',
-    // Atraso (> 1 mês sem repassar o quinhão): cobrança à gestora, aviso à
-    // moderação e aviso a quem está esperando o dinheiro (Termos 7.6).
-    'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
+    // Atraso do repasse: aviso a quem paga e a quem espera (Termos 9.7).
+    'repasse_atrasado', 'quinhao_atrasado',
     // 2026-12-23: a conferência da noite achou conta que não fecha (moderação).
     'conferencia_financas',
-    // D53: escada de cobrança à gestora (do vencimento ao bloqueio), aviso ao
+    // 2026-12-26: a ligação de uma conta ao banco mudou no arquivo de ambiente.
+    'pix_banco_ligacao_mudou',
+    // D53: lembretes à gestora (em volta do vencimento), aviso ao
     // produtor no vencimento e lembretes para confirmar o lote.
-    'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
+    'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d',
     'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d', 'repasse_contestar_prazo',
     // D93: mensalidade — a operadora confere o comprovante e acompanha quem
     // vence; o cliente sabe do vencimento, da suspensão e da confirmação.
@@ -52,13 +54,17 @@ const PUSH_TIPOS = new Set([
     'identidade_aprovada', 'identidade_rejeitada',
     // D151: a moderação autorizou a venda (pessoa ou grupo). O tipo é o mesmo
     // da recusa e da revogação, mas só a APROVAÇÃO tem destino (`urlDe`), e
-    // sem destino o push não sai — então só ela chega ao celular.
+    // sem destino o push não sai — então só ela chega ao celular. D163: o
+    // pedido de documento ao grupo também tem destino, e também chega.
     'vendedor_autorizado', 'grupo_vendedor_autorizado',
     // D143: chegou algo para a moderação conferir (pedido de venda, documento
     // de identidade, pedido de sementes, denúncia).
     'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
-    'moderacao_sementes_pedido', 'moderacao_denuncia', 'moderacao_denuncia_usuario',
-    'moderacao_entrega_sem_nota',
+    'moderacao_denuncia', 'moderacao_denuncia_usuario',
+    'moderacao_entrega_sem_nota', 'moderacao_nota_atrasada',
+    // D179: teto de vendas em aberto e "não recebi".
+    'moderacao_pedido_grande', 'moderacao_nao_recebi', 'compra_liberada', 'venda_aguarda_liberacao',
+    'pedido_nao_entregue', 'devolucao_sem_conta',
     // 2026-12-18: nasceu um alerta de segurança crítico ou de aviso (avisoSegurancaService.ts).
     'seguranca_alerta',
     // A04-1 (2026-12-21): a chave Pix de recebimento mudou.
@@ -73,12 +79,14 @@ const PUSH_TIPOS = new Set([
 export const EMAIL_CATEGORIA_POR_TIPO: Record<string, string> = Object.fromEntries(
     [
         'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado', 'repasse_nao_recebido',
-        'repasse_lembrete', 'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
-        'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
+        'repasse_lembrete', 'repasse_atrasado', 'quinhao_atrasado',
+        'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d',
         'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d', 'repasse_contestar_prazo',
     ].map((t) => [t, 'repasses'] as [string, string])
         // D125: o resultado da conferência do documento também vai por e-mail.
-        .concat([['identidade_aprovada', 'identidade'], ['identidade_rejeitada', 'identidade']]),
+        .concat([['identidade_aprovada', 'identidade'], ['identidade_rejeitada', 'identidade']])
+        // D178: nota fiscal atrasada, para quem modera.
+        .concat([['moderacao_nota_atrasada', 'notas_atrasadas']]),
 );
 
 /** Tipos cujo evento o Mercado explica num modal ao abrir o pedido (`&evento=`). */
@@ -114,18 +122,19 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     repasse_vence_em_breve: () => '/repasses?face=grupo',
     repasse_vencido: () => '/repasses?face=grupo',
     repasse_vencido_7d: () => '/repasses?face=grupo',
+    // Saiu na D174; fica o destino dos avisos antigos.
     repasse_bloqueio_proximo: () => '/repasses?face=grupo',
     // Produtor: "Meus repasses", onde vê o quinhão pendente e confirma quando cair.
     quinhao_atrasado: () => '/repasses?face=meus',
     quinhao_vencido: () => '/repasses?face=meus',
-    // Moderação: fila de grupos com repasse atrasado (aviso de plataforma, sem lente).
-    repasse_atraso_moderacao: () => '/moderacao?aba=repasses',
-    // Conferência da noite: sem tela própria; a aba de repasses é a mais próxima.
-    conferencia_financas: () => '/moderacao?aba=repasses',
+    // Conferência da noite: sem tela própria.
+    conferencia_financas: () => '/moderacao',
     // Lembretes sem pedido específico → Vendas feitas.
     nota_lembrete: () => '/mercado?aba=vendas',
     // Avaliação de um anúncio → a página do produto, onde as notas aparecem.
     nova_avaliacao: (id) => (id ? `/produto/${id}` : null),
+    // D171: falta o dia do repasse → a seção Repasse das Configurações do grupo.
+    repasse_cadastro_faltando: (id) => (id ? `/grupos/${id}?repasse=1` : '/grupos'),
     // Convite → Perfil → Meus grupos, onde a seção Convites vive.
     grupo_convite: () => '/grupos',
     // D93 (2026-11-23): avisos da operadora → aba de administração
@@ -145,11 +154,18 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     moderacao_vendedor_pedido: (id) => comPedido('/moderacao?aba=vendedores', id),
     moderacao_grupo_pedido: (id) => comPedido('/moderacao?aba=grupos', id),
     moderacao_identidade_enviada: (id) => comPedido('/moderacao?aba=identidades', id),
-    moderacao_sementes_pedido: () => '/moderacao?aba=autorizacoes',
+    // A fila de sementes saiu (D177); fica o destino dos avisos antigos.
+    moderacao_sementes_pedido: () => '/moderacao',
     moderacao_denuncia: () => '/moderacao?aba=denuncias',
-    moderacao_denuncia_usuario: () => '/moderacao?aba=usuarios',
-    // 2026-12-22: entrega sem a nota exigida → o cartão fica na fila de Usuários.
-    moderacao_entrega_sem_nota: () => '/moderacao?aba=usuarios',
+    moderacao_denuncia_usuario: () => '/moderacao?aba=denuncias',
+    // D178: a parte fiscal tem aba própria (o primeiro tipo é o dos avisos antigos).
+    moderacao_entrega_sem_nota: () => '/moderacao?aba=notas',
+    moderacao_nota_atrasada: () => '/moderacao?aba=notas',
+    // D179: teto de vendas pagas e ainda não entregues.
+    moderacao_pedido_grande: () => '/moderacao?aba=abertas',
+    moderacao_nao_recebi: () => '/moderacao?aba=abertas',
+    compra_liberada: () => '/mercado?carrinho=1',
+    venda_aguarda_liberacao: () => '/mercado?aba=vendas',
     // Alerta de segurança → a aba Segurança (abre em Alertas).
     seguranca_alerta: () => '/seguranca',
     chave_pix_alterada: () => '/perfil',
@@ -176,7 +192,9 @@ const TIPOS_SEMPRE_PESSOAIS: ReadonlySet<string> = new Set([
     'vendedor_documento_enviado', 'cpf_correcao_pedida',
     'moderacao_vendedor_pedido', 'moderacao_grupo_pedido', 'moderacao_identidade_enviada',
     'moderacao_sementes_pedido', 'moderacao_denuncia', 'moderacao_denuncia_usuario',
-    'moderacao_entrega_sem_nota',
+    'moderacao_entrega_sem_nota', 'moderacao_nota_atrasada', 'moderacao_pedido_grande', 'moderacao_nao_recebi',
+    // D179: o carrinho é da pessoa.
+    'compra_liberada',
     // A aba Segurança também não existe sob lente de grupo.
     'seguranca_alerta',
 ]);
@@ -198,6 +216,10 @@ function comAviso(url: string, id: string | undefined): string {
 
 /** Quem emite a aprovação de venda carimba `dados.evento = 'aprovada'`. */
 export const EVENTO_APROVADA = 'aprovada';
+/** A revogação foi revertida: a pessoa ou o grupo volta a vender. */
+export const EVENTO_REATIVADA = 'reativada';
+/** D163: o pedido de documento ao GRUPO carimba `dados.evento = 'documento_pedido'`. */
+export const EVENTO_DOCUMENTO_PEDIDO = 'documento_pedido';
 
 /**
  * Para onde o CLIQUE leva (sino e push), sem a lente — quem a carimba é
@@ -208,17 +230,25 @@ export const EVENTO_APROVADA = 'aprovada';
  */
 function urlDe(n: { id?: string; tipo: string; ref_tipo: string | null; ref_id: string | null; dados?: any }, lado: Lado): string | null {
     // D151: aprovações abrem com o modal (ver `comAviso`). A identidade segue
-    // caindo na página do documento; a venda, na abertura do app, já na lente
-    // do grupo quando a autorização é do grupo.
+    // caindo na página do documento; a venda, em Vendas (2026-12-27, pedido
+    // dela), na lente da pessoa ou na do grupo que foi autorizado.
     if (n.tipo === 'identidade_aprovada') return comAviso('/entregador', n.id);
     if (n.tipo === 'vendedor_autorizado' && n.dados?.evento === EVENTO_APROVADA) {
-        return comAviso('/mercado?aba=inicio', n.id);
+        return comAviso('/mercado?aba=vendas', n.id);
     }
-    // 2026-12-20 (pedido dela): a venda do GRUPO aprovada abre direto o
-    // "Anunciar produto" na lente do grupo (`anunciar=novo` = formulário vazio;
-    // o Mercado confere o que ainda falta ao grupo antes de abrir).
     if (n.tipo === 'grupo_vendedor_autorizado' && n.dados?.evento === EVENTO_APROVADA) {
-        return comAviso('/mercado?anunciar=novo', n.id);
+        return comAviso('/mercado?aba=vendas', n.id);
+    }
+    // Autorização devolvida depois de uma revogação: também é aprovação.
+    if ((n.tipo === 'vendedor_autorizado' || n.tipo === 'grupo_vendedor_autorizado') && n.dados?.evento === EVENTO_REATIVADA) {
+        return '/mercado?aba=vendas';
+    }
+    // D163 (2026-12-24, pedido dela): a moderação pediu um documento ao GRUPO.
+    // Mesmo endereço do pedido feito à pessoa (`vendedor_documento_pedido`);
+    // a lente do grupo, carimbada no aviso, faz o Mercado abrir o "Vender pelo
+    // grupo" em vez do "Quero vender".
+    if (n.tipo === 'grupo_vendedor_autorizado' && n.dados?.evento === EVENTO_DOCUMENTO_PEDIDO) {
+        return '/mercado?vender=1';
     }
     const porTipo = URL_POR_TIPO[n.tipo];
     if (porTipo) return porTipo(n.ref_id);

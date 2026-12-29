@@ -91,7 +91,9 @@
         </template>
       <template v-if="c.pix">
       <!-- D123: cobrança no banco do grupo — o pagamento é conferido
-           sozinho. O comprovante continua aceito como reserva. -->
+           sozinho. 2026-12-26, a pedido dela: com o Pix conferido pelo
+           banco, esta janela não mostra "Anexar comprovante" nem
+           "WhatsApp"; os dois ficam só no Pix com comprovante. -->
       <p v-if="c.pix.confirmacao_automatica && c.pix.status !== 'paid'" class="modal-sub pix-auto-aviso" data-test="pix-auto-aviso">
         Este Pix é conferido direto no banco de quem vende. Pague pelo QR ou pelo código abaixo (não digite a chave à mão): o pedido é confirmado sozinho em até um minuto, sem precisar enviar comprovante.
       </p>
@@ -117,6 +119,7 @@
         :pago="c.pix?.status === 'paid'"
       />
       <input
+        v-if="!c.pix.confirmacao_automatica"
         :id="'comprovante-' + c.id"
         type="file"
         accept="image/*,application/pdf"
@@ -125,8 +128,9 @@
       />
       <n-space class="pix-anexar" justify="center">
         <n-button
-          v-if="pagamentoManual && c.pix?.status !== 'paid'"
+          v-if="pagamentoManual && !c.pix.confirmacao_automatica && c.pix?.status !== 'paid'"
           size="small"
+          data-test="pix-anexar-comprovante"
           :type="c.pix?.comprovante ? 'default' : 'primary'"
           tag="label"
           :for="'comprovante-' + c.id"
@@ -136,8 +140,9 @@
           📎 {{ c.pix?.comprovante ? 'Trocar comprovante' : 'Anexar comprovante' }}
         </n-button>
         <n-button
-          v-if="pagamentoManual && c.pix?.status !== 'paid' && waComprovanteLink(c)"
+          v-if="pagamentoManual && !c.pix.confirmacao_automatica && c.pix?.status !== 'paid' && waComprovanteLink(c)"
           size="small"
+          data-test="pix-whatsapp-comprovante"
           tertiary
           tag="a"
           :href="waComprovanteLink(c)!"
@@ -162,14 +167,16 @@
     push) não teria o que fazer aqui. O pedido de permissão sai do toque
     no botão, nunca sozinho. Back do celular fecha pelo useBackButtonClose.
   -->
-  <n-modal :mask-closable="false" v-model:show="showAtivarNotificacoes" preset="card" title="Ative as notificações" header-style="text-align: center;" style="width: 92vw; max-width: 460px;" data-test="modal-ativar-notificacoes">
-    <p class="modal-sub" style="margin: 35px 0; text-align: center;" data-test="ativar-notificacoes-texto">
-      Fique sabendo quando sua compra foi reconhecida, separada, conferida e entregue
+  <n-modal :mask-closable="false" v-model:show="showAtivarNotificacoes" preset="card" title="Receber avisos do pedido?" style="width: min(440px, 94vw);" data-test="modal-ativar-notificacoes">
+    <p class="texto-confirmacao" data-test="ativar-notificacoes-texto">
+      Você recebe um aviso a cada etapa, da confirmação do pagamento até a entrega.
     </p>
-    <n-space justify="space-around">
-      <n-button type="error" ghost :disabled="ativandoPush" data-test="ativar-notificacoes-agora-nao" @click="recusarNotificacoesDoModal">Agora não</n-button>
-      <n-button type="info" ghost :loading="ativandoPush" data-test="ativar-notificacoes-ativar" @click="ativarNotificacoesDoModal">Ativar notificações</n-button>
-    </n-space>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="ativandoPush" data-test="ativar-notificacoes-agora-nao" @click="recusarNotificacoesDoModal">Agora não</n-button>
+        <n-button type="primary" :loading="ativandoPush" data-test="ativar-notificacoes-ativar" @click="ativarNotificacoesDoModal">Ativar notificações</n-button>
+      </div>
+    </template>
   </n-modal>
 </template>
 

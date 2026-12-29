@@ -4,7 +4,7 @@
 -->
 <template>
   <!-- ══════════════ ENTREGAS — fila de hand-off ══════════════ -->
-  <div class="painel-venda">
+  <div class="painel-venda painel-pedidos">
     <!-- Level = best of the three entrega_* grants (produtos/gerenciar
          short-circuits, same as the server). No grant at all → the red
          "Você não tem acesso" badge, like the other locked surfaces. -->
@@ -15,41 +15,28 @@
          grant, and "Pedir acesso" — in place of the queue. -->
     <GrupoAcessoPainel v-if="semAcessoEntregas" funcionalidade="entregas" />
     <template v-else>
-    <!-- Quantas ainda faltam sair — o número que a pessoa da entrega
-         abre esta aba para ver. Sempre o total pendente, não o filtro
-         ativo (os chips abaixo já mostram a conta por método). -->
-    <div class="entregas-contador">
-      <strong>{{ entregas.length }}</strong>
-      {{ entregas.length === 1 ? 'entrega pendente' : 'entregas pendentes' }}
+    <div class="ferramentas">
+      <PeriodoPedidos
+        v-model:inicio="entregasFromDate" v-model:fim="entregasToDate" :preset="entregasPreset"
+        @aplicar="aplicarEntregasPreset" @mudar-data="onEntregasDateChange"
+      />
+      <BuscaPedidos v-model="buscaEntregas" placeholder="Cliente, produto ou endereço" />
+      <FiltroEtapa v-model="entregasEtapaFiltro" :opcoes="entregasEtapaOptions" />
+      <FiltroEntregas v-model="entregasFiltro" :opcoes="entregasFilterOptions" />
     </div>
-    <!-- Aviso sem trava (2026-09-26): pedidos com nota exigida e ainda
-         não anexada ficam NA fila e podem ser baixados; a linha só
-         lembra que a lei exige a nota — anexa-se aqui na baixa ou em
-         Vendas feitas. -->
-    <div v-if="entregasAguardandoNota > 0" class="pedido-sub" style="text-align: center; margin-bottom: 10px;">
-      🧾 {{ entregasAguardandoNota }} pedido{{ entregasAguardandoNota === 1 ? '' : 's' }} com nota fiscal exigida e ainda não anexada — anexe em <strong>Vendas feitas</strong>.
+    <div v-if="!loadingEntregas" class="linha-resumo">
+      <strong role="status">{{ entregasFiltradas.length }} {{ entregasFiltradas.length === 1 ? 'pendente' : 'pendentes' }}</strong>
+      <button v-if="temFiltro" type="button" class="atalho" @click="verTodas">
+        Ver todas ({{ entregas.length }})
+      </button>
     </div>
-
-    <!-- Mesmo idioma dos chips de status de Vendas feitas: um chip por
-         método de entrega, com a contagem, "Todas" limpa o filtro. -->
-    <div class="status-filter-row">
-      <n-tag
-        v-for="opt in entregasFilterOptions"
-        :key="opt.value ?? 'all'"
-        :checked="entregasFiltro === opt.value"
-        checkable
-        round
-        size="small"
-        @update:checked="(v: boolean) => entregasFiltro = v ? opt.value : null"
-      >
-        {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
-      </n-tag>
+    <div v-if="entregasAguardandoNota > 0" class="aviso-nota">
+      {{ entregasAguardandoNota }} {{ entregasAguardandoNota === 1 ? 'pedido da fila precisa' : 'pedidos da fila precisam' }} de nota fiscal.
+      <template v-if="!semAcessoProdutos">Anexe em <strong>Vendas</strong>.</template>
     </div>
-
     <n-spin v-if="loadingEntregas" />
-    <n-empty
-      v-else-if="entregasFiltradas.length === 0"
-      :description="entregasFiltro ? 'Nenhuma entrega pendente desse tipo' : 'Nenhuma entrega pendente'"
+    <n-empty v-else-if="!entregasFiltradas.length"
+      :description="temFiltro ? 'Nenhuma entrega com esses filtros.' : 'Nenhuma entrega pendente.'"
     />
     <div v-else class="lista">
       <!-- Mesmo desenho do Histórico de entregas (2026-11-19): uma
@@ -67,21 +54,25 @@
         >
           <n-collapse-item v-for="e in entregasFiltradas" :key="e.id" :name="e.id" data-test="entrega-pendente-gaveta">
             <template #header>
-              <div class="proc-header">
+              <button type="button" class="proc-header" :aria-expanded="entregasPendentesAbertas.includes(e.id)">
                 <span class="proc-badge" :class="'metodo-' + (e.frete_metodo ?? 'outro')">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</span>
                 <span class="proc-rotulo">{{ nomeUser(e.comprador) }}</span>
-                <span class="proc-data">pedido de {{ formatData(e.criado_em) }}</span>
+                <span class="proc-data" data-test="entrega-estado">{{ ESTADO[e.status] ?? e.status }} em {{ formatDataHora(e.estado_em ?? e.criado_em) }} · {{ e.itens_count }} {{ e.itens_count === 1 ? 'item' : 'itens' }}</span>
+                <span v-if="e.nota_fiscal?.exigida && !e.nota_fiscal.anexada" class="atencao">Falta nota fiscal</span>
+                <span v-if="precisaEtiqueta(e) && podeEntregarMetodo('correios')" class="atencao">
+                  {{ e.melhor_envio ? 'Falta gerar etiqueta' : 'Reconecte o Melhor Envio' }}
+                </span>
                 <!-- Fechada, a gaveta já avisa que alguém tentou e não deu. -->
                 <span v-if="e.tentativas?.length" class="proc-data entrega-tentativas" data-test="entrega-tentativas-resumo">
                   ⚠️ {{ e.tentativas.length === 1 ? '1 tentativa sem sucesso' : `${e.tentativas.length} tentativas sem sucesso` }}
                 </span>
-              </div>
+              </button>
             </template>
             <template #header-extra>
               <!-- O frete que o comprador pagou por esta entrega;
                    retirada não tem frete. -->
-              <strong v-if="e.frete_metodo !== 'retirada' && e.frete_valor != null" class="proc-total">{{ formatBRL(e.frete_valor) }}</strong>
-              <span v-else class="proc-total proc-sem-valor">sem frete</span>
+              <strong v-if="e.frete_metodo !== 'retirada' && e.frete_valor != null" class="proc-total"><small>Frete</small>{{ formatBRL(e.frete_valor) }}</strong>
+              <span v-else class="proc-total proc-sem-valor">{{ e.frete_metodo === 'retirada' ? 'Sem frete' : 'Sem valor informado' }}</span>
             </template>
 
             <!-- Corpo no desenho do card de Minhas compras (2026-11-23):
@@ -89,8 +80,6 @@
                  lista (nome em cima, quantidade embaixo); foto da
                  conferência com as linhas rótulo/valor. -->
             <div class="entrega-info entrega-detalhe compra-detalhe" data-test="entrega-pendente-detalhe">
-              <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tipo de entrega</div>
-              <div class="pedido-sub">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</div>
 
               <!-- Retirada: o comprador vem buscar, então o endereço dele
                    não diz nada a quem entrega — some do card. -->
@@ -295,7 +284,12 @@
 </template>
 
 <script setup lang="ts">
-import { NTag } from 'naive-ui'
+import { computed } from 'vue'
+import './pedidosVendedor.sass'
+import BuscaPedidos from './BuscaPedidos.vue'
+import FiltroEntregas from './FiltroEntregas.vue'
+import FiltroEtapa from './FiltroEtapa.vue'
+import PeriodoPedidos from './PeriodoPedidos.vue'
 import { motoboy as motoboyLigado } from '../../utils/recursos'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import AcessoTag from '../../components/AcessoTag.vue'
@@ -310,10 +304,20 @@ import { formatBRL, formatData, formatDataHora, nomeUser } from './useMercadoBas
 import { metodoIcone, metodoLabel, podeEntregarMetodo, precisaEtiqueta } from './useMercadoEntregas'
 
 const {
-  checkoutPendente, conversarEntrega, entregas, entregasAguardandoNota, entregasFilterOptions,
+  aplicarEntregasPreset, entregasEtapaFiltro, entregasEtapaOptions, entregasFromDate, entregasPreset, entregasToDate, onEntregasDateChange,
+  buscaEntregas, checkoutPendente, conversarEntrega, entregas, entregasAguardandoNota, entregasFilterOptions,
   entregasFiltradas, entregasFiltro, entregasPendentesAbertas, estiloItemClicavel, estiloItemSeparar,
-  loadingEntregas, nivelEntregas, pedirCheckout, pedirNaoEntregue, reembolsarEntrega, router, semAcessoEntregas,
+  loadingEntregas, nivelEntregas, pedirCheckout, pedirNaoEntregue, reembolsarEntrega, router, semAcessoEntregas, semAcessoProdutos,
 } = useMercadoCtx()
+
+const ESTADO: Record<string, string> = { pago: 'Pagamento confirmado', separado: 'Separado', conferido: 'Conferido' }
+const temFiltro = computed(() => !!buscaEntregas.value || !!entregasFiltro.value || !!entregasEtapaFiltro.value || entregasPreset.value !== 'all')
+function verTodas() {
+  buscaEntregas.value = ''
+  entregasFiltro.value = null
+  entregasEtapaFiltro.value = null
+  aplicarEntregasPreset('all')
+}
 </script>
 
 <style scoped lang="sass">
@@ -433,18 +437,6 @@ const {
   .batch-item-qtd
     font-size: 0.85rem
 
-// Status filter chips above the vendas list. `flex-wrap` so the row
-// breaks cleanly on a phone (we have 8 chips, more than fit on one line).
-.status-filter-row
-  display: flex
-  flex-wrap: wrap
-  gap: 6px
-  margin-bottom: 12px
-
-.status-filter-count
-  opacity: 0.65
-  margin-left: 2px
-
 .conferencia-foto-dados
   margin: 0 0 6px 8px
   padding: 0
@@ -489,64 +481,6 @@ const {
   flex-direction: column
   gap: 2px
   font-size: 0.8rem
-
-.entregas-contador
-  text-align: center
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.75)
-  margin: 2px 0 10px
-  strong
-    font-size: 1.35rem
-    margin-right: 5px
-    color: rgba(255, 255, 255, 0.95)
-  // Os dois totais de saída — repasse aos entregadores e postagem dos
-  // Correios — usam o mesmo vermelho do valor por entregador
-  // (`.entregador-valor`), para que o dinheiro que sai leia junto.
-  strong.entregador-valor-total,
-  strong.correios-valor-total
-    color: #e88c8c
-
-.entrega-detalhe strong.valor-saida,
-
-.entregas-gavetas strong.valor-saida
-  color: #e88c8c
-
-.entrega-info
-  flex: 1
-  min-width: 0
-
-// Card do histórico: títulos E conteúdo dos blocos centrados (tipo, valor,
-// endereço, rastreio, histórico, comprovante). A lista de itens mantém o
-// alinhamento próprio (nome à esquerda, quantidade à direita).
-.entrega-card .entrega-info
-  text-align: center
-
-// 30px de ar acima de cada título de bloco (pedido da operadora, 2026-10-12).
-.entrega-card .entrega-titulo
-  margin-top: 30px
-
-// As gavetas de entrega dentro do card — mesma receita dos gastos e ganhos
-// de Finanças (GastosResumo: .proc-header / .proc-badge / .proc-total).
-.entregas-gavetas
-  padding: 0 12px 12px
-  border-top: 1px solid rgba(255, 255, 255, 0.08)
-  :deep(.n-collapse-item)
-    margin-left: 0
-  :deep(.n-collapse-item .n-collapse-item__header)
-    padding-top: 10px
-  :deep(.n-collapse-item__content-inner)
-    padding-top: 0
-  // 2026-11-29: a divisória fica no TOPO de cada gaveta (a do Naive, do
-  // segundo item em diante; a do primeiro é o border-top deste bloco). A
-  // linha que fechava a lista embaixo da última gaveta saiu — mesmo ajuste
-  // dos detalhes de Finanças (GastosResumo).
-
-// Na fila de Entregas pendentes as gavetas são o card inteiro (não há o
-// cabeçalho do entregador em cima): sem a linha divisória do topo.
-.entregas-gavetas--fila
-  border-top: none
-  padding-top: 2px
-
 // Botões do fim da gaveta da fila: centrados, lado a lado, quebram no celular.
 .entrega-fila-botoes
   display: flex
@@ -568,7 +502,7 @@ const {
     flex: 1 1 0
     min-width: 0
     height: auto
-    min-height: 28px
+    min-height: 44px
     padding-top: 6px
     padding-bottom: 6px
     white-space: normal
@@ -585,84 +519,20 @@ const {
   :deep(.n-button:only-child)
     flex: 0 1 auto
 
-.venda-detalhe
-  > .pedido-sub-titulo
-    text-align: center
-    margin-top: 30px
-  > .pedido-sub-titulo + .pedido-sub
-    text-align: center
-  > .rastreio-linha
-    justify-content: center
-
-// Minhas compras: títulos de bloco ("Endereço de entrega", "Itens do pedido",
-// "Foto do pedido na conferência"…) do mesmo tamanho dos do modal Pagamento
-// PIX (`.checkout-bloco-titulo`), a pedido (2026-11-23). O card de Vendas
-// feitas usa a mesma classe desde o mesmo dia: os dois cards têm um desenho só.
-.compra-detalhe .pedido-sub-titulo
-  font-size: 1.36rem
-
-// O título dos comprovantes ("Pagamento", "Correios", "Reembolso") vive
-// dentro do ComprovantesPix (estilo scoped de lá), por isso o :deep. Mesmo
-// desenho dos outros títulos de bloco: tamanho, cor e 30px de ar acima.
-.compra-detalhe :deep(.cp-titulo)
-  font-size: 1.36rem
-  color: rgba(255, 255, 255, 0.82)
-  margin-top: 30px
-
-// "Código Pix e QR Code usados neste pagamento": 50px de ar acima e 30px
-// abaixo (a pedido, 2026-11-23) — os 30px de baixo coincidem com o ar do
-// título "Pagamento" que vem em seguida.
-.compra-detalhe :deep(.pix-usado)
-  margin: 50px 0 30px
-
-.proc-header
-  display: flex
-  flex-direction: column
-  align-items: flex-start
-  gap: 3px
-  text-align: left
-
-.proc-badge
-  align-self: flex-start
-  font-size: 0.72em
-  padding: 1px 7px
+.aviso-nota
+  margin-bottom: 12px
   border-radius: 10px
-  background: rgba(255, 255, 255, 0.1)
-  white-space: nowrap
-  &.metodo-local
-    background: rgba(91, 141, 239, 0.3)
-  &.metodo-correios
-    background: rgba(232, 162, 74, 0.3)
-  &.metodo-retirada
-    background: rgba(99, 226, 183, 0.3)
+  background: #ffca7612
+  padding: 10px 12px
+  font-size: .85rem
+  color: #ffda9f
 
-.proc-rotulo
+.proc-header .atencao, .proc-header .entrega-tentativas
+  color: #ffca76
+  font-size: .8rem
   font-weight: 600
 
-.proc-data
-  opacity: 0.55
-  font-size: 0.82em
-
-.proc-total
-  font-variant-numeric: tabular-nums
-  white-space: nowrap
-
-.proc-sem-valor
-  font-size: 0.8em
-  opacity: 0.5
-
-// O corpo da gaveta: os mesmos blocos centrados do card antigo do histórico.
-.entrega-detalhe
-  text-align: center
-  .entrega-titulo
-    margin-top: 30px
-  // Listas (itens, valores) e linhas rótulo/valor no desenho do card da
-  // compra (2026-11-23): alinhadas à esquerda, valor à direita.
-  .batch-itens,
-  .conferencia-foto-dados
-    text-align: left
-  .pedido-topo
-    justify-content: center
-  .entrega-centro
-    text-align: center
+.entrega-fila-acoes + .entrega-fila-botoes
+  border-top: 1px solid var(--janela-borda)
+  padding-top: 16px
 </style>

@@ -175,7 +175,7 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | `/auth/gastos/*` | 20 | Unified financial ledger: `atividade_financeira`, `atividade_avulsa`, hours (`trabalho_registro`) |
 | `/auth/profile/*` · `/auth/perfil/*` | 19 · 2 | Profile sub-resources; cadastro fiscal |
 | `/auth/zarc/*` · `/auth/clima/*` · `/auth/geo/*` · `/auth/localizacoes/*` · `/auth/previsao-tempo` | 10+ | ZARC planting risk (reads the ZARC catalog directly; the species table left on 2026-11-05, D85), climate/soil lookups |
-| `/auth/vendedor/*` · `/auth/vendedores/*` · `/auth/grupo-vendedor/*` · `/auth/sementes/*` | 10 · 3 · 5 · 8 | Seller onboarding/authorization (user and group), seed (crioula) compliance flag |
+| `/auth/vendedor/*` · `/auth/vendedores/*` · `/auth/grupo-vendedor/*` | 10 · 3 · 5 | Seller onboarding/authorization (user and group) |
 | `/auth/financeiro/*` · `/auth/repasses-lote/*` · `/auth/assinatura/*` · `/auth/pagamento/*` | 9 · 6 · 4 · 3 | Platform finance view, group payout batches (`repasse`), seller subscription, Pix QR |
 | `/auth/carrinho/*` · `/auth/notificacoes/*` · `/auth/push/*` · `/auth/avaliacoes` · `/auth/denuncias/*` | 4 · 4 · 3 · 1 · 2 | Cart, notifications, web push subscriptions, reviews, reports (chat removido em 2026-10-11: conversa do pedido vai pelo WhatsApp) |
 | `/auth/moderacao/*` · `/auth/identidade/*` | 5 · 2 | Moderation queue (users, listings, identity documents); identity upload for the group lens |
@@ -255,7 +255,7 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 | `Grupo` (+ `GrupoNome`, `GrupoUsernameSlug`, `GrupoBio`, `GrupoEndereco`, `GrupoImagem`, `GrupoWhatsapp`, `GrupoSocialProfile`) | Group profile and sub-resources |
 | `GrupoUsuarioFuncionalidadeAcesso` | Per-user grants inside a group (the "lens" permissions) |
 | `GrupoPessoa` / `GrupoPessoaPixHistorico` | People of the group **without an account** (D42), with Pix history |
-| `GrupoVendedorAutorizacao`, `UsuarioVendedorAutorizacao`, `UsuarioSementesAutorizacao` (+ `*Evento`) | Seller onboarding / crioula-seed compliance |
+| `GrupoVendedorAutorizacao`, `UsuarioVendedorAutorizacao`, `UsuarioSementesAutorizacao` (+ `*Evento`) | Seller onboarding (`UsuarioSementesAutorizacao*`: history only since D177) |
 | `GrupoCommission` / `UsuarioCommission` | Group share of a sale and the seller's own share history (no platform fee, no subscription since D78) |
 
 ### Production

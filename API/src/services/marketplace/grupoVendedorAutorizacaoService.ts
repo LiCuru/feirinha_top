@@ -3,7 +3,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, isValidCpf, origemDoDono, municipioResolvivel, estadoDaEntrega } from './marketplaceUtils';
 import { GrupoRepasseService } from './grupoRepasseService';
-import { NotificacaoService } from './notificacaoService';
+import { NotificacaoService, EVENTO_DOCUMENTO_PEDIDO, EVENTO_REATIVADA } from './notificacaoService';
 import { VendedorAutorizacaoService, moderadores, nomeAtual } from './vendedorAutorizacaoService';
 import { avisarModeracao } from '../security/avisoModeracaoService';
 import { ImageService } from '../content/imageService';
@@ -276,6 +276,20 @@ export class GrupoVendedorAutorizacaoService {
         return ultima?.status === 'aprovada';
     }
 
+    /**
+     * D173 (2026-12-27): o próprio grupo parou de vender? A autorização da
+     * moderação continua valendo; quem administra liga de novo sem outro pedido.
+     */
+    static async vendaDesligada(grupoId: string): Promise<boolean> {
+        const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { is_vendedor: true } });
+        return !!g && !g.is_vendedor && (await this.isApproved(grupoId));
+    }
+
+    static async exigirVendaLigada(grupoId: string): Promise<void> {
+        if (!(await this.vendaDesligada(grupoId))) return;
+        throw new ForbiddenError('O grupo parou de vender. Para voltar, ligue "Vender pelo grupo" em Configurações do grupo → Pix e vendas.');
+    }
+
     /** Status corrente (última solicitação) — alimenta a tela do grupo. */
     static async statusDoGrupo(grupoId: string, viewerId: string) {
         // Members only — the review trail (who asked, rejection reasons) is the
@@ -366,12 +380,27 @@ export class GrupoVendedorAutorizacaoService {
         await avisarModeracao({
             tipo: 'moderacao_grupo_pedido',
             titulo: 'Novo pedido de venda por grupo',
-            corpo: `O grupo ${grupoRef?.nome ?? 'sem nome'} pediu para vender na feirinha. O pedido está na fila de Grupos.`,
+            corpo: `O grupo ${grupoRef?.nome ?? 'sem nome'} pediu para vender na feirinha. O pedido está na fila de Grupos vendedores.`,
             refTipo: 'grupo_vendedor_autorizacao',
             refId: row.id,
             createdBy: userId,
         });
         return (await hydrate([row]))[0];
+    }
+
+    /**
+     * Aprovação e pedido de documento vão a todas as gestoras do grupo
+     * (2026-12-27; antes só a quem fez o pedido): qualquer uma pode enviar o
+     * documento e começar a vender. Sem gestora viva, a quem pediu.
+     */
+    private static async avisarGestoras(
+        pedido: { grupo_id: string; requested_by: string },
+        aviso: Omit<Parameters<typeof NotificacaoService.emit>[0], 'usuarioId' | 'grupoId'>,
+    ): Promise<void> {
+        const gestoras = await GrupoAuthService.gestores(pedido.grupo_id);
+        for (const usuarioId of gestoras.length ? gestoras : [pedido.requested_by]) {
+            await NotificacaoService.emit({ ...aviso, usuarioId, grupoId: pedido.grupo_id });
+        }
     }
 
     /** Uma solicitação de grupo, com tudo o que a moderação vê ao abrir o cartão (D140). */
@@ -422,8 +451,7 @@ export class GrupoVendedorAutorizacaoService {
         // An authorized grupo IS a seller: keep the self-declared profile flag
         // in step, so "Não vendedor" can never sit next to "autorizado a vender".
         await prisma.grupo.update({ where: { id: existing.grupo_id }, data: { is_vendedor: true } });
-        await NotificacaoService.emit({
-            usuarioId: existing.requested_by,
+        await this.avisarGestoras(existing, {
             tipo: 'grupo_vendedor_autorizado',
             titulo: 'Venda pelo grupo aprovada',
             corpo: 'O grupo já pode publicar anúncios na feirinha. Configure a chave Pix do grupo para receber pagamentos.',
@@ -431,7 +459,6 @@ export class GrupoVendedorAutorizacaoService {
             refId: id,
             // D151: marca a aprovação — é o que dá destino (e push) a este aviso.
             dados: { evento: 'aprovada' },
-            grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
@@ -491,14 +518,15 @@ export class GrupoVendedorAutorizacaoService {
             },
         });
         await registrarEvento(id, 'documento_pedido', moderatorId, `${doc}: ${msg}`);
-        await NotificacaoService.emit({
-            usuarioId: existing.requested_by,
+        await this.avisarGestoras(existing, {
             tipo: 'grupo_vendedor_autorizado',
             titulo: `A moderação pediu um documento do grupo: ${doc}`,
-            corpo: `${msg} Envie a foto do documento em "Vender pelo grupo".`,
+            corpo: `${msg} Envie a foto ou o PDF do documento em "Vender pelo grupo".`,
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
-            grupoId: existing.grupo_id,
+            // D163: marca o pedido de documento — dá destino (e push) ao aviso:
+            // o toque abre o "Vender pelo grupo", onde se envia a foto.
+            dados: { evento: EVENTO_DOCUMENTO_PEDIDO },
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
@@ -512,7 +540,7 @@ export class GrupoVendedorAutorizacaoService {
     static async enviarDocumentoPedido(id: string, userId: string, imagens: string | string[]) {
         // D146: um documento pode ter mais de uma foto.
         const imagemIds = [...new Set(Array.isArray(imagens) ? imagens : [imagens])];
-        if (imagemIds.length === 0) throw new ValidationError('Envie ao menos uma foto do documento');
+        if (imagemIds.length === 0) throw new ValidationError('Envie ao menos uma foto ou um PDF do documento');
         const existing = await prisma.grupoVendedorAutorizacao.findUnique({
             where: { id },
             select: { id: true, grupo_id: true, status: true, documento_pedido: true },
@@ -595,6 +623,10 @@ export class GrupoVendedorAutorizacaoService {
                 data: pausados.map((p) => ({ produto_id: p.id, tipo: 'desativado', detalhe: 'autorização de venda do grupo revogada', created_by: moderatorId })),
             });
         }
+        // D178: e cancela os pedidos sem pagamento do grupo.
+        // Require tardio: os serviços de pedido importam este.
+        const { CompraService } = require('./compraService') as typeof import('./compraService');
+        const vendas = await CompraService.encerrarVendas({ grupo_vendedor_id: existing.grupo_id }, moderatorId);
         await NotificacaoService.emit({
             usuarioId: existing.requested_by,
             tipo: 'grupo_vendedor_autorizado',
@@ -605,7 +637,8 @@ export class GrupoVendedorAutorizacaoService {
             grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });
-        return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
+        const [linha] = await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]);
+        return { ...(linha as any), pedidos_cancelados: vendas.cancelados };
     }
 
     /**
@@ -635,14 +668,13 @@ export class GrupoVendedorAutorizacaoService {
         });
         await registrarEvento(id, 'reativada', moderatorId, trimmed);
         await prisma.grupo.update({ where: { id: existing.grupo_id }, data: { is_vendedor: true } });
-        await NotificacaoService.emit({
-            usuarioId: existing.requested_by,
+        await this.avisarGestoras(existing, {
             tipo: 'grupo_vendedor_autorizado',
             titulo: 'A autorização de venda do grupo foi restabelecida',
             corpo: `A revogação foi revertida pela moderação: ${trimmed}. O grupo já pode publicar anúncios de novo.`,
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
-            grupoId: existing.grupo_id,
+            dados: { evento: EVENTO_REATIVADA },
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];

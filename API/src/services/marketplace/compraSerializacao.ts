@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { situacaoNaoRecebi } from './tetoVendasService';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '../../middleware/errorHandler';
@@ -17,7 +18,6 @@ import { GrupoRepasseService } from './grupoRepasseService';
 import { SpacesService } from '../infra/spacesService';
 import { ImageService } from '../content/imageService';
 import { CompraBloqueioService, LadoVendedor } from './compraBloqueioService';
-import { CompraQuarentenaService } from './compraQuarentenaService';
 import { DenunciaService } from '../social/denunciaService';
 import { AdminActionLogService } from '../security/adminActionLogService';
 import { CompraService } from './compraService';
@@ -607,9 +607,11 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
                   valor: sp.produtor?.amount
                       ?? reais(produtoresSplit.reduce((s, p) => s + (p.amount ?? 0), 0)),
               },
-              // Um por produtor, com nome resolvido — é o "para onde vai o seu
-              // dinheiro" discriminado numa compra de grupo multi-produtor.
-              produtores: produtoresSplit.map((p) => ({
+              // D174 (2026-12-27): em venda de GRUPO vai só a soma de quem
+              // produziu, sem nome nem valor de cada pessoa, nem para quem
+              // compra nem para quem vê as vendas do grupo. O valor de cada
+              // uma fica com ela (Meus repasses) e com quem tem o financeiro.
+              produtores: c.grupo_vendedor_id ? [] : produtoresSplit.map((p) => ({
                   id: p.id ?? null,
                   nome: p.id ? map.get(p.id)?.nome ?? map.get(p.id)?.username_slug ?? null : null,
                   valor: p.amount ?? 0,
@@ -750,6 +752,8 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
         // entrega quando há item não perecível; motivo quando não.
         arrependimento,
         pode_arrepender: arrependimento.elegivel,
+        // D179: o botão "Não recebi" (também em pedido pago e atrasado).
+        nao_recebi: situacaoNaoRecebi(c),
         criado_em: c.timestamp,
         pago_em: c.paid_at,
         cancelado_em: latestPara('cancelado')?.criado_em ?? null,

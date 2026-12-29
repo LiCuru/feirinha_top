@@ -10,6 +10,7 @@ import { ContaAnteriorService } from '../../src/services/user/contaAnteriorServi
 import { UserService } from '../../src/services/user/userService';
 import { ContaExclusaoHistoricoService } from '../../src/services/user/contaExclusaoHistoricoService';
 import { UsuarioSuspensaoService } from '../../src/services/user/usuarioSuspensaoService';
+import { SpacesService } from '../../src/services/infra/spacesService';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
 const DEVICE_HEADER = JSON.stringify({ user_agent: 'Test Agent', device_type: 'test', screen_resolution: '1920x1080', screen_color_depth: 24, pixel_ratio: 1 });
@@ -78,6 +79,16 @@ describe('Exclusão de conta com carência (D57)', () => {
         expect(await ContaExclusaoService.executarPendentes()).toEqual([]);
         expect((await prisma.usuario.findUniqueOrThrow({ where: { id: userId } })).deleted).toBe(false);
         await prisma.usuario.update({ where: { id: userId }, data: { banned: false, exclusao_solicitada_em: null } });
+    });
+
+    it('conta bloqueada para sempre não é apagada; o bloqueio de minutos não segura o apagamento', async () => {
+        await prisma.usuario.update({ where: { id: userId }, data: { exclusao_solicitada_em: new Date(Date.now() - (ContaExclusaoService.CARENCIA_DIAS + 1) * DIA) } });
+        const ate = new Date(); ate.setFullYear(ate.getFullYear() + 100);
+        const b = await prisma.usuarioLockout.create({ data: { usuario_id: userId, locked_until: ate, locked_by: userId } as any });
+        expect(await ContaExclusaoService.executarPendentes()).toEqual([]);
+        expect((await prisma.usuario.findUniqueOrThrow({ where: { id: userId } })).deleted).toBe(false);
+        await prisma.usuarioLockout.delete({ where: { id: b.id } });
+        await prisma.usuario.update({ where: { id: userId }, data: { exclusao_solicitada_em: null } });
     });
 
     it('a varredura só apaga depois da carência, e mantém os dados fiscais', async () => {
@@ -214,6 +225,25 @@ describe('Exclusão de conta com carência (D57)', () => {
             expect(JSON.stringify(trilha)).not.toContain('123.456.789-09');
         });
 
+        // 2026-12-26: o documento mora no bucket privado; a exclusão chamava a
+        // função que apaga do bucket público e o arquivo ficava para trás.
+        it('a exclusão apaga o documento de identidade do bucket PRIVADO', async () => {
+            const chave = `documentos/teste-${userId}.jpg`;
+            const img = await prisma.imagem.create({ data: { imagem_url: chave, uploaded_by: userId }, select: { id: true } });
+            await prisma.usuarioIdentidade.create({ data: { usuario_id: userId, imagem_id: img.id, status: 'aprovada' } });
+            const privado = jest.spyOn(SpacesService, 'deletePrivateFile').mockResolvedValue(undefined);
+            const publico = jest.spyOn(SpacesService, 'deleteFile').mockResolvedValue(undefined);
+            try {
+                await UserService.deleteUser(userId);
+                expect(privado).toHaveBeenCalledWith(chave);
+                expect(publico).not.toHaveBeenCalled();
+                expect(await prisma.usuarioIdentidade.count({ where: { usuario_id: userId } })).toBe(0);
+            } finally {
+                privado.mockRestore();
+                publico.mockRestore();
+            }
+        });
+
         it('vínculo gera evento nas duas contas, com o moderador como ator; a moderação lê pela rota', async () => {
             await prisma.usuario.update({ where: { id: userId }, data: { cpf: '123.456.789-09', perfil_fiscal_em: new Date() } });
             await UserService.deleteUser(userId);
@@ -241,13 +271,10 @@ describe('Exclusão de conta com carência (D57)', () => {
         });
     });
 
-    describe('conta suspensa não entra', () => {
-        it('login por senha é recusado e as sessões abertas caem na hora da suspensão', async () => {
-            const sessao = await TestSetup.createTestSession(userId);
-            await request(app).get('/auth/me').set(auth(sessao)).expect(200);
+    describe('conta com a marca antiga de suspensão não entra', () => {
+        it('login por senha e pelo provedor são recusados', async () => {
             const moderador = (await TestSetup.seedTestData()).users[1].id;
-            await UsuarioSuspensaoService.suspender(userId, moderador, 'teste');
-            await request(app).get('/auth/me').set(auth(sessao)).expect(401);
+            await prisma.usuario.update({ where: { id: userId }, data: { banned: true, banned_at: new Date(), banned_by: moderador, banned_motivo: 'teste' } });
             await expect(UserService.login('test@example.com', 'TestPass123@')).rejects.toThrow(/suspensa/);
             await expect(UserService.loginComProvedor(userId)).rejects.toThrow(/suspensa/);
         });

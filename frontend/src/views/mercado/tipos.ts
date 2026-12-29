@@ -171,6 +171,8 @@ export interface Compra {
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
   eventos: CompraEvento[];
+  // D179: pode dizer "Não recebi"? Já disse e a moderação está vendo?
+  nao_recebi?: { pode: boolean; avisado: boolean } | null;
   // Reembolso por fora (modo manual): comprovante anexado pelo vendedor e a
   // confirmação do comprador. Vem em 'reembolsado' e em 'cancelado' que pode
   // dever dinheiro (comprovante de pagamento sem recusa, ou devolução anexada).
@@ -302,6 +304,8 @@ export interface ResumoAno { ano: number; de_grupo: boolean; meses: (ResumoMes &
 // tem `gerenciar` em algum método.
 export interface EntregaPendente {
   id: string; status: string; criado_em: string
+  /** Quando o pedido entrou no estado em que está; é a ordem da fila. */
+  estado_em?: string
   comprador: UserRef | null
   endereco: EnderecoResumo | null
   frete_metodo: string | null; frete_valor: number | null; itens_count: number
@@ -343,6 +347,9 @@ export interface EntregaFeita {
   id: string; comprador: UserRef | null; endereco: EnderecoResumo | null
   frete_metodo: string | null; frete_valor: number | null
   frete_rastreio: string | null
+  /** Filtro "Com/Sem nota fiscal" (`nota_fiscal` só vem quando há a chave). */
+  nota_exigida?: boolean
+  nota_anexada?: boolean
   /** Postado com etiqueta do Melhor Envio: o código se acompanha no Melhor Rastreio. */
   etiqueta?: boolean
   /** Nota fiscal anexada ao pedido: a chave de 44 dígitos e quem a anexou. */

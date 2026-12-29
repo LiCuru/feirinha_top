@@ -1785,6 +1785,8 @@ CREATE TABLE denuncia (
     produto_id UUID,
     usuario_id UUID,
     atividade_id UUID,
+    -- D180: denúncia contra um grupo que vende.
+    grupo_id UUID,
     denunciante_id UUID NOT NULL,
     -- Pedido de onde a denúncia saiu (D56): o vendedor denuncia o comprador a
     -- partir de um comprovante que não confere, e a moderação abre o pedido
@@ -1813,7 +1815,8 @@ CREATE TABLE denuncia (
     CONSTRAINT denuncia_alvo_unico CHECK (
         (produto_id IS NOT NULL)::int
       + (usuario_id IS NOT NULL)::int
-      + (atividade_id IS NOT NULL)::int = 1
+      + (atividade_id IS NOT NULL)::int
+      + (grupo_id IS NOT NULL)::int = 1
     )
 );
 
@@ -1822,10 +1825,13 @@ CREATE INDEX idx_denuncia_status ON denuncia (status, created_at);
 CREATE INDEX idx_denuncia_produto       ON denuncia (produto_id, status)            WHERE produto_id IS NOT NULL;
 CREATE INDEX idx_denuncia_usuario       ON denuncia (usuario_id, status)            WHERE usuario_id IS NOT NULL;
 CREATE INDEX idx_denuncia_atividade     ON denuncia (atividade_id, status)          WHERE atividade_id IS NOT NULL;
+CREATE INDEX idx_denuncia_grupo         ON denuncia (grupo_id, status)              WHERE grupo_id IS NOT NULL;
 CREATE INDEX idx_denuncia_compra        ON denuncia (compra_id)                     WHERE compra_id IS NOT NULL;
 -- One denúncia per (target, denunciante) — re-reporting the same target hits these.
 CREATE UNIQUE INDEX uq_denuncia_produto_user       ON denuncia (produto_id, denunciante_id)            WHERE produto_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_denuncia_usuario_user       ON denuncia (usuario_id, denunciante_id)            WHERE usuario_id IS NOT NULL;
+-- Conta e grupo (D180): a trava vale só enquanto a anterior espera decisão.
+CREATE UNIQUE INDEX uq_denuncia_usuario_user       ON denuncia (usuario_id, denunciante_id)            WHERE usuario_id IS NOT NULL AND status = 'pendente';
+CREATE UNIQUE INDEX uq_denuncia_grupo_user         ON denuncia (grupo_id, denunciante_id)              WHERE grupo_id IS NOT NULL AND status = 'pendente';
 CREATE UNIQUE INDEX uq_denuncia_atividade_user     ON denuncia (atividade_id, denunciante_id)          WHERE atividade_id IS NOT NULL;
 
 COMMENT ON TABLE denuncia IS 'Generic moderation reports. Exactly one target FK set; per-entity denounced state derives from rows with status pendente|procedente.';
@@ -4208,6 +4214,9 @@ ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
 ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_grupo_id
+    FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
+ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_compra_id
     FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
 ALTER TABLE denuncia
@@ -5587,6 +5596,32 @@ CREATE INDEX idx_moderacao_evento_alvo ON moderacao_evento (alvo_tipo, alvo_id, 
 CREATE INDEX idx_moderacao_evento_usuario ON moderacao_evento (usuario_id, registrado_em DESC);
 CREATE INDEX idx_moderacao_evento_produto ON moderacao_evento (produto_id, registrado_em DESC);
 COMMENT ON TABLE moderacao_evento IS 'D81: trilha de moderação append-only (decisões sobre anúncios, contas e documentos) — base da linha do tempo por alvo.';
+
+-- D179 (2026-12-27): liberações sobre o teto de vendas pagas e não entregues.
+CREATE TABLE venda_teto_liberacao (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_vendedor_id UUID,
+    grupo_vendedor_id   UUID,
+    comprador_id        UUID,
+    valor               NUMERIC(14, 2),
+    pedido_em           TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    liberado_por        UUID,
+    liberado_em         TIMESTAMP(3),
+    encerrado_em        TIMESTAMP(3),
+    compra_id           UUID,
+    CHECK ((usuario_vendedor_id IS NOT NULL)::int + (grupo_vendedor_id IS NOT NULL)::int = 1),
+    CHECK ((comprador_id IS NULL) = (valor IS NULL)),
+    CONSTRAINT fk_venda_teto_usuario_vendedor FOREIGN KEY (usuario_vendedor_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_venda_teto_grupo_vendedor FOREIGN KEY (grupo_vendedor_id) REFERENCES grupo(id) ON DELETE CASCADE,
+    CONSTRAINT fk_venda_teto_comprador FOREIGN KEY (comprador_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_venda_teto_liberado_por FOREIGN KEY (liberado_por) REFERENCES usuario(id) ON DELETE SET NULL,
+    CONSTRAINT fk_venda_teto_compra FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_venda_teto_usuario ON venda_teto_liberacao (usuario_vendedor_id);
+CREATE INDEX idx_venda_teto_grupo ON venda_teto_liberacao (grupo_vendedor_id);
+CREATE INDEX idx_venda_teto_comprador ON venda_teto_liberacao (comprador_id);
+CREATE INDEX idx_venda_teto_compra ON venda_teto_liberacao (compra_id);
+COMMENT ON TABLE venda_teto_liberacao IS 'D179: liberações da moderação sobre o teto de vendas pagas e não entregues (tirar o teto de quem vende; liberar um pedido grande).';
 
 -- Índices nas chaves estrangeiras de "buscar os filhos pelo pai" que não tinham
 -- nenhum (2026-11-13, migracao_2026-11-13_indices_em_chaves_estrangeiras.sql).

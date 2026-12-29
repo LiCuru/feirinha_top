@@ -97,6 +97,9 @@
           <!-- "Só a pessoa física pode comprar": aberto pelo CartStore quando
                alguém tenta pôr no carrinho atuando como grupo. -->
           <SoPessoaFisicaModal v-if="showShell" />
+          <!-- D166: pede o código da verificação em duas etapas antes de uma
+               ação sensível (aberta pelo apiRequest; repete o pedido). -->
+          <ConfirmacaoDuasEtapasModal />
         </div>
       </n-dialog-provider>
     </n-message-provider>
@@ -116,6 +119,7 @@ import IdentidadeGate from './components/IdentidadeGate.vue'
 import AvisoDeAprovacao from './components/AvisoDeAprovacao.vue'
 import CarrinhoVisitante from './components/CarrinhoVisitante.vue'
 import SoPessoaFisicaModal from './components/SoPessoaFisicaModal.vue'
+import ConfirmacaoDuasEtapasModal from './components/ConfirmacaoDuasEtapasModal.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'

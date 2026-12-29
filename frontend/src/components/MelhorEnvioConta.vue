@@ -12,65 +12,61 @@
   -->
   <div v-if="estado?.disponivel" class="me-conta" data-test="melhor-envio-conta">
     <template v-if="estado.conectada">
-      <p data-test="melhor-envio-conectada">
-        <strong>✓ Melhor Envio conectado</strong><template v-if="estado.desde"> desde {{ dataCurta(estado.desde) }}</template>
-      </p>
-      <p v-if="estado.conta" data-test="melhor-envio-de-quem">
-        <strong>{{ estado.conta.nome || 'Conta sem nome' }}</strong><template v-if="estado.conta.email"> ({{ estado.conta.email }})</template>
-      </p>
-      <p>O Melhor Envio calcula o frete. Para gerar a etiqueta, abra o pedido em <strong>Entregas</strong>. O valor sai do saldo desta conta.</p>
-      <p v-if="!estado.conta" data-test="melhor-envio-sem-identificacao">
-        Não conseguimos identificar o titular da conta.
-        {{ podeEditar ? 'Para conferir o nome, desconecte e conecte de novo.' : 'Peça a quem gerencia o grupo para conferir a conexão.' }}
-      </p>
-      <p v-else-if="podeEditar">Se a conta estiver errada, desconecte e entre de novo com a conta certa.</p>
-      <n-alert v-if="estado.tambem_em?.length" type="warning" :show-icon="false" class="me-aviso" data-test="melhor-envio-tambem-em">
-        Esta conta também está conectada a <strong>{{ estado.tambem_em.map((o) => `${o.nome} (${o.tipo})`).join(', ') }}</strong>.
-        Todas as etiquetas saem da mesma carteira.
-        Se vocês combinaram isso, está tudo certo.
-      </n-alert>
+      <AvisoConfiguracao tipo="ok" tom="sucesso">
+        <strong data-test="melhor-envio-conectada">Melhor Envio conectado<template v-if="estado.desde"> desde {{ dataCurta(estado.desde) }}</template></strong>
+        <div v-if="estado.conta" data-test="melhor-envio-de-quem">
+          {{ estado.conta.nome || 'Conta sem nome' }}<template v-if="estado.conta.email"> · {{ estado.conta.email }}</template>
+        </div>
+      </AvisoConfiguracao>
+      <AvisoConfiguracao v-if="!estado.conta" tipo="alerta" tom="atencao" data-test="melhor-envio-sem-identificacao">
+        Titular não identificado. {{ podeEditar ? 'Desconecte e conecte de novo para conferir.' : 'Peça ao responsável pelo grupo para conferir.' }}
+      </AvisoConfiguracao>
+      <AvisoConfiguracao v-if="estado.tambem_em?.length" tipo="carteira" tom="atencao" data-test="melhor-envio-tambem-em">
+        {{ grupoId ? 'O grupo usa' : 'Você usa' }} a <strong>mesma carteira</strong> que {{ estado.tambem_em.map((o) => `${o.nome} (${o.tipo})`).join(', ') }}.
+      </AvisoConfiguracao>
+      <p class="me-dados">Gere a etiqueta em <strong>Entregas</strong> com o saldo desta conta.</p>
       <n-button v-if="podeEditar" size="small" type="error" ghost :loading="ocupado" data-test="melhor-envio-desconectar" @click="confirmarSaida = true">
         Desconectar conta
       </n-button>
     </template>
     <template v-else>
-      <p>
-        Envie pelos Correios, pela Jadlog ou por outras transportadoras.
-        O <strong>Melhor Envio</strong> calcula o frete e gera a etiqueta. Criar uma conta é grátis.
-      </p>
-      <ul class="me-custos">
-        <li><strong>Frete</strong> · Quem compra paga o frete junto com o pedido, no Pix.</li>
-        <li><strong>Etiqueta</strong> · {{ grupoId ? 'O grupo paga' : 'Você paga' }} a etiqueta com o saldo da carteira do Melhor Envio.</li>
-      </ul>
-      <p class="me-dados">
-        Para gerar a etiqueta, compartilhamos com o Melhor Envio o nome, o CPF ou CNPJ,
-        o telefone e o endereço de quem envia e de quem recebe.
-      </p>
-      <!-- 2026-12-22 (pedido dela): centralizado e no estilo dos outros botões das Configurações ("Ativar 2FA", "Salvar"). -->
-      <n-button v-if="podeEditar" size="small" type="primary" class="me-conectar" :loading="ocupado" data-test="melhor-envio-conectar" @click="conectar">
+      <AvisoConfiguracao tipo="carteira" detalhes="Quais dados são enviados?">
+        <strong>Melhor Envio</strong> calcula o frete e gera etiquetas. Cadastro grátis.
+        <p>Quem compra paga o frete junto com o pedido, no Pix. {{ grupoId ? 'O grupo paga' : 'Você paga' }} a etiqueta com o saldo da carteira.</p>
+        <template #detalhes>
+          Para gerar a etiqueta, o Melhor Envio recebe o nome, o CPF ou CNPJ, o telefone e o endereço de quem envia e de quem recebe.
+        </template>
+      </AvisoConfiguracao>
+      <n-button v-if="podeEditar" size="small" type="primary" :loading="ocupado" data-test="melhor-envio-conectar" @click="conectar">
         {{ grupoId ? 'Conectar conta do grupo' : 'Conectar minha conta' }}
       </n-button>
     </template>
-    <p v-if="estado.sandbox" class="me-dados">Você está no ambiente de teste. Estas etiquetas não valem para envios reais.</p>
+    <AvisoConfiguracao v-if="estado.sandbox" tipo="alerta" tom="atencao">Etiquetas de teste não valem para envios reais.</AvisoConfiguracao>
 
-    <n-modal v-model:show="confirmarSaida" preset="card" title="Desconectar a conta?" style="width: min(92vw, 420px);" size="small" :bordered="false">
+    <n-modal v-model:show="confirmarSaida" preset="card" title="Desconectar o Melhor Envio?" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="confirm-form">
         <span class="confirm-hint">
           Os anúncios {{ grupoId ? 'do grupo' : 'do seu perfil' }} deixam de oferecer envio por transportadora.
-          As etiquetas já compradas continuam válidas, mas você não poderá imprimi-las nem cancelá-las por aqui.
         </span>
-        <div class="confirm-acoes">
-          <n-button size="small" secondary :disabled="ocupado" @click="confirmarSaida = false">Voltar</n-button>
-          <n-button size="small" type="error" :loading="ocupado" data-test="melhor-envio-desconectar-confirmar" @click="desconectar">Desconectar</n-button>
-        </div>
+        <AvisoConfiguracao tipo="alerta" tom="atencao">
+          As etiquetas já compradas continuam válidas. Você não poderá imprimi-las nem cancelá-las pela Feirinha.
+        </AvisoConfiguracao>
       </div>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary :disabled="ocupado" @click="confirmarSaida = false">Cancelar</n-button>
+          <n-button type="error" :loading="ocupado" data-test="melhor-envio-desconectar-confirmar" @click="desconectar">Desconectar</n-button>
+        </div>
+      </template>
     </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
-import { NAlert, NButton, NModal, useMessage } from 'naive-ui'
+import { useBackButtonClose } from '../utils/backButtonClose'
+import { NButton, NModal, useMessage } from 'naive-ui'
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { api } from '../utils/api'
 import { esquecerVolta } from '../utils/rascunhoVendaGrupo'
 import { esquecerVoltaPessoa } from '../utils/rascunhoVendaPessoa'
@@ -92,6 +88,8 @@ const emit = defineEmits<{ (e: 'estado', v: { disponivel: boolean; conectada: bo
 const estado = ref<Estado | null>(null)
 const ocupado = ref(false)
 const confirmarSaida = ref(false)
+// 2026-12-26: o botão voltar do celular fecha esta janela.
+useBackButtonClose(confirmarSaida)
 const message = useMessage()
 
 const sufixo = () => (props.grupoId ? `?grupo_id=${encodeURIComponent(props.grupoId)}` : '')
@@ -151,11 +149,7 @@ watch(() => props.grupoId, carregar)
 <style scoped>
 .me-conta { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; line-height: 1.5; overflow-wrap: anywhere; }
 .me-conta p { margin: 0; }
-.me-conectar { align-self: center; }
-.me-custos { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
-.me-custos strong { color: var(--secao-cor, #ffcd7e); }
+.me-conta > .n-button { align-self: center; min-height: 36px; }
 .me-dados { font-size: .85rem; opacity: .85; }
-.me-aviso { align-self: stretch; font-size: 0.85rem; }
 .confirm-form { display: flex; flex-direction: column; gap: 12px; }
-.confirm-acoes { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

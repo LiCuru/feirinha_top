@@ -4,6 +4,7 @@ import { ValidationError, NotFoundError, ConflictError, ForbiddenError } from '.
 import { GrupoAuthService } from './grupoAuthService';
 import { GrupoPessoaService } from './grupoPessoaService';
 import { NotificacaoService } from '../marketplace/notificacaoService';
+import { compraPorGrupoAtiva } from '../marketplace/recursos';
 
 interface GrantInput {
     granterId: string;
@@ -106,7 +107,7 @@ export class GrupoMemberService {
      * only edits the group's page, so the copy says what it really is.
      */
     static rotulo(funcionalidade: string, acesso: string): string {
-        if (this.isPerfilGerenciar(funcionalidade, acesso)) return 'gestão do grupo (acesso total)';
+        if (this.isPerfilGerenciar(funcionalidade, acesso)) return 'Gestão do grupo (acesso total)';
         return `${funcionalidade} / ${acesso}`;
     }
 
@@ -115,7 +116,7 @@ export class GrupoMemberService {
     static rotuloFuncionalidade(funcionalidade: string): string {
         const NOMES: Record<string, string> = {
             compras: 'Compras do grupo', produtos: 'Mercado do grupo', producao: 'Produção do grupo',
-            financeiro: 'Finanças do grupo', perfil: 'gestão do grupo',
+            financeiro: 'Finanças do grupo', perfil: 'Gestão do grupo',
             entrega_local: 'Delivery', entrega_correios: 'Postagens nos Correios', entrega_retirada: 'Retiradas no local',
         };
         return NOMES[funcionalidade] ?? funcionalidade;
@@ -137,7 +138,9 @@ export class GrupoMemberService {
             prisma.acesso.findMany({ select: { id: true, acesso: true } }),
         ]);
         const acessoByName = new Map(acessos.map((a) => [a.acesso, a]));
+        // Compra em nome do grupo desligada: o acesso `compras` não é oferecido.
         return GROUP_FUNCIONALIDADES
+            .filter((name) => name !== 'compras' || compraPorGrupoAtiva())
             .map((name) => {
                 const f = funcs.find((x) => x.funcionalidade === name);
                 if (!f) return null;
@@ -687,6 +690,9 @@ export class GrupoMemberService {
         if (!funcionalidade) throw new NotFoundError('Funcionalidade');
         if (!acesso) throw new NotFoundError('Acesso');
         this.assertGrantable(funcionalidade.funcionalidade, acesso.acesso);
+        if (funcionalidade.funcionalidade === 'compras' && !compraPorGrupoAtiva()) {
+            throw new ValidationError('A compra em nome de grupo está desligada: o acesso "Compras do grupo" não pode ser concedido.');
+        }
         if (!target || target.banned || target.deleted_at) throw new NotFoundError('Usuário');
         if (grupoRow?.created_by === targetUserId) {
             throw new ConflictError('Quem criou o grupo já tem acesso total — não precisa de permissões.');
@@ -783,7 +789,7 @@ export class GrupoMemberService {
                 usuarioId: targetUserId,
                 tipo: 'grupo_convite',
                 titulo: `Convite para o grupo ${nome}`,
-                corpo: `Você foi convidado(a) para participar de ${nome} com "${par}". Aceite ou recuse em Perfil → Meus grupos.`,
+                corpo: `Agora você pode fazer parte do grupo ${nome}, com o acesso "${par}". Toque para ver o convite e aceitar ou recusar.`,
                 refTipo: 'grupo_convite',
                 refId: grupoId,
                 grupoId: grupoId,

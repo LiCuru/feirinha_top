@@ -1,5 +1,5 @@
 // Meus anúncios: anunciar, editar, etiquetas, vincular produção,
-// sementes crioulas, aprovar/reprovar, pausar, excluir e recuperar.
+// aprovar/reprovar, pausar, excluir e recuperar.
 //
 // Parte da tela do Mercado (src/views/Mercado.vue). Quem junta as partes é o
 // useMercado.ts; as seções da tela leem tudo pelo useMercadoCtx().
@@ -10,7 +10,7 @@ import { NOME_DA_FEIRINHA } from '../../utils/nomeDaFeirinha'
 import { computed, ref, watch, h, nextTick } from 'vue'
 import { NTag } from 'naive-ui'
 import { api, getDeviceInfo } from '../../utils/api'
-import { comprimirParaUpload, prepararArquivoParaEnvio } from '../../utils/imageCompression'
+import { comprimirParaUpload } from '../../utils/imageCompression'
 import { DONO_GRUPO_ANUNCIO } from '../../stores/GrupoPessoas'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import { acessoDe } from '../../stores/GrupoPermissoes'
@@ -113,9 +113,9 @@ export function useMercadoAnuncios(parteBase: MercadoBase, parteCarrinho: Mercad
     produtosCompradosServidor,
   } = parteCarrinho
   const {
-    carregarProvenancia, carregarTagsExistentes, ensureSementesAuthChecked, irMeusAnuncios, meusAnuncios,
+    carregarProvenancia, carregarTagsExistentes, irMeusAnuncios, meusAnuncios,
     meusAtividades, novoForm, novoImagemIds, novoImagemPreviews, novoOrigem, pendentesAprovacao,
-    provenanciaCarregada, sementesAuthChecked, sementesAuthorized, showNovoModal, showVendedorOnboarding,
+    provenanciaCarregada, showNovoModal, showVendedorOnboarding,
   } = parteCompras
 
   // ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
@@ -258,15 +258,8 @@ export function useMercadoAnuncios(parteBase: MercadoBase, parteCarrinho: Mercad
     provPreviewId.value = id
     showProvPreview.value = true
   }
-  watch(() => novoForm.value?.semente_crioula, async (v) => {
-    if (v) await ensureSementesAuthChecked()
-  })
-
   // Publish gate. Title is always required. Preço must be > 0 unless the listing
-  // is a donation (sementes podem ser doadas; preço 0 é válido). When
-  // `semente_crioula` is ticked, the seller must be authorized (server-side
-  // gate) AND have ticked the Lei 10.711/2003 attestation. Both checks
-  // duplicated here for the disabled-button UX.
+  // is a donation (preço 0 é válido).
   const podeAnunciar = computed(() => {
     const f = novoForm.value
     if (f.titulo.trim().length < 2) return false
@@ -282,10 +275,6 @@ export function useMercadoAnuncios(parteBase: MercadoBase, parteCarrinho: Mercad
       if (v.quantidade_inicial == null || v.quantidade_inicial < 0 || !Number.isInteger(v.quantidade_inicial)) return false
     }
     if (!f.is_doacao && !f.unidades_tipo.some((v) => (v.preco ?? 0) > 0)) return false
-    if (f.semente_crioula) {
-      if (!sementesAuthChecked.value || !sementesAuthorized.value) return false
-      if (!f.compliance_attested) return false
-    }
     return true
   })
 
@@ -398,91 +387,16 @@ export function useMercadoAnuncios(parteBase: MercadoBase, parteCarrinho: Mercad
   // (anexando documentos, conferindo requisitos) volta para onde estava.
   persistRef('mercado:vendedorOnboarding:show', showVendedorOnboarding)
 
-  const showAutorizacaoModal = ref(false)
-  const enviandoAutorizacao = ref(false)
-  const uploadingDoc = ref(false)
-  const autForm = ref<{
-    categoria: 'assentado' | 'indigena' | 'quilombola' | 'outro' | null
-    observacao: string
-  }>({ categoria: null, observacao: '' })
-  const autDocs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([])
-  useBackButtonClose(showAutorizacaoModal)
-
-  function abrirSolicitacao() {
-    autForm.value = { categoria: null, observacao: '' }
-    autDocs.value = []
-    showAutorizacaoModal.value = true
-  }
-
-  async function onPickDocumento(e: Event) {
-    const input = e.target as HTMLInputElement
-    const file = input.files?.[0]
-    if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      message.error('Documento muito grande (máximo 5MB)')
-      input.value = ''
-      return
-    }
-    uploadingDoc.value = true
-    try {
-      const form = new FormData()
-      const arquivo = await prepararArquivoParaEnvio(file)
-      form.append('file', arquivo, arquivo.name)
-      // Documento de identificação → bucket PRIVADO (só moderação vê);
-      // preview local, o servidor não devolve URL de propósito.
-      const res = await api.postForm('/auth/vendedor/autorizacao/documento', form)
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data?.imagem?.id) {
-        message.error(data?.error ?? 'Falha ao enviar documento')
-        return
-      }
-      autDocs.value.push({
-        imagem_id: data.imagem.id,
-        descricao: file.name,
-        preview: URL.createObjectURL(file),
-      })
-    } catch {
-      message.error('Erro ao enviar documento')
-    } finally {
-      uploadingDoc.value = false
-      input.value = ''
-    }
-  }
-  function removerDocumento(i: number) {
-    autDocs.value.splice(i, 1)
-  }
-
-  async function enviarSolicitacao() {
-    if (!autForm.value.categoria || autDocs.value.length === 0) return
-    enviandoAutorizacao.value = true
-    try {
-      const res = await api.post('/auth/sementes/autorizacao', {
-        categoria: autForm.value.categoria,
-        documentos: autDocs.value.map((d) => ({ imagem_id: d.imagem_id, descricao: d.descricao })),
-        observacao: autForm.value.observacao.trim() || null,
-      })
-      if (res.ok) {
-        message.success('Solicitação enviada — aguarde a revisão da moderação.')
-        showAutorizacaoModal.value = false
-      } else {
-        const body = await res.json().catch(() => ({}))
-        message.error(body?.error ?? 'Falha ao enviar solicitação')
-      }
-    } catch {
-      message.error('Erro de conexão')
-    } finally {
-      enviandoAutorizacao.value = false
-    }
-  }
-
   /** O que falta no formulário antes de publicar — null quando está pronto. */
   function pendenciaPublicar(): string | null {
     const f0 = novoForm.value
     // Mesma regra do backend: Correios cota pelo peso — sem peso declarado o
     // cálculo cairia no default de 500 g e a diferença sai do bolso de quem
     // posta. Barra aqui para o vendedor corrigir sem perder o formulário.
-    if (f0.enviavel_correios && !f0.peso_gramas) return 'Para envio pelos Correios, informe o peso do produto — o frete é calculado por ele'
-    if (f0.perecivel == null) return 'Informe se o produto é perecível — isso decide a janela de arrependimento do comprador'
+    // 2026-12-26: a pergunta "é perecível?" vem primeiro, porque é ela que
+    // liga o despacho (não perecível) e, com ele, a exigência do peso.
+    if (f0.perecivel == null) return 'Informe se o produto é perecível — isso decide se ele pode ser despachado e a janela de arrependimento de quem compra'
+    if (f0.enviavel_correios && !f0.peso_gramas) return 'Produto não perecível pode ser despachado: informe o peso de uma unidade — o frete é calculado por ele'
     return null
   }
   /** "Publicar anúncio": valida primeiro (o erro aparece sem abrir nada) e só então pede a confirmação. */
@@ -518,13 +432,7 @@ export function useMercadoAnuncios(parteBase: MercadoBase, parteCarrinho: Mercad
           preco: f.is_doacao ? 0 : (v.preco ?? 0),
           quantidade_inicial: v.quantidade_inicial ?? 0,
         })),
-        semente_crioula: f.semente_crioula,
         is_doacao: f.is_doacao,
-        // Only forwarded as `true` when the user explicitly ticked the
-        // Lei 10.711/2003 attestation on a semente-crioula listing. Server
-        // stamps the timestamp from this boolean (it ignores
-        // `compliance_attested = true` on non-semente listings).
-        compliance_attested: f.semente_crioula && f.compliance_attested,
         // D80: origem animal leva o registro da inspeção; sem a marca, nada vai.
         origem_animal: f.origem_animal,
         registro_sanitario: f.origem_animal ? f.registro_sanitario.trim() : null,
@@ -968,24 +876,24 @@ export function useMercadoAnuncios(parteBase: MercadoBase, parteCarrinho: Mercad
   }
 
   return {
-    abrirAnunciosExcluidos, abrirEditar, abrirHistorico, abrirSolicitacao, abrirTagsAnuncio,
+    abrirAnunciosExcluidos, abrirEditar, abrirHistorico, abrirTagsAnuncio,
     etiquetaDireta, etiquetaEscolhidaNoCard, tirarTagDoAnuncio,
     abrirTagsModeracao, abrirVincular, addEditVariante, addVariante, anuncioReprovarOpen,
     anuncioRestaurandoId, anuncioToPause, anuncioToReactivate, anuncioToRemove, anuncioToReprovar,
-    anunciosExcluidos, anunciosExcluidosLoading, anunciosExcluidosVisivel, atividadeOptions, autDocs,
-    autForm, comprouProduto, confirmarPausar, confirmarPublicar, confirmarReativar, confirmarRecuperar,
+    anunciosExcluidos, anunciosExcluidosLoading, anunciosExcluidosVisivel, atividadeOptions,
+    comprouProduto, confirmarPausar, confirmarPublicar, confirmarReativar, confirmarRecuperar,
     confirmarRemover, confirmarReprovar, criando, doPausarConfirmed, doReativarConfirmed,
     doRemoverConfirmed, doRemoverEditImagemConfirmed, doReprovarConfirmed, editForm, editImagemToRemove,
-    editImagens, editUploadingImg, enviandoAutorizacao, enviarSolicitacao, erroPublicar,
+    editImagens, editUploadingImg, erroPublicar,
     etiquetasParaProducao, historicoEventos, historicoTitulo, irResolverPublicar, isOwnProduto,
     loadingHistorico, loadingResponsavelHistorico, novoProducaoDaEtiqueta, novoProvSelectAberto,
-    onPickDocumento, onPickEditImagem, onPickImagem, pedirConfirmacaoPublicar, podeAnunciar,
+    onPickEditImagem, onPickImagem, pedirConfirmacaoPublicar, podeAnunciar,
     podeCriarProducao, podeModerarEtiquetas, previewProvenancia, provPreviewId, recuperandoAnuncio,
-    recuperarAnuncio, removeEditVariante, removeVariante, removerDocumento, removerNovaImagem,
+    recuperarAnuncio, removeEditVariante, removeVariante, removerNovaImagem,
     reprovandoId, reprovarMotivo, responsavelHistorico, rotuloProvenanciaPorId, salvandoEdicao,
-    salvandoVinculo, salvarEdicao, salvarTagsAnuncio, salvarVinculo, showAutorizacaoModal,
+    salvandoVinculo, salvarEdicao, salvarTagsAnuncio, salvarVinculo,
     showConfirmarPublicar, showConfirmarRecuperar, showEditarModal, showHistorico, showProvPreview,
-    showTagsModal, showVincularModal, tagsAnuncio, unidadeOptions, uploadingDoc,
+    showTagsModal, showVincularModal, tagsAnuncio, unidadeOptions,
     uploadingImg, vincularForm, vincularSelectAberto,
   }
 }

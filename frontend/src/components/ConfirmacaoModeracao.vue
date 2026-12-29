@@ -2,7 +2,7 @@
   <n-modal v-model:show="aberto" :mask-closable="false" :close-on-esc="!ocupado">
     <!-- O controle de foco do Naive UI procura uma div como raiz do modal. -->
     <div
-      class="decisao" :class="{ atencao: tipo === 'error' || cancelarVermelho, ampla }"
+      class="decisao"
       role="dialog" aria-modal="true" :aria-labelledby="tituloId" :aria-describedby="resumoId"
       :aria-busy="ocupado"
     >
@@ -34,8 +34,8 @@
           <div class="contagem">{{ motivo.length }} / {{ limite }}</div>
         </template>
       </div>
-      <footer>
-        <n-button :type="cancelarVermelho ? 'error' : 'default'" ghost :disabled="ocupado" :data-test="teste + '-cancelar'" @click="aberto = false">
+      <footer class="acoes-confirmacao">
+        <n-button :type="cancelarVermelho ? 'error' : 'default'" :ghost="cancelarVermelho" :secondary="!cancelarVermelho" :disabled="ocupado" :data-test="teste + '-cancelar'" @click="aberto = false">
           Cancelar
         </n-button>
         <n-button :type="tipo" :data-test="teste + '-confirmar'" :loading="ocupado" :disabled="bloqueado || ocupado" @click="emit('confirmar')">
@@ -61,7 +61,6 @@ defineProps<{
   ocupado: boolean
   bloqueado?: boolean
   cancelarVermelho?: boolean
-  ampla?: boolean
 }>()
 const emit = defineEmits<{ confirmar: [] }>()
 const tituloId = useId()
@@ -84,24 +83,22 @@ onBeforeUnmount(pararDeAcompanhar)
 
 <style scoped>
 .decisao {
-  --destaque: #83e7ae;
+  --destaque: var(--janela-destaque);
   --recuo: clamp(16px, 5vw, 26px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: min(480px, calc(100vw - 24px));
+  width: min(440px, 94vw);
   max-height: calc(var(--app-vh, 100dvh) - 24px);
   margin: auto;
-  background: #191b20;
-  border: 1px solid #41474b;
+  background: var(--janela-fundo);
+  border: 1px solid var(--janela-borda);
   border-top: 3px solid var(--destaque);
   border-radius: 12px;
   box-shadow: 0 18px 70px #0009;
   color: #edf1ef;
   overflow: hidden;
 }
-.atencao { --destaque: #ffca76; }
-.ampla { width: min(590px, calc(100vw - 24px)); }
 header {
   display: flex;
   align-items: center;
@@ -109,7 +106,7 @@ header {
   padding: 6px 8px 6px var(--recuo);
   border-bottom: 1px solid #ffffff15;
   color: var(--destaque);
-  font: 600 .8rem "IBM Plex Mono", monospace;
+  font: 600 .8rem var(--janela-fonte);
   text-transform: uppercase;
   letter-spacing: .12em;
 }
@@ -137,7 +134,7 @@ header button:focus-visible, .corpo:focus-visible { outline: 2px solid var(--des
 h2 {
   margin: 0 0 12px;
   color: var(--destaque);
-  font: 600 1.22rem/1.3 "IBM Plex Mono", monospace;
+  font: 600 1.22rem/1.3 var(--janela-fonte);
   letter-spacing: -.025em;
 }
 .resumo { font-size: .96rem; line-height: 1.55; }
@@ -168,25 +165,12 @@ textarea::placeholder { color: #a5b0b5; }
   margin-top: 6px;
   text-align: right;
   color: #aebabe;
-  font: .77rem "IBM Plex Mono", monospace;
+  font: .77rem var(--janela-fonte);
 }
 footer {
-  display: grid;
-  grid-template-columns: 1fr 1.35fr;
-  gap: 10px;
-  background: #14161a;
+  background: var(--janela-rodape);
   border-top: 1px solid #ffffff15;
   padding: 16px var(--recuo);
-}
-footer :deep(.n-button) {
-  height: auto;
-  min-height: 44px;
-  padding: 9px 10px;
-  white-space: normal;
-  line-height: 1.25;
-  font-size: .92rem;
-  font-weight: 600;
-  border-radius: 7px;
 }
 footer :deep(.n-button:last-child .n-button__content) { color: #10161a; }
 footer :deep(.n-button:last-child:disabled:not(.n-button--loading)) {

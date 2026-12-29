@@ -22,11 +22,13 @@ export type TipoAvisoModeracao =
     | 'moderacao_vendedor_pedido'
     | 'moderacao_grupo_pedido'
     | 'moderacao_identidade_enviada'
-    | 'moderacao_sementes_pedido'
     | 'moderacao_denuncia'
     | 'moderacao_denuncia_usuario'
-    // 2026-12-22: um pedido foi marcado como entregue sem a nota exigida.
-    | 'moderacao_entrega_sem_nota';
+    // D178: entrega há 7 dias ou mais sem a nota exigida.
+    | 'moderacao_nota_atrasada'
+    // D179: pedido acima do teto de quem vende; pedido pago e não recebido.
+    | 'moderacao_pedido_grande'
+    | 'moderacao_nao_recebi';
 
 /** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
 export async function moderadores(): Promise<string[]> {
@@ -54,7 +56,8 @@ export async function avisarModeracao(aviso: {
     corpo: string;
     refTipo?: string | null;
     refId?: string | null;
-    createdBy: string;
+    /** null = o próprio sistema (rotina diária). */
+    createdBy: string | null;
 }): Promise<void> {
     try {
         for (const modId of await moderadores()) {

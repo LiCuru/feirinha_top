@@ -50,7 +50,7 @@ describe('Vender pelo grupo — formulário', () => {
         servidor(status())
         const w = montar(); await flushPromises()
         expect(document.body.textContent).toContain('Vender pelo grupo Ateliê')
-        expect(q('[data-test="grupo-confirmar"]')!.textContent).toContain('Confirmar e pedir a venda pelo grupo')
+        expect(q('[data-test="grupo-confirmar"]')!.textContent).toContain('Enviar pedido')
         expect(document.body.querySelectorAll('[data-test="grupo-onboarding-form"] button')).toHaveLength(0)
         await tocar('[data-test="grupo-confirmar"]')
         expect(apiMock.put).not.toHaveBeenCalled()
@@ -61,14 +61,42 @@ describe('Vender pelo grupo — formulário', () => {
         expect(emitidos[emitidos.length - 1]).toEqual([false])
     })
 
+    it('aceita uma observação sem exigir que ela continue aberta', async () => {
+        servidor(status())
+        montar(); await flushPromises()
+        await tocar('.observacao summary')
+        await digitar('.observacao textarea', '  Artesanato  ')
+        await tocar('.observacao summary')
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', { observacao: 'Artesanato' })
+    })
+
     it('faltando dados do grupo: confirmar vazio mostra o que falta e não grava nem pede', async () => {
         servidor(status({ requisitos_grupo: { ...TUDO, endereco_definido: false, entrega_configurada: false, pix_configurado: false, repasse_definido: false } }))
         montar(); await flushPromises()
         await tocar('[data-test="grupo-confirmar"]')
-        for (const c of ['endereco', 'pix', 'entrega', 'repasse']) expect(q(`[data-test="grupo-erro-${c}"]`)).not.toBeNull()
+        for (const c of ['endereco', 'pix', 'entrega', 'comissao', 'repasse']) expect(q(`[data-test="grupo-erro-${c}"]`)).not.toBeNull()
         expect(q('[data-test="grupo-erro-geral"]')).not.toBeNull()
         expect(apiMock.put).not.toHaveBeenCalled()
         expect(apiMock.post).not.toHaveBeenCalled()
+    })
+
+    it('abre só a primeira seção e leva à próxima pendência sem perder o preenchimento', async () => {
+        servidor(status({ requisitos_grupo: { ...TUDO, entrega_configurada: false, pix_configurado: false } }))
+        montar(); await flushPromises()
+        const entrega = q('[data-test="grupo-retirada"]')!.closest('details')!
+        const pix = q('[data-test="grupo-pix"]')!.closest('details')!
+        expect(entrega.open).toBe(true)
+        expect(pix.open).toBe(false)
+        expect(q('textarea')!.closest('details')!.open).toBe(false)
+        await tocar('[data-test="grupo-retirada"]')
+        expect(entrega.classList.contains('pronta')).toBe(true)
+        const focarPix = vi.spyOn(pix.querySelector('summary')!, 'focus')
+        await tocar('[data-test="grupo-confirmar"]')
+        expect(pix.open).toBe(true)
+        expect(focarPix).toHaveBeenCalled()
+        expect(q('[data-test="grupo-erro-entrega"]')).toBeNull()
+        expect(apiMock.put).not.toHaveBeenCalled()
     })
 
     it('o CEP preenche o endereço do grupo e confirmar grava pelos endpoints do grupo, depois pede', async () => {
@@ -162,6 +190,7 @@ describe('Vender pelo grupo — formulário', () => {
         expect(q('[data-test="grupo-erro-cpf"]')!.textContent).toBe('Este CPF já está em outra conta')
         expect(apiMock.post).not.toHaveBeenCalledWith('/auth/grupos/g1/vendedor-autorizacao', expect.anything())
         expect(q('[data-test="grupo-confirmado"]')).toBeNull()
+        expect(q('[data-test="grupo-erro-envio"]')!.textContent).toContain('ainda não foi enviado à moderação')
     })
 
     it('pedido na fila e documento recusado depois: dá para enviar outro documento ali mesmo', async () => {
@@ -191,9 +220,10 @@ describe('Vender pelo grupo — só o que falta e o Melhor Envio dentro do formu
     it('mostra só o campo que falta, com a frase pedida', async () => {
         servidor(status({ requisitos_grupo: { ...TUDO, pix_configurado: false } }))
         montar(); await flushPromises()
-        expect(q('[data-test="grupo-intro"]')!.textContent).toContain('Faltou esses dados para aprovar seu grupo como vendedor, por favor preencha abaixo:')
+        expect(q('[data-test="grupo-intro"]')!.textContent).toContain('Preencha só o que falta.')
         const titulos = [...document.body.querySelectorAll('[data-test="grupo-onboarding-form"] .campo-titulo')].map((t) => t.textContent)
         expect(titulos).toEqual(['Chave Pix do grupo'])
+        expect(q('[data-test="grupo-pix"]')!.closest('details')!.open).toBe(true)
     })
 
     it('conectar guarda o que foi digitado, sai para o Melhor Envio e reabre preenchido', async () => {
@@ -208,6 +238,7 @@ describe('Vender pelo grupo — só o que falta e o Melhor Envio dentro do formu
         const form = w.findComponent(GrupoVendedorOnboarding).vm as any
         form.$.setupState.repasseCicloForm = 'mensal'; await flushPromises()
         form.$.setupState.repasseDiaForm = 10
+        form.$.setupState.comissaoForm = 15
         await tocar('[data-test="grupo-despacho"]')
         await tocar('[data-test="grupo-conectar-melhor-envio"]')
         expect(apiMock.post).toHaveBeenCalledWith('/auth/melhor-envio/conectar', { grupo_id: 'g1' })
@@ -218,12 +249,28 @@ describe('Vender pelo grupo — só o que falta e o Melhor Envio dentro do formu
         const w2 = montar(); await flushPromises()
         expect((q('[data-test="grupo-whatsapp"] input') as HTMLInputElement).value).toBe('(13) 99999-0000')
         expect((q('[data-test="grupo-pix"] input') as HTMLInputElement).value).toBe('chave-do-grupo')
+        expect(q('[data-test="grupo-despacho"]')!.closest('details')!.open).toBe(true)
         const s2 = (w2.findComponent(GrupoVendedorOnboarding).vm as any).$.setupState
-        expect([s2.retiradaForm, s2.despachoForm, s2.repasseCicloForm, s2.repasseDiaForm]).toEqual([true, true, 'mensal', 10])
+        expect([s2.retiradaForm, s2.despachoForm, s2.repasseCicloForm, s2.repasseDiaForm, s2.comissaoForm]).toEqual([true, true, 'mensal', 10, 15])
         expect(q('[data-test="grupo-despacho-aviso"]')!.textContent).toContain('já está conectada')
         // Leva CPF e Pix: lido uma vez, apagado.
         expect(sessionStorage.length).toBe(0)
         sair.mockRestore()
+    })
+
+    it('D172: comissão e repasse vão juntos, num pedido só; comissão com "Sem repasse" pede o dia', async () => {
+        servidor(status({ requisitos_grupo: { ...TUDO, repasse_definido: false } }))
+        apiMock.put.mockResolvedValue(ok({}))
+        const w = montar(); await flushPromises()
+        const s = (w.findComponent(GrupoVendedorOnboarding).vm as any).$.setupState
+        s.comissaoForm = 15; s.repasseCicloForm = 'nenhum'; await flushPromises()
+        await s.confirmarTudo(); await flushPromises()
+        expect(q('[data-test="grupo-erro-repasse"]')!.textContent).toContain('Marque o dia do repasse')
+        expect(apiMock.put.mock.calls.some((c: any[]) => String(c[0]).endsWith('/comissao'))).toBe(false)
+        s.repasseCicloForm = 'semanal'; await flushPromises(); s.repasseDiaForm = 5; await flushPromises()
+        await s.confirmarTudo(); await flushPromises()
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/grupos/g1/comissao', { percentual_grupo: 15, repasse_ciclo: 'semanal', repasse_dia: 5 })
+        w.unmount()
     })
 
     it('se o Melhor Envio não abrir, a pessoa fica no formulário com tudo no lugar', async () => {
@@ -239,11 +286,14 @@ describe('Vender pelo grupo — só o que falta e o Melhor Envio dentro do formu
 })
 
 describe('Vender pelo grupo — estados', () => {
-    it('pedido na fila e nada faltando: só o aviso, sem botão', async () => {
+    it('pedido na fila e nada faltando: só o aviso do grupo, que fecha com Entendi', async () => {
         servidor(status({ ultima: { status: 'pendente', rejection_reason: null } }))
-        montar(); await flushPromises()
-        expect(q('[data-test="grupo-pendente"]')).not.toBeNull()
+        const w = montar(); await flushPromises()
+        expect(q('.n-card-header__main')?.textContent).toContain('Pedido em análise')
+        expect(q('[data-test="grupo-pendente"]')?.textContent).toContain('Venda pelo grupo Ateliê')
         expect(q('[data-test="grupo-confirmar"]')).toBeNull()
+        await tocar('[data-test="grupo-pendente-ok"]')
+        expect(w.findComponent(GrupoVendedorOnboarding).emitted('update:show')).toEqual([[false]])
     })
 
     it('grupo autorizado mas sem forma de entrega: pede só o que falta e o botão é "Confirmar"', async () => {
@@ -269,7 +319,7 @@ describe('Vender pelo grupo — estados', () => {
         servidor(status({ teste_fechado: { ativo: true, convidado: false, inscricao_aberta: false } }))
         montar(); await flushPromises()
         expect(q('.n-card-header__main')?.textContent).toContain('Gratidão pelo interesse!')
-        expect(q('[data-test="grupo-inscricao-fechada"]')?.textContent).toContain('ainda não há cobrança')
+        expect(q('[data-test="grupo-inscricao-fechada"]')?.textContent).toContain('a venda está restrita a pessoas e grupos')
         expect(q('[data-test="whatsapp-venda-teste"]')?.getAttribute('href')).toBe('https://wa.me/5513991590770')
         expect(q('[data-test="grupo-onboarding-form"]')).toBeNull()
     })
@@ -350,6 +400,7 @@ describe('Vender pelo grupo — documento pedido pela moderação', () => {
         montar(); await flushPromises()
         const input = q('[data-test="grupo-doc-pedido-arquivo"]') as HTMLInputElement
         expect(input.multiple).toBe(true)
+        expect(input.accept).toBe('image/*,application/pdf')
         Object.defineProperty(input, 'files', { value: ['frente.jpg', 'verso.jpg'].map((n) => new File(['x'], n, { type: 'image/jpeg' })), configurable: true })
         input.dispatchEvent(new Event('change')); await flushPromises()
         expect(apiMock.postForm).toHaveBeenCalledTimes(1)

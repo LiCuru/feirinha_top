@@ -8,7 +8,7 @@ const REASON_SESSOES_SIMULTANEAS = 'concurrent_session_anomaly';
 
 export interface SecurityAlert {
   id: string;
-  type: 'critical_unreviewed' | 'failed_action' | 'expiring_block' | 'repeated_threat' | 'high_risk_cluster' | 'comprador_em_quarentena';
+  type: 'critical_unreviewed' | 'failed_action' | 'expiring_block' | 'repeated_threat' | 'high_risk_cluster';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   description: string;
@@ -94,10 +94,6 @@ export class SecurityAlertService {
     // 5. High-Risk Score Clustering (many high-risk events in last hour)
     const highRiskClusters = await this.getHighRiskClusters();
     alerts.push(...highRiskClusters);
-
-    // 6. D56 — compradores em quarentena de compra (comprovantes recusados por
-    //    vendedores distintos): a conta espera decisão humana (liberar/suspender).
-    alerts.push(...(await this.getCompradoresEmQuarentena()));
 
     // Sort by severity and timestamp (most recent first)
     alerts.sort((a, b) => {
@@ -196,7 +192,7 @@ export class SecurityAlertService {
    * - repeated_threat: risco ≥ 6, mesmo IP de sessão + fingerprint, nas 24h
    *   antes do início até a última vez visto;
    * - high_risk_cluster: risco ≥ 8, na hora antes do início até a última vez visto;
-   * - failed_action / expiring_block / comprador_em_quarentena: a linha referida.
+   * - failed_action / expiring_block: a linha referida.
    */
   static async ocorrenciasDoEpisodio(id: string): Promise<{ tabela: string; ocorrencias: OcorrenciaDeAlerta[] } | null> {
     const ep = await prisma.securityAlertHistorico.findUnique({ where: { id } });
@@ -280,15 +276,6 @@ export class SecurityAlertService {
           select: { id: true, blocked_at: true, expires_at: true, unblocked_at: true, ip_address: true, reason: true },
         }) : null;
         if (r) ocorrencias = [{ tabela, id: r.id, quando: r.blocked_at, resumo: `IP ${r.ip_address} · ${r.reason} · vence ${r.expires_at.toISOString()}${r.unblocked_at ? ' · desbloqueado' : ''}` }];
-        break;
-      }
-      case 'comprador_em_quarentena': {
-        tabela = 'usuario';
-        const r = ep.related_id ? await prisma.usuario.findUnique({
-          where: { id: ep.related_id },
-          select: { id: true, email: true, compra_bloqueada_em: true, compra_bloqueada_motivo: true },
-        }) : null;
-        if (r) ocorrencias = [{ tabela, id: r.id, quando: r.compra_bloqueada_em, resumo: `${r.email} · ${r.compra_bloqueada_motivo ?? 'sem motivo registrado'}${r.compra_bloqueada_em ? '' : ' · quarentena já liberada'}` }];
         break;
       }
     }
@@ -671,28 +658,6 @@ export class SecurityAlertService {
   /**
    * Get repeated threats from same IP/device (multiple high-risk events in 24h)
    */
-  /** D56: contas em quarentena de compra, mais recentes primeiro. */
-  private static async getCompradoresEmQuarentena(): Promise<SecurityAlert[]> {
-    const rows = await prisma.usuario.findMany({
-      where: { compra_bloqueada_em: { not: null } },
-      orderBy: { compra_bloqueada_em: 'desc' },
-      take: 20,
-      select: { id: true, email: true, compra_bloqueada_em: true, compra_bloqueada_motivo: true, compra_bloqueada_por: true },
-    });
-    return rows.map((u) => ({
-      id: `quarentena_${u.id}`,
-      chave: `comprador_em_quarentena|${u.id}|${u.compra_bloqueada_em!.toISOString()}`,
-      type: 'comprador_em_quarentena' as const,
-      severity: 'warning' as const,
-      title: 'Comprador em quarentena de compra',
-      description: `${u.email}: ${u.compra_bloqueada_motivo ?? 'sem motivo registrado'} (${u.compra_bloqueada_por ? 'pela moderação' : 'automática'}). Decidir em /moderacao: liberar ou suspender.`,
-      timestamp: u.compra_bloqueada_em!,
-      relatedId: u.id,
-      relatedTable: 'usuario',
-      metadata: { automatica: !u.compra_bloqueada_por },
-    }));
-  }
-
   private static async getRepeatedThreats(): Promise<SecurityAlert[]> {
     // Kept as raw SQL: groups by columns from JOINed tables and uses
     // STRING_AGG(DISTINCT ...) / AVG / HAVING — none expressible via

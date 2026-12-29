@@ -1,4 +1,5 @@
 import { GrupoRepasseService } from './grupoRepasseService';
+import { VendasSemNotaService } from '../fiscal/vendasSemNotaService';
 import { conferirEAvisar } from '../gasto/conferenciaFinancasService';
 
 /**
@@ -60,7 +61,7 @@ export class RepasseLembreteService {
         if (hora === HORA_DO_ALERTA_DE_ATRASO) {
             try {
                 const n = await GrupoRepasseService.alertarRepassesAtrasados();
-                if (n > 0) console.log(`[RepasseLembrete] ${n} grupo(s) com repasse ATRASADO alertado(s)`);
+                if (n > 0) console.log(`[RepasseLembrete] ${n} grupo(s) avisado(s) de repasse atrasado`);
             } catch (e) {
                 console.error('[RepasseLembrete] alerta de atraso falhou:', e);
             }
@@ -79,6 +80,13 @@ export class RepasseLembreteService {
                 if (n > 0) console.log(`[RepasseLembrete] ${n} lote(s) avisado(s) do fim do prazo de contestação`);
             } catch (e) {
                 console.error('[RepasseLembrete] aviso do prazo de contestação falhou:', e);
+            }
+            // D178: entregas que completaram 7 dias sem a nota exigida → moderação.
+            try {
+                const n = await VendasSemNotaService.avisarAtrasadas();
+                if (n > 0) console.log(`[RepasseLembrete] ${n} entrega(s) sem nota há 7 dias, moderação avisada`);
+            } catch (e) {
+                console.error('[RepasseLembrete] aviso de nota atrasada falhou:', e);
             }
             return;
         }

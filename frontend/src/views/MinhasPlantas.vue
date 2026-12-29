@@ -136,10 +136,12 @@
                     :grupo-opcao="trocarResp.kind === 'anuncio'"
                     :vazio-label="trocarResp.kind === 'anuncio' ? 'Quem publicou o anúncio' : 'Do grupo (sem responsável)'"
                 />
-                <n-space justify="space-around" style="margin-top: 12px;">
-                    <n-button :disabled="trocarResp.salvando" @click="showTrocarResp = false">Cancelar</n-button>
-                    <n-button type="primary" :loading="trocarResp.salvando" data-test="trocar-responsavel-salvar" @click="salvarTrocarResponsavel">Salvar</n-button>
-                </n-space>
+              <template #footer>
+                <div class="acoes-confirmacao">
+                  <n-button secondary :disabled="trocarResp.salvando" @click="showTrocarResp = false">Cancelar</n-button>
+                  <n-button type="primary" :loading="trocarResp.salvando" data-test="trocar-responsavel-salvar" @click="salvarTrocarResponsavel">Salvar</n-button>
+                </div>
+              </template>
             </n-modal>
         </div>
 
@@ -749,9 +751,8 @@
             data-test="migracao-modal"
         >
             <p class="compartilhar-explica">
-                O que migra passa a ser <strong>do grupo</strong>, sem repasse para ninguém — quem gere pode depois
-                atribuir cada item a um membro pelo “De quem é” do card. Anúncios voltam à fila de aprovação do grupo.
-                Você continua como quem cadastrou.
+                Os itens passam a ser <strong>do grupo</strong>, sem repasse para ninguém. Os anúncios voltam para aprovação.
+                Quem gerencia o grupo pode atribuir os itens a um membro em “De quem é”. Seu nome continua no cadastro.
             </p>
             <template v-if="!migracao.grupo">
                 <n-spin v-if="gruposCarregando" />
@@ -788,21 +789,22 @@
                         <n-empty v-else description="Nada pessoal para migrar" />
                         <n-alert v-for="(b, i) in migracao.plano.bloqueios" :key="i" type="warning" :show-icon="false" style="margin-top: 8px;">{{ b }}</n-alert>
                     </div>
-                    <n-space justify="space-around" style="margin-top: 12px;">
-                        <n-button :disabled="migracao.executando" @click="showMigracaoModal = false">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :disabled="migracaoVazia || migracao.plano.bloqueios.length > 0"
-                            :loading="migracao.executando"
-                            data-test="migracao-confirmar"
-                            @click="confirmarMigracao"
-                        >
-                            Migrar
-                        </n-button>
-                    </n-space>
                 </template>
                 <n-alert v-else-if="migracao.erro" type="error" :show-icon="false">{{ migracao.erro }}</n-alert>
             </template>
+          <template v-if="migracao.grupo && !migracao.carregando && migracao.plano" #footer>
+            <div class="acoes-confirmacao">
+              <n-button secondary :disabled="migracao.executando" @click="showMigracaoModal = false">Cancelar</n-button>
+              <n-button type="primary"
+                  :disabled="migracaoVazia || migracao.plano.bloqueios.length > 0"
+                  :loading="migracao.executando"
+                  data-test="migracao-confirmar"
+                  @click="confirmarMigracao"
+              >
+                  Migrar
+              </n-button>
+            </div>
+          </template>
         </n-modal>
 
         <!-- O botão "+ adicionar produção" e o cadastro de produção solta saíram
@@ -1370,7 +1372,7 @@ function confirmar(title: string, content: string, positiveText: string): Promis
 
 async function confirmDeleteAtividade(pai: AtivPai, a: AtividadeResumo) {
   const rot = TIPO_LABELS[a.tipo]
-  const ok = await confirmar(`Excluir ${rot.toLowerCase()}?`, 'O registro vai para "excluídas" e pode ser restaurado depois.', 'Excluir')
+  const ok = await confirmar(`Excluir ${rot.toLowerCase()}?`, 'Você pode recuperar este registro depois em “Excluídas”.', 'Excluir')
   if (!ok) return
   atividadeActionId.value = a.id
   try {
@@ -1713,7 +1715,7 @@ async function devolverDoGrupo(tipo: ProducaoTipo, item: ProdutoArtesanalListIte
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:        'Devolver para a sua conta?',
-      content:      'Sai da produção do grupo e volta para a sua lente pessoal, com o histórico (produções, gastos e horas). Os outros membros deixam de editar e registrar aqui.',
+      content:      'O item volta ao seu perfil com o histórico de produções, gastos e horas. Os outros membros perdem o acesso para editar e fazer registros.',
       positiveText: 'Devolver',
       negativeText: 'Cancelar',
       onPositiveClick: () => resolve(true),
@@ -1873,7 +1875,7 @@ async function changeProdutoVisibility(pr: ProdutoArtesanalListItem, next: Visib
     const ok = await new Promise<boolean>((resolve) => {
       dialog.warning({
         title:        `Mudar visibilidade para "${VIS_LABELS_M[next]}"?`,
-        content:      VIS_DESCRIPTIONS[next] + ' Você pode reverter a qualquer momento.',
+        content:      VIS_DESCRIPTIONS[next] + ' Você pode mudar a visibilidade depois.',
         positiveText: 'Confirmar',
         negativeText: 'Cancelar',
         onPositiveClick: () => resolve(true),
@@ -2030,7 +2032,7 @@ async function confirmDeleteProdutoImagem(pr: ProdutoArtesanalListItem, produtoA
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:        'Excluir foto?',
-      content:      'Esta foto será removida do produto. Esta ação não pode ser desfeita.',
+      content:      'Esta foto será removida do produto. Não dá para desfazer.',
       positiveText: 'Excluir',
       negativeText: 'Cancelar',
       onPositiveClick: () => resolve(true),

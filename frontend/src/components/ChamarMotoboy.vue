@@ -60,10 +60,8 @@
     <n-modal :show="etapa !== null" preset="card" title="Chamar motoboy" style="width: min(92vw, 440px);" size="small" :bordered="false" @update:show="(v: boolean) => { if (!v) etapa = null }">
       <div v-if="etapa === 'valor'" class="mb-modal">
         <span>
-          O site monta a mensagem com os bairros, a distância e o valor da
-          corrida, e um link para o motoboy pedir a corrida. Você envia ao
-          grupo pelo seu WhatsApp. Rua, nome e telefone de quem comprou só
-          aparecem para o entregador que você confirmar.
+          Você envia ao grupo do WhatsApp uma mensagem com os bairros, a distância, o valor e o link da corrida.
+          Só o entregador que você confirmar verá a rua, o nome e o telefone de quem comprou.
         </span>
         <label class="mb-rotulo">Valor oferecido pela corrida</label>
         <InputDecimalMascara v-model:value="valor" :min="0" style="width: 150px;" data-test="motoboy-valor" @keydown.enter.prevent="chamar">
@@ -71,12 +69,8 @@
         </InputDecimalMascara>
         <span class="mb-dica">
           Quem comprou pagou {{ brl(freteValor ?? 0) }} de Delivery<template v-if="distanciaKm != null"> ({{ km(distanciaKm) }})</template>.
-          Você paga o motoboy por fora (Pix ou dinheiro); o site não participa desse pagamento.
+          Pague diretamente ao motoboy por Pix ou em dinheiro.
         </span>
-        <div class="mb-acoes">
-          <n-button size="small" secondary :disabled="ocupado" @click="etapa = null">Voltar</n-button>
-          <n-button size="small" type="primary" :loading="ocupado" data-test="motoboy-confirmar" @click="chamar">Montar a mensagem</n-button>
-        </div>
       </div>
       <div v-else-if="etapa === 'enviar'" class="mb-modal">
         <span>Mensagem pronta. Toque no botão, escolha o grupo dos motoboys no WhatsApp e envie.</span>
@@ -88,6 +82,12 @@
           <a :href="linkWhats" target="_blank" rel="noopener noreferrer" class="mb-zap" data-test="motoboy-whatsapp" @click="etapa = null">Enviar no WhatsApp ↗</a>
         </div>
       </div>
+      <template v-if="etapa === 'valor'" #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary :disabled="ocupado" @click="etapa = null">Cancelar</n-button>
+          <n-button type="primary" :loading="ocupado" data-test="motoboy-confirmar" @click="chamar">Montar mensagem</n-button>
+        </div>
+      </template>
     </n-modal>
 
     <n-modal :show="confirmarCancelar" preset="card" :title="motoboy?.aceito_em ? 'Trocar de motoboy?' : 'Cancelar a chamada?'" style="width: min(92vw, 420px);" size="small" :bordered="false" @update:show="(v: boolean) => { if (!v) confirmarCancelar = false }">
@@ -106,11 +106,13 @@
           O link enviado ao grupo para de funcionar. Você pode chamar de novo
           depois ou entregar por conta própria.
         </span>
-        <div class="mb-acoes">
-          <n-button size="small" secondary :disabled="ocupado" @click="confirmarCancelar = false">Voltar</n-button>
-          <n-button size="small" type="error" :loading="ocupado" data-test="motoboy-cancelar-confirmar" @click="cancelar">{{ motoboy?.aceito_em ? 'Trocar de motoboy' : 'Cancelar chamada' }}</n-button>
-        </div>
       </div>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary :disabled="ocupado" @click="confirmarCancelar = false">Voltar</n-button>
+          <n-button type="error" :loading="ocupado" data-test="motoboy-cancelar-confirmar" @click="cancelar">{{ motoboy?.aceito_em ? 'Trocar de motoboy' : 'Cancelar chamada' }}</n-button>
+        </div>
+      </template>
     </n-modal>
   </div>
 </template>

@@ -1,0 +1,169 @@
+// Filtros e leitura dos cartões nas três telas de quem vende.
+.painel-pedidos
+  --realce-suave: color-mix(in srgb, var(--janela-destaque) 9%, transparent)
+  --texto-secundario: #b6c1c6
+  .ferramentas
+    display: grid
+    grid-template-columns: minmax(0, 1fr)
+    gap: 10px
+    padding: 12px
+    background: var(--janela-fundo)
+    border: 1px solid var(--janela-borda)
+    border-radius: 14px
+    .n-input, select
+      border-radius: 8px
+      min-height: 40px
+    .n-input-wrapper
+      align-items: center
+    .n-input__placeholder
+      color: #abb6bd
+    select
+      flex: 1
+      min-width: 0
+      width: 100%
+      padding-inline: 10px
+      color-scheme: dark
+      background: var(--janela-rodape)
+      color: #e9eeef
+      border: 1px solid var(--janela-borda)
+      font-size: .85rem
+      cursor: pointer
+  .linha-resumo, .linha-filtros, .pagador
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 10px
+  .pagador
+    color: var(--texto-secundario)
+    font-size: .83rem
+  .linha-resumo
+    min-height: 52px
+    font-size: .88rem
+    padding: 4px 2px
+  .atalho
+    display: inline-flex
+    align-items: center
+    justify-content: center
+    gap: 5px
+    padding: 0 4px
+    border-radius: 8px
+    min-height: 40px
+    font-size: .81rem
+    color: var(--janela-destaque)
+    font-weight: 600
+    cursor: pointer
+    svg
+      width: 18px
+      height: 18px
+      flex-shrink: 0
+    &:hover, &[aria-expanded=true]
+      background: var(--realce-suave)
+  button:focus-visible, select:focus-visible
+    outline: 2px solid var(--janela-destaque)
+    outline-offset: 2px
+  .n-empty
+    padding: 26px 12px
+    border: 1px dashed var(--janela-borda)
+    border-radius: 12px
+    text-align: center
+  button.proc-header
+    text-align: left
+    cursor: pointer
+    flex: 1
+    border-radius: 6px
+  .proc-header
+    min-width: 0
+    display: flex
+    flex-direction: column
+    align-items: flex-start
+    gap: 4px
+    line-height: 1.35
+    overflow-wrap: anywhere
+  .proc-badge
+    font-size: .75rem
+    font-weight: 600
+    border-radius: 6px
+    padding: 3px 7px
+    margin-bottom: 2px
+    background: color-mix(in srgb, currentColor 10%, transparent)
+    &.metodo-local
+      color: #90e4c5
+    &.metodo-correios
+      color: #a7ceff
+    &.metodo-retirada
+      color: #d6b5ff
+  .proc-rotulo, .entregador-topo .pedido-titulo
+    color: #f6f8f9
+    font-size: 1rem
+    font-weight: 600
+    overflow-wrap: anywhere
+  .proc-data, .entregador-topo .pedido-sub
+    color: var(--texto-secundario)
+    font-size: .8rem
+  .proc-total, .entregador-valor
+    font-size: 1rem
+    font-variant-numeric: tabular-nums
+    white-space: nowrap
+    text-align: right
+    small
+      display: block
+      color: var(--texto-secundario)
+      font-size: .75rem
+      font-weight: 400
+  .proc-sem-valor
+    font-size: .8rem
+    color: var(--texto-secundario)
+    white-space: normal
+    max-width: 7em
+  .entregas-gavetas
+    border-top: 1px solid var(--janela-borda)
+    &--fila
+      border-top: none
+    .n-collapse-item
+      margin: 0
+      .n-collapse-item__header
+        padding: 14px
+        gap: 8px
+        &:hover
+          background: #ffffff05
+      .n-collapse-item__header-main
+        min-width: 0
+      .n-collapse-item__header-extra
+        flex-shrink: 0
+      .n-collapse-item__content-inner
+        padding: 0 14px 16px
+        background: var(--janela-rodape)
+        border-top: 1px solid #ffffff16
+  .entrega-detalhe, .venda-detalhe
+    overflow-wrap: anywhere
+    display: flow-root
+    .pedido-sub-titulo, .cp-titulo
+      font-size: .94rem
+      margin-top: 16px
+      font-weight: 600
+      color: #ebf1f2
+    .pedido-sub:not(.pedido-sub-titulo, .pedido-sub-warn)
+      color: #c7d1d5
+      font-size: .85rem
+    .batch-itens
+      background: #ffffff06
+      border-radius: 9px
+      padding: 4px 10px
+  .entrega-detalhe
+    text-align: center
+    .entrega-titulo
+      margin-top: 16px
+    .batch-itens, .conferencia-foto-dados
+      text-align: left
+  @media (max-width: 480px)
+    .ferramentas
+      padding: 9px
+      gap: 8px
+    .pagador
+      display: grid
+      grid-template-columns: minmax(0, 1fr)
+      gap: 4px
+    .proc-total, .entregador-valor
+      font-size: .9rem
+    .entregas-gavetas .n-collapse-item .n-collapse-item__header
+      padding: 12px 10px

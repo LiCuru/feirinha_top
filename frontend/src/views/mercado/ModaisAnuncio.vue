@@ -1,20 +1,20 @@
 <!--
-  Modais menores dos anúncios: etiquetas, vincular produção, sementes,
+  Modais menores dos anúncios: etiquetas, vincular produção,
   aprovar, reprovar, pausar, reativar, excluir e histórico.
   Seção da tela do Mercado: a lógica vem do useMercadoCtx().
 -->
 <template>
   <!-- Etiquetas pela moderação, no feed (2026-11-19). Em "Meus/Nossos
        anúncios" esta janela não abre mais (2026-12-22): ver etiquetaDireta. -->
-  <n-modal :mask-closable="false" v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: 92vw; max-width: 440px;">
+  <n-modal :mask-closable="false" v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: min(440px, 94vw);">
     <n-dynamic-tags v-model:value="tagsAnuncio.nomes" :max="4" :input-props="{ maxlength: 40 }" class="etiquetas-campo" data-tags-modal><template #input="{ submit }"><EtiquetaInput :submit="submit" :escolhidas="tagsAnuncio.nomes" :max="4" :so-da-feira="tagsAnuncio.moderacao" /></template></n-dynamic-tags>
     <p v-if="tagsAnuncio.moderacao" class="campo-explicacao" style="margin: 8px 0 0;" data-test="tags-moderacao-aviso">Você está corrigindo este anúncio pela moderação. Toque numa etiqueta que já existe na feira ou digite uma nova. A troca fica registrada na linha do tempo do anúncio.</p>
     <p v-else class="campo-explicacao" style="margin: 8px 0 0;">{{ EXPLICACAO_ETIQUETAS }}</p>
     <template #footer>
-      <n-space justify="center" size="small" class="etiquetas-acoes">
-        <n-button :disabled="tagsAnuncio.salvando" @click="showTagsModal = false">Cancelar</n-button>
-        <n-button strong type="primary" :loading="tagsAnuncio.salvando" data-test="tags-anuncio-salvar" @click="salvarTagsAnuncio">Salvar</n-button>
-      </n-space>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="tagsAnuncio.salvando" @click="showTagsModal = false">Cancelar</n-button>
+        <n-button type="primary" strong :loading="tagsAnuncio.salvando" data-test="tags-anuncio-salvar" @click="salvarTagsAnuncio">Salvar</n-button>
+      </div>
     </template>
   </n-modal>
 
@@ -65,96 +65,13 @@
   </n-modal>
 
 
-  <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
-  <n-modal :mask-closable="false"
-    v-model:show="showAutorizacaoModal"
-    preset="card"
-    title="Solicitar autorização para vender sementes crioulas"
-    style="width: 92vw; max-width: 520px;"
-  >
-    <p class="modal-sub" style="margin-bottom: 12px;">
-      A comercialização de sementes crioulas no Brasil é amparada pela
-      <strong>Lei nº 11.326/2006</strong> e pelo <strong>Decreto nº 10.586/2020</strong>.
-      Anexe documentos que comprovem sua categoria de produtor familiar.
-      Sua solicitação será revisada pela moderação.
-    </p>
-
-    <div class="campo">
-      <label class="campo-label">Categoria *</label>
-      <n-radio-group v-model:value="autForm.categoria">
-        <n-space vertical>
-          <n-radio value="assentado">
-            <strong>Assentado</strong> — beneficiário de assentamento da reforma agrária (INCRA)
-          </n-radio>
-          <n-radio value="indigena">
-            <strong>Indígena</strong> — em território tradicional reconhecido
-          </n-radio>
-          <n-radio value="quilombola">
-            <strong>Quilombola</strong> — membro de comunidade quilombola reconhecida
-          </n-radio>
-          <n-radio value="outro">
-            <strong>Outro</strong> — agricultor familiar com DAP/CAF
-          </n-radio>
-        </n-space>
-      </n-radio-group>
-    </div>
-
-    <div class="campo">
-      <label class="campo-label">Documentos comprobatórios *</label>
-      <p style="font-size: 0.78rem; color: rgba(255,255,255,0.55); margin: 0 0 6px;">
-        Exemplos: CPF + comprovante INCRA, declaração da FUNAI, certidão
-        quilombola da Fundação Cultural Palmares, DAP/CAF, foto da lavoura.
-      </p>
-      <div class="fotos-upload">
-        <div
-          v-for="(d, i) in autDocs"
-          :key="i"
-          class="foto-thumb"
-          :style="{ backgroundImage: `url(${d.preview})` }"
-        >
-          <button class="foto-remove" type="button" @click="removerDocumento(i)">×</button>
-        </div>
-        <label class="foto-add">
-          <input type="file" accept="image/*" hidden :disabled="uploadingDoc" @change="onPickDocumento" />
-          <span v-if="uploadingDoc">…</span>
-          <span v-else>+ doc</span>
-        </label>
-      </div>
-    </div>
-
-    <div class="campo">
-      <label class="campo-label">Observação (opcional)</label>
-      <n-input
-        v-model:value="autForm.observacao"
-        type="textarea"
-        :rows="3"
-        :maxlength="2000"
-        show-count
-        placeholder="Conte um pouco sobre o que pretende vender, origem das sementes, etc."
-      />
-    </div>
-
-    <n-space justify="end" style="margin-top: 16px;">
-      <n-button @click="showAutorizacaoModal = false">Cancelar</n-button>
-      <n-button
-        type="primary"
-        :loading="enviandoAutorizacao"
-        :disabled="!autForm.categoria || autDocs.length === 0"
-        @click="enviarSolicitacao"
-      >
-        Enviar solicitação
-      </n-button>
-    </n-space>
-  </n-modal>
-
-
   <!-- Confirm approving a pending listing (Aprovar Anúncios → "Aprovar"). -->
   <n-modal :mask-closable="false"
     :show="anuncioToAprovar !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="success"
-    :title="tituloComGrupo('Aprovar anúncio?')"
-    :content="`Aprovar “${anuncioToAprovar?.titulo ?? 'este anúncio'}”? Ele passa a aparecer no mercado em nome do grupo.`"
+    title="Aprovar anúncio?"
     positive-text="Aprovar"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'primary' }"
@@ -162,7 +79,10 @@
     @negative-click="anuncioToAprovar = null"
     @close="anuncioToAprovar = null"
     @mask-click="anuncioToAprovar = null"
-  />
+  >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <strong>{{ anuncioToAprovar?.titulo ?? 'O anúncio' }}</strong> vai aparecer no Mercado em nome do grupo.
+  </n-modal>
 
 
   <!--
@@ -173,15 +93,16 @@
   <n-modal :mask-closable="false"
     v-model:show="anuncioReprovarOpen"
     preset="card"
-    :title="tituloComGrupo('Reprovar anúncio?')"
-    style="width: min(92vw, 460px);"
+    title="Reprovar anúncio?"
+    style="width: min(440px, 94vw);"
     size="small"
     :bordered="false"
   >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
     <div class="reprovar-form">
       <span class="reprovar-hint">
-        “{{ anuncioToReprovar?.titulo ?? 'Este anúncio' }}” sai da fila e NÃO passa a aparecer no mercado.
-        Quem enviou recebe uma notificação e pode editar o anúncio para enviá-lo de novo.
+        <strong>{{ anuncioToReprovar?.titulo ?? 'O anúncio' }}</strong> sai da fila sem ser publicado.
+        Quem enviou recebe um aviso e pode corrigir o anúncio e enviar de novo.
       </span>
       <n-input
         v-model:value="reprovarMotivo"
@@ -189,14 +110,16 @@
         :autosize="{ minRows: 2, maxRows: 6 }"
         maxlength="500"
         show-count
-        placeholder="Motivo (opcional) — é o que a pessoa vai ler na notificação"
+        placeholder="Explique o motivo a quem enviou (opcional)"
         :disabled="reprovandoId !== null"
       />
-      <div class="reprovar-acoes">
-        <n-button size="small" secondary :disabled="reprovandoId !== null" @click="anuncioToReprovar = null">Cancelar</n-button>
-        <n-button size="small" type="error" :loading="reprovandoId !== null" @click="doReprovarConfirmed">Reprovar Anúncio</n-button>
-      </div>
     </div>
+    <template #footer>
+      <div class="acoes-confirmacao">
+        <n-button secondary :disabled="reprovandoId !== null" @click="anuncioToReprovar = null">Cancelar</n-button>
+        <n-button type="error" :loading="reprovandoId !== null" @click="doReprovarConfirmed">Reprovar</n-button>
+      </div>
+    </template>
   </n-modal>
 
 
@@ -204,26 +127,29 @@
   <n-modal :mask-closable="false"
     :show="anuncioToPause !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="warning"
-    :title="tituloComGrupo('Pausar venda?')"
-    :content="`Pausar “${anuncioToPause?.titulo ?? 'este anúncio'}”? Ele deixa de aparecer para compradores até você reativar.`"
+    title="Pausar venda?"
     positive-text="Pausar venda"
     negative-text="Cancelar"
-    :positive-button-props="{ type: 'warning' }"
+    :positive-button-props="{ type: 'primary' }"
     @positive-click="doPausarConfirmed"
     @negative-click="anuncioToPause = null"
     @close="anuncioToPause = null"
     @mask-click="anuncioToPause = null"
-  />
+  >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <strong>{{ anuncioToPause?.titulo ?? 'O anúncio' }}</strong> fica fora da vitrine até você reativar a venda.
+  </n-modal>
 
 
   <!-- Confirm reactivating a paused listing (tag "pausado" → play). -->
   <n-modal :mask-closable="false"
     :show="anuncioToReactivate !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="success"
-    :title="tituloComGrupo('Reativar venda?')"
-    :content="`Reativar “${anuncioToReactivate?.titulo ?? 'este anúncio'}”? Ele volta a aparecer para compradores no mercado.`"
+    title="Reativar venda?"
     positive-text="Reativar"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'primary' }"
@@ -231,16 +157,19 @@
     @negative-click="anuncioToReactivate = null"
     @close="anuncioToReactivate = null"
     @mask-click="anuncioToReactivate = null"
-  />
+  >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <strong>{{ anuncioToReactivate?.titulo ?? 'O anúncio' }}</strong> volta a aparecer na vitrine para quem quiser comprar.
+  </n-modal>
 
 
   <!-- Confirm removing a listing (Anúncios → trash). -->
   <n-modal :mask-closable="false"
     :show="anuncioToRemove !== null"
     preset="dialog"
+    :negative-button-props="{ secondary: true, ghost: false }"
     type="warning"
-    :title="tituloComGrupo('Excluir anúncio?')"
-    :content="`Excluir “${anuncioToRemove?.titulo ?? 'este anúncio'}”? Ele sai do mercado e vai para “Anúncios excluídos”, de onde pode ser recuperado (${grupoContexto ? 'volta pela fila de aprovação do grupo' : 'volta pausado'}).`"
+    title="Excluir anúncio?"
     positive-text="Excluir"
     negative-text="Cancelar"
     :positive-button-props="{ type: 'error' }"
@@ -248,7 +177,11 @@
     @negative-click="anuncioToRemove = null"
     @close="anuncioToRemove = null"
     @mask-click="anuncioToRemove = null"
-  />
+  >
+    <div v-if="grupoContexto?.nome" class="grupo-confirmacao">Grupo · {{ grupoContexto.nome }}</div>
+    <strong>{{ anuncioToRemove?.titulo ?? 'O anúncio' }}</strong> sai da vitrine. Você pode recuperar o anúncio em <strong>Anúncios excluídos</strong>.
+    <p class="texto-confirmacao">{{ grupoContexto ? 'Ao recuperar, o anúncio volta para a fila de aprovação do grupo.' : 'Ao recuperar, o anúncio fica pausado até você reativar a venda.' }}</p>
+  </n-modal>
 
 
   <!--
@@ -285,17 +218,17 @@ import ResponsavelSelect from '../../components/ResponsavelSelect.vue'
 import AtividadeDetailView from '../../components/AtividadeDetailView.vue'
 import { grupoContexto } from '../../stores/GrupoContexto'
 import { useMercadoCtx } from './useMercado'
-import { formatDataHora, tituloComGrupo } from './useMercadoBase'
+import { formatDataHora } from './useMercadoBase'
 import { EXPLICACAO_ETIQUETAS, historicoLabel, renderProvOption, renderProvTag } from './useMercadoAnuncios'
 
 const {
   anuncioReprovarOpen, anuncioToAprovar, anuncioToPause, anuncioToReactivate, anuncioToRemove,
-  anuncioToReprovar, atividadeOptions, etiquetaDireta, etiquetaEscolhidaNoCard, autDocs, autForm, doAprovarConfirmed, doPausarConfirmed,
-  doReativarConfirmed, doRemoverConfirmed, doReprovarConfirmed, enviandoAutorizacao, enviarSolicitacao,
-  historicoEventos, historicoTitulo, loadingHistorico, onPickDocumento, previewProvenancia,
-  provPreviewId, removerDocumento, reprovandoId, reprovarMotivo, rotuloProvenanciaPorId,
-  salvandoVinculo, salvarTagsAnuncio, salvarVinculo, showAutorizacaoModal, showHistorico,
-  showProvPreview, showTagsModal, showVincularModal, tagsAnuncio, uploadingDoc,
+  anuncioToReprovar, atividadeOptions, etiquetaDireta, etiquetaEscolhidaNoCard, doAprovarConfirmed, doPausarConfirmed,
+  doReativarConfirmed, doRemoverConfirmed, doReprovarConfirmed,
+  historicoEventos, historicoTitulo, loadingHistorico, previewProvenancia,
+  provPreviewId, reprovandoId, reprovarMotivo, rotuloProvenanciaPorId,
+  salvandoVinculo, salvarTagsAnuncio, salvarVinculo, showHistorico,
+  showProvPreview, showTagsModal, showVincularModal, tagsAnuncio,
   vincularForm, vincularSelectAberto,
 } = useMercadoCtx()
 </script>
@@ -325,10 +258,6 @@ const {
   color: rgba(255, 255, 255, 0.6)
   line-height: 1.4
 
-.reprovar-acoes
-  display: flex
-  justify-content: space-around
-  gap: 8px
 
 // Select + "Ver" preview button on one line in the Vincular modal.
 .vincular-row
@@ -424,44 +353,11 @@ const {
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.7)
 
-.fotos-upload
-  display: flex
-  gap: 8px
-  flex-wrap: wrap
-
-.foto-thumb
-  position: relative
-  width: 64px
-  height: 64px
-  border-radius: 6px
-  background-color: rgba(255, 255, 255, 0.06)
-  background-size: cover
-  background-position: center
-
-.foto-remove
-  position: absolute
-  top: -6px
-  right: -6px
-  width: 18px
-  height: 18px
-  border-radius: 50%
-  border: none
-  background: #d03050
-  color: #fff
-  cursor: pointer
-  line-height: 1
-  font-size: 0.85rem
-
 .provenancia-hint
   font-size: 0.75rem
   line-height: 1.4
   color: rgba(255, 255, 255, 0.55)
   margin: 6px 0 0
-
-.modal-sub
-  font-size: 0.8rem
-  color: rgba(255, 255, 255, 0.55)
-  margin-bottom: 6px
 
 .evento-timeline
   margin-top: 8px

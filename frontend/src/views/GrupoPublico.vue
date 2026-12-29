@@ -68,14 +68,12 @@
         <!-- Linha de visitas só para quem gere o grupo (o servidor decide:
              403 → a linha não aparece). Visitante vê só o Compartilhar. -->
         <VisitasVitrineLinha v-if="authStore.isAuthenticated && grupo" tipo="grupo" :slug="slug" />
+        <DenunciarBotao v-if="authStore.isAuthenticated" tipo="grupo" :alvo-id="grupo.id" :nome="nome" />
         <BotaoCompartilhar titulo="Compartilhar a vitrine do grupo" @click="compartilhar" />
       </div>
 
       <div class="grupo-secao">
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
-        <!-- D48: com repasse atrasado a vitrine esconde os anúncios do grupo;
-             dizer "ainda não tem anúncios" seria mentira. Sem valores: a
-             dívida do grupo é assunto de quem gere (Repasses do grupo). -->
         <!-- Filtros de preço e de etiqueta (2026-12-20), os mesmos da
              vitrine da pessoa e da feirinha. -->
         <FiltrosDoPerfil
@@ -90,9 +88,7 @@
           v-else-if="produtos.length === 0"
           :description="temFiltroAtivo(filtros)
             ? 'Nenhum anúncio com esses filtros'
-            : grupo.vendas_suspensas
-              ? 'Os anúncios deste grupo estão suspensos no momento'
-              : 'Este grupo ainda não tem anúncios'"
+            : 'Este grupo ainda não tem anúncios'"
         />
         <div v-else class="grupo-produtos">
           <!-- O card traz o controle de quantidade, como no Mercado;
@@ -104,7 +100,6 @@
             :data-produto-id="p.id"
             :show-avaliar="false"
             :show-reviews="false"
-            :show-denounce="false"
             :grupo-da-pagina="slug"
             show-compartilhar
             :compartilhar-pagina="!authStore.isAuthenticated"
@@ -151,6 +146,7 @@ import type { EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import NavVisitante from '../components/NavVisitante.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
+import DenunciarBotao from '../components/DenunciarBotao.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import { compartilharLink } from '../utils/compartilhar'
 import { registrarVisitaVitrine } from '../utils/visitaVitrine'
@@ -172,8 +168,6 @@ interface GrupoPublicoInfo {
   logo_url: string | null
   is_vendedor: boolean
   perfil_publico?: boolean
-  /** D48: repasse atrasado tira o grupo da vitrine (só o booleano é público). */
-  vendas_suspensas?: boolean
   whatsapps?: { id: string; whatsapp_number: string }[]
   redes_sociais?: { id: string; social_profile: string }[]
   endereco?: EnderecoPublico | null
@@ -342,6 +336,7 @@ watch(slug, carregar)
 
 <style scoped lang="sass">
 $tablet: 640px
+$desktop: 900px
 
 .grupo-publico
   padding: 20px 0
@@ -361,7 +356,12 @@ $tablet: 640px
   justify-content: flex-end
   gap: 10px
   padding: 0 4px
-  margin-top: 8px
+  // Mesma largura do cabeçalho (PerfilHeader: 600px no meio), para as visitas
+  // e o Compartilhar não escaparem para as bordas na tela cheia (2026-12-24).
+  width: 100%
+  max-width: 600px
+  box-sizing: border-box
+  margin: 8px auto 0
   // O Compartilhar é sempre o último filho e fica preso à direita, com ou
   // sem a linha de visitas antes dele (que, quando existe, fica à esquerda).
   > :last-child
@@ -384,17 +384,30 @@ $tablet: 640px
   width: 100%
   max-width: 600px
   margin: 0 auto
+  // Mesma grade do feed da feirinha: um por linha no celular, dois por linha
+  // a partir do tablet (coluna de 45rem, como lá).
+  display: grid
+  grid-template-columns: 1fr
+  gap: 20px
+  @media (min-width: $tablet)
+    max-width: 45rem
+    grid-template-columns: repeat(2, 1fr)
+  // Tela cheia (2026-12-24, pedido dela): só a parte dos cards fica larga
+  // como a aba Segurança (80vw, ver App.vue), saindo da coluna estreita pelo
+  // meio; os cards têm o tamanho e a disposição do feed da feirinha
+  // (ComprarFeirinha.vue).
+  @media (min-width: $desktop)
+    width: 80vw
+    max-width: none
+    margin-left: calc(50% - 40vw)
+    margin-right: 0
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr))
 
 // Os filtros na mesma largura da coluna de anúncios.
 .grupo-filtros
   width: 100%
   max-width: 600px
   margin: 0 auto 12px
-
-.grupo-produtos
-  display: flex
-  flex-direction: column
-  gap: 20px
 
 .grupo-vazio
   padding: 40px 16px

@@ -64,13 +64,12 @@
                 Convidado em {{ data(c.created_at) }}{{ c.convidado_por_nome ? ` por ${c.convidado_por_nome}` : '' }}
               </div>
             </div>
-            <ConfirmarAntes titulo="Tirar o convite?" positive-text="Tirar" :positive-button-props="{ type: 'error', ghost: true }" :negative-button-props="{ type: 'info', ghost: true }" negative-text="Voltar" @positive-click="remover(c.id)">
+            <ConfirmarAntes titulo="Tirar o convite?" positive-text="Tirar" :positive-button-props="{ type: 'error' }" @positive-click="remover(c.id)">
               <template #trigger>
                 <n-button type="error" ghost size="small" :disabled="salvando !== null || removendo !== null" :loading="removendo === c.id" data-test="convite-remover">Tirar convite</n-button>
               </template>
-              Tirar o convite fecha a porta para um pedido novo. Quem já foi
-              aprovado continua aprovado — para isso use "revogar" na fila.
-              Se a pessoa ainda não criou a conta, o e-mail dela é apagado.
+              Este convite não aceitará novos pedidos. Quem já foi aprovado mantém o acesso.
+              Se a pessoa ainda não criou a conta, o e-mail dela será apagado.
             </ConfirmarAntes>
           </div>
         </n-card>

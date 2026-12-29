@@ -231,6 +231,9 @@ export const setGrupoComissaoBody = Joi.object({
         'number.min':   'Percentual do grupo deve estar entre 0 e 100',
         'number.max':   'Percentual do grupo deve estar entre 0 e 100',
     }),
+    // D172: a comissão e o repasse são gravados juntos.
+    repasse_ciclo: Joi.string().valid('semanal', 'mensal', 'nenhum').allow(null).optional(),
+    repasse_dia: Joi.number().integer().min(0).max(28).allow(null).optional(),
 });
 
 // ── Pessoas do grupo (D42) ──────────────────────────────────────────────────
@@ -715,6 +718,16 @@ export const reprovarProdutoBody = Joi.object({
     }),
 });
 
+export const liberacaoIdParams = Joi.object({
+    liberacaoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const tetoVendasBody = Joi.object({
+    tipo: Joi.string().valid('usuario', 'grupo').required(),
+    id: Joi.string().guid().required(),
+    sem_teto: Joi.boolean().required(),
+});
+
 export const compraIdParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
@@ -855,7 +868,7 @@ export const createProdutoBody = Joi.object({
     quantidade_por_unidade: Joi.number().positive(),
     rotulo:                Joi.string().trim().max(120).allow('', null),
     quantidade_disponivel: Joi.number().integer().min(0).max(ESTOQUE_MAX_POR_VARIANTE),
-    // Crioula-seed flags (MVP marketplace).
+    // Aceitos de app antigo e ignorados (D177): semente_crioula, compliance_attested.
     semente_crioula:       Joi.boolean(),
     is_doacao:             Joi.boolean(),
     compliance_attested:   Joi.boolean(),

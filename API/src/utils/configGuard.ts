@@ -40,6 +40,8 @@ const CHAVES_SO_DE_DESENVOLVIMENTO: Array<[nome: string, ligada: (v: string) => 
     ['ENABLE_DEBUG_ROUTES', (v) => v === 'true', 'rotas de depuração'],
     ['DEBUG_HTTP', (v) => v === 'true', 'registra o endereço completo de cada pedido'],
     ['IDENTIDADE_EXIGIR', (v) => v === 'false', 'a moderação abriria documentos sem ter a própria identidade conferida'],
+    ['PIX_BANCO_SO_WEBHOOK', (v) => v === 'true', 'modo de teste: o servidor deixaria de perguntar ao banco, e um aviso perdido deixaria o pedido preso'],
+    ['DOIS_FATORES_EXIGIR', (v) => v === 'false', 'quem tomasse uma sessão trocaria chave Pix, contatos e endereço sem o segundo fator'],
 ];
 
 export function problemasDeConfiguracao(env: NodeJS.ProcessEnv = process.env): string[] {

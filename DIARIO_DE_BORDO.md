@@ -19,6 +19,510 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-12-28 — Confirmações da Feirinha
+
+- As confirmações seguem o visual das configurações do perfil, com botões maiores e espaço para os textos quebrarem de linha no celular. Nas compras e vendas, o grupo aparece separado da pergunta.
+- As janelas explicam as consequências antes da decisão. No cancelamento, por exemplo, as escolhas são “Manter pedido” e “Cancelar pedido”. “Usar meu perfil” permite comprar em nome próprio sem perder o vínculo com o grupo.
+- O reembolso parcial mostra o valor dos itens devolvidos. No Pix manual, o botão indica o envio do comprovante e continua bloqueado até a pessoa anexar o arquivo.
+- A compilação passou. Foram 929 testes na rodada completa e 32 na complementar, que incluiu dois novos testes de reembolso. Conferi seis prévias no Chromium de 320 a 1.024 px com dados fictícios, sem movimentar dinheiro. O TypeScript ainda aponta 86 erros anteriores. A mudança corrigiu um erro no botão de cadastro de endereço e não introduziu novos erros.
+
+## 2026-12-28 — Desfazer uma entrega pelo histórico
+
+- A janela distingue retirada de entrega e mostra o grupo, quem comprou e a data e hora da confirmação. O resumo segue o mesmo padrão da janela de confirmar.
+- A janela explica que o pedido volta para as entregas pendentes e que quem comprou recebe um aviso. “E o prazo para devolução?” mostra quando a Feirinha volta a contar o prazo.
+- Passaram 43 testes em quatro arquivos, incluindo cancelar e desfazer. Conferi a prévia no Chromium com dados fictícios, perfis pessoal e de grupo e nomes longos em tela de 320 px. A lista de erros de tipos do frontend permaneceu igual à anterior.
+
+## 2026-12-28 — Confirmação de retirada, entrega e postagem
+
+- A janela identifica a ação no título e mostra grupo, comprador, quantidade e total disponível no resumo. O aviso e os botões seguem o padrão das configurações do perfil.
+- Na retirada e na entrega local, o prazo de 30 minutos fica à vista. “Como desfazer?” mostra as orientações conforme o acesso ao histórico. A postagem continua sem a opção de desfazer.
+- Passaram 32 testes em três arquivos. Prévia conferida no Chromium com pedidos fictícios, inclusive em tela estreita com nomes longos. Falta conferir no aparelho. A verificação de tipos do frontend apontou erros em outros arquivos.
+
+## 2026-12-28 — Entregas na ordem do último estado, com o filtro das vendas
+
+- Pedido dela. Entregas pendentes e Histórico seguem a data em que o pedido chegou ao estado atual (pago, separado, conferido, entregue), e não mais a data da compra. O cartão pendente mostra esse estado, com dia e hora.
+- As duas telas ganharam o filtro de etapa e nota fiscal de "Vendas"; as pendentes ganharam também o de período. O histórico só tem as opções de nota, porque ali tudo já foi entregue.
+- Escolhas do agente, a confirmar: o mais recente em cima, nas duas telas; no histórico, quem entregou por último aparece primeiro; o período das pendentes abre em "Tudo", para um pedido parado não sumir.
+- **Falta:** ver na tela e no celular.
+
+## 2026-12-28 — Denunciar nos cartões da vitrine do grupo
+
+- Ela notou a falta: os cartões na página pública do grupo não tinham o botão de denunciar o anúncio, que já existia na feirinha e no perfil da pessoa. Agora têm.
+- Escolha do agente, a confirmar: em "Perfil do grupo", a tela de quem é do grupo, os cartões continuam sem o botão.
+- **Falta:** ver na tela e no celular.
+
+## 2026-12-28 — Preparação para receber novos vendedores por convite
+
+- A checklist antecipa os testes de permissões, venda individual e repasses para antes da entrada da primeira pessoa de fora. A revisão dos repasses fica na fase 5 e o ensaio em produção fecha a fase 6.
+- A venda individual ganhou um item próprio. As 22 marcações e datas foram preservadas. São 91 itens até a fase 7 e 97 até a abertura ao público.
+- O guia 26 foi conferido pelo endereço da biblioteca e também na coleção para baixar.
+
+## 2026-12-27 — Checklist e guia da moderação em dia
+
+- Pedido dela. Cinco itens novos na fase 2: a moderação de oito abas, denunciar pessoa e grupo, o teto, "Não recebi" e a aba "Notas fiscais".
+- Acrescentados pelo agente: tirar o teto do grupo da primeira pessoa de fora, na fase 7, e perguntas para a advogada sobre responsabilidade, empresa e Termos.
+- Até entrar a primeira pessoa de fora: 22 de 82 itens. O total subiu porque a lista cresceu; nenhum item foi desmarcado.
+- O guia 24 da biblioteca de estudos ganhou as partes "Denunciar pessoa ou grupo" e "O teto de vendas em aberto", com três desenhos e duas perguntas. O servidor da biblioteca foi reiniciado.
+
+## 2026-12-27 — D180: denunciar pessoa ou grupo
+
+- Uma pergunta dela ("onde aparece a denúncia contra pessoa?") achou a falha: só quem vende conseguia denunciar uma pessoa, e só quem comprou dela. Quem compra só podia denunciar o anúncio.
+- Agora quem compra denuncia quem vendeu, pelo pedido, e a compra vai junto para a moderação. Também dá para denunciar pelo perfil da pessoa e pela página do grupo.
+- Grupos podem ser denunciados, a pedido dela (antes não): a moderação avisa as gestoras, revoga a venda ou arquiva. O bloco da fila se chama "Contra pessoas e grupos".
+- Denúncia confirmada contra o grupo também recomeça a contagem do teto.
+- Escolhas do agente, a confirmar: o relato é obrigatório; no pedido de um grupo, a denúncia é contra o grupo, não contra uma integrante; uma denúncia por vez contra a mesma conta ou grupo, e outra só depois da decisão (antes era uma para sempre).
+- **Falta:** ver na tela e no celular; esconder ou não o botão para a gestora na página do próprio grupo; os Termos (4.3) não citam grupo.
+
+## 2026-12-27 — D179: teto de vendas pagas e ainda não entregues
+
+- Decisão dela: se alguém receber e sumir, a operadora assume o reembolso. O teto limita esse valor: R$ 600 no começo, R$ 2.000 com entregas sem reclamação a 5 pessoas diferentes, sem teto com 10 pessoas e 3 meses. As pessoas diferentes foram pedido dela, contra vendas combinadas.
+- Quem marca "entregue" é quem vende; por isso o valor conta por mais 7 dias (15 no despacho).
+- Pedido acima do teto não é recusado: espera "Liberar este pedido" na nova aba "Vendas em aberto" da Moderação, e quem compra recebe um aviso para pagar.
+- "Não recebi" agora avisa também a moderação e aparece em pedido pago e atrasado. "Ver a compra" abre itens, histórico e comprovantes, sem endereço, telefone ou CPF, com registro.
+- Devolução sem resposta de conta bloqueada para sempre não vira mais "reembolsado" sozinha.
+- Escolhas do agente, a confirmar: o segundo degrau de R$ 2.000; os 7 e 15 dias; a liberação vale 7 dias, só para aquele pedido; compra de quem é do próprio grupo não conta.
+- Limite conhecido: quem combinar vendas com várias contas ainda faz o teto subir. Ideia em aberto, à espera da decisão dela: contar como uma pessoa só as contas que usam o mesmo navegador. Isso exige mudar antes a Política de Privacidade.
+- **Falta:** ver na tela e no celular; conferir com a advogada a responsabilidade da operadora e os Termos (12.1 e 14.3).
+
+## 2026-12-27 — D178: moderação mais simples, com aba de Notas fiscais
+
+- Desenho dela. Saíram a quarentena de compra, "Suspender uma conta", "Suspender grupo" e a aba "Usuários". Ficam três medidas: retirar o anúncio, revogar a autorização de venda, e bloquear a conta para sempre (na Segurança) em caso de golpe.
+- Revogar agora também cancela os pedidos sem pagamento e avisa quem comprou. O bloqueio para sempre revoga a venda junto; antes, os anúncios de quem era bloqueado continuavam no ar recebendo Pix.
+- Aba nova "Notas fiscais": pessoas e grupos com entrega há 7 dias ou mais sem a nota exigida. A moderação é avisada no celular e por e-mail. O alerta no momento da entrega saiu.
+- "Denúncias" junta as contra anúncios e as contra pessoas.
+- Pergunta dela sobre reembolso achou uma falha: com a venda revogada, a área Vender fechava para o grupo, e para a pessoa sem venda em aberto. O servidor aceitava o reembolso, mas não havia por onde fazer. Agora quem foi revogado entra em Vender para entregar, aceitar devolução e reembolsar; anúncio novo continua recusado.
+- Pedido dela: depois do bloqueio para sempre, uma janela explica a quem bloqueou que a venda também foi revogada, o que isso significa, com os números, e como devolver.
+- Achado no caminho: a tela dizia que revogar um grupo deixava os anúncios no ar. Era falso desde 21/12; o texto saiu.
+- Escolhas do agente: um aviso por dia juntando as entregas; pedido com comprovante enviado não cai na revogação; quem já foi revogado continua na lista, mas não conta no número da aba; a página do perfil de quem foi bloqueado continua visível.
+- **Falta:** ver na tela e no celular; rever os Termos (4.4 e 5.6), que ainda falam em suspensão.
+
+## 2026-12-27 — Moderação: "Usuários vendedores" e "Grupos vendedores"
+
+- Pedido dela. As subabas "Vendedores" e "Grupos" mudaram de nome; os avisos e textos que apontam para elas também. No plural, como as outras (escolha minha). Os endereços (`?aba=vendedores`, `?aba=grupos`) são os mesmos.
+
+## 2026-12-27 — D177: a moderação de sementes crioulas saiu
+
+- Ideia dela: a triagem de sementes passa para a autorização de venda. Saíram a aba da Moderação, o formulário de pedido, as rotas `/auth/sementes/*` e a regra no servidor. Desde 26/12 já não havia por onde pedir.
+- O servidor ignora a marca "semente crioula" em anúncio novo. Tabelas, registros e anúncios antigos ficam no banco; o histórico da pessoa continua mostrando as decisões passadas.
+- Na conversa antes de aprovar, perguntar se a pessoa vai vender sementes ou mudas; se sim, usar "Pedir documento". A denúncia "Venda ilegal de sementes" continua.
+- A conferir com a advogada, antes das agricultoras: se a dispensa de registro da Lei 10.711/2003 vale para venda ao público pela internet (texto da lei não conferido).
+
+## 2026-12-27 — "Gratidão pelo interesse!": negrito na restrição
+
+- Decisão dela: o negrito saiu de "ainda não há cobrança" e foi para "restrita a pessoas e grupos convidados". Vale para pessoa e grupo.
+
+## 2026-12-27 — "Comissão e repasse" por último nas configurações do grupo
+
+- Pedido dela. A seção foi para o fim da página, depois de "Pix e vendas", e o índice do topo segue a mesma ordem. Os avisos de repasse continuam abrindo direto nela.
+
+## 2026-12-27 — D176: "Quero vender" com o desenho do grupo; documento em PDF
+
+- Pedido dela. "Gratidão pelo interesse!" é igual para pessoa e grupo.
+- O formulário "Quero vender" ganhou as partes que abrem e fecham do "Vender pelo grupo" (Seus dados, Endereço e WhatsApp, Forma de entrega, Chave Pix, Cadastro fiscal). Mostra só o que falta e, com erro, abre a parte certa e diz que o pedido não foi enviado. O botão agora é "Enviar pedido".
+- A pessoa pode mandar PDF no "Quero vender" e no documento pedido pela moderação. O envio de identidade já aceitava. Tudo segue no armazenamento privado, e um arquivo que só diz ser PDF é recusado (teste novo).
+- Defeito achado: na Moderação, documento em PDF aparecia como imagem quebrada (já acontecia com os de grupo). Agora há o botão "Abrir documento (PDF)".
+- Outro: um erro de gravação do endereço podia travar a tentativa seguinte no "Quero vender".
+
+## 2026-12-27 — Avisos de aprovação e de documento pedido levam ao lugar certo
+
+- Pedido dela. Autorização aprovada abre Vendas, no perfil da pessoa ou do grupo, com a janela "Venda autorizada" por cima. Antes a pessoa caía na vitrine, e o grupo, no "Anunciar produto" (pedido de 20/12, substituído). Autorização devolvida depois de revogada também avisa no celular e abre Vendas.
+- Documento pedido abre a janela onde se envia a foto, no perfil certo.
+- Os avisos do grupo (aprovado, devolvido, documento pedido) vão a todas as gestoras; antes, só a quem fez o pedido (escolha minha).
+
+## 2026-12-27 — D175: vender como pessoa e vender pelo grupo, separados de vez
+
+- Pedido dela. No perfil pessoal, Vender só abre para quem tem a autorização da pessoa, ou ainda tem anúncio ou venda própria em aberto. Participar de um grupo que vende não abre mais: o trabalho do grupo, inclusive entregar e aprovar, fica no perfil do grupo.
+- Conferido antes: o perfil pessoal nunca listou venda nem entrega de grupo. Dois caminhos levavam ao perfil errado e foram corrigidos: o lembrete de nota fiscal de venda do grupo e o link "Ver esta venda" em Repasses agora abrem o perfil do grupo.
+
+## 2026-12-27 — Convite da conta de teste retirado; aviso da fase de teste de volta
+
+- A conta de teste via o formulário de venda porque o convite de pessoa dela continuava ativo. Retirado a pedido dela: agora aparece "Gratidão pelo interesse!", com "ainda não há cobrança" em negrito de novo. Para testar a venda com essa conta, convidar outra vez em Moderação → Convites.
+- O aviso ainda não aparecia porque participar de qualquer grupo abria Vender, até um grupo recém-criado sem autorização. Passou a contar só grupo que já vende e, logo depois, nenhum (D175). Chegar em Vender por link ou pela aba guardada também passa pela regra. Quem ainda tem anúncio ou venda em aberto continua entrando (escolha minha).
+
+## 2026-12-27 — "Cadastrar senha" leva até a senha
+
+- Pedido dela. A página rolava antes de os blocos de cima carregarem, e a seção Senha descia. Agora ela é recolocada no alto por até 6 segundos, até o primeiro toque da pessoa. Vale também para os links que abrem Melhor Envio e Comissão e repasse.
+
+## 2026-12-27 — Criar grupo espera o aviso do 2FA; pedido de venda que não saiu avisa
+
+- Pedido dela. Ao criar o primeiro grupo, a página recarregava para entrar na lente dele e levava junto a janela que explica o 2FA. Agora só entra no grupo depois de ela fechar a janela, que também não fecha mais com um toque fora.
+- O aviso à moderação do pedido de venda do grupo já existia (D143). No teste de hoje ele não veio porque o pedido parou antes, na chave Pix recusada; só o documento de identidade tinha ido. O formulário agora diz "O pedido ainda não foi enviado à moderação" quando um campo é recusado (escolha minha).
+- Conta de teste apagada mais duas vezes, cada uma com o grupo Área Gourmet recriado hoje (sem compras nem anúncios), com ensaio antes. O convite de pessoa continua valendo.
+
+## 2026-12-27 — Conta de teste e grupo Área Gourmet apagados
+
+- A pedido dela, no banco de desenvolvimento, com ensaio antes. Saíram a conta, o grupo (que também tinha a @licuru como gestora), 1 anúncio, 1 compra de R$ 5,00 e os avisos ligados a eles. O Brinco voltou ao estoque. O convite de pessoa para o teste fechado continua valendo; o do grupo saiu.
+
+## 2026-12-27 — Ordem das jornadas: D3 depois da primeira pessoa de fora
+
+- A D3 (membros e permissões) passou para a etapa do segundo grupo, antes do convite, com três contas. A D2 ganhou uma conferência curta dos acessos no fim.
+- D2 percorrida por ela em 27/12: com isso a Fase 1 da checklist está completa.
+
+## 2026-12-27 — D171: comissão sem dia de repasse trava a aba Vendas do grupo
+
+- Pedido dela. Grupo que cadastra comissão sem ter dia de repasse (ou em "Sem repasse") recebe a janela "Agora cadastre o dia do repasse"; enquanto não cadastra, a aba Vendas do grupo dá lugar à explicação do que falta e por quê. A regra está no servidor: recusa a lista de vendas, o anúncio novo, a aprovação de anúncio e a escolha de "Sem repasse" com comissão. Os outros responsáveis pelo dinheiro do grupo são avisados no sino.
+- O grupo de teste Área Gourmet (15% de comissão, "Sem repasse") já fica travado com a regra, até ter um dia.
+- **Escolhas minhas, a confirmar:** ver D171. A principal: entregas, baixa de pagamento e pedidos novos não são travados, para não prejudicar quem já comprou.
+- Conferido: testes do servidor (repasse, comissão, grupo, avisos) e das telas do Mercado e do grupo; tipos sem erro novo. Não vi a tela. Linha nas jornadas. Nada commitado.
+
+## 2026-12-27 — A comissão do grupo só grava no botão "Salvar"
+
+- Relato dela: a comissão gravava sozinha enquanto digitava (0,7 s depois da última tecla), e chegou a gravar 1% no caminho para outro número. Agora só o botão "Salvar" grava, e só então aparece a janela do repasse. Teste da tela cobre isso. Nada commitado.
+
+## 2026-12-27 — D174: o grupo cuida dos próprios repasses
+
+- Pedido dela, depois de pensar na autonomia dos grupos. Saíram: o bloqueio das vendas por repasse atrasado, a fila de repasses na Moderação e o nome com o valor de cada produtor no cartão do pedido.
+- Ficaram: cada pessoa vendo os próprios ganhos, comprovantes, "Não recebi" e os lembretes. Quem tem o financeiro do grupo ainda vê o valor de cada pessoa.
+- O aviso do cartão "Comissão e repasse" ainda falava em parar de vender; ela viu e foi corrigido.
+- A segunda gestora (acesso total) não recebia os avisos de repasse a pagar; agora recebe. O texto do cartão diz quem é avisado e quando.
+- Termos 9.7 e 9.9 reescritos na versão não publicada. **Levar à advogada:** se não suspender muda a responsabilidade da plataforma.
+- Conferido: testes do servidor e das telas ligadas. Não vi a tela. Linha nas jornadas. Nada commitado.
+
+## 2026-12-27 — D173: senha e 2FA em "Pix e vendas"
+
+- Pedido dela. Chave Pix (inclusive a primeira), troca e correção de CPF, pedido para vender e comissão pedem senha e código. "Vender pelo grupo" pede toda vez.
+- Achado no caminho: o interruptor "Vender pelo grupo" só mudava na tela, sem gravar. Agora desligar pausa os anúncios e impede novos; pedidos já feitos continuam.
+- **Em aberto, para ela decidir:** a pessoa aprovada ainda não tem como deixar de vender sozinha. **Escolhas minhas:** ver D173.
+- Conferido: testes do servidor e das telas ligadas; tipos sem erro novo. Não vi a tela. Linha nas jornadas. Nada commitado.
+
+## 2026-12-27 — D172: comissão e repasse cadastrados juntos
+
+- Pedido dela. Nas Configurações do grupo, comissão e repasse ficam no mesmo cartão, com um botão Salvar só. Faltando um, nada grava e a janela diz "Marque o dia do repasse" ou "Defina a comissão". O servidor recusa um sem o outro. O "Vender pelo grupo", que também cadastrava o repasse, passou a pedir os dois.
+- **Escolhas minhas, a confirmar:** ver D172 (0% conta como comissão definida; "Sem repasse" só com 0% ou 100%).
+- Conferido: testes do servidor e das telas ligadas ao tema; tipos sem erro novo. Não vi a tela. Linha das jornadas atualizada. Nada commitado.
+
+## 2026-12-26 — O convite para um grupo chega ao celular e abre Meus grupos
+
+- Pedido dela. O convite já gerava aviso, mas só no sino, dentro do site: `grupo_convite` não estava na lista dos avisos que vão para o celular. Agora vai, com o texto "Agora você pode fazer parte do grupo …", e o toque abre Meus grupos.
+- Em `MeusGrupos.vue`, os convites passaram para o alto da tela (ficavam depois da lista de grupos) e aparecem sem recarregar se a tela já estiver aberta. **Escolha minha, a confirmar:** a posição no alto.
+- Como antes: outro acesso dado enquanto o convite espera não gera novo aviso (entra no mesmo convite); quem já é membro recebe "Nova permissão" só no sino.
+- Conferido: testes de avisos e de membros no servidor, componentes de grupo nas telas, tipos sem erro novo. Não vi a tela nem o aviso num celular de verdade. Linha nas jornadas. Nada commitado.
+
+## 2026-12-26 — Membros do grupo: sem "Compras do grupo", rótulo com maiúscula e aviso de gestora única ao vivo
+
+- Três pedidos dela. (1) "Compras do grupo" saiu da lista de áreas: com a compra pelo grupo desligada, o servidor não oferece mais e recusa conceder (`grupoMemberService.ts`; volta sozinho com `COMPRA_POR_GRUPO=true`). O filtro de 28/11 estava numa lista que esta tela não usa mais. Quem já tinha o acesso continua com a etiqueta, que pode ser tirada no x. (2) "Gestão do grupo (acesso total)" com maiúscula, nas telas e nos avisos. (3) O aviso "Só uma pessoa administra este grupo" muda sem recarregar: convite enviado, vira o amarelo "Convite de gestão enviado, falta a pessoa aceitar"; aceito em outro aparelho, some sozinho (canal do sino).
+- **Escolhas minhas, a confirmar:** o aviso amarelo enquanto o convite espera (em vez de sumir já no envio); atualizar só essa parte, sem recarregar a página, para não perder o que está digitado.
+- Conferido: 57 testes do servidor e 12 das telas (1 novo); tipos sem erro novo. Não vi a tela. Linha nas jornadas. Nada commitado.
+
+## 2026-12-26 — D170: gerenciar membros do grupo pede senha e código do 2FA
+
+- Pedido dela, fora do congelamento. Convidar, dar e tirar acesso, cancelar convite, adicionar, alterar e remover pessoa do grupo, vincular e desvincular conta só passam com o 2FA ligado, a senha e o código, na mesma janela da chave Pix. Vale 10 minutos na sessão. Aceitar ou recusar convite, sair e pedir acesso não pedem.
+- **Servidor:** portão `G2.membros` em `API/src/middleware/doisFatoresParaAlterar.ts`, nas sete rotas de `API/src/index.ts`. O limite de 60 convites por hora agora conta só o pedido já confirmado. As telas não mudaram: a janela já abria sozinha.
+- **Escolhas minhas, a confirmar:** o primeiro convite já pede (aqui a primeira vez não é livre); o nome da pessoa e a caixa "produtora" também pedem.
+- **Conferido:** 259 testes do servidor (portões e grupo; 2 novos, um deles acusa rota de membros sem o portão), 10 das telas, tipos da API sem erro. Não vi a tela nem o celular. D170 no `docs/DECISION_LOG.md`, linha nova nas jornadas (D2, D3). Nada commitado.
+- **Correção no mesmo dia, ela testou:** tirou um acesso 14 segundos depois de confirmar um convite, e não foi pedido nada, porque os 10 minutos ainda valiam. Agora tirar acesso ou cancelar convite pede senha e código toda vez (`G2.tirarAcesso`, confirmação de uso único), e a janela avisa isso. 20 testes do portão e 8 das telas passaram; tipos sem erro novo. Não vi a tela. Limite conhecido: por e-mail, sai 1 código por minuto e 3 a cada 10 minutos.
+
+## 2026-12-26 — Checklist: dez itens fechados (21 de 89)
+
+- Ela informou como feitos os itens 7, 8, 12, 15, 16, 17, 19, 20, 24 e 31. Marcados com `privado/atualizar_checklist.py`, que atualizou também a página 26 da biblioteca, o ZIP e as barras do `README.md`. Até a artesã entrar: 21 de 76. Próximo item: 9 (D2, adicionar a artesã ao grupo).
+- Quatro deles são jornadas inteiras: A3, D1, F2 e F7 passaram a `[x]` em `docs/JORNADAS_A_PERCORRER.md` (21 de 43 aprovadas, 4 pela metade, 18 não começadas), e o `README.md`, que ainda dizia 12, foi acertado. A lista "Trechos novos ainda não vistos no celular" não foi mexida. Nada commitado.
+
+## 2026-12-26 — D169: a entrega marcada por engano se desfaz, por 30 minutos e com travas
+
+- Pedido dela, a partir de uma pergunta ("seria necessário poder reverter a entrega?"); fiz do jeito que propus. Fora do congelamento.
+- **Servidor:** `API/src/services/marketplace/compraEntrega.ts`, `reverterStatus` passa a aceitar pedido entregue por `desfazerEntrega`: até 30 minutos da marcação; quem pode entregar; sem repasse pago; sem devolução, "não recebi" nem avaliação depois da marcação; não vale para despacho. O pedido volta à etapa anterior, `liberacao_prevista` é apagada, quem comprou recebe "A entrega foi marcada por engano", e o histórico guarda o evento `reverter` com a nota.
+- **Telas:** em Vendas, "Entregue" fica desmarcável dentro da janela (`useMercadoVendas.ts`, `entregaDesfazivel`), com texto próprio na confirmação (`ModaisVenda.vue`); a janela "Confirmar entrega?" mostra itens, total e o aviso do desfazer (`ModaisEntrega.vue`).
+- **Testes:** servidor, `liberacaoPrevista.test.ts` (3 casos novos, 1 antigo ajustado) e `marketplaceService.test.ts` (1 ajustado): 130 passaram; telas, `desfazerEntrega.test.ts` novo e os 833 passaram; tipos sem erro novo (API limpa, telas em 87 antigos). Não vi a tela.
+- **Escolhas minhas, a confirmar:** os 30 minutos; despacho fica de fora; o aviso de entrega sem nota já enviado à moderação não é retirado; o desfazer fica em Vendas (quem só tem a permissão de entregar não o alcança sozinho).
+- **Depois, a pedido dela:** botão "Desfazer entrega" também na gaveta de cada entrega do Histórico de entregas (`VenderEntregasHistorico.vue`, `useMercadoEntregas.ts`), com confirmação própria; aparece só dentro dos 30 minutos e fora do despacho. 834 testes das telas passaram. Não vi a tela.
+- D169 no `docs/DECISION_LOG.md`, linha nas jornadas, guia 20 da biblioteca atualizado (zip refeito, link religado). Nada commitado.
+
+## 2026-12-26 — "Para colher e separar": o produto abre com a etiqueta de quanto separar
+
+- Pedido dela. O nome do produto na lista já abria a página do anúncio; agora a página mostra, na frente do card, a etiqueta "Para separar: …" com a quantidade paga esperando separação.
+- `frontend/src/components/ListaColheita.vue`: o evento `ver-produto` leva junto a quantidade do anúncio, somando os pedidos e juntando as variantes ("1 pote (Grande) · 5 pote (Pequeno)"); o que só aguarda baixa não conta. `VenderVendas.vue` passa isso no endereço (`?separar=`). `ProdutoDetalhe.vue` mostra a etiqueta só para quem está logada, com até 80 caracteres e só letras, números e sinais de quantidade (o endereço qualquer pessoa escreve).
+- **Escolha minha, a confirmar:** sob a lente do grupo, a quantidade é a da produtora escolhida no seletor da lista (ou do grupo todo), a mesma que a lista mostra.
+- Testes: `ListaColheita.test.ts` (1 ajustado, 1 novo) e `ProdutoDetalhe.separar.test.ts` (novo, 2); todos os testes de componentes, telas e utilitários passaram; tipos em 87 erros antigos. Não vi a tela. Linha nova nas jornadas. Nada commitado.
+
+## 2026-12-26 — Botão voltar do celular fecha as janelas das Configurações, inclusive código e senha
+
+- Pedido dela. Levantei quais janelas das Configurações do perfil ainda não usavam `useBackButtonClose` e liguei: "Apagar conta" (`AtualizarPerfil.vue`); a janela do código "Confirme que é você" (`ConfirmacaoDuasEtapasModal.vue`, voltar = fechar sem confirmar); a janela "Confirme a sua senha" (`ConfirmarSenhaModal.vue`, voltar = Cancelar); "Desconectar a conta?" do Melhor Envio (`MelhorEnvioConta.vue`); "Pedido enviado / Dados salvos" do Quero vender (`VendedorOnboarding.vue` e `GrupoVendedorOnboarding.vue`, voltar = Entendi).
+- Estendi ao grupo (escolha minha): histórico do Pix e anúncios excluídos em `AtualizarGrupo.vue`; "Este @ não pode ser usado" em `MeusGrupos.vue`.
+- Não mexi: `IdentidadeGate.vue` (a janela que exige a identidade sob a lente do grupo); fechá-la no voltar deixaria a pessoa passar pela exigência. As outras sete janelas de `AtualizarPerfil.vue` e as do cabeçalho do perfil já fechavam.
+- Teste novo `JanelasDeConfirmacao.voltar.test.ts` (2 passaram); 596 testes de componentes e telas passaram; tipos em 87 erros antigos. Não vi no celular. Linha nova nas jornadas. Nada commitado.
+
+## 2026-12-26 — Modal de anunciar: sem "Semente crioula" e "É uma doação"; uma pergunta só para perecível e despacho
+
+- Pedido dela. `frontend/src/views/mercado/ModalNovoAnuncio.vue`: saíram as caixas "Semente crioula" e "É uma doação (sem preço)" e os dois blocos da declaração de sementes. O formulário continua nascendo com as duas desligadas e o servidor continua aceitando os campos; só não há mais como marcá-los na tela.
+- A caixa "Pode ser enviado pelos Correios (produto não perecível)" e a pergunta "Este produto é perecível?" viraram uma pergunta só. "Sim, é perecível" grava `perecivel = true` e `enviavel_correios = false`; "Não é perecível" grava `perecivel = false` e `enviavel_correios = true`. Os textos trocaram "Correios" por "despacho".
+- **Consequência (escolha minha, a confirmar):** todo produto não perecível passa a pedir o peso, porque o servidor exige peso de anúncio despachável, mesmo de quem não despacha. `useMercadoAnuncios.ts`: a mensagem da pergunta do perecível vem antes da do peso.
+- O modal de editar anúncio não tinha esses campos e não mudou. A fila de sementes da Moderação e as telas de sementes não foram tocadas.
+- Conferido: 77 testes das telas passaram; tipos em 87 erros antigos, nenhum novo. Não há teste automático deste modal e não vi a tela. Linha nova nas jornadas. Nada commitado.
+
+## 2026-12-26 — Teclado numérico na janela "Confirme que é você"; ajustes do ambiente de desenvolvimento
+
+- **Teclado numérico** (pedido dela): em `frontend/src/components/ConfirmacaoDuasEtapasModal.vue` o `inputmode` estava escrito direto no `n-input` e ia para a moldura, não para o campo; o celular abria o teclado inteiro. Agora vai por `input-props`. Código por e-mail (o do cadastro de senha) abre o teclado numérico; no aplicativo autenticador fica o teclado inteiro, porque o campo aceita código de reserva com letras (escolha minha). Teste novo `ConfirmacaoDuasEtapasModal.teclado.test.ts` (2 passaram). Não vi no celular.
+- **Pix pelo banco em Homologação voltou a ligar**: a credencial do Efí tinha `webhook.read` e a lista fixa de escopos recusava a conta; ela tirou a permissão no painel e a API precisou reiniciar (a recusa dura até a próxima partida).
+- **Melhor Envio, erro `invalid_client`**: `MELHOR_ENVIO_REDIRECT_URI` apontava para um túnel morto. Troquei a linha no `API/.env.docker` para o túnel atual, com a autorização dela, e recriei a API com `scripts/federacao-dev.sh subir --tuneis`. O mesmo endereço precisa estar no aplicativo do Melhor Envio (sandbox); isso é com ela.
+- **Conta de teste apagada duas vezes** a pedido dela (ensaio em transação desfeita, depois de verdade); unidades do NIP Artes devolvidas ao estoque.
+- Nada commitado.
+
+## 2026-12-26 — D168: três mitigações do mapa do Pix implementadas (itens 1, 5 e 6)
+
+Pedido dela ("sim"), depois da lista de mitigações. Fora do congelamento.
+
+- **Lista fixa de bancos e "copia e cola" conferido** (S5): novo `API/src/services/marketplace/pixBanco/bancosAceitos.ts`; `configPixBanco.ts` recusa `URL_API`/`URL_TOKEN` fora da lista (hoje só o Efí); `clienteApiPix.ts` confere o código devolvido antes de gravar (bem formado, de cobrança, apontando para domínio do mesmo banco). Recusado, o pedido cai no Pix com comprovante.
+- **Aviso de mudança da ligação** (S5): novo `pixBanco/pixBancoLigacao.ts`, chamado na partida por `pixBancoVarreduraService.ts`; registra na trilha da moderação (`moderacao_evento`, alvo `pix_banco`) e avisa a moderação no sino quando banco, chave ou dono de uma conta mudam. Sem mudança de esquema.
+- **Vigia das telas** (S3, F3): novo `scripts/vigia-das-telas.sh` (`gerar` e `conferir`), para rodar fora do servidor.
+- Testes: `pixBanco.test.ts` com 3 casos novos (36 passaram) e `marketplaceService.test.ts` (161 no total, todos passaram); `tsc --noEmit` da API sem erros. O vigia foi ensaiado no computador com um arquivo alterado e um apagado: acusou os dois.
+- **Não conferido:** com o banco de verdade. A conta de desenvolvimento não está ligada: o log da API diz "permissão não permitida (webhook.read)" desde a mudança dos escopos (não é desta entrega). O domínio da cobrança do Efí em Produção não foi visto, só o de Homologação.
+- **Escolhas minhas, a confirmar:** domínios aceitos para a cobrança do Efí (`sejaefi.com.br`, `efipay.com.br`, `gerencianet.com.br`); aviso só no sino, sem push.
+- Textos: D168 em `docs/DECISION_LOG.md`; `docs/COMO_FUNCIONA_O_PAGAMENTO` (md e html), `docs/COMO_LIGAR_O_PIX_PELO_BANCO.md`, `docs/DEPLOY_VPS.md` (vigia nas conferências), `API/exemplo.env.docker`; mapa do Pix (md, html e página 14 da biblioteca) e página 13. Links do celular religados. Nada commitado.
+
+## 2026-12-26 — Mitigações para os cinco caminhos críticos do mapa do Pix
+
+- Pedido dela: o que dá para implementar agora, ainda em desenvolvimento, e o que anotar como boa prática para o deploy, contra os caminhos críticos (S1, S2, S3, S5 e F3). Escrito em `privado/seguranca_abertos/MITIGACOES_DOS_CAMINHOS_CRITICOS_2026-12-26.md`: as defesas que continuam valendo com o servidor invadido, caminho por caminho, sete itens de código em ordem e a lista para o dia do deploy.
+- É só proposta: nada foi implementado nem testado, e os sete itens estão fora do congelamento. Aguardando ela dizer quais fazer. Nada commitado.
+
+## 2026-12-26 — Biblioteca de estudos: nove guias novos (17 a 25)
+
+- Pedido dela ("faça todos"), a partir da lista que propus: 17 De "Quero vender" ao primeiro anúncio; 18 Devolução, reembolso e cancelamento; 19 Os avisos: sino, celular e e-mail; 20 As formas de entrega; 21 As defesas da porta de entrada; 22 Como ler os alertas da aba Segurança; 23 A rede do servidor; 24 A moderação por dentro; 25 Mensalidade e nota fiscal. Cinco frentes em paralelo, cada afirmação conferida no código; 6 ou 7 desenhos e 3 perguntas por guia; cerca de 11.500 caracteres cada.
+- A biblioteca foi a 25 leituras: `index.html` (cartões "Novo" nos grupos "Da compra ao repasse" e "Operação e qualidade"), `INDICE.md`, `privado/estudos/servir_biblioteca.py` (lista de arquivos) e `biblioteca.zip` atualizados; link 8768 religado, as nove páginas respondem. Conferi nas nove: estrutura igual à do modelo, desenhos numerados, nenhum link quebrado, caminhos de "Onde conferir" existentes. Vi o índice na largura de celular; cada frente viu dois desenhos da sua página. Ninguém leu as páginas inteiras em tela.
+- "Entrega em mãos" não existe como forma própria no código: são Delivery, retirada e despacho; o motoboy cumpre o Delivery. O guia 20 diz isso.
+- Achados no código, NÃO corrigidos. Conferidos por mim: (1) a situação da mensalidade ignora o preço (`mensalidadeService.ts`, `derivar`): sem preço definido a tela não mostra o Pix, mas o período vence e a conta é suspensa após a tolerância; (2) a consulta de dados pessoais pela moderação entrega os dados mesmo se o registro falhar (`consultaDadosService.ts`, `registrarPessoa` nunca lança); (3) o limite geral de 300 por minuto por conta nunca vale, porque `globalRateLimiter` roda antes da autenticação (`index.ts:589`); só valem os 200 por IP.
+- Achados relatados pelas frentes e não conferidos por mim: aceite automático da devolução sem prazo para o comprovante do reembolso; reembolso em venda de grupo pede `produtos / gerenciar` e a baixa pede `financeiro / gerenciar`; D160 diz que moderadora sem identidade fica barrada no cartão e o código barra só o arquivo; faixas da Cloudflare num quarto lugar (`API/src/utils/getClientIP.ts`) que o guia de deploy não lista; captcha só no login com senha; `motoboy_avisou` e `corrida_cancelada` fora do push; `revoke` do grupo não volta `is_vendedor`; suspensão por denúncia pode aparecer duas vezes na linha do tempo; vários comentários de código desatualizados. Nada commitado.
+
+## 2026-12-26 — Biblioteca de estudos: mais diagramas nas 16 páginas
+
+- Pedido dela: "use diagramas nos arquivos html para deixar mais fácil de entender". Entraram 59 desenhos novos (de 48 para 107 no total), só com os quatro tipos que as páginas já tinham (percurso, dois caminhos, linha do tempo, divisão proporcional) e só com fatos e números já conferidos no texto. Totais por página: 01 6, 02 6, 03 6, 04 7, 05 7, 06 7, 07 6, 08 6, 09 5, 10 6, 11 6, 12 7, 13 9, 14 7, 15 3, 16 13.
+- Conferido por mim nas 16: numeração e rodapés em ordem, nenhum link de desenho quebrado, nenhuma classe sem estilo, tudo fora de `<main>` idêntico à cópia `privado/estudos/biblioteca_feirinha_antes_dos_diagramas_2026-12-26.tgz`. Vi três páginas (02, 07 e 13) renderizadas na largura de celular pelo Chromium sem tela; as outras 13 não foram vistas.
+- O mapa do Pix em `privado/seguranca_abertos/` (`.html`) recebeu os mesmos desenhos da página 14. O guia do pagamento em `docs/` ficou sem desenhos novos: aquele arquivo não tem o estilo desses blocos.
+- Depois, a pedido dela, a seção 01 da página 01 ganhou a explicação de quando o pote (`produto_unidade`) fica reservado e quando deixa de estar, com um desenho novo (a página foi a 7; total 108). Conferido no código (`compraEstoque.ts`, `claimUnits`).
+- `biblioteca.zip` refeito e o link da biblioteca (8768) religado. Nada commitado.
+
+## 2026-12-26 — Biblioteca de estudos: passe didático nas 16 páginas
+
+- Pedido dela: "deixe todos os htmls mais didáticos". Mesmas seis frentes da revisão: ideia em palavras comuns antes do nome técnico, um termo novo por vez, um exemplo seguido do começo ao fim com valores, o porquê de cada regra, passos em lista numerada, respostas das perguntas com o raciocínio. Fatos e números da revisão anterior não mudaram; parte dos nomes de código saiu do corpo do texto e ficou só em "Onde conferir".
+- Tamanho do texto: páginas 01 a 12 cresceram de 19% a 26%; 13 e 14, 12% e 16%; 15, 3% (só explicação de termos, opiniões intactas); 16, 14%. Conferi que tudo fora de `<main>`, os ids, as classes e os links ficaram idênticos à cópia `privado/estudos/biblioteca_feirinha_antes_do_passe_didatico_2026-12-26.tgz`.
+- Levados junto, para não ficarem diferentes das páginas: `docs/COMO_FUNCIONA_O_PAGAMENTO.md` e `.html` (iguais à página 13) e o mapa do Pix em `privado/seguranca_abertos/` (`.md` e `.html`, iguais à página 14). Nenhuma gravidade do mapa mudou.
+- Uma frase do guia do pagamento (seção 2.4) explica por que o padrão do Pix pede a conferência do certificado; é o motivo conhecido da regra, não vem do código.
+- `biblioteca.zip` refeito e os dois links do celular religados. Ninguém leu as páginas na tela. Nada commitado.
+
+## 2026-12-26 — Correções que a revisão da biblioteca levantou (código e textos de origem)
+
+Pedido dela: "conserte todos esses erros que você encontrou, e também atualize o conteúdo dos links".
+
+- **Exclusão de conta** (`API/src/services/user/userService.ts`): o arquivo do documento de identidade passa a ser apagado do bucket privado (`deletePrivateFile`); só o legado com URL completa ainda usa o bucket principal.
+- **Consulta de documento pela moderação** (`identidadeService.ts`, `moderacaoEventoService.ts`): nova `registrarOuFalhar`; se a gravação do registro falhar, a consulta para e o arquivo não é lido. Agora o código faz o que a D138 diz.
+- **Senha em formato antigo** (`userService.ts`): o login chama `atualizarFormatoSeNecessario` depois de conferir a senha.
+- Testes novos em `passwordHash.test.ts`, `identidadeService.test.ts` e `contaExclusao.test.ts`: 3 conjuntos, 26 testes, todos passaram. `tsc --noEmit` da API sem erros. Nada foi visto em tela nem num bucket de verdade.
+- **Não mexi:** cookie de sessão de 24 h com sessão de 30 dias. Não é erro, é escolha de quanto tempo a pessoa fica conectada; decisão dela.
+- **Textos:** guia do pagamento (`docs/`, `.md` e `.html`) com as cinco imprecisões que faltavam; mapa do Pix em `privado/seguranca_abertos/` (`.md` e `.html`) em dia com a página 14, sem mudar gravidade. Páginas 03 e 09 da biblioteca atualizadas para descrever o código já corrigido; `biblioteca.zip` refeito.
+- Os dois links do celular (8765 e 8768) religados e conferidos por pedido ao servidor. Nada commitado.
+
+## 2026-12-26 — Biblioteca de estudos: as 16 páginas revistas com o código ao lado
+
+- Pedido dela: "melhore os textos, deixando eles com precisão técnica", para os HTMLs de `privado/estudos/biblioteca_feirinha/`. Seis revisões em paralelo conferiram cada afirmação com o código e trocaram o vago pelo exato (nomes de função, rota, tabela, variável, números). Só o texto dentro de `<main>` mudou; conferi que o resto de cada arquivo ficou idêntico à cópia guardada em `privado/estudos/biblioteca_feirinha_antes_da_revisao_2026-12-26.tgz`. As páginas 01 a 12 cresceram de 31% a 52%; 13 a 16, de 3% a 26%. `biblioteca.zip` refeito. `index.html` e `INDICE.md` não mudaram.
+- A página 15 (reflexão pessoal) recebeu só correção de fatos: 161 arquivos de teste da API (dizia 162), 17 de 43 jornadas aprovadas (dizia 12), 7.351 linhas nos serviços de compra (dizia ~9.600).
+- Guia do pagamento (`docs/`, `.md` e `.html`): duas frases acertadas (baixa à mão antes do banco; os botões do comprovante voltam se a cobrança encerrar sem pagamento).
+- Achados no código (corrigidos no mesmo dia, ver a entrada acima, menos o item 4): (1) a exclusão de conta apaga o documento de identidade com `deleteFile`, que aponta para o bucket público (`userService.ts:1259`); (2) a consulta de documento pela moderação entrega o arquivo mesmo se o registro falhar (`moderacaoEventoService.ts:108`), diferente do que a D138 diz; (3) a senha em bcrypt não é convertida no login, porque `atualizarFormatoSeNecessario` só é chamada por `verifyCredentials`, que o login não usa; (4) o cookie de sessão dura 24 h e a sessão 30 dias (lido pela revisão, não conferido por mim).
+- Em aberto: o mapa do Pix em `privado/seguranca_abertos/` (`.md` e `.html`) ficou atrás da página 14 (troca de chave agora pede código, `PIX_BANCO_<n>_DONO` não existe, entre outros); cinco imprecisões menores no guia do pagamento. Os dois servidores do celular precisam ser religados para mostrar as páginas novas. Nada commitado.
+
+## 2026-12-26 — Janela "Pagamento PIX": sem "Anexar comprovante" e sem "WhatsApp" no Pix conferido pelo banco
+
+- Pedido dela. `frontend/src/views/mercado/ModalPagamentoPix.vue`: quando a cobrança é conferida pelo banco (`confirmacao_automatica`), a janela não mostra os dois botões nem o campo de arquivo. No Pix com comprovante nada mudou (escolha minha, a confirmar).
+- Teste novo: `frontend/src/views/__tests__/ModalPagamentoPix.botoes.test.ts` (2 passaram). Tipos: 87 erros antigos, nenhum neste arquivo. Não vi a tela.
+- Consequência: quem pagar pela chave, e não pelo QR, não tem mais onde anexar o comprovante no site; fala com quem vende, que dá a baixa à mão. O servidor continua aceitando comprovante; só os botões saíram. Documento do pagamento (`.md` e `.html`) e link do celular atualizados.
+- Linha nova em "Trechos novos" das jornadas. Nada commitado.
+
+## 2026-12-26 — Checklist: conferência do certificado do banco no aviso (mTLS)
+
+- Pedido dela: no deploy, ligar a conferência do certificado do banco no aviso. Entrou como item 89 da Fase 3 de `privado/CHECKLIST_DO_TESTE.md` (depois do 49; a lista passou de 88 para 89) e o gráfico foi refeito (o script também atualizou as barras do `README.md`).
+- `docs/DEPLOY_VPS.md`, seção 13.1: nota pedindo para decidir o certificado antes de ligar o aviso no servidor.
+- Em aberto, decisão dela: com a Cloudflare na frente no modo comum a conferência não funciona. Falta escolher como o aviso chega ao servidor. Nada commitado.
+
+## 2026-12-26 — Documento do pagamento: o servidor não pergunta ao banco sobre cobrança já paga
+
+- Pergunta dela: a rodada de minuto em minuto fica perguntando sobre pagamento já pago? Não. Conferido em `compraPagamento.ts` (`varrerPixDoBanco` e `conferirPixNoBanco`): a varredura só pega cobrança sem a marca de "encerrada".
+- A pedido dela, a explicação entrou em `docs/COMO_FUNCIONA_O_PAGAMENTO.html` e `.md`, no passo "O servidor pergunta ao banco": os quatro casos em que a cobrança é encerrada e o teto de 200 por rodada.
+- Segunda dúvida dela: a frase "pagar digitando a chave" parecia falar do "copia e cola". Reescrita nos dois arquivos: QR e "copia e cola" valem igual; o caso sem ligação com a cobrança é o Pix feito pela chave, como transferência comum (regra do Pix, não testada no Efí).
+- Link do celular religado com a página nova. Nenhum código mudou. Nada commitado.
+
+## 2026-12-25 — Mapa: como o Pix pode ser desviado e como um pedido pode ficar "pago" sem ter sido
+
+Pedido dela, a partir de uma frase do guia do pagamento. O mapa ficou em `privado/seguranca_abertos/MAPA_DESVIO_DO_PIX_E_BAIXA_FALSA_2026-12-25.md` (fora do repositório público, porque lista pontos ainda abertos).
+
+- **O que tem:** 27 caminhos, classificados em Crítica, Alta, Média, Baixa e Fechado, em duas partes: depois de invadir o servidor, e sem invadir (conta roubada, gente de dentro do grupo, quem compra, e o que acontece fora do site). Cada um diz como, o que já protege, o que falta, e o que eu conferi no código ou não.
+- **Foi leitura, não teste:** nada foi atacado.
+- **Achados novos da leitura:** o "copia e cola" devolvido pelo banco é gravado sem conferência (um endereço de banco trocado no arquivo de ambiente desvia e ainda dá baixa falsa); não encontrei histórico das trocas da chave de recebimento da pessoa e do grupo; quando o banco falha, o pedido cai na chave cadastrada no site, que no NIP Artes está diferente da conta do banco.
+- **Nada foi corrigido:** o arquivo termina com oito propostas em ordem, para ela decidir.
+
+## 2026-12-25 — Guias em dia: o aviso do banco fechou um pedido em Homologação
+
+Ela perguntou se foi o aviso do banco (webhook) que confirmou o pagamento das 22:19 ao NIP Artes. Foi: a chamada do Efí chegou às 22:19:41 e o pedido de R$ 5,00 ficou pago às 22:19:42, com o servidor em modo "só o aviso" (`PIX_BANCO_SO_WEBHOOK=true`), em que ele não pergunta ao banco por conta própria.
+
+- **Guias corrigidos (pedido dela):** `COMO_FUNCIONA_O_PAGAMENTO` (HTML e `.md`), `COMO_LIGAR_O_PIX_PELO_BANCO.md` (cabeçalho e as duas tabelas de "o que foi feito") e `DEPLOY_VPS.md` deixaram de dizer que o aviso nunca fechou um pedido com banco de verdade. Agora dizem: testado em Homologação, com e sem o aviso; em Produção, com dinheiro de verdade, não.
+- **Link do celular religado** com a versão nova do HTML.
+- **Tarifa do banco explicada no documento (pedido dela, em seguida):** a seção 4.6 de `COMO_FUNCIONA_O_PAGAMENTO` (HTML e `.md`) passou a dizer quem paga a tarifa numa venda de grupo (o grupo; a divisão e os repasses são calculados sobre o valor cheio), por que, e quanto isso custa, com o exemplo de R$ 100. Ela concordou com o desenho atual; nada mudou no código. Link religado de novo.
+- **Frase da "garantia" reescrita (pedido dela):** o passo "O servidor confere essa lista" dizia que a conferência "garante que ninguém tira dinheiro da conta". Agora explica que o limite fica no banco, que a conferência impede o servidor de guardar uma credencial que mova dinheiro, e traz quatro ressalvas (vendas seguintes podem ser desviadas, a credencial ainda lê, depende de o banco informar as permissões, o servidor confia na resposta do banco). Link religado.
+- **Fica para ela:** tirar `PIX_BANCO_SO_WEBHOOK=true` quando terminar o teste; conferir o alerta do log (chave Pix cadastrada no site diferente de `PIX_BANCO_1_CHAVE`).
+
+## 2026-12-25 — Teclado numérico para o código do 2FA
+
+Pedido dela: na hora de escrever o código do 2FA, abrir o teclado de números em vez do teclado inteiro.
+
+- **O que mudou:** os cinco campos que aceitam só os 6 dígitos passaram a pedir o teclado numérico do celular (e a sugerir o código que chega, onde o aparelho oferece isso): código por e-mail no login, configuração obrigatória do 2FA no login, confirmar a configuração e desligar por e-mail em Configurações, e código por e-mail na troca de senha.
+- **O que ficou com o teclado inteiro, de propósito:** os campos que também aceitam o código de backup (login pelo aplicativo, desligar o 2FA, gerar novos códigos de backup, troca de senha pelo aplicativo). O código de backup tem letras; com o teclado numérico não daria para digitá-lo.
+- **Como foi conferido:** nenhum erro de tipo nos três arquivos; teste da tela de login passa. **Não conferido** no celular (linha nova em JORNADAS).
+
+## 2026-12-25 — Modo de teste do aviso: só o webhook fecha pedido
+
+Ela pediu para tirar o que fazia o pedido ficar pago sozinho sem o webhook, para testar o webhook de verdade. O que fechava o pedido era a pergunta do próprio servidor ao banco (de minuto em minuto, no "Já paguei" e na conferência automática da tela).
+
+- **O que eu fiz:** em vez de apagar essa pergunta, criei a linha `PIX_BANCO_SO_WEBHOOK=true`. Com ela, o servidor não pergunta nada por conta própria e só o aviso do banco fecha pedido. **Escolha minha, dita a ela:** não apaguei o código porque, sem a pergunta periódica, um aviso perdido deixa o pedido preso; a linha só vale em desenvolvimento e a API não sobe com ela em produção.
+- **No ambiente dela:** a linha está ativa e o log mostra o modo de teste, a conta ligada e o aviso cadastrado. Tirar a linha ao terminar.
+- **Como foi conferido:** teste novo (31 no arquivo) e o log depois da subida. Guias e a página do celular atualizados.
+
+## 2026-12-25 — Guias do pagamento atualizados com o que o teste do Efí mostrou (texto, HTML e a página do celular)
+
+Pedido dela. `COMO_LIGAR_O_PIX_PELO_BANCO.md`, `COMO_FUNCIONA_O_PAGAMENTO.md` e a versão em HTML passaram a dizer o que já foi feito com o Efí em Homologação (conta ligada, cobrança criada, pedido de R$ 5,00 pago sozinho, aviso do banco cadastrado por túnel) e o que falta (um pedido fechado pelo aviso; qualquer coisa em Produção). O guia de como funciona ganhou: quem é avisado quando o pedido fica pago, o teste e as novas tentativas do cadastro do aviso, a nota do certificado do banco, a linha `CABECALHOS` do Efí, o que os scripts de subir escrevem no env e como ler o log. A página que ela abre no celular pela rede privada foi trocada pela versão nova (o programa que a serve guarda a página na memória, então foi reiniciado). A outra cópia, servida no wi-fi de casa, não foi mexida.
+
+## 2026-12-25 — O webhook foi cadastrado no Efí de verdade (Homologação)
+
+Ela subiu com túneis e o log mostrava a conta ligada, mas o Efí recusava o endereço do aviso: "A autenticação de TLS mútuo não está configurada na URL informada". Faltava a linha `PIX_BANCO_1_CABECALHOS`, que estava com `#`. Com ela ativa, o log mostrou "aviso do banco (webhook) cadastrado".
+
+- **O que este teste confirmou, com o banco de verdade:** a credencial voltou a ser aceita (ela corrigiu o segredo); o script escreveu o endereço do túnel da API no env; o aviso de teste do Efí chegou ao servidor, com o `/pix` no fim, e recebeu 200; o Efí aceita endereço de túnel; a opção de dispensar a conferência do certificado (só documentada em inglês) existe e funciona; mandar esse cabeçalho em todas as chamadas não atrapalha.
+- **O que falta:** uma compra de até R$ 10,00 para ver o pedido fechar pelo aviso, em segundos.
+- **Guia:** as tabelas de "confirmado / não confirmado" das seções 14 e 15 foram atualizadas, e a linha do cabeçalho passou a ser escrita entre aspas simples.
+
+## 2026-12-25 — `scripts/subir.sh --webhook`: endereço público só para a API
+
+Pedido dela: para testar o webhook é preciso um endereço público para a API; criar isso como opção do script de subir.
+
+- **A opção:** `scripts/subir.sh --webhook` liga tudo como no `--sem-tuneis` e abre um túnel só, o da API da feirinha dela. O endereço sorteado é passado à API, que cadastra o aviso no banco sozinha. As telas continuam em localhost.
+- **Robustez:** quando o banco recusa o endereço porque o túnel acabou de abrir, a API agora tenta de novo em 30 s, 90 s e 4 min, em vez de desistir até a próxima subida.
+- **Em seguida, a pedido dela:** com túnel aberto (os quatro, ou só o da API), o script escreve o endereço da API no `API/.env.docker`, na linha `PIX_BANCO_WEBHOOK_URL_BASE`, e tira o `#`; sem túnel (ou no `parar`), põe o `#` de volta, mas só se o endereço for de túnel. Só essa linha muda.
+- **Como foi conferido:** os dois scripts e o arquivo novo do compose validam, a ajuda mostra a opção, os testes do Pix pelo banco passam e a função que escreve no env foi exercitada num arquivo de mentira (sete casos). **Não rodei a subida com túnel de verdade**, porque ela abre um endereço público para o computador dela.
+
+## 2026-12-25 — Guia: como configurar o webhook do Efí em Homologação
+
+Pedido dela. O passo 10 da seção 15 do guia do Pix pelo banco foi reescrito por inteiro: o que é preciso ter, as duas linhas do arquivo de ambiente, ligar com túneis, o que ler no log, a compra de teste, o que muda a cada subida e como desligar. Ganhou uma tabela com as mensagens de erro que o Efí devolve no cadastro. **Ponto incerto, escrito no guia:** a opção de dispensar a conferência do certificado do Efí só aparece na documentação em inglês, mais antiga; a em português, mais nova, não a traz. Se o Efí recusar o túnel, o guia diz o que fazer. Nada disso foi testado.
+
+## 2026-12-25 — O aviso "Pagamento confirmado" abre o card da compra, sem janela
+
+Pedido dela: tocar no aviso de pagamento confirmado deve abrir Minhas compras parado no card aberto daquela compra. Já abria a aba, o card e rolava até ele, mas uma janela explicando a etapa aparecia por cima. Para esse aviso a janela saiu; os outros avisos de etapa (separado, conferido, entregue) continuam com ela. Teste novo da tela passa. **Não conferido** no celular.
+
+Também hoje: ela relatou que o aviso de pagamento não apareceu para a conta dela no grupo NIP Artes. No servidor os quatro avisos foram gerados e estão no sino, e um aviso de teste enviado aos dois aparelhos da conta foi aceito pelos serviços do Google e da Mozilla. Falta ela dizer se o teste apareceu na tela do celular.
+
+## 2026-12-25 — "Pagamento recebido" chega a quem cuida da conta do grupo, com o valor
+
+Ideia dela: um aviso a cada pagamento serve de lembrete para quem é dono da conta. O aviso já existia, mas na venda de grupo ia só para a pessoa que consta como vendedora do pedido.
+
+- **O que mudou:** na venda de grupo, "Pagamento recebido" vai também para quem criou o grupo, quem tem `perfil / gerenciar` e quem tem `financeiro / gerenciar`. O texto passou a dizer o valor e o nome do grupo ("O grupo Tal recebeu um Pix de R$ 12,50 de um pedido."); na venda pessoal, o valor. Cada pessoa recebe um aviso só.
+- **O que não mudou:** quem dá a baixa à mão continua sem receber aviso do próprio toque; quem comprou recebe "Pagamento confirmado".
+- **Como foi conferido:** teste novo e as suítes de pagamento e de mercado (202) passam. **Não conferido** no celular. Quem tem só o acesso de financeiro pode não conseguir abrir o pedido a partir do aviso (a lista de vendas pede outro acesso).
+- **Também hoje, com o Efí em Homologação:** a cobrança de um pedido de R$ 97,36 foi criada no banco (segundo passo confirmado com banco de verdade). Ela não fecha sozinha porque em Homologação só valores até R$ 10,00 são dados como pagos.
+- **Pagamento e confirmação testados em Homologação (ela informou):** o aviso no topo de `docs/COMO_FUNCIONA_O_PAGAMENTO.html`, do `.md` irmão e do guia `COMO_LIGAR_O_PIX_PELO_BANCO.md` deixou de dizer "nunca testado com um banco de verdade": agora diz que a cobrança, o pagamento e o pedido ficando pago sozinho foram testados com o Efí em Homologação, e que Produção (dinheiro de verdade) não foi. Sobre o aviso do banco (webhook) escrevi "sem teste com banco registrado", porque não sei se a confirmação veio por ele: a confirmar com ela.
+
+## 2026-12-25 — Primeira conversa com um banco de verdade: o Efí aceitou a conta em Homologação
+
+Ela preencheu o bloco do Efí no computador e o log não mostrava nada. Causa: as linhas estavam preenchidas, mas ainda com `#` na frente, e os endereços eram os de Produção. Com o `#` tirado e os endereços de Homologação (`pix-h.api`), o log mostrou `LIGADO para o grupo "NIP Artes"`.
+
+- **O que isso prova:** o pedido de acesso do sistema funciona com o Efí de verdade (credencial, certificado e conferência das permissões). É a primeira vez que o Pix pelo banco fala com um banco real.
+- **O que ainda não foi testado:** criar a cobrança, o pedido ficar pago sozinho e o aviso do banco.
+- **Guia:** a tabela de erros do passo 8 ganhou a linha "nenhuma linha com 🏦", e o cabeçalho e a tabela da seção 15 dizem o que já foi feito.
+
+## 2026-12-25 — Guia novo: como funciona o pagamento e para que serve cada variável
+
+Pedido dela. `docs/COMO_FUNCIONA_O_PAGAMENTO.md` explica os dois jeitos de saber que o Pix caiu (comprovante e conferência pelo banco), a vida de um pedido, o aviso do banco, o que acontece quando algo sai do caminho e, variável por variável, o que o sistema faz com cada linha do arquivo de ambiente ligada a pagamento. As afirmações foram conferidas no código. De passagem, saíram do guia do pagamento manual duas frases antigas que diziam que a mensalidade é confirmada por API (não é: é comprovante conferido à mão).
+
+## 2026-12-25 — Pix pelo banco no computador dela: seção nova no guia
+
+Pedido dela: instruções para ligar o Pix pelo banco no ambiente de teste do próprio computador.
+
+- **Guia:** seção 15 nova, com dois caminhos. A: Banco de Mentira, sem conta em banco. B: Efí em Homologação, com conta de verdade e dinheiro de mentira (cobrança de até R$ 10,00 é dada como paga sozinha), incluindo o aviso do banco por túnel.
+- **O que precisou mudar para as instruções funcionarem:** o container da API no computador não enxergava a pasta dos segredos; agora o `compose.yaml` monta `API/secrets/pix-banco/` no mesmo caminho do servidor, e o script de subir cria a pasta. Com túneis, o script passa à API o endereço público dela para o aviso do banco, e a página de pagar do banco de mentira passa a abrir também no celular.
+- **Como foi conferido:** os arquivos do compose e o script validam; o comando que busca o id roda no banco dela; os 29 testes do Pix pelo banco passam. **Não conferido:** nenhum dos dois caminhos foi percorrido pela tela, e o B depende de uma conta no Efí. As mudanças do compose só valem na próxima vez que ela ligar as feirinhas.
+
+## 2026-12-25 — O código fica só onde importa; quem só compra confirma por e-mail
+
+Ela perguntou se tinha ficado bom. Respondi que para quem vende sim, e que para quem só compra estava rígido demais; ela aprovou a lista de ajustes.
+
+- **Salvam direto, sem código:** descrição, foto, horários, formas de entrega, vitrine pública e desligar avisos.
+- **Continuam pedindo código:** chave Pix, CPF, cadastro fiscal, CNPJ, repasse, comissão, WhatsApp, redes sociais, endereços, nome e @, senha, exclusão da conta e 2FA de aplicativo.
+- **Quem só compra e não tem 2FA:** não é mais barrada ao mudar endereço ou WhatsApp; recebe um código no e-mail.
+- **Chave Pix:** código e senha na mesma janela, em vez de duas seguidas.
+- **Decidido sem mexer em código:** o login pelo Google não pede segundo fator, e quem vende pode desligar o 2FA.
+- **Como foi conferido:** 17 testes dos portões e as suítes ligadas (240) passam; telas de perfil e grupo também. **Não conferido** na tela nem no celular. Registrado como D167.
+
+## 2026-12-25 — Código de confirmação, senha para quem entrou pelo Google e 2FA automático para quem vende
+
+Pedido dela, em seguida ao anterior.
+
+- **Cadastrar senha:** quem entrou pelo Google e não tem senha cadastra em Configurações → Senha, confirmando com um código mandado ao e-mail.
+- **Para vender ou criar grupo:** só com senha cadastrada; sem ela, uma janela explica e leva à seção Senha. Quando o pedido dá certo, o sistema liga o 2FA por e-mail da conta e avisa por quê.
+- **Código antes de alterar:** mudar algo já preenchido nas configurações (perfil e grupo), trocar a senha, pedir a exclusão da conta e ligar o 2FA de aplicativo abrem uma janela pedindo o código. Depois de confirmar, vale por 10 minutos naquela sessão. Exclusão, chave Pix e cadastro fiscal pedem também a senha.
+- **Como a tela faz:** uma janela só, para o app inteiro. Quando o servidor pede o código, ela abre, e depois de confirmar o pedido original é repetido sozinho; as telas de configuração não precisaram mudar.
+- **Ponto de atenção:** o login pelo Google não pede 2FA (já era assim). Registrado na D166 como coisa a decidir.
+- **Como foi conferido:** testes do servidor (231 nas oito suítes ligadas) e da tela (235 + 4 novos) passam. **Não conferido:** nenhuma janela vista na tela, nem o e-mail do código de verdade (linha nova em JORNADAS).
+
+## 2026-12-25 — Alterar o que já está preenchido pede 2FA; chave Pix do grupo é do financeiro
+
+Pedido dela: só altera a chave Pix e os dados do grupo quem tem a autorização certa e 2FA cadastrado; o mesmo para as configurações do perfil; a primeira vez preenchendo não exige.
+
+- **O que passou a valer:** nas configurações do perfil e do grupo, mudar ou apagar algo já preenchido exige que a conta tenha a verificação em duas etapas. Preencher o que está vazio continua livre. O servidor confere no banco de dados se já havia algo.
+- **No grupo:** chave Pix e dia do repasse agora pedem `financeiro / gerenciar`; o resto pede `perfil / gerenciar`, que já existia (não foi preciso criar nem mexer no SQL canônico).
+- **Na tela:** quando o servidor recusa, abre uma janela "Ative a verificação em duas etapas" dizendo onde ativar.
+- **Para os testes dela:** as contas de exemplo não têm 2FA. Ou se ativa o 2FA nelas, ou se põe `DOIS_FATORES_EXIGIR=false` no `API/.env.docker` (só vale em desenvolvimento).
+- **Escolhas minhas e o que ficou de fora:** listados na D165.
+- **Como foi conferido:** 8 testes novos e as suítes de grupo, segurança e autenticação (196) passam. **Não conferido** na tela nem no celular (linha nova em JORNADAS).
+
+## 2026-12-25 — "Recuperar" um anúncio sem estoque ou reprovado agora aparece no histórico
+
+Ela recuperou um anúncio do grupo NIP Artes pela lista "Anúncios excluídos" e o histórico não mostrou a recuperação.
+
+- **Causa:** a linha "Anúncio recuperado" só era gravada para o anúncio excluído de verdade (pelo ícone da lixeira). O dela estava na lista por falta de estoque; nesse caso "Recuperar" é só uma edição, e a edição não gravava a linha. O mesmo valia para o anúncio reprovado pelo grupo.
+- **O que mudou:** a edição que tira o anúncio da lista grava "Anúncio recuperado: estava sem estoque" ou "estava reprovado". Edição que não tira da lista (anúncio pessoal que segue sem estoque) não grava.
+- **Não corrigido para trás:** a recuperação que ela fez às 15h01 ficou sem a linha; o histórico não foi reescrito.
+- **Como foi conferido:** testes de anúncios e de grupo (181) passam, com os dois casos novos. **Não conferido** na tela.
+
+## 2026-12-25 — Aviso do banco (webhook): o pedido fecha em segundos
+
+Decisão dela, depois de conversarmos sobre o padrão do Banco Central: quando a pessoa paga, o sistema dizer sozinho que ela pagou traz satisfação para quem pagou.
+
+- **O que passou a existir:** a conta ligada ao banco (PIX_BANCO_*) pode receber o aviso do banco quando o Pix cai. O pedido fica "pago" em um ou dois segundos, e a tela do Pix, se estiver aberta, mostra a confirmação na hora. É opcional e por conta: liga com um segredo no arquivo de ambiente.
+- **O que não mudou:** o aviso não dá baixa sozinho. O servidor usa o aviso só para saber qual cobrança olhar e pergunta ao banco, como sempre. A pergunta de minuto em minuto continua, para o caso de o aviso se perder.
+- **Escolhas minhas:** os limites e o formato do endereço estão listados na D164, para ela confirmar.
+- **Documentos:** seção 14 nova no guia do Pix pelo banco (o que é, por que não é porta para golpe, o que muda de risco, como ligar, o certificado do banco e o que foi ou não confirmado sobre o Efí); modelo do env; guia de deploy.
+- **Como foi conferido:** 29 testes do Pix pelo banco passam (10 novos); a rota responde 404 a segredo errado no servidor de desenvolvimento e o segredo não aparece no log. **Não conferido:** com banco de verdade, com o banco de mentira pela tela, nem no celular (linha nova em JORNADAS, "Trechos novos").
+- **Efí no guia e env em dia (pedido dela, em seguida):** a seção 14 do guia ganhou o passo a passo do aviso com o Efí, escrito a partir da página oficial de webhooks dele (cadastro, aviso de teste, o `/pix` no fim do endereço, IP de origem, certificado, novas tentativas, teste em Homologação), com a tabela do que falta ver. O `API/.env.docker` dela foi refeito no formato do modelo: mesmos valores de antes, mais as 38 variáveis que faltavam, todas desligadas ou vazias; a cópia anterior ficou em `API/.env.docker.antes-2026-12-25`.
+- **Também hoje:** a pedido dela, o README e o guia de arquitetura voltaram à versão anterior ao commit "percorrendo os caminhos".
+
+## 2026-12-24 — O aviso "a moderação pediu um documento" abre a janela do documento
+
+Pedido dela: quando a moderação pede um documento num pedido de venda (de pessoa ou de grupo), quem pediu recebe um aviso e o toque já abre a janela que pede o documento.
+
+- **Pessoa:** o aviso e o destino já existiam (desde a D95). O que faltava: o pedido da moderação fica no fim do "Quero vender", e a pessoa tinha de rolar a janela para achar. Agora a janela abre parada no quadro do documento.
+- **Grupo:** o aviso só aparecia no sino e tocar nele não fazia nada (e, por não ter destino, não chegava ao celular). Agora abre o "Vender pelo grupo", na lente do grupo, com o quadro "Documento solicitado" no topo; e passou a chegar também como aviso do celular.
+- **Escolha minha:** o aviso do grupo continua indo só para quem fez o pedido de venda, não para todas as pessoas que administram o grupo. Registrado como D163.
+- **Como foi conferido:** testes do servidor (24) e das telas de vender (30) passam, com a conferência nova do destino do aviso do grupo. **Não conferido** no celular, nem com um aviso de celular de verdade (linha nova em JORNADAS, "Trechos novos").
+
+## 2026-12-24 — Vitrines de quem vende: só os cards largos na tela cheia
+
+Pedido dela: nas vitrines dos perfis de vendedores, só a parte dos cards larga como a aba Segurança, com os cards do mesmo tamanho e na mesma disposição do feed da feirinha.
+
+- **O que mudou:** no computador (900px para cima), na vitrine da pessoa, na vitrine pública do grupo e na subaba Perfil do grupo, a grade de cards sai da coluna estreita e ocupa 80% da janela, com a mesma grade do feed. Cabeçalho, contatos e filtros continuam na coluna estreita.
+- **Escolha minha:** as duas vitrines de grupo mostravam sempre um card por linha; para ficarem iguais ao feed também fora da tela cheia, passaram a dois por linha a partir do tablet. No celular continua um por linha.
+- **Visitas e Compartilhar na largura do cabeçalho (pedido dela, em seguida):** nas duas vitrines de grupo a linha "visitas nos últimos 30 dias" + Compartilhar ia até as bordas da página; agora fica nos mesmos 600px do cabeçalho. Na vitrine da pessoa a linha já estava dentro da coluna do cabeçalho e não mudou.
+- **Como foi conferido:** testes das vitrines (38) passam e o site compila. **Não vi a tela**; o ponto a olhar é se algum card fica cortado na borda (linha nova em JORNADAS).
+
+## 2026-12-24 — Feed de produtos largo na tela cheia
+
+Pedido dela: na tela cheia, a parte que mostra os produtos nos feeds ficar tão larga quanto a tela da aba Segurança.
+
+- **O que mudou:** no computador (janela de 900px para cima) a grade de anúncios do Mercado → Produtos e a do feed de quem não entrou ocupam a largura toda da área do app (80% da janela, a mesma da Segurança). Antes ficavam numa coluna de 45rem no meio.
+- **Escolhas minhas:** com a grade larga, cabem mais anúncios por linha em vez de dois cards gigantes (cada card mantém mais ou menos o tamanho que tinha); a cidade, a busca e os filtros continuam na coluna estreita; as vitrines do perfil de uma pessoa e da página de um grupo não mudaram.
+- **Como foi conferido:** testes do feed (33) passam e o site compila. **Não vi a tela** (linha nova em JORNADAS).
+
+## 2026-12-24 — Subabas da Moderação e da Segurança em botões também no computador
+
+Pedido dela: na tela cheia, as subabas de Moderação e de Segurança ficarem parecidas com os botões das subabas.
+
+- **O que mudou:** no computador a Moderação tinha uma faixa sublinhada e a Segurança uma faixa de abas em cartão; a grade de botões só existia no celular. Agora a grade vale nas duas larguras. No computador os botões seguem o desenho da faixa de subabas do topo (caixa escura com contorno, mesma letra, a aberta na cor de destaque com a barrinha em cima) e se distribuem em quantas linhas a largura pedir.
+- **Escolhas minhas:** o âmbar de "há coisa esperando" continua no computador; na Segurança os botões trazem o nome inteiro de cada aba no computador (ela pediu para não abreviar; o celular segue com os curtos), sem os emojis da faixa antiga; a área das subabas da Moderação ficou mais larga (até 1200px) para as nove caberem numa linha.
+- **No celular nada mudou.**
+- **Como foi conferido:** testes da Moderação passam e o site compila. **Não vi a tela**: o desenho precisa do olho dela no computador (linha nova em JORNADAS).
+
 ## 2026-12-23 — "Quero vender": menos texto, ajuda em janela, e "pedido enviado" para quem já pediu
 
 Pedido dela, três coisas no formulário "Quero vender na feirinha" da pessoa.

@@ -185,7 +185,8 @@ async function main() {
       primeira_vez_em: new Date(agora - h(1)), ultima_vez_em: new Date(agora), vezes_visto: 5,
       encerrado_em: null, encerrado_motivo: null,
     },
-    // 7. Comprador em quarentena, já liberada (não mexe no usuário)
+    // 7. Comprador em quarentena: a medida saiu em D178, mas o episódio
+    // antigo continua no histórico e a tela precisa saber mostrá-lo.
     ...(usuario ? [{
       chave: `comprador_em_quarentena|${usuario.id}|${new Date(agora - d(9)).toISOString()}`,
       tipo: 'comprador_em_quarentena', severidade: 'warning',

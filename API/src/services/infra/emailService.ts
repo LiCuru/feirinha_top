@@ -93,7 +93,7 @@ function esc(s: string): string {
  */
 export async function sendAvisoEmail(
   to: string,
-  aviso: { titulo: string; corpo: string | null; url: string | null; descadastroUrl: string; categoriaRotulo: string },
+  aviso: { titulo: string; corpo: string | null; url: string | null; descadastroUrl: string; categoriaRotulo: string; porque?: string },
 ) {
   await sendEmail(
     to,
@@ -104,7 +104,7 @@ export async function sendAvisoEmail(
       ${aviso.url ? `<p><a href="${aviso.url}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Abrir no aplicativo</a></p>
       <p>Ou copie e cole este link no seu navegador:</p>
       <p><a href="${aviso.url}">${aviso.url}</a></p>` : ''}
-      <p style="color:#666;font-size:12px">Você recebe este e-mail porque participa de um grupo que vende pela ${nomeDaFeirinha()}. Os avisos de ${esc(aviso.categoriaRotulo)} continuam no sino do aplicativo. Para não receber mais e-mails sobre ${esc(aviso.categoriaRotulo)}: <a href="${aviso.descadastroUrl}">parar de receber</a>.</p>
+      <p style="color:#666;font-size:12px">Você recebe este e-mail porque ${esc(aviso.porque ?? 'participa de um grupo que vende')} ${aviso.porque ? 'da' : 'pela'} ${nomeDaFeirinha()}. Os avisos de ${esc(aviso.categoriaRotulo)} continuam no sino do aplicativo. Para não receber mais e-mails sobre ${esc(aviso.categoriaRotulo)}: <a href="${aviso.descadastroUrl}">parar de receber</a>.</p>
       <p>Equipe ${nomeDaFeirinha()}</p>
     `,
   );

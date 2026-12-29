@@ -18,6 +18,7 @@ import type {
 import type { MercadoBase } from './useMercadoBase'
 import type { MercadoVitrine } from './useMercadoVitrine'
 import type { MercadoCarrinho } from './useMercadoCarrinho'
+import { abreEmVendas } from './useMercadoCompras'
 import type { MercadoCompras } from './useMercadoCompras'
 import type { MercadoVendas } from './useMercadoVendas'
 import type { MercadoEntregas } from './useMercadoEntregas'
@@ -174,29 +175,31 @@ export function useMercadoNavegacao(parteBase: MercadoBase, parteVitrine: Mercad
   // ── Gate do modo Venda ──────────────────────────────────────────────────────
   // O primeiro toque em "Vender" de quem ainda não vende abre a SOLICITAÇÃO de
   // autorização (VendedorOnboarding → fila de moderação, aba Vendedores do
-  // /moderacao) em vez da área de venda. Libera:
-  //   • vendedor com cadastro APROVADO (tier anunciar); ou
-  //   • quem participa de algum GRUPO — há papéis de venda que não anunciam
-  //     (entregador, conferente, aprovador de anúncios), e a autorização de
-  //     vender pelo grupo é da PESSOA que anuncia (gate mantido no
-  //     abrirNovoProduto), não um pré-requisito para operar as abas.
+  // /moderacao) em vez da área de venda. Libera quem tem o cadastro APROVADO
+  // (tier anunciar) ou ainda tem anúncio ou venda SUA em aberto.
+  // Participar de grupo não abre mais (2026-12-27, pedido da operadora): são
+  // duas autorizações separadas. O trabalho do grupo, inclusive o de quem só
+  // entrega ou aprova, fica na lente dele; a lente pessoal nunca listou venda
+  // nem entrega de grupo.
   // Cache positivo por sessão: aprovado uma vez, não re-checa a cada toque; o
   // negativo re-checa sempre (a aprovação pode ter saído entre um toque e outro).
   const vendaLiberada = ref(false)
-  async function podeEntrarVenda(): Promise<boolean> {
+  // `chegada`: a pessoa já caiu em Vender por um link ou pela aba guardada. Só
+  // tira dali com a resposta clara de que ela não vende e não tem venda sua.
+  async function podeEntrarVenda(chegada = false): Promise<boolean> {
     if (vendaLiberada.value) return true
     try {
       const r = await api.get('/auth/vendedor/tier')
-      if (r.ok) {
-        const t = await r.json()
-        if (t?.anunciar?.liberado) { vendaLiberada.value = true; return true }
-      }
-      const g = await api.get('/auth/grupos')
-      if (g.ok) {
-        const grupos = await g.json()
-        if (Array.isArray(grupos) && grupos.length > 0) { vendaLiberada.value = true; return true }
-      }
-      return false
+      const anunciar = r.ok ? (await r.json())?.anunciar : null
+      if (anunciar?.liberado) { vendaLiberada.value = true; return true }
+      if (chegada && (typeof anunciar?.liberado !== 'boolean' || anunciar.requisitos?.aprovado_como_vendedor)) return true
+      // Autorização revogada (D178): entra sempre. Quem vendeu ainda pode ter de
+      // entregar, aceitar uma devolução ou reembolsar, inclusive um pedido já
+      // entregue ou cancelado, que não conta como venda em aberto. Anúncio novo
+      // o servidor recusa.
+      if (anunciar?.solicitacao?.status === 'revogada') return true
+      // Sem autorização, mas com anúncio ou venda em aberto: precisa entrar.
+      return await abreEmVendas()
     } catch {
       // Rede fora: deixa entrar — anunciar continua gateado no servidor.
       return true
@@ -219,6 +222,8 @@ export function useMercadoNavegacao(parteBase: MercadoBase, parteVitrine: Mercad
       const r = await api.get(`/auth/grupos/${grupoId}/vendedor-autorizacao/status`)
       if (!r.ok) return true
       const st = await r.json()
+      // Venda do grupo revogada: a mesma razão da pessoa (entregar, reembolsar).
+      if (st?.ultima?.status === 'revogada') return true
       if (st?.autorizado === false) return false
       grupoVendaLiberada.value[grupoId] = true
       return true
@@ -228,7 +233,17 @@ export function useMercadoNavegacao(parteBase: MercadoBase, parteVitrine: Mercad
   // aviso, abertura do app, Voltar do celular): chegou em Vender com um grupo
   // sem a venda aprovada, volta para Comprar e abre o formulário.
   watch([() => modo.value, () => grupoContexto.value?.id], async ([m, gid]) => {
-    if (m !== 'vender' || !gid || grupoContexto.value?.consulta) return
+    if (m !== 'vender' || grupoContexto.value?.consulta) return
+    if (!gid) {
+      // A pessoa, fora da lente: mesma regra (2026-12-27). A aba guardada da
+      // visita anterior devolvia a Vender sem passar pelo botão.
+      if (await podeEntrarVenda(true)) return
+      if (modo.value !== 'vender' || grupoContexto.value) return
+      modo.value = 'comprar'
+      comprarView.value = 'produtos'
+      showVendedorOnboarding.value = true
+      return
+    }
     if (await grupoPodeEntrarVenda(gid)) return
     if (modo.value !== 'vender' || grupoContexto.value?.id !== gid) return
     modo.value = 'comprar'

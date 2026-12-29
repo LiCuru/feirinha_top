@@ -15,7 +15,6 @@ import { setMobileRequired } from '../../src/services/auth/twoFactorHistoryServi
 import { esquecerExigenciaDe2FA } from '../../src/middleware/sessionAuth';
 import { chaveDoIP, varrerContagensVencidas } from '../../src/middleware/validation';
 import { entrarNaFila } from '../../src/utils/filaPorChave';
-import { UsuarioSuspensaoService } from '../../src/services/user/usuarioSuspensaoService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
 import { UsuarioBlockService } from '../../src/services/social/usuarioBlockService';
 import { recusarSeAlvoForOperador, recusarDecisaoSobreSiMesma } from '../../src/services/security/protecaoDeOperador';
@@ -53,7 +52,7 @@ describe('A01-2 — a lista de bloqueados não entrega o e-mail de ninguém', ()
 });
 
 describe('A01-8 — papel menor não age sobre papel maior', () => {
-    it('moderadora não suspende a conta raiz nem outra moderadora; raiz suspende moderadora; raiz não suspende outra raiz', async () => {
+    it('moderadora não bloqueia a conta raiz nem outra moderadora; raiz bloqueia moderadora; raiz não bloqueia outra raiz', async () => {
         const raiz = await novaConta('raiz');
         const outraRaiz = await novaConta('raiz2');
         const mod = await novaConta('mod');
@@ -64,14 +63,13 @@ describe('A01-8 — papel menor não age sobre papel maior', () => {
         await darAcesso(mod.id, 'moderacao', 'gerenciar');
         await darAcesso(mod2.id, 'moderacao', 'gerenciar');
 
-        await expect(UsuarioSuspensaoService.suspender(raiz.id, mod.id, 'abuso')).rejects.toThrow(/Não é permitido suspender/);
-        await expect(UsuarioSuspensaoService.suspender(mod2.id, mod.id, 'abuso')).rejects.toThrow(/Não é permitido suspender/);
-        await expect(UsuarioSuspensaoService.suspender(outraRaiz.id, raiz.id, 'abuso')).rejects.toThrow(/Não é permitido suspender/);
-        expect((await prisma.usuario.findUniqueOrThrow({ where: { id: raiz.id }, select: { banned: true } })).banned).toBe(false);
+        await expect(recusarSeAlvoForOperador(raiz.id, mod.id, 'bloquear')).rejects.toThrow(/Não é permitido bloquear/);
+        await expect(recusarSeAlvoForOperador(mod2.id, mod.id, 'bloquear')).rejects.toThrow(/Não é permitido bloquear/);
+        await expect(recusarSeAlvoForOperador(outraRaiz.id, raiz.id, 'bloquear')).rejects.toThrow(/Não é permitido bloquear/);
 
         // O caminho legítimo continua: conta comum, e raiz sobre moderadora.
-        await expect(recusarSeAlvoForOperador(comum.id, mod.id, 'suspender')).resolves.toBeUndefined();
-        await expect(recusarSeAlvoForOperador(mod.id, raiz.id, 'suspender')).resolves.toBeUndefined();
+        await expect(recusarSeAlvoForOperador(comum.id, mod.id, 'bloquear')).resolves.toBeUndefined();
+        await expect(recusarSeAlvoForOperador(mod.id, raiz.id, 'bloquear')).resolves.toBeUndefined();
     });
 });
 

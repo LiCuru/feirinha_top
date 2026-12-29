@@ -7,25 +7,20 @@
   -->
   <div v-if="situacao?.travado" class="cpf-correcao" data-test="cpf-correcao">
     <template v-if="situacao.pendente">
-      <p class="cc-texto" data-test="cpf-correcao-pendente">
-        Você pediu para trocar o CPF para <strong>{{ situacao.pendente.cpf_novo }}</strong>
-        em {{ dia(situacao.pendente.created_at) }}. A moderação vai conferir e você recebe um aviso.
-      </p>
+      <AvisoConfiguracao data-test="cpf-correcao-pendente">
+        Correção para <strong>{{ situacao.pendente.cpf_novo }}</strong> em análise desde {{ dia(situacao.pendente.created_at) }}. Vamos avisar quando terminar.
+      </AvisoConfiguracao>
       <n-button size="small" :loading="enviando" data-test="cpf-correcao-desistir" @click="desistir">Desistir do pedido</n-button>
     </template>
     <template v-else>
-      <p class="cc-texto" data-test="cpf-correcao-travado">
-        Seu CPF já foi enviado para a moderação conferir, por isso não muda direto aqui.
-        Se está errado, peça a correção.
-      </p>
-      <p v-if="situacao.ultima?.status === 'recusada'" class="cc-texto cc-recusa" data-test="cpf-correcao-recusada">
-        A moderação não aprovou a correção pedida em {{ dia(situacao.ultima.created_at) }}.
-        Motivo: {{ situacao.ultima.motivo_recusa }}
-      </p>
-      <n-button v-if="!aberto" size="small" type="info" ghost data-test="cpf-correcao-abrir" @click="aberto = true">
+      <AvisoConfiguracao v-if="situacao.ultima?.status === 'recusada'" tipo="alerta" tom="atencao" data-test="cpf-correcao-recusada">
+        Correção de {{ dia(situacao.ultima.created_at) }} recusada. {{ situacao.ultima.motivo_recusa }}
+      </AvisoConfiguracao>
+      <n-button v-if="!aberto" size="small" type="info" text data-test="cpf-correcao-abrir" @click="aberto = true">
         Pedir correção do CPF
       </n-button>
       <div v-else class="cc-form">
+        <p class="cc-texto" data-test="cpf-correcao-travado">A moderação vai conferir o novo CPF antes da troca.</p>
         <InputCpf
           :value="cpfNovo"
           placeholder="CPF certo — 000.000.000-00"
@@ -53,6 +48,7 @@
 </template>
 
 <script setup lang="ts">
+import AvisoConfiguracao from './AvisoConfiguracao.vue'
 import { ref, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
@@ -121,9 +117,8 @@ defineExpose({ carregar })
 
 <style scoped>
 .cpf-correcao { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.cc-texto { margin: 0; font-size: 0.85rem; color: #888; }
-.cc-recusa { color: #c77700; }
-.cc-erro { color: #d03050; }
+.cc-texto { margin: 0; font-size: 0.85rem; color: #c1cbd1; }
+.cc-erro { color: #ffa5a7; }
 .cc-form { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 360px; }
 .cc-acoes { display: flex; gap: 8px; }
 </style>

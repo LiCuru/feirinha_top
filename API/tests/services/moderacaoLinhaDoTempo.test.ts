@@ -92,8 +92,10 @@ describe('D81 — identidade e suspensão na linha do tempo da conta', () => {
         expect(conta.find((i) => i.acao === 'identidade_enviada')?.por?.id).toBe(vendedorId);
     });
     it('suspensão e reativação entram pela trilha que já existia (admin_action_log)', async () => {
-        await UsuarioSuspensaoService.suspender(vendedorId, moderadorId, 'Reincidência');
-        await UsuarioSuspensaoService.reativar(vendedorId, moderadorId, 'Regularizou');
+        // Registros de antes de D178: a ação saiu, a história continua legível.
+        const log = (action: string, reason: string, created_at: Date) => prisma.adminActionLog.create({ data: { admin_id: moderadorId, action, target_type: 'usuario', target_id: vendedorId, reason, created_at } as any });
+        await log('suspender_usuario', 'Reincidência', new Date(Date.now() + 1000));
+        await log('reativar_usuario', 'Regularizou', new Date(Date.now() + 2000));
         const conta = await ModeracaoEventoService.linhaDoTempo('usuario', vendedorId);
         expect(conta.slice(0, 2).map((i) => i.acao)).toEqual(['reativar_usuario', 'suspender_usuario']);
         expect(conta[1]!.rotulo).toBe('Conta suspensa pela moderação');

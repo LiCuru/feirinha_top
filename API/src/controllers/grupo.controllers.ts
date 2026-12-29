@@ -1,4 +1,6 @@
 import { Request, Response } from 'express';
+import { estaConfirmada } from '../services/security/confirmacaoEmDuasEtapas';
+import { doisFatoresExigidos } from '../middleware/doisFatoresParaAlterar';
 import { GrupoService } from '../services/grupo/grupoService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
@@ -108,6 +110,8 @@ export const updateGrupo = async (req: Request, res: Response): Promise<void> =>
         if (pix_key !== undefined) update.pix_key = typeof pix_key === 'string' ? pix_key : null;
         if (pix_key_type !== undefined) update.pix_key_type = typeof pix_key_type === 'string' ? pix_key_type : null;
         if (typeof req.body?.senhaAtual === 'string') update.senhaAtual = req.body.senhaAtual;
+        // D167: senha já conferida na confirmação em duas etapas desta sessão.
+        if (doisFatoresExigidos() && estaConfirmada(req.sessionId, String(req.user.id), { senha: true })) update.senhaConfirmada = true;
         if (typeof is_vendedor === 'boolean') update.is_vendedor = is_vendedor;
         const { perfil_publico } = req.body ?? {};
         if (typeof perfil_publico === 'boolean') update.perfil_publico = perfil_publico;
@@ -155,6 +159,7 @@ export const setGrupoComissao = async (req: Request, res: Response): Promise<voi
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
         const data = await GrupoService.setComissao(
             req.params.grupoId, String(req.user.id), Number(req.body?.percentual_grupo),
+            req.body?.repasse_ciclo !== undefined ? { repasse_ciclo: req.body.repasse_ciclo, repasse_dia: req.body.repasse_dia ?? null } : undefined,
         );
         res.status(200).json({ message: 'Comissão do grupo atualizada', ...data });
     } catch (error) {

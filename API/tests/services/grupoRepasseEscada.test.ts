@@ -127,7 +127,7 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
             titulo: 'Sem dia', unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 3 }],
         } as any, semCicloId)).rejects.toThrow(/dia do repasse/);
         await expect(GrupoService.update(semCicloId, gestoraId, { repasse_ciclo: 'mensal', repasse_dia: 31 })).rejects.toThrow(/1 a 28/);
-        const g = await GrupoService.update(semCicloId, gestoraId, { repasse_ciclo: 'mensal', repasse_dia: 10 });
+        const g = await GrupoService.setComissao(semCicloId, gestoraId, 0, { repasse_ciclo: 'mensal', repasse_dia: 10 });
         expect(g.repasse_ciclo).toBe('mensal');
         expect(g.repasse_dia).toBe(10);
         await expect(GrupoRepasseService.exigirCicloDefinido(semCicloId)).resolves.toBeUndefined();
@@ -144,10 +144,12 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         expect((await GrupoRepasseService.atrasoDoGrupo(grupoId)).atrasado).toBe(false);
     });
 
-    it('escada: V-2 avisa, V cobra e avisa a Joana, V+7, V+12; cada degrau uma vez; V+15 bloqueia', async () => {
+    it('escada: V-2 avisa, V cobra e avisa a Joana, V+7; cada degrau uma vez, sem ameaça de bloqueio; V+15 é atraso', async () => {
+        await grant(gestoraId, grupoId, pedroId, 'perfil', 'gerenciar');
         hoje(em(-2));
         expect(await GrupoRepasseService.cobrarVencimentos()).toBeGreaterThanOrEqual(1);
         expect(await contar(gestoraId, 'repasse_vence_em_breve', grupoId)).toBe(1);
+        expect(await contar(pedroId, 'repasse_vence_em_breve', grupoId)).toBe(1); // a segunda gestora também
         await GrupoRepasseService.cobrarVencimentos();
         expect(await contar(gestoraId, 'repasse_vence_em_breve', grupoId)).toBe(1);
         expect(await contar(joanaId, 'quinhao_vencido', grupoId)).toBe(0);
@@ -156,7 +158,7 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         await GrupoRepasseService.cobrarVencimentos();
         const vencido = await prisma.notificacao.findFirst({ where: { usuario_id: gestoraId, tipo: 'repasse_vencido', ref_id: grupoId } });
         expect(vencido?.corpo).toMatch(/R\$ 20,00 a 1 pessoa \(Joana da Escada\) em 25\/09\/2026/);
-        expect(vencido?.corpo).toMatch(new RegExp(`Em ${ATRASO_DIAS} dias o grupo para de vender`));
+        expect(vencido?.corpo).not.toMatch(/para de vender/); // D174
         const daJoana = await prisma.notificacao.findFirst({ where: { usuario_id: joanaId, tipo: 'quinhao_vencido', ref_id: grupoId } });
         expect(daJoana?.corpo).toMatch(/R\$ 20,00 do seu quinhão em 25\/09\/2026/);
         expect(daJoana?.corpo).toMatch(/Quem deve é o grupo/);
@@ -170,19 +172,17 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         expect(await contar(gestoraId, 'repasse_vencido_7d', grupoId)).toBe(1);
         hoje(em(12));
         await GrupoRepasseService.cobrarVencimentos();
-        const bloqueio = await prisma.notificacao.findFirst({ where: { usuario_id: gestoraId, tipo: 'repasse_bloqueio_proximo', ref_id: grupoId } });
-        expect(bloqueio?.titulo).toBe('Em 3 dias o grupo para de vender');
+        expect(await contar(gestoraId, 'repasse_vencido_7d', grupoId)).toBe(1); // não repete
+        expect(await contar(gestoraId, 'repasse_bloqueio_proximo', grupoId)).toBe(0); // D174
         expect((await GrupoRepasseService.atrasoDoGrupo(grupoId)).atrasado).toBe(false);
 
         hoje(em(ATRASO_DIAS));
         await GrupoRepasseService.cobrarVencimentos(); // fora da escada: nada novo
-        expect(await contar(gestoraId, 'repasse_bloqueio_proximo', grupoId)).toBe(1);
+        expect(await contar(gestoraId, 'repasse_vencido_7d', grupoId)).toBe(1);
         const a = await GrupoRepasseService.atrasoDoGrupo(grupoId);
         expect(a.atrasado).toBe(true);
         expect(a.dias).toBe(ATRASO_DIAS);
         expect(new Date(a.favorecidos[0]!.vencida_em!).getTime()).toBe(V.getTime());
-        await expect(GrupoRepasseService.exigirSemAtraso(grupoId)).rejects.toThrow(/atrasado há 15 dias: R\$ 20,00/);
-        expect((await GrupoRepasseService.gruposEmAtraso([grupoId])).has(grupoId)).toBe(true);
     });
 
     it('comprovante recusado sem confirmação reabre a dívida; pagar de novo move a linha e absorve o lote velho; recusas sem limite; confirmar fecha', async () => {
@@ -197,12 +197,11 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         await GrupoRepasseService.rejeitarComprovante(lote1.id, comp.id, joanaId, 'não é o meu Pix');
 
         // Contestado: o quinhão volta às pendências com o MESMO vencimento. Mas a
-        // gestora MANDOU o comprovante — a recusa do produtor não trava o grupo.
+        // gestora MANDOU o comprovante — o site não fica cobrando.
         const lote1Agora = (await GrupoRepasseService.meus(joanaId, grupoId)).find((l: any) => l.id === lote1.id) as any;
         expect(lote1Agora.contestado).toBe(true);
         const a = await GrupoRepasseService.atrasoDoGrupo(grupoId);
         expect(a.atrasado).toBe(false);
-        await expect(GrupoRepasseService.exigirSemAtraso(grupoId)).resolves.toBeUndefined();
         const linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId, {});
         const joana = linhas.find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
         expect(joana.pendente).toBeCloseTo(20, 2);
@@ -229,12 +228,11 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         expect(lote2Agora.comprovantes[0].imagem_url).toBe(`/auth/repasses-lote/${lote1.id}/comprovantes/${img.id}/arquivo`);
         expect((await GrupoRepasseService.listar(grupoId, gestoraId)).some((l: any) => l.id === lote1.id)).toBe(false);
         // Lote 2 nasceu SEM comprovante próprio: "não recebi" aqui é a omissão da
-        // gestora, e ESSA conta para o bloqueio (vencimento já passado).
+        // gestora, e ESSA conta como atraso (vencimento já passado).
         await GrupoRepasseService.contestar(lote2.id, joanaId, 'nada caiu');
         const semProva = await GrupoRepasseService.atrasoDoGrupo(grupoId);
         expect(semProva.atrasado).toBe(true);
         expect(semProva.total_atrasado).toBeCloseTo(20, 2);
-        await expect(GrupoRepasseService.exigirSemAtraso(grupoId)).rejects.toThrow(/atrasado/);
         // Sem limite de rodadas: recusa o herdado? Não — ele já está recusado. Um novo
         // comprovante no lote 2 pode ser recusado de novo, e de novo, e o lote segue vivo.
         for (let rodada = 0; rodada < 3; rodada++) {
@@ -247,7 +245,7 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         expect(lote2Depois.contestado).toBe(true);
         expect(lote2Depois.comprovantes).toHaveLength(4); // 3 deste lote + 1 herdado, todos visíveis
         expect(lote2Depois.comprovantes.every((c: any) => c.rejeitado_em)).toBe(true);
-        // Contestado, mas com comprovantes anexados: pendência à vista, grupo destravado.
+        // Contestado, mas com comprovantes anexados: pendência à vista, sem aviso de atraso.
         expect((await GrupoRepasseService.pendencias(grupoId, gestoraId)).some((p: any) => p.pessoa_id === joanaPessoaId)).toBe(true);
         expect((await GrupoRepasseService.atrasoDoGrupo(grupoId)).atrasado).toBe(false);
         // Um comprovante válido por fim, e a confirmação fecha.
@@ -371,8 +369,9 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         expect(pol.tolerancia_dias).toBe(ATRASO_DIAS);
         expect(pol.responsaveis.map((r) => r.papel)).toEqual(['criador']);
         expect(pol.responsaveis[0]!.nome).toBe('Gestora Escada');
-        expect(pol.avisos.gestora.map((a) => a.tipo)).toContain('repasse_bloqueio_proximo');
+        expect(pol.avisos.gestora.map((a) => a.tipo)).toEqual(expect.arrayContaining(['repasse_vencido_7d', 'repasse_atrasado']));
         expect(pol.avisos.produtor.map((a) => a.tipo)).toContain('quinhao_vencido');
+        expect(pol.avisos).not.toHaveProperty('moderacao'); // D174
 
         await grant(gestoraId, grupoId, joanaId, 'financeiro', 'gerenciar');
         const pol2 = await GrupoRepasseService.politica(grupoId, gestoraId);

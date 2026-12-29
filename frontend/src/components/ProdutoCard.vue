@@ -791,7 +791,8 @@ async function confirmarAvaliacao() {
         sem pin ele marca entrega_local_confirmada = false e o selo avisa que
         depende do endereço, em vez de prometer.
       -->
-      <div class="produto-entrega produto-entrega-envio" data-test="produto-envio">
+      <div class="produto-entrega produto-entrega-envio" data-test="produto-envio"
+        :class="{ 'envio-com-retirada': entregaCorreios && entregaRetirada && !entregaLocal }">
         <span>
           {{ entregaLabel }}
           <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
@@ -1011,10 +1012,9 @@ async function confirmarAvaliacao() {
         />
       </div>
       <template #footer>
-        <div class="avaliar-modal-actions">
-          <n-button @click="showAvaliarModal = false">Cancelar</n-button>
-          <n-button
-            type="primary"
+        <div class="acoes-confirmacao">
+          <n-button secondary @click="showAvaliarModal = false">Cancelar</n-button>
+          <n-button type="primary"
             :disabled="!avaliarNota"
             :loading="enviandoAvaliacao"
             @click="confirmarAvaliacao"
@@ -1029,13 +1029,12 @@ async function confirmarAvaliacao() {
     <n-modal :mask-closable="false"
       v-model:show="showDenunciaModal"
       preset="card"
-      :title="`Denunciar ${produto.titulo ?? 'produto'}`"
+      title="Denunciar anúncio?"
       style="width: 92vw; max-width: 460px;"
     >
       <p class="modal-sub" style="margin-bottom: 12px;">
-        Denúncias são revisadas pela moderação. Use esta opção quando o anúncio
-        for ofensivo ou estiver desrespeitando a legislação brasileira de
-        sementes (Lei nº 10.711/2003).
+        A moderação vai analisar <strong>{{ produto.titulo ?? 'este anúncio' }}</strong>.
+        Denuncie se o conteúdo for ofensivo ou desrespeitar a lei brasileira de sementes (Lei nº 10.711/2003).
       </p>
       <n-form-item label="Motivo" :show-feedback="false" style="margin-bottom: 12px;">
         <n-radio-group v-model:value="denunciaMotivo">
@@ -1059,17 +1058,19 @@ async function confirmarAvaliacao() {
           placeholder="O que você quer relatar?"
         />
       </n-form-item>
-      <n-space justify="end" style="margin-top: 16px;">
-        <n-button @click="showDenunciaModal = false">Cancelar</n-button>
-        <n-button
-          type="error"
-          :loading="denunciando"
-          :disabled="!denunciaMotivo || (denunciaMotivo === 'outro' && !denunciaDetalhe.trim())"
-          @click="confirmarDenuncia"
-        >
-          Enviar denúncia
-        </n-button>
-      </n-space>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary @click="showDenunciaModal = false">Cancelar</n-button>
+          <n-button
+            type="error"
+            :loading="denunciando"
+            :disabled="!denunciaMotivo || (denunciaMotivo === 'outro' && !denunciaDetalhe.trim())"
+            @click="confirmarDenuncia"
+          >
+            Enviar denúncia
+          </n-button>
+        </div>
+      </template>
     </n-modal>
 
     <!-- Toque na etiqueta (2026-11-28): pergunta antes de filtrar o feed. -->
@@ -1081,10 +1082,12 @@ async function confirmarAvaliacao() {
       data-test="filtrar-etiqueta-modal"
     >
       <p style="margin: 0;">Quer ver só os anúncios com a etiqueta <strong>{{ etiquetaParaFiltrar }}</strong>?</p>
-      <n-space justify="end" style="margin-top: 16px;">
-        <n-button @click="showFiltrarEtiquetaModal = false">Não</n-button>
-        <n-button type="info" ghost data-test="filtrar-etiqueta-confirmar" @click="confirmarFiltroDaEtiqueta">Filtrar</n-button>
-      </n-space>
+      <template #footer>
+        <div class="acoes-confirmacao">
+          <n-button secondary @click="showFiltrarEtiquetaModal = false">Cancelar</n-button>
+          <n-button type="primary" data-test="filtrar-etiqueta-confirmar" @click="confirmarFiltroDaEtiqueta">Filtrar</n-button>
+        </div>
+      </template>
     </n-modal>
   </div>
 </template>

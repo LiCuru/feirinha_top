@@ -25,6 +25,12 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 - **Cache:** o job de auditoria não instala pacotes, mas o `setup-node@v5` tentava guardar o cache do pnpm no fim; quando o `pnpm-lock.yaml` muda, a pasta não existe e o job reprova. `package-manager-cache: false` nesse job (`.github/workflows/ci-cd.yml`).
 - **Testes da API (a primeira hipótese estava errada):** religar o Prisma na limpeza de `vendasSemNota.test.ts` não resolveu, e a mudança foi desfeita. A causa está no fim do registro do GitHub: "JavaScript heap out of memory" aos 4 GB, depois de uns 19 minutos. O `detectOpenHandles: true` do `API/jest.config.js` obriga o Jest a rodar os 161 arquivos num processo só, e com isso o `workerIdleMemoryLimit` não vale; a memória cresce a cada arquivo. O arquivo que aparecia como culpado era só o que rodava quando a memória acabava. `detectOpenHandles` saiu da configuração (conferido no código do Jest instalado: sem ele e com o limite de memória, usa um processo auxiliar reciclado a 1 GB, um arquivo por vez).
 
+## 2026-12-29 — Testes das telas vermelhos no GitHub com todos os testes passando
+
+- **O que apareceu:** 933 testes passam, mas o Vitest reprova a execução por 7 erros soltos, "document is not defined", em `rolarAteCompra` (`frontend/src/views/mercado/useMercadoCarrinho.ts`). A função procura o card da compra por até 2 segundos; no GitHub, o arquivo de teste terminava e desmontava a página antes de a procura acabar. Depende de tempo: passou em execuções anteriores.
+- **Conserto:** a função para sem erro quando a página já não existe. Não muda nada para quem usa o site.
+- **Conferido:** `Mercado.ativarNotificacoes.test.ts` passa (5 testes); `vue-tsc` com os mesmos 87 erros de antes da mudança, nenhum novo. A falha em si não foi reproduzida no computador.
+
 ## 2026-12-29 — Auditoria de dependências vermelha (parse5) e a construção das telas que parava
 
 - **O que apareceu:** depois do push da esteira, o job de auditoria da esteira de testes falhou: `parse5` 7.3.0 (GHSA-wp8c-jm64-5g84, alta), vindo por `vite-ssg` > `unhead` 2.1.19. O aviso é novo; não veio das mudanças do dia.

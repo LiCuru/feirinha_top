@@ -144,6 +144,10 @@ export function recortePedidosQuery(desde: number | null, expandidas: Record<str
 export async function rolarAteCompra(compraId: string, noReembolso = false): Promise<boolean> {
   for (let tentativa = 0; tentativa < 20; tentativa++) {
     await nextTick()
+    // A procura dura até 2 segundos. Se a página foi embora nesse meio tempo
+    // (nos testes, o ambiente é desmontado quando o arquivo termina), não há
+    // mais onde procurar: para sem erro.
+    if (typeof document === 'undefined') return false
     const card = document.querySelector(`[data-compra-id="${CSS.escape(compraId)}"]`)
     // Aviso do comprovante do reembolso: a tela para no bloco do reembolso,
     // que fica no fim do card aberto (sem ele, cai no topo do card).
